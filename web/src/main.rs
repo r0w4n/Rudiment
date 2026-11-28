@@ -3997,10 +3997,8 @@ fn App() -> impl IntoView {
                     if let Some(v) = saved.mode {
                         app_mode.set(v);
                     }
-                    if let Some(v) = saved.bpm {
-                        if v.is_finite() {
-                            bpm.set(v.clamp(TEMPO_MIN, TEMPO_MAX).round());
-                        }
+                    if let Some(v) = saved.bpm.filter(|v| v.is_finite()) {
+                        bpm.set(v.clamp(TEMPO_MIN, TEMPO_MAX).round());
                     }
                     if let Some(v) = saved.count_in_bars {
                         count_in.set(v);
