@@ -2753,6 +2753,83 @@ test('unmatched marker positions preserve millisecond offsets without rhythmic s
   for(let index=0;index<offsets.length;index++)expect(markers[index].x).toBeCloseTo(markers[0].x+offsets[index]/1000*scale,5);
 });
 
+test('keyed unmatched marker updates only touch the markers that changed',async({page})=>{
+  await page.goto('/');
+  const result=await page.evaluate(async()=>{
+    const app=(window as unknown as {rudiment:{updateScore(beat:number,items:unknown[]):void}}).rudiment;
+    const until=(condition:()=>boolean)=>new Promise<void>(resolve=>{
+      const step=()=>{if(condition())resolve();else requestAnimationFrame(step);};
+      requestAnimationFrame(step);
+    });
+    const markers=()=>[...document.querySelectorAll('.unmatched-hit-marker')] as SVGCircleElement[];
+    const markerSet=()=>new Set(markers());
+    const beatKey=(beat:number)=>Math.round(beat*1e3);
+    const marker=(beat:number)=>markers().find(element=>beatKey(Number(element.dataset.beat))===beatKey(beat))!;
+    const markersLayer=document.querySelector('#unmatched-markers')!;
+    const observedNodes:Node[]=[];
+    // MutationObserver delivers queued records to its callback, so accumulate
+    // them there; takeRecords only drains what the callback has not seen yet.
+    const observer=new MutationObserver(records=>{
+      for(const record of records)observedNodes.push(...record.addedNodes,...record.removedNodes);
+    });
+    observer.observe(markersLayer,{childList:true});
+    const records=()=>{observer.takeRecords();return observedNodes.splice(0);};
+    const base=(index:number)=>1.125+index*.02;
+    const initial=Array.from({length:200},(_,index)=>({
+      expected_beat:null,actual_beat:base(index),judgement:'extra',error_ms:0,excellent:false,event_id:`keyed-${index}`
+    }));
+    app.updateScore(2,initial);
+    await until(()=>markers().length===200);
+    records();
+    const originals=markers();
+    // Confirmation-only projection: identical content must not recreate nodes.
+    app.updateScore(2,[...initial]);
+    await until(()=>markers().length===200);
+    const confirmationRecreated=records().filter(node=>(node as SVGCircleElement).classList?.contains('unmatched-hit-marker')).length;
+    // One additional strike appends one node; a corrected strike rewrites its
+    // keyed circle in place; every other circle is reused.
+    const correction={...initial[100],judgement:'wrong_instrument',actual_beat:base(100)+.004};
+    const addedBeat=base(200);
+    app.updateScore(2,[...initial.slice(0,100),correction,...initial.slice(101),{
+      expected_beat:null,actual_beat:addedBeat,judgement:'extra',error_ms:0,excellent:false,event_id:'keyed-200'
+    }]);
+    await until(()=>markers().length===201);
+    const growMutations=records().filter(node=>(node as SVGCircleElement).classList?.contains('unmatched-hit-marker'));
+    const current=markerSet();
+    const preserved=originals.every((element,index)=>index===100||current.has(element));
+    const correctedElement=marker(base(100)+.004);
+    const corrected=originals[100]===correctedElement&&correctedElement.dataset.judgement==='wrong_instrument';
+    const orderAfterGrow=markers().map(element=>beatKey(Number(element.dataset.beat)));
+    const expectedOrder=[...initial.slice(0,100).map(item=>beatKey(item.actual_beat)),beatKey(correction.actual_beat),...initial.slice(101).map(item=>beatKey(item.actual_beat)),beatKey(addedBeat)];
+    // Evicting the oldest strike removes exactly that node.
+    app.updateScore(2,[...initial.slice(1,100),correction,...initial.slice(101),{
+      expected_beat:null,actual_beat:addedBeat,judgement:'extra',error_ms:0,excellent:false,event_id:'keyed-200'
+    }]);
+    await until(()=>markers().length===200);
+    const evictMutations=records().filter(node=>(node as SVGCircleElement).classList?.contains('unmatched-hit-marker'));
+    const evictedSet=markerSet();
+    return {
+      confirmationRecreated,
+      growAdded:growMutations.filter(node=>evictedSet.has(node as SVGCircleElement)).length,
+      growRemoved:growMutations.filter(node=>!evictedSet.has(node as SVGCircleElement)).length,
+      preserved,
+      corrected,
+      orderKept:orderAfterGrow.length===expectedOrder.length&&orderAfterGrow.every((beat,index)=>beat===expectedOrder[index]),
+      evictedGone:!evictedSet.has(originals[0]),
+      evictRemovedOldest:evictMutations.includes(originals[0]),
+      evictKeptOthers:evictMutations.filter(node=>node!==originals[0]).length===0
+    };
+  });
+  expect(result.confirmationRecreated).toBe(0);
+  expect(result.growAdded).toBe(1);
+  expect(result.growRemoved).toBe(0);
+  expect(result.preserved).toBe(true);
+  expect(result.corrected).toBe(true);
+  expect(result.evictedGone).toBe(true);
+  expect(result.evictRemovedOldest).toBe(true);
+  expect(result.evictKeptOthers).toBe(true);
+});
+
 test('an unmatched strike before a bar line stays on the preceding system',async({page})=>{
   await page.goto('/');
   await page.evaluate(()=>(window as unknown as {rudiment:{updateScore(beat:number,items:unknown[]):void}}).rudiment.updateScore(4,[{
