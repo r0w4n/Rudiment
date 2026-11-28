@@ -59,11 +59,11 @@ export DISPATCH_BODY_FILE CALL_LOG
 # Emulates 'gh api [--paginate] <url> -f k=v ... --jq <expr>' by applying the
 # given jq expression to the fixture response of the matched URL. Fixtures
 # are passed through the environment so the stub script itself stays static.
-make_stub() { # $1 = pulls-list JSON, $2 = pulls/48 JSON, $3 = check-runs response (JSON or "FAIL")
-  ROUTER_PULLS_FIXTURE="$1"
+make_stub() { # $1 = commit-associated PR JSON array, $2 = pulls/48 JSON, $3 = check-runs response (JSON or "FAIL")
+  ROUTER_COMMIT_PULLS_FIXTURE="$1"
   ROUTER_PR_FIXTURE="$2"
   ROUTER_CHECKS_FIXTURE="$3"
-  export ROUTER_PULLS_FIXTURE ROUTER_PR_FIXTURE ROUTER_CHECKS_FIXTURE
+  export ROUTER_COMMIT_PULLS_FIXTURE ROUTER_PR_FIXTURE ROUTER_CHECKS_FIXTURE
   cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$CALL_LOG"
@@ -76,6 +76,8 @@ done
 respond() { # $1 = response text, $2 = jq expr (may be empty)
   if [ -n "${2:-}" ]; then printf '%s' "$1" | jq -r "$2"; else printf '%s' "$1"; fi
 }
+# gh --paginate --slurp returns an array of page arrays; emulate one page.
+page_wrap() { printf '[%s]' "$1"; }
 case "$*" in
   *"actions/workflows/opencode-ai-task.yml/dispatches"*)
     cat >"$DISPATCH_BODY_FILE"
@@ -90,8 +92,12 @@ case "$*" in
   *"repos/r0w4n/Rudiment/pulls/48"*)
     respond "${ROUTER_PR_FIXTURE}" "${jq_expr:-}"
     ;;
-  *"repos/r0w4n/Rudiment/pulls"*)
-    respond "${ROUTER_PULLS_FIXTURE}" "${jq_expr:-}"
+  *"repos/r0w4n/Rudiment/commits/"*"/pulls"*)
+    if printf '%s\n' "$*" | grep -q -- '--slurp'; then
+      respond "$(page_wrap "${ROUTER_COMMIT_PULLS_FIXTURE}")" "${jq_expr:-}"
+    else
+      respond "${ROUTER_COMMIT_PULLS_FIXTURE}" "${jq_expr:-}"
+    fi
     ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
@@ -194,7 +200,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$CALL_LOG"
 case "$*" in
-  *"repos/r0w4n/Rudiment/pulls"*) echo 'HTTP 502' >&2; exit 1 ;;
+  *"commits/"*"/pulls"*) echo 'HTTP 502' >&2; exit 1 ;;
   *) echo 'unexpected call' >&2; exit 1 ;;
 esac
 STUB
@@ -203,11 +209,11 @@ rm -f "$DISPATCH_BODY_FILE" "$CALL_LOG"
 if OUT="$(run_router \
   EVENT_NAME=workflow_run TRIGGER_CONCLUSION=failure \
   TRIGGER_HEAD_BRANCH=ai/issue-37 TRIGGER_HEAD_SHA="$SHA" TRIGGER_RUN_ID=1 2>&1)"; then
-  ko "a PR-list API failure fails the evaluation loudly"
+  ko "a PR-lookup API failure fails the evaluation loudly"
 else
-  ok "a PR-list API failure fails the evaluation loudly"
+  ok "a PR-lookup API failure fails the evaluation loudly"
 fi
-check "the PR-list failure names the failed request" "grep -q '::error::.*PR lookup' <<<\"\$OUT\""
+check "the PR-lookup failure names the failed request" "grep -q '::error::.*PR lookup for commit' <<<\"\$OUT\""
 expect_no_dispatch && ok "a failed PR lookup dispatches nothing" || ko "a failed PR lookup dispatches nothing"
 
 make_stub "[${PR48}]" "$PR48" "FAIL"

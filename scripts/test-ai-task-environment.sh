@@ -45,10 +45,11 @@ grep -q 'types: \[completed\]' "$router"
 grep -q "conclusion == 'timed_out'" "$router"
 grep -q "conclusion == 'startup_failure'" "$router"
 grep -qF 'AUTOMATION_PR_AUTHOR: central-ai-publisher[bot]' "$router"
-# The pulls-list 'head' filter expects '<owner>:<branch>' (owner only), and
-# gh encodes the query parameters.
-grep -qF '${REPOSITORY%%/*}' "$router"
-grep -qF 'head="${owner}:${branch}"' "$router"
+# The Actions token may not call the plain pulls-list endpoint (HTTP 403
+# "Resource not accessible by integration"), so the router resolves the PR
+# through the commit-association endpoint, bound to the evaluated head.
+grep -qF 'commits/${sha}/pulls' "$router"
+! grep -q 'repos/${REPOSITORY}/pulls"' "$router"
 grep -qF 'task_mode: $mode' "$router"
 grep -qF 'remediation_event: $event' "$router"
 grep -qF 'remediation_run_id: $run_id' "$router"

@@ -92,18 +92,22 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          auth_pr_for_branch() {
-            # Resolve the open AI PR owning a head branch; verifies author,
+          auth_pr_for_commit() {
+            # Resolve the open AI PR owning a head commit; verifies author,
             # base and same-repository head. Prints the PR JSON, returns 1
             # when no authorised PR matches, and returns 2 when the API
             # request itself failed (never treated as "no PR").
-            local branch="$1" owner="${REPOSITORY%%/*}" pr_json
-            # The pulls-list 'head' filter expects '<owner>:<branch>' — the
-            # owner only, not the full repository name. gh encodes the query
-            # parameters safely.
-            if ! pr_json="$(gh api "repos/${REPOSITORY}/pulls" \
-                -f state=open -f head="${owner}:${branch}" --jq '.[0] // empty')"; then
-              echo "::error::PR lookup for ${owner}:${branch} failed (GET /repos/${REPOSITORY}/pulls?head=${owner}:${branch}&state=open); no remediation decision can be made from a failed API request." >&2
+            #
+            # Uses the commit-association endpoint because the plain
+            # pulls-list endpoint (GET /repos/<owner>/<repo>/pulls) is
+            # denied to the repository's own Actions token (HTTP 403
+            # "Resource not accessible by integration", observed on
+            # workflow_run events), while this one is allowed and binds the
+            # PR to the exact commit under evaluation.
+            local sha="$1" pr_json
+            if ! pr_json="$(gh api --paginate --slurp "repos/${REPOSITORY}/commits/${sha}/pulls" \
+                --jq 'add | map(select(.state == "open")) | first // empty')"; then
+              echo "::error::PR lookup for commit ${sha:0:12} failed (GET /repos/${REPOSITORY}/commits/<sha>/pulls); no remediation decision can be made from a failed API request." >&2
               return 2
             fi
             [ -n "${pr_json}" ] || return 1
@@ -113,7 +117,7 @@ jobs:
                  and .head.repo.full_name == $repository
                  and (.head.ref | test("^ai/issue-[0-9]+$"))' \
                 <<<"${pr_json}" >/dev/null; then
-              echo "::notice::PR on ${branch} is not an authorised AI pull request (author, base, fork or branch mismatch); nothing to do." >&2
+              echo "::notice::PR on commit ${sha:0:12} is not an authorised AI pull request (author, base, fork or branch mismatch); nothing to do." >&2
               return 1
             fi
             printf '%s' "${pr_json}"
@@ -217,7 +221,7 @@ jobs:
             HEAD_SHA="${TRIGGER_HEAD_SHA}"
             PR_JSON=""
             RC=0
-            PR_JSON="$(auth_pr_for_branch "${HEAD_BRANCH}")" || RC=$?
+            PR_JSON="$(auth_pr_for_commit "${HEAD_SHA}")" || RC=$?
             if [ "${RC}" -ne 0 ]; then
               [ "${RC}" -eq 1 ] || exit "${RC}"
               echo "::notice::No open authorised AI PR for ${HEAD_BRANCH}; nothing to do."
