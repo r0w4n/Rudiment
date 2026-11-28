@@ -1340,7 +1340,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
     noteByBeatInstrument.set(`${Number(meta.beat).toFixed(6)}|${instrumentForHit(meta.hit)}`,meta);
     notesByRow[meta.row]?.push(meta);
   }
-  scoreData={notes:notesMeta,notesByRow,noteByExpectedId,noteByBeatInstrument,headYCache:new WeakMap(),appliedExpectedJudgements:new Map(),markerLayer:markers,paintedGroups:new Set(),svg,playhead:line,playheadOverlay:overlay,playheadPreview:preview,totalBeats:barCount*metersPerBar,meter:metersPerBar,container:element,bars:barLayouts,viewportWidth:width,viewportHeight,rowHeight:scoreRowHeight,maxScroll:Math.max(0,height-viewportHeight),cameraY:element.scrollTop,preserveCameraBar:null,preserveViewportOnRewind:false,lastPlayheadRow:-1,lastPlayheadVisible:false,exercise,lastBeat:-Infinity,lastJudgements:[]};
+  scoreData={notes:notesMeta,notesByRow,noteByExpectedId,noteByBeatInstrument,headYCache:new WeakMap(),appliedExpectedJudgements:new Map(),appliedUnmatchedMarkers:new Map(),markerLayer:markers,paintedGroups:new Set(),svg,playhead:line,playheadOverlay:overlay,playheadPreview:preview,totalBeats:barCount*metersPerBar,meter:metersPerBar,container:element,bars:barLayouts,viewportWidth:width,viewportHeight,rowHeight:scoreRowHeight,maxScroll:Math.max(0,height-viewportHeight),cameraY:element.scrollTop,preserveCameraBar:null,preserveViewportOnRewind:false,lastPlayheadRow:-1,lastPlayheadVisible:false,exercise,lastBeat:-Infinity,lastJudgements:[]};
   playheadDebug.attachContainer(element);
   if(scoreScrollContainer!==element){
     scoreScrollContainer?.removeEventListener('scroll',onScoreScroll);
@@ -1629,6 +1629,69 @@ function noteHeadY(meta,fallback){
   const bounds=head.getBBox(),matrix=head.getCTM(),value=matrix?matrix.b*(bounds.x+bounds.width/2)+matrix.d*(bounds.y+bounds.height/2)+matrix.f:fallback;
   scoreData.headYCache?.set(head,value);return value;
 }
+function unmatchedMarkerKey(result){return result.event_id??`${Number(result.actual_beat).toFixed(6)}|${result.judgement??''}|${result.instrument??''}`;}
+// Compare the fields an unmatched marker renders. A strike keeps its event
+// identity across provisional-to-confirmed updates, so a correction rewrites
+// one circle's attributes instead of recreating the layer.
+function sameUnmatchedMarker(left,right){
+  if(left===right)return true;
+  if(!left||!right)return false;
+  return left.actual_beat===right.actual_beat
+    &&left.judgement===right.judgement
+    &&left.instrument===right.instrument
+    &&left.event_id===right.event_id;
+}
+function layoutUnmatchedMarker(circle,result){
+  const position=positionAtBeat(result.actual_beat),nearest=nearestNoteInRow(position.row,result.actual_beat);
+  const y=noteHeadY(nearest,(position.y1+position.y2)/2);
+  circle.setAttribute('cx',String(position.x));circle.setAttribute('cy',String(y));circle.dataset.beat=String(result.actual_beat);circle.dataset.systemRow=String(position.row);circle.dataset.judgement=result.judgement;circle.setAttribute('aria-label',`Unmatched strike at beat ${Number(result.actual_beat).toFixed(2)}`);
+}
+function createUnmatchedMarker(result){
+  const circle=document.createElementNS('http://www.w3.org/2000/svg','circle');circle.setAttribute('class','unmatched-hit-marker');circle.setAttribute('r','4');
+  layoutUnmatchedMarker(circle,result);return circle;
+}
+// Keyed unmatched-marker presentation: insert, rewrite in place or remove
+// only the markers the latest projection added, corrected or evicted, in
+// projection order. Two strikes within the same millisecond share an event
+// id, so keys carry the occurrence index among identical ids the keyed merge
+// keeps in the projection.
+function applyUnmatchedMarkers(judgements){
+  const markers=scoreData.markerLayer??scoreData.svg?.querySelector('#unmatched-markers');
+  const applied=scoreData.appliedUnmatchedMarkers??new Map();
+  scoreData.appliedUnmatchedMarkers=applied;
+  if(!markers){applied.clear();return;}
+  const next=new Map(),order=[],seen=new Map();
+  for(const result of judgements){
+    if(Number.isFinite(result.expected_beat)||!Number.isFinite(result.actual_beat))continue;
+    if(result.judgement!=='extra'&&result.judgement!=='wrong_instrument')continue;
+    const base=unmatchedMarkerKey(result),occurrence=seen.get(base)??0;seen.set(base,occurrence+1);
+    const key=`${base}#${occurrence}`;
+    if(next.has(key))continue;
+    next.set(key,result);order.push(key);
+  }
+  for(const [key,entry] of applied)if(!next.has(key)){entry.circle.remove();applied.delete(key);}
+  for(const key of order){
+    const result=next.get(key),entry=applied.get(key);
+    if(entry){
+      if(!sameUnmatchedMarker(entry.result,result)){layoutUnmatchedMarker(entry.circle,result);entry.result=result;}
+    }else{
+      applied.set(key,{result,circle:createUnmatchedMarker(result)});
+    }
+  }
+  let index=0;
+  for(const key of order){
+    const circle=applied.get(key).circle,child=markers.children[index];
+    if(child!==circle)markers.insertBefore(circle,child??null);
+    index++;
+  }
+  // The keyed map must mirror the layer it was built from. If the DOM ever
+  // holds content the diff cannot account for, restore visual equivalence
+  // with one batched reorder of the reused circles instead of leaving a
+  // stale or duplicated marker behind.
+  if(markers.children.length!==order.length){
+    markers.replaceChildren(...order.map(key=>applied.get(key).circle));
+  }
+}
 function applyJudgements(judgements) {
   if(!diagnostics.visualFeedback)return;
   if(judgements===scoreData.lastJudgements)return;
@@ -1639,17 +1702,7 @@ function applyJudgements(judgements) {
   for(const [key,result] of previous)if(!next.has(key)||!sameJudgement(next.get(key),result))clearExpectedJudgement(result,touchedGroups);
   for(const [key,result] of next)if(!previous.has(key)||!sameJudgement(previous.get(key),result))paintExpectedJudgement(result,touchedGroups);
   scoreData.appliedExpectedJudgements=next;
-  const markers=scoreData.markerLayer??scoreData.svg.querySelector('#unmatched-markers');
-  const markerResults=[];
-  for(const result of judgements)if(!Number.isFinite(result.expected_beat)&&Number.isFinite(result.actual_beat)&&(result.judgement==='extra'||result.judgement==='wrong_instrument'))markerResults.push(result);
-  if(markerResults.length||markers?.firstChild){
-    markers?.replaceChildren();
-    for(const result of markerResults){
-      const position=positionAtBeat(result.actual_beat),nearest=nearestNoteInRow(position.row,result.actual_beat);
-      const y=noteHeadY(nearest,(position.y1+position.y2)/2);
-      const circle=document.createElementNS('http://www.w3.org/2000/svg','circle');circle.setAttribute('class','unmatched-hit-marker');circle.setAttribute('cx',String(position.x));circle.setAttribute('cy',String(y));circle.setAttribute('r','4');circle.dataset.beat=String(result.actual_beat);circle.dataset.systemRow=String(position.row);circle.dataset.judgement=result.judgement;circle.setAttribute('aria-label',`Unmatched strike at beat ${Number(result.actual_beat).toFixed(2)}`);markers?.appendChild(circle);
-    }
-  }
+  applyUnmatchedMarkers(judgements);
   performanceProfile.record('feedback_paint_work_ms',performance.now()-profileStart);
 }
 function updateScore(beat, judgements, loopAware=false, leadInBeat=null) {
@@ -1799,6 +1852,7 @@ function clearScoreFeedback(preserveViewport=false) {
   scoreData.lastJudgements=empty;
   scoreData.appliedExpectedJudgements=new Map();
   (scoreData.markerLayer??scoreData.svg?.querySelector('#unmatched-markers'))?.replaceChildren();
+  scoreData.appliedUnmatchedMarkers=new Map();
   if(preserveViewport){scoreData.cameraY=scoreData.container.scrollTop;scoreData.preserveViewportOnRewind=true;return;}
   scoreData.lastBeat=-Infinity;
   scoreData.preserveCameraBar=null;
