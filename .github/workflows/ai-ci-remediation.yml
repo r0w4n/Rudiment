@@ -103,24 +103,33 @@ jobs:
             # denied to the repository's own Actions token (HTTP 403
             # "Resource not accessible by integration", observed on
             # workflow_run events), while this one is allowed and binds the
-            # PR to the exact commit under evaluation.
-            local sha="$1" pr_json
-            if ! pr_json="$(gh api --paginate --slurp "repos/${REPOSITORY}/commits/${sha}/pulls" \
-                --jq 'add | map(select(.state == "open")) | first // empty')"; then
+            # PR to the exact commit under evaluation. Candidates are read
+            # page-safely as numbers and each is fetched individually:
+            # 'gh api --slurp' cannot be combined with --jq.
+            local sha="$1" candidates pr_number pr_json
+            if ! candidates="$(gh api --paginate "repos/${REPOSITORY}/commits/${sha}/pulls" \
+                --jq '.[] | select(.state == "open") | .number')"; then
               echo "::error::PR lookup for commit ${sha:0:12} failed (GET /repos/${REPOSITORY}/commits/<sha>/pulls); no remediation decision can be made from a failed API request." >&2
               return 2
             fi
-            [ -n "${pr_json}" ] || return 1
-            if ! jq -e --arg author "${AUTOMATION_PR_AUTHOR}" --arg base "${APPROVED_BASE_BRANCH}" \
-                --arg repository "${REPOSITORY}" \
-                '.user.login == $author and .base.ref == $base
-                 and .head.repo.full_name == $repository
-                 and (.head.ref | test("^ai/issue-[0-9]+$"))' \
-                <<<"${pr_json}" >/dev/null; then
-              echo "::notice::PR on commit ${sha:0:12} is not an authorised AI pull request (author, base, fork or branch mismatch); nothing to do." >&2
-              return 1
-            fi
-            printf '%s' "${pr_json}"
+            [ -n "${candidates}" ] || return 1
+            for pr_number in ${candidates}; do
+              if ! pr_json="$(gh api "repos/${REPOSITORY}/pulls/${pr_number}")"; then
+                echo "::error::Could not read PR #${pr_number} (GET /repos/${REPOSITORY}/pulls/${pr_number})." >&2
+                return 2
+              fi
+              if jq -e --arg author "${AUTOMATION_PR_AUTHOR}" --arg base "${APPROVED_BASE_BRANCH}" \
+                  --arg repository "${REPOSITORY}" \
+                  '.user.login == $author and .base.ref == $base
+                   and .head.repo.full_name == $repository
+                   and (.head.ref | test("^ai/issue-[0-9]+$"))' \
+                  <<<"${pr_json}" >/dev/null; then
+                printf '%s' "${pr_json}"
+                return 0
+              fi
+            done
+            echo "::notice::The pull request on commit ${sha:0:12} is not an authorised AI pull request (author, base, fork or branch mismatch); nothing to do." >&2
+            return 1
           }
 
           head_of_pr() {

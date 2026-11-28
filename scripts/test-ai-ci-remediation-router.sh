@@ -76,8 +76,6 @@ done
 respond() { # $1 = response text, $2 = jq expr (may be empty)
   if [ -n "${2:-}" ]; then printf '%s' "$1" | jq -r "$2"; else printf '%s' "$1"; fi
 }
-# gh --paginate --slurp returns an array of page arrays; emulate one page.
-page_wrap() { printf '[%s]' "$1"; }
 case "$*" in
   *"actions/workflows/opencode-ai-task.yml/dispatches"*)
     cat >"$DISPATCH_BODY_FILE"
@@ -93,11 +91,7 @@ case "$*" in
     respond "${ROUTER_PR_FIXTURE}" "${jq_expr:-}"
     ;;
   *"repos/r0w4n/Rudiment/commits/"*"/pulls"*)
-    if printf '%s\n' "$*" | grep -q -- '--slurp'; then
-      respond "$(page_wrap "${ROUTER_COMMIT_PULLS_FIXTURE}")" "${jq_expr:-}"
-    else
-      respond "${ROUTER_COMMIT_PULLS_FIXTURE}" "${jq_expr:-}"
-    fi
+    respond "${ROUTER_COMMIT_PULLS_FIXTURE}" "${jq_expr:-}"
     ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
