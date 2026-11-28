@@ -1,7 +1,7 @@
 name: OpenCode AI task
 
 # Immutable pin to the reviewed Central AI remediation and plain-comment
-# feedback capability (central-ai-workflow d18a4bb). Update the SHA only after
+# feedback capability (central-ai-workflow f6d7844). Update the SHA only after
 # that implementation has been reviewed and merged; see docs/ai-pr-previews.md.
 
 on:
@@ -75,8 +75,8 @@ jobs:
       (github.event_name == 'issues' && github.event.label.name == 'ai-task') ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request)
     # Immutable pin to the reviewed Central AI remediation and plain-comment
-    # feedback capability (central-ai-workflow d18a4bb).
-    uses: r0w4n/central-ai-workflow/.github/workflows/opencode-ai-task.yml@d18a4bb4e04303190dd26cbf8ec577ff18e768cd
+    # feedback capability (central-ai-workflow f6d7844).
+    uses: r0w4n/central-ai-workflow/.github/workflows/opencode-ai-task.yml@f6d7844edc8116376e8b2dce928f51a65f7639a8
     with:
       task_mode: ${{ github.event_name == 'issue_comment' && 'revision' || inputs.task_mode || 'implementation' }}
       issue_number: ${{ format('{0}', github.event_name == 'issues' && github.event.issue.number || inputs.issue_number) }}
