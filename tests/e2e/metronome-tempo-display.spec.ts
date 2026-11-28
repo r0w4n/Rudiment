@@ -91,6 +91,10 @@ test('slider drags and taps snap to 5 BPM increments', async ({ page }) => {
   const tapped = Number(await slider.inputValue());
   expect(tapped % 5, `tapped ${tapped} snaps to 5 BPM`).toBe(0);
   await expect(bpmInput).toHaveValue(String(tapped));
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveValue(String(tapped + 1));
+  await expect(bpmInput).toHaveValue(String(tapped + 1));
 });
 
 test('minus and plus buttons adjust tempo by one BPM within bounds', async ({ page }) => {
@@ -98,6 +102,9 @@ test('minus and plus buttons adjust tempo by one BPM within bounds', async ({ pa
   const { popover, slider, bpmInput } = await openMetronomePopover(page);
   const minus = popover.getByRole('button', { name: 'Decrease tempo by 1 BPM' });
   const plus = popover.getByRole('button', { name: 'Increase tempo by 1 BPM' });
+  await expect(minus).toHaveText('−');
+  await expect(plus).toHaveText('+');
+  await expect(plus).toBeEnabled();
   await bpmInput.fill('120');
   await plus.click();
   await expect(bpmInput).toHaveValue('121');
@@ -115,6 +122,7 @@ test('minus and plus buttons adjust tempo by one BPM within bounds', async ({ pa
   await expect(slider).toHaveValue('249');
   await expect(plus).toBeEnabled();
 
+  await slider.focus();
   await page.keyboard.press('Home');
   await expect(slider).toHaveValue('30');
   await expect(minus).toBeDisabled();
@@ -125,7 +133,8 @@ test('minus and plus buttons adjust tempo by one BPM within bounds', async ({ pa
 test('fine-adjusted tempo stays reflected by the slider and display', async ({ page }) => {
   await page.goto('/');
   const { slider, bpmInput } = await openMetronomePopover(page);
-  await slider.fill('61');
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
   await expect(slider).toHaveValue('61');
   await expect(bpmInput).toHaveValue('61');
   await page.keyboard.press('Escape');

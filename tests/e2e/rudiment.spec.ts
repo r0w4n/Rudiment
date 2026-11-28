@@ -289,7 +289,7 @@ test('BPM can be replaced directly without partial values being clamped mid-entr
   await page.keyboard.type('999');
   await expect(tempo).toHaveValue('999');
   await page.locator('#metronome-popover strong').click();
-  await expect(tempo).toHaveValue('240');
+  await expect(tempo).toHaveValue('250');
 
   await tempo.click();
   await page.keyboard.type('90');
@@ -500,7 +500,7 @@ test('Enter commits and clamps tempo without starting or resuming playback', asy
   const tempo=page.locator('#metronome-popover').getByLabel('Tempo in BPM');
   await tempo.fill('300');
   await tempo.press('Enter');
-  await expect(tempo).toHaveValue('240');
+  await expect(tempo).toHaveValue('250');
   await expect(page.getByRole('button',{name:/Start performance/})).toBeVisible();
   await page.getByLabel('Close metronome settings').click();
   await page.getByRole('button',{name:/Start performance/}).click();

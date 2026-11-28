@@ -44,7 +44,7 @@ const dbPromise = openDB(DB_NAME, DB_VERSION, {
 });
 let midiLoadGeneration=0;
 async function loadSavedImport(hash){const generation=++midiLoadGeneration;try{const item=await (await dbPromise).get('imports',hash);if(generation!==midiLoadGeneration)return;if(!item)throw new Error('This MIDI file is no longer in the local library.');if(!midiFileCallback)throw new Error('MIDI import is not ready yet.');midiFileCallback(new Uint8Array(item.bytes),item.name,'');}catch(error){if(generation===midiLoadGeneration)throw error;}}
-async function saveLastImport(hash){const db=await dbPromise,current=await db.get('settings','app');await db.put('settings',{key:'app',value:{...(current?.value||{}),lastImportHash:hash||null}});}
+async function saveLastImport(hash){const db=await dbPromise,tx=db.transaction('settings','readwrite'),current=await tx.store.get('app');await tx.store.put({key:'app',value:{...(current?.value||{}),lastImportHash:hash||null}});await tx.done;}
 const put = async (store, value) => (await dbPromise).put(store, value);
 const all = async store => (await dbPromise).getAll(store);
 const clear = async store => (await dbPromise).clear(store);

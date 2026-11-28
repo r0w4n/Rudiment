@@ -1986,13 +1986,13 @@ fn TempoNumberInput(
             event.stop_propagation();
             let input=event_target::<web_sys::HtmlInputElement>(&event);
             let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(TEMPO_MIN,TEMPO_MAX);
-            tempo_enter(value);input.set_value(&value.to_string());save_enter();
+            tempo_enter(value);input.set_value(&bpm.get_untracked().round().to_string());save_enter();
           }
         }
         on:change=move |event|{
           let input=event_target::<web_sys::HtmlInputElement>(&event);
           let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(TEMPO_MIN,TEMPO_MAX);
-          tempo_commit(value);input.set_value(&value.to_string());save_commit();
+          tempo_commit(value);input.set_value(&bpm.get_untracked().round().to_string());save_commit();
         }
       />
     }
@@ -2030,6 +2030,7 @@ fn TempoSlider(
     // pointercancel closes it.
     let pointer_active = Rc::new(Cell::new(false));
     let pointer_down = pointer_active.clone();
+    let pointer_input = pointer_active.clone();
     let pointer_key = pointer_active.clone();
     let pointer_cancelled = pointer_active.clone();
     let pointer_change = pointer_active;
@@ -2057,7 +2058,7 @@ fn TempoSlider(
         on:input=move |event|{
           let input=event_target::<web_sys::HtmlInputElement>(&event);
           if let Ok(raw)=event_target_value(&event).parse::<f64>() {
-            let value=snap_input(raw.round());
+            let value=if pointer_input.get(){snap_input(raw.round())}else{raw.round()};
             tempo_input(value);save_input();
             let applied=bpm.get_untracked().round().to_string();
             input.set_value(&applied);mirror_on_input();
@@ -2105,7 +2106,7 @@ fn TempoControl(
             </div>
             <div class="metronome-tempo-adjust">
               <button type="button" class="metronome-tempo-step" aria-label="Decrease tempo by 1 BPM" title="Decrease tempo by 1 BPM"
-                prop:disabled=move || bpm.get().round() <= TEMPO_MIN
+                prop:disabled=move || { bpm.get().round() <= TEMPO_MIN }
                 on:click=move |_|{step_down(bpm.get_untracked()-1.0);save_down();}
               >"−"</button>
               <div class="metronome-tempo-value">
@@ -2113,7 +2114,7 @@ fn TempoControl(
                 <span>"BPM"</span>
               </div>
               <button type="button" class="metronome-tempo-step" aria-label="Increase tempo by 1 BPM" title="Increase tempo by 1 BPM"
-                prop:disabled=move || bpm.get().round() >= TEMPO_MAX
+                prop:disabled=move || { bpm.get().round() >= TEMPO_MAX }
                 on:click=move |_|{step_up(bpm.get_untracked()+1.0);save_up();}
               >"+"</button>
             </div>
@@ -2355,6 +2356,7 @@ fn App() -> impl IntoView {
     let midi_modal_dismissed = RwSignal::new(false);
     let midi_permission = RwSignal::new(None::<String>);
     let settings_loaded = RwSignal::new(false);
+    let imports_restored = RwSignal::new(false);
     let snare_note = RwSignal::new(38u8);
     let snare_channel = RwSignal::new(10u8);
     let latency_ms = RwSignal::new(0.0);
@@ -2491,7 +2493,11 @@ fn App() -> impl IntoView {
 
     let save_current_settings: Rc<dyn Fn()> = {
         let snapshot = snapshot_settings.clone();
-        Rc::new(move || persist_settings(snapshot()))
+        Rc::new(move || {
+            if settings_loaded.get_untracked() && imports_restored.get_untracked() {
+                persist_settings(snapshot());
+            }
+        })
     };
     ADAPTIVE_SAVE.with(|cell| {
         *cell.borrow_mut() = Some(save_current_settings.clone());
@@ -2505,7 +2511,9 @@ fn App() -> impl IntoView {
     // state so closing the browser also retains the latest settings.
     let auto_save_timer: Rc<RefCell<Option<i32>>> = Rc::new(RefCell::new(None));
     Effect::new(move |_| {
-        if !settings_loaded.get() {
+        // Do not overwrite the saved exercise/track with the startup defaults
+        // while the independent settings and library reads are still in flight.
+        if !settings_loaded.get() || !imports_restored.get() {
             return;
         }
         let snapshot = snapshot_settings();
@@ -3527,6 +3535,7 @@ fn App() -> impl IntoView {
         },
     );
 
+    let save_for_file = save_current_settings.clone();
     let scoring_for_file = scoring_engine.clone();
     let presenter_for_file = presenter.clone();
     let file_callback: Rc<MidiFileCallback> = Rc::new(Closure::wrap(Box::new(
@@ -3571,7 +3580,7 @@ fn App() -> impl IntoView {
             match parse_midi(&data, &name, None) {
                 Ok(parsed) => {
                     if !restoring_import.get_untracked() {
-                        bpm.set(parsed.tempo_bpm.clamp(30.0, 240.0).round());
+                        bpm.set(parsed.tempo_bpm.clamp(TEMPO_MIN, TEMPO_MAX).round());
                     }
                     import_error.set(None);
                     imported_bytes.set(data.clone());
@@ -3579,7 +3588,9 @@ fn App() -> impl IntoView {
                     let metadata = serde_wasm_bindgen::to_value(&parsed).unwrap_or(JsValue::NULL);
                     let bytes_copy = Uint8Array::from(data.as_slice());
                     let hash = parsed.content_hash.clone();
-                    if save_to_library {
+                    if restoring_import.get_untracked() {
+                        selected_import.set(Some(hash));
+                    } else if save_to_library {
                         selected_import.set(Some(hash.clone()));
                         let last_hash = hash.clone();
                         spawn_local(async move {
@@ -3643,6 +3654,9 @@ fn App() -> impl IntoView {
                     exercise.set(parsed);
                     result_modal_open.set(false);
                     phase.set("idle".into());
+                    if !restoring_import.get_untracked() {
+                        save_for_file();
+                    }
                 }
                 Err(err) => import_error.set(Some(err.to_string())),
             }
@@ -3893,12 +3907,15 @@ fn App() -> impl IntoView {
                 ))),
             }
             let Ok(value) = JsFuture::from(load_settings()).await else {
+                imports_restored.set(true);
                 return;
             };
             let Ok(settings) = serde_wasm_bindgen::from_value::<Settings>(value) else {
+                imports_restored.set(true);
                 return;
             };
             let Some(hash) = settings.last_import_hash else {
+                imports_restored.set(true);
                 return;
             };
             match JsFuture::from(load_import(&hash)).await {
@@ -3942,6 +3959,7 @@ fn App() -> impl IntoView {
                     error.as_string().unwrap_or_else(|| format!("{error:?}"))
                 ))),
             }
+            imports_restored.set(true);
         });
     }
     spawn_local(async move {
@@ -3980,7 +3998,9 @@ fn App() -> impl IntoView {
                         app_mode.set(v);
                     }
                     if let Some(v) = saved.bpm {
-                        bpm.set(v);
+                        if v.is_finite() {
+                            bpm.set(v.clamp(TEMPO_MIN, TEMPO_MAX).round());
+                        }
                     }
                     if let Some(v) = saved.count_in_bars {
                         count_in.set(v);
