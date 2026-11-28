@@ -43,7 +43,7 @@ test('dragging the tempo slider updates the BPM display live', async ({ page }) 
   for (const [sliderValue, displayValue] of samples) {
     const sliderBpm = Number(sliderValue);
     expect(sliderBpm).toBeGreaterThan(30);
-    expect(sliderBpm).toBeLessThanOrEqual(240);
+    expect(sliderBpm).toBeLessThanOrEqual(250);
     expect(displayValue, `display ${displayValue} vs slider ${sliderValue}`).toBe(sliderValue);
   }
   await expect(bpmInput).toHaveValue(await slider.inputValue());
@@ -73,8 +73,67 @@ test('displayed BPM matches the slider across the allowed range', async ({ page 
   await expect(slider).toHaveValue('30');
   await expect(bpmInput).toHaveValue('30');
   await page.keyboard.press('End');
-  await expect(slider).toHaveValue('240');
-  await expect(bpmInput).toHaveValue('240');
+  await expect(slider).toHaveValue('250');
+  await expect(bpmInput).toHaveValue('250');
+});
+
+test('slider drags and taps snap to 5 BPM increments', async ({ page }) => {
+  await page.goto('/');
+  const { slider, bpmInput } = await openMetronomePopover(page);
+  const samples = await dragSlider(page, slider, bpmInput, 0.3, 0.75);
+  for (const [sliderValue, displayValue] of samples) {
+    expect(Number(sliderValue) % 5, `slider ${sliderValue} snaps to 5 BPM`).toBe(0);
+    expect(displayValue).toBe(sliderValue);
+  }
+  const box = await slider.boundingBox();
+  if (!box) throw new Error('Tempo slider has no bounding box');
+  await slider.click({ position: { x: box.width * 0.5, y: box.height / 2 } });
+  const tapped = Number(await slider.inputValue());
+  expect(tapped % 5, `tapped ${tapped} snaps to 5 BPM`).toBe(0);
+  await expect(bpmInput).toHaveValue(String(tapped));
+});
+
+test('minus and plus buttons adjust tempo by one BPM within bounds', async ({ page }) => {
+  await page.goto('/');
+  const { popover, slider, bpmInput } = await openMetronomePopover(page);
+  const minus = popover.getByRole('button', { name: 'Decrease tempo by 1 BPM' });
+  const plus = popover.getByRole('button', { name: 'Increase tempo by 1 BPM' });
+  await bpmInput.fill('120');
+  await plus.click();
+  await expect(bpmInput).toHaveValue('121');
+  await expect(slider).toHaveValue('121');
+  await minus.click();
+  await expect(bpmInput).toHaveValue('120');
+  await expect(slider).toHaveValue('120');
+
+  await slider.focus();
+  await page.keyboard.press('End');
+  await expect(slider).toHaveValue('250');
+  await expect(plus).toBeDisabled();
+  await minus.click();
+  await expect(bpmInput).toHaveValue('249');
+  await expect(slider).toHaveValue('249');
+  await expect(plus).toBeEnabled();
+
+  await page.keyboard.press('Home');
+  await expect(slider).toHaveValue('30');
+  await expect(minus).toBeDisabled();
+  await plus.click();
+  await expect(bpmInput).toHaveValue('31');
+});
+
+test('fine-adjusted tempo stays reflected by the slider and display', async ({ page }) => {
+  await page.goto('/');
+  const { slider, bpmInput } = await openMetronomePopover(page);
+  await slider.fill('61');
+  await expect(slider).toHaveValue('61');
+  await expect(bpmInput).toHaveValue('61');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Metronome' })).toBeHidden();
+  await page.locator('#visual-metronome').click();
+  await expect(page.getByRole('dialog', { name: 'Metronome' })).toBeVisible();
+  await expect(slider).toHaveValue('61');
+  await expect(bpmInput).toHaveValue('61');
 });
 
 test('selected tempo stays applied after reopening the popover', async ({ page }) => {
