@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 // MIDI diagnostics must stay dormant while every diagnostics view is hidden:
 // no diagnostic-list DOM mutation, no reactive publication, and no extra
