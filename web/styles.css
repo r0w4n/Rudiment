@@ -207,6 +207,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .visual-metronome-label{grid-column:3;grid-row:1;text-align:right;font-size:11px;line-height:1;font-weight:800;color:#65706a;margin-left:6px;white-space:nowrap}
 .visual-metronome.active .visual-metronome-sweep i{background:#248f73}
 .visual-metronome.count-in .visual-metronome-label{color:#a56d2d}
+/* Issue 74 prototype beat indicator: a single stationary dot whose opacity
+   alone carries the beat, pre-armed on the animation timeline at the click's
+   output timestamp. No transform, no layout and no per-beat paint beyond the
+   one compositor-opacity layer; mounted only while the diagnostic prototype
+   channel is enabled. */
+.metronome-context>.visual-metronome{position:relative}
+.visual-metronome-proto{position:absolute;left:50%;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:#248f73;opacity:.12;pointer-events:none;will-change:opacity}
+@media(max-width:700px){.visual-metronome-proto{width:9px;height:9px;margin:-4.5px 0 0 -4.5px}}
 @media(max-width:700px){.score-meta{gap:6px}.visual-metronome-sweep{width:34px}.visual-metronome-beats{gap:3px}.visual-metronome-label{display:none}}
 @media(orientation:landscape) and (max-height:600px){.visual-metronome-label{font-size:6px}}
 .score-meta{grid-template-columns:1fr}

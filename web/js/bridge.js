@@ -28,11 +28,34 @@ const diagnosticsDefault = {
   metronomeVisual: !['0','off','false'].includes((diagnosticsParams.get('metronome-animation')||'').toLowerCase()),
   metronomeNeedle: true,
   metronomePulses: true,
+  // Issue 74 prototype: a stationary opacity-only beat indicator, compared
+  // against the full display on the target device before any redesign. The
+  // aggregate visual-off switch below deliberately does NOT suppress this
+  // channel: switching every shipped visual off and enabling the prototype
+  // alone is the comparison configuration the device protocol runs.
+  metronomePrototype: diagnosticsParams.get('metronome-prototype')==='1',
+  // Issue 74 aggregate visual-off control: an override layer that suppresses
+  // every shipped optional visual channel at once (hit feedback, beat
+  // lights, sweep needle, dot pulses and the auto-scroll camera) so a device
+  // comparison can start from a visual-off baseline with one switch. The
+  // audible click, the transport, the playhead and scoring are read through
+  // no channel here and keep running.
+  visualsOff: diagnosticsParams.get('visuals-off')==='1',
   stateTick: true,
   autoScroll: true,
   perfCounters: globalThis.__RUDIMENT_PERF__===true,
 };
 const diagnostics = { ...diagnosticsDefault };
+// The aggregate visual-off switch is an override read through by every
+// OPTIONAL visual channel, never by the audible click, the transport, scoring
+// or result saving: a per-channel toggle keeps its position while the
+// aggregate multiplies it to zero, so re-enabling restores exactly the
+// previous bisection state in one switch.
+const visualOn = name => !diagnostics.visualsOff && diagnostics[name]===true;
+// The prototype channel is deliberately exempt from the aggregate override
+// (see diagnosticsDefault): the comparison protocol pairs a full visual-off
+// baseline with the prototype-only configuration.
+const prototypeOn = () => diagnostics.metronomePrototype===true;
 if(diagnostics.referenceOverlay)document.documentElement.dataset.playheadDebug='1';
 const dbPromise = openDB(DB_NAME, DB_VERSION, {
   upgrade(db) {
@@ -207,6 +230,9 @@ window.addEventListener('resize',()=>{visualMetronome.needle=null;});
 // only records the data-pulse timing attributes the metronome e2e observes.
 const visualMetronome = {
   pending: [], lastStep: null, lastArmedStep: null, lastDisplayBeat: null,
+  // Prototype channel state, fully isolated from the needle, lights and
+  // pulse channels: its own pre-arm queue, its own element and animation.
+  protoPending: [], lastProtoStep: null, proto: null, protoAnimation: null, protoDuration: 0,
   // Cached root handle. The F16 audit found the metronome ran a
   // document.getElementById query inside every animation frame (render), every
   // scheduled even beat (armNeedle) and every pulse observation (pulse) - all
@@ -226,13 +252,16 @@ const visualMetronome = {
     // The three metronome switches are INDEPENDENT enables: the master
     // 'beat lights' controls labels and the current-dot highlight, while the
     // needle and pulse sub-toggles enable their own elements even when the
-    // master is off. Scheduling runs when any element is enabled.
-    if(!(diagnostics.metronomeVisual||diagnostics.metronomeNeedle||diagnostics.metronomePulses))return;
+    // master is off. Scheduling runs when any element is enabled. The
+    // aggregate visual-off switch suppresses every channel at once; the
+    // audible click is scheduled beside this call and is untouched by it.
+    if(!(visualOn('metronomeVisual')||visualOn('metronomeNeedle')||visualOn('metronomePulses')||prototypeOn()))return;
     const step=Math.round(beat*Math.max(1,subdivision));
     const event={performanceTime,beat,meter:Math.max(1,Math.round(meter)),step};
     // The pending queue is the pulse observation channel only, so it is
     // pushed and drained under the pulse switch alone.
-    if(diagnostics.metronomePulses)this.pending.push(event);
+    if(visualOn('metronomePulses'))this.pending.push(event);
+    if(prototypeOn())this.protoPending.push(event);
     if(step!==this.lastArmedStep){
       this.lastArmedStep=step;
       // Only integer beats arm the per-beat visuals. Subdivision steps must
@@ -246,21 +275,30 @@ const visualMetronome = {
       // and needle scheduling separated from the audible beat and from
       // per-frame work, so each arming call is measured individually and can
       // be correlated with metronome_visual_jitter_ms and the audible click.
-      if(diagnostics.metronomePulses&&onBeat){
+      if(visualOn('metronomePulses')&&onBeat){
         const pulseStart=performanceProfile.enabled?performance.now():0;
         this.armPulse(event);
         if(pulseStart)performanceProfile.record('metronome_pulse_arm_ms',performance.now()-pulseStart);
       }
-      if(diagnostics.metronomeVisual&&onBeat){
+      if(visualOn('metronomeVisual')&&onBeat){
         const lightStart=performanceProfile.enabled?performance.now():0;
         this.armLights(event);
         if(lightStart)performanceProfile.record('metronome_lights_arm_ms',performance.now()-lightStart);
+      }
+      // Prototype indicator: same pre-armed, phase-locked mechanism as the
+      // pulses, but a single stationary dot whose OPACITY alone animates -
+      // no transform, no label writes, no meter index - so the on-device
+      // comparison isolates the per-beat presentation from the full display.
+      if(prototypeOn()&&onBeat){
+        const protoStart=performanceProfile.enabled?performance.now():0;
+        this.armPrototype(event,beatMs);
+        if(protoStart)performanceProfile.record('metronome_prototype_arm_ms',performance.now()-protoStart);
       }
       // Even integer beats begin a needle sweep. Re-arming from the
       // authoritative schedule time keeps the compositor animation
       // phase-locked to the audible clock (drift corrected every two beats)
       // and absorbs tempo changes within one cycle.
-      if(diagnostics.metronomeNeedle&&onBeat&&Math.abs(beat)%2===0){
+      if(visualOn('metronomeNeedle')&&onBeat&&Math.abs(beat)%2===0){
         const needleStart=performanceProfile.enabled?performance.now():0;
         this.armNeedle(performanceTime,beatMs);
         if(needleStart)performanceProfile.record('metronome_needle_arm_ms',performance.now()-needleStart);
@@ -320,6 +358,36 @@ const visualMetronome = {
     }
     if(glow)glow.glowAnimation.startTime=event.performanceTime;
   },
+  // Issue 74 prototype: one stationary dot, animated only in opacity and
+  // pre-armed at the click's output timestamp like the pulses, so the beat
+  // moment itself carries no main-thread style work. The dot is created
+  // lazily and lives only while the prototype channel is enabled.
+  armPrototype(event,beatMs){
+    const root=this.metronomeRoot();if(!root)return;
+    let dot=this.proto;
+    if(!dot||!dot.isConnected){
+      dot=root.querySelector('.visual-metronome-proto');
+      if(!dot){
+        dot=document.createElement('span');
+        dot.className='visual-metronome-proto';
+        dot.setAttribute('aria-hidden','true');
+        root.appendChild(dot);
+      }
+      this.proto=dot;this.protoAnimation=null;
+    }
+    const duration=Math.max(60,Math.min(280,beatMs*.4));
+    if(!this.protoAnimation){
+      this.protoAnimation=dot.animate([{opacity:1},{opacity:.12}],{duration});
+      this.protoDuration=duration;
+    }
+    // Tempo changes re-time the single reused effect instead of recreating
+    // it, mirroring the needle's steady-state updateTiming path.
+    if(this.protoDuration!==duration){
+      this.protoAnimation.effect.updateTiming({duration});
+      this.protoDuration=duration;
+    }
+    this.protoAnimation.startTime=event.performanceTime;
+  },
   beatDots(root){
     if(!this.dots?.[0]?.isConnected){
       this.dots=[...root.querySelectorAll('.visual-metronome-beats i')];
@@ -366,7 +434,7 @@ const visualMetronome = {
     root.dataset.pulse=String(event.step);root.dataset.scheduledAt=String(event.performanceTime);
   },
   render(beat,meter,subdivision,now){
-    if(!(diagnostics.metronomeVisual||diagnostics.metronomeNeedle||diagnostics.metronomePulses))return;
+    if(!(visualOn('metronomeVisual')||visualOn('metronomeNeedle')||visualOn('metronomePulses')||prototypeOn()))return;
     const root=this.metronomeRoot();if(!root)return;
     meter=Math.max(1,Math.round(meter));subdivision=Math.max(1,subdivision);
     const whole=Math.floor(beat);
@@ -378,7 +446,7 @@ const visualMetronome = {
     // displayed labels and the current-dot highlight belong to the MASTER
     // beat-lights switch; needle-only and pulses-only modes show their
     // element alone for the on-device bisection.
-    if(diagnostics.metronomeVisual){
+    if(visualOn('metronomeVisual')){
       const last=this.lastDisplayBeat;
       if(!last||last.count!==beat<0||last.beatInBar!==beatInBar||last.step!==step||last.meter!==meter){
         this.lastDisplayBeat={count:beat<0,beatInBar,step,meter};
@@ -389,8 +457,19 @@ const visualMetronome = {
         root.setAttribute('aria-label',`Metronome settings, ${beat<0?'COUNT IN':'PLAY'}, beat ${beatInBar+1} of ${meter}`);
       }
     }
-    while(diagnostics.metronomePulses&&this.pending.length&&this.pending[0].performanceTime<=now+8){
+    // Both observation channels are style-free: the animations were pre-armed
+    // at schedule time, so these drains only timestamp what the e2e suites
+    // and the device protocol read back as scheduled-vs-observed onset.
+    while(visualOn('metronomePulses')&&this.pending.length&&this.pending[0].performanceTime<=now+8){
       const event=this.pending.shift();if(event.step!==this.lastStep){this.lastStep=event.step;this.pulse(event);}
+    }
+    while(prototypeOn()&&this.protoPending.length&&this.protoPending[0].performanceTime<=now+8){
+      const event=this.protoPending.shift();
+      if(event.step!==this.lastProtoStep){
+        this.lastProtoStep=event.step;
+        performanceProfile.record('metronome_prototype_jitter_ms',performance.now()-event.performanceTime);
+        root.dataset.protoBeat=String(event.step);root.dataset.protoScheduledAt=String(event.performanceTime);
+      }
     }
   },
   // Labels/current-dot teardown for the master switch alone: leaves needle
@@ -412,12 +491,15 @@ const visualMetronome = {
   },
   stop(){
     this.pending.length=0;this.lastStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;this.needle=null;this.needleDuration=0;
+    this.protoPending.length=0;this.lastProtoStep=null;this.protoAnimation?.cancel();this.protoAnimation=null;this.proto=null;this.protoDuration=0;
     const root=this.metronomeRoot();if(!root)return;
     root.classList.remove('active','count-in');
     // The needle animation is compositor-driven; cancel it so the needle
     // returns to its centred CSS position.
     this.needleAnimation?.cancel();this.needleAnimation=null;
+    root.querySelector('.visual-metronome-proto')?.remove();
     delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;
+    delete root.dataset.protoBeat;delete root.dataset.protoScheduledAt;
     root.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
       dot.classList.remove('current');
       dot.pulseAnimation?.cancel();dot.pulseAnimation=null;
@@ -1605,11 +1687,11 @@ function setDiagnostic(name,value){
   // The three metronome switches are independent enables. Switching the
   // master off clears only its own labels/current-dot state; the needle and
   // pulse sub-toggles cancel their own compositor animations.
-  if(name==='metronomeVisual'&&!diagnostics.metronomeVisual)visualMetronome.clearLabels();
-  if(name==='metronomeNeedle'&&!diagnostics.metronomeNeedle){
+  if(name==='metronomeVisual'&&!visualOn('metronomeVisual'))visualMetronome.clearLabels();
+  if(name==='metronomeNeedle'&&!visualOn('metronomeNeedle')){
     visualMetronome.needleAnimation?.cancel();visualMetronome.needleAnimation=null;visualMetronome.needleDuration=0;
   }
-  if(name==='metronomePulses'&&!diagnostics.metronomePulses){
+  if(name==='metronomePulses'&&!visualOn('metronomePulses')){
     const root=document.getElementById('visual-metronome');
     root?.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
       dot.pulseAnimation?.cancel();dot.pulseAnimation=null;
@@ -1618,6 +1700,24 @@ function setDiagnostic(name,value){
     });
     if(root){delete root.dataset.pulse;delete root.dataset.scheduledAt;}
     visualMetronome.pending.length=0;
+  }
+  if(name==='metronomePrototype'&&!prototypeOn()){
+    visualMetronome.protoPending.length=0;visualMetronome.lastProtoStep=null;
+    visualMetronome.protoAnimation?.cancel();visualMetronome.protoAnimation=null;
+    visualMetronome.proto?.remove();visualMetronome.proto=null;
+    const root=document.getElementById('visual-metronome');
+    if(root){
+      root.querySelectorAll('.visual-metronome-proto').forEach(el=>el.remove());
+      delete root.dataset.protoBeat;delete root.dataset.protoScheduledAt;
+    }
+  }
+  if(name==='visualsOff'){
+    // The aggregate switch is an override: flipping it on stops every visual
+    // metronome element in place (needle, pulses, glow, highlights, labels,
+    // prototype dot) while the per-channel toggles keep their positions.
+    // Flipping it off needs no rebuild - the next scheduled beat re-arms
+    // everything through the unchanged per-channel enables.
+    if(diagnostics.visualsOff)visualMetronome.stop();
   }
   if(name==='perfCounters'){
     performanceProfile.enabled=diagnostics.perfCounters;
@@ -1835,7 +1935,7 @@ function applyUnmatchedMarkers(judgements){
   }
 }
 function applyJudgements(judgements) {
-  if(!diagnostics.visualFeedback)return;
+  if(!visualOn('visualFeedback'))return;
   if(judgements===scoreData.lastJudgements)return;
   const profileStart=performanceProfile.enabled?performance.now():0;
   feedbackWrites=0;feedbackGeometryFallbacks=0;feedbackReused=0;
@@ -1946,7 +2046,7 @@ function updateScore(beat, judgements, loopAware=false, leadInBeat=null) {
     // A scroll listener tracks a deliberate seek's viewport without reading
     // layout on every ordinary playback frame. The diagnostic switch keeps
     // the camera fixed so per-frame scroll work can be isolated.
-    if(diagnostics.autoScroll&&!stillPreserving){
+    if(visualOn('autoScroll')&&!stillPreserving){
       scoreData.preserveCameraBar=null;
       const cameraY=cameraAtBeat(beat,position);
       if(Math.abs(cameraY-scoreData.cameraY)>.05){container.scrollTop=cameraY;scoreData.cameraY=cameraY;}
@@ -1972,7 +2072,7 @@ function applyPendingScoreFeedback(){
 }
 function queueScoreFeedback(judgements){
   if(!Array.isArray(judgements))return;
-  if(!diagnostics.visualFeedback)return;
+  if(!visualOn('visualFeedback'))return;
   // A scoring update is a replacement projection, not an append-only event:
   // a later hit may correct an earlier provisional match. Retain only the
   // newest projection when several MIDI messages arrive in one browser turn.
@@ -2002,7 +2102,7 @@ function queueScoreFeedback(judgements){
 function clearScoreFeedback(preserveViewport=false) {
   cancelQueuedScoreFeedback();
   const empty=[];
-  if(diagnostics.visualFeedback){
+  if(visualOn('visualFeedback')){
     const painted=scoreData.paintedGroups??new Set();
     for(const group of painted){
       delete group.dataset.judgement;group.classList.remove('excellent-flash');
