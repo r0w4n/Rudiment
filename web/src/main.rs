@@ -2493,6 +2493,12 @@ fn App() -> impl IntoView {
     let timeline_beat = RwSignal::new(-1.0);
     let run_start_ms = RwSignal::new(0.0);
     let paused_run_start_ms = RwSignal::new(None::<f64>);
+    // Monotonic launch token for transport callbacks. Each launch owns a
+    // generation, and a frame or done callback that outlives its run (a
+    // deferred scoring tick flushed during teardown, or a transport callback
+    // Tone had already scheduled) must not score, commit or consume resume
+    // state on behalf of a run that was replaced.
+    let run_generation = RwSignal::new(0u64);
     let run_expected = RwSignal::new(Arc::new(Vec::<ExpectedHit>::new()));
     let active_segment_start = RwSignal::new(0.0);
     let visible_loop_index = RwSignal::new(0usize);
@@ -2878,6 +2884,13 @@ fn App() -> impl IntoView {
         let scoring_for_launch = scoring_engine.clone();
         let presenter_frame = presenter.clone();
         Rc::new(move |offset, count_beats, immediate| {
+            // Claim the run before any callback registration: a stale
+            // callback from the replaced run can already be queued (the
+            // audio teardown inside start_audio flushes a pending scoring
+            // tick synchronously), and it must see its own generation as
+            // superseded.
+            let generation = run_generation.get_untracked() + 1;
+            run_generation.set(generation);
             phase.set(if count_beats > 0.0 {
                 "count_in".into()
             } else {
@@ -2980,6 +2993,13 @@ fn App() -> impl IntoView {
                 // launched as a fresh run, discarded the preserved scorer and
                 // re-scored already-decided notes over confirmed feedback.
                 if phase.get_untracked() == "paused" {
+                    return;
+                }
+                // A callback from a replaced run must do nothing at all: the
+                // deferred scoring tick that stop_audio() flushes belongs to
+                // the old run, and a new launch may already have claimed the
+                // generation before that flush runs.
+                if run_generation.get_untracked() != generation {
                     return;
                 }
                 let score_tempo_map = runtime_tempo_map.get_untracked();
@@ -3136,6 +3156,10 @@ fn App() -> impl IntoView {
             let scoring_for_done = scoring_for_launch.clone();
             let value = adaptive_advance_holder_for_launch.clone();
             let done = Closure::wrap(Box::new(move || {
+                // A replaced run's completion must not finish the successor.
+                if run_generation.get_untracked() != generation {
+                    return;
+                }
                 set_practice_active(false);
                 if adaptive_session_active.get_untracked() {
                     let attempt_summary = {
@@ -3284,10 +3308,17 @@ fn App() -> impl IntoView {
         };
         progress.set(position);
         timeline_beat.set(position);
+        stop_audio();
+        // Set the resume marker only after the audio teardown: stop_audio()
+        // settles any pending deferred scoring tick synchronously, and that
+        // tick runs the transport frame's resume-rebase branch. If the
+        // marker were already set, the settling tick would consume it and
+        // the actual resume would launch as a fresh run - discarding the
+        // preserved scorer and re-scoring already-decided notes over
+        // confirmed feedback.
         if run_start_ms.get_untracked() > 0.0 {
             paused_run_start_ms.set(Some(run_start_ms.get_untracked()));
         }
-        stop_audio();
         // A hit after the previous visual commit is still unserialized in the
         // keyed presentation state; flush it here so pausing immediately
         // after a hit cannot strand feedback.
