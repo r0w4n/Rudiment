@@ -76,8 +76,10 @@ test('high-rate MIDI feedback paints by the next frame and Restart clears it',as
   await page.evaluate(()=>{const input=(window as any).__performanceInput;for(let index=0;index<64;index++)input.dispatch([0x99,index%8===0?36:38,40+index%88],performance.now()+index*.1);});
   await expect(page.locator('.score-note[data-judgement],.unmatched-hit-marker').first()).toBeVisible();
   await page.getByRole('button',{name:/Restart/}).click();
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
   await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(0);
+  await page.getByRole('button',{name:/Pause/}).click();
 });
 
 test('feedback SVG paint runs as a task after the coalescing frame renders, not inside its rAF batch',async({page})=>{

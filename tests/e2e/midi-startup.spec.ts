@@ -21,6 +21,8 @@ test('fresh profile shows onboarding immediately without waiting for MIDI', asyn
   // resolves and the workspace stays inert behind it.
   await expect(page.locator('#onboarding')).toBeVisible();
   await expect(page.locator('#onboarding-title')).toHaveText("Let's get you set up.");
+  await expect(page.locator('.onboarding-actions button')).toHaveCount(1);
+  await expect(page.locator('.onboarding-actions button')).toHaveText('Enter practice workspace');
   await expect(page.locator('main.app')).toHaveAttribute('inert', '');
   await expect(page.locator('.onboarding .midi-state')).toContainText('Checking for MIDI drums');
   await expect.poll(() => page.evaluate(() => (window as any).__midiRequests)).toBe(1);
@@ -111,7 +113,7 @@ test('without opting out, dismissal is session-only and preferences persist', as
   await expect(page.locator('#notation svg')).toBeVisible();
 });
 
-test('settings reopens onboarding and keeps manual MIDI configuration', async ({ page }) => {
+test('settings keeps notation theme and manual MIDI configuration reachable without onboarding', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('rudiment-onboarding-skipped', 'true');
     Object.defineProperty(navigator, 'requestMIDIAccess', {
@@ -122,17 +124,86 @@ test('settings reopens onboarding and keeps manual MIDI configuration', async ({
   await page.goto('/');
   await expect(page.locator('#onboarding')).toBeHidden();
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.getByRole('button', { name: 'Reopen setup page' }).click();
-  await expect(page.locator('#onboarding')).toBeVisible();
-  await expect(page.locator('main.app')).toHaveAttribute('inert', '');
-  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
-  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Sound & drums' })).toBeVisible();
+  await expect(page.getByLabel('Dark notation')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reopen setup page' })).toHaveCount(0);
 
   // Manual MIDI configuration stays reachable from Settings.
-  await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
   const dialog = page.getByRole('dialog', { name: /MIDI connection/i });
   await expect(dialog).toBeVisible();
-  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
+  await dialog.getByRole('button', { name: 'Continue without MIDI' }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(page.locator('#onboarding')).toBeHidden();
+});
+
+test('a previously configured available kit skips onboarding automatically', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('rudiment-midi-input', 'returning-kit');
+    const input = {
+      id: 'returning-kit',
+      name: 'Returning Kit',
+      manufacturer: 'Test',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+  });
+
+  await page.goto('/');
+  // Onboarding is the first paint, then closes as soon as the configured kit
+  // reports connected and selected.
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.locator('main.app')).not.toHaveAttribute('inert', '');
+  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('rudiment-midi-input'))).toBe('returning-kit');
+});
+
+test('a missing previously configured kit keeps onboarding available', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('rudiment-midi-input', 'missing-kit');
+    const input = {
+      id: 'other-kit',
+      name: 'Other Kit',
+      manufacturer: 'Test',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.locator('.onboarding .midi-state')).toContainText('Other Kit · connected');
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await expect(page.locator('main.app')).toHaveAttribute('inert', '');
 });

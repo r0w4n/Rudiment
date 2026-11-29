@@ -75,7 +75,8 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   const libraryButton=page.getByRole('button',{name:/MIDI library/});
   await expect(libraryButton.locator('svg.lucide')).toHaveCount(1);
   await expect(libraryButton.locator('.library-count')).toHaveText('13');
-  await expect(page.locator('.score-meta #midi-library-trigger')).toHaveCount(0);
+  await expect(page.locator('.score-meta #midi-library-trigger')).toHaveCount(1);
+  await expect(page.locator('.topbar #midi-library-trigger')).toHaveCount(0);
   const topbarButtons=await page.locator('.stats-trigger').evaluateAll(elements=>elements.map(element=>{
     const bounds=element.getBoundingClientRect(),style=getComputedStyle(element);
     return {width:bounds.width,height:bounds.height,background:style.backgroundColor,border:style.border,borderRadius:style.borderRadius};
@@ -122,9 +123,10 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   await expect(page.getByRole('button', { name: /Resume/ })).toBeVisible();
   await page.getByRole('button', { name: /Resume/ }).click();
   await page.getByRole('button', { name: /Restart/ }).click();
-  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Start practice/ })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('first-use timing defaults use the stricter practice profile', async ({ page }) => {
@@ -138,21 +140,30 @@ test('first-use timing defaults use the stricter practice profile', async ({ pag
   await expect(timingSliders.nth(1)).toHaveValue('60');
 });
 
-test('restarting while audio loads cannot revive the practice transport', async ({ page }) => {
+test('restarting while audio loads starts one new run without reviving the replaced one', async ({ page }) => {
   await page.route('**/audio/snare-*.wav', async route => {
     await new Promise(resolve => setTimeout(resolve, 350));
     await route.continue();
   });
   await page.goto('/');
+  await page.evaluate(() => {
+    const app = (window as any).rudiment;
+    const original = app.startAudio;
+    (window as any).__audioStarts = 0;
+    app.startAudio = (...args: unknown[]) => {
+      (window as any).__audioStarts += 1;
+      return original(...args);
+    };
+  });
   await page.getByRole('button', { name: /Start practice/ }).click();
   await page.getByRole('button', { name: /Restart/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun), { timeout: 10_000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportTicks), { timeout: 5_000 }).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as any).__audioStarts)).toBe(2);
   await expect(page.locator('.feedback-strip')).toHaveCount(0);
-  await page.waitForTimeout(700);
-  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
-  const diagnostics = await page.evaluate(() => (window as any).rudiment.audioDiagnostics());
-  expect(diagnostics.activeRun).toBe(false);
-  expect(diagnostics.transportTicks).toBe(0);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect(page.getByRole('button', { name: /Resume/ })).toBeVisible();
 });
 
 test('Restart clears painted note feedback', async ({ page }) => {
@@ -161,20 +172,24 @@ test('Restart clears painted note feedback', async ({ page }) => {
   // window; this test is about clearing feedback, not 60 BPM boundary timing.
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('2');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect(page.locator('#playhead')).toHaveClass(/visible/);
+  await expect(page.locator('#playhead')).toHaveClass(/visible/, { timeout: 6_000 });
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.04);
   await page.keyboard.press('j');
   // The run keeps painting missed notes as the playhead passes them, so an
   // exact painted count here races the transport; assert feedback appeared.
   await expect(page.locator('.score-note[data-judgement]').first()).toBeVisible();
   await page.getByRole('button', { name: /Restart/ }).click();
+  // Restart immediately begins a fresh count-in: old feedback is cleared and
+  // the replaced run does not keep painting.
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(0);
   await expect(page.locator('.live-assessment')).toHaveCount(0);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await expect(page.locator('#playhead')).toHaveClass(/visible/, { timeout: 6_000 });
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('percussion engraving aligns the snare, places sticking below without accent displacement, and gives every bar its own system', async ({ page }) => {
@@ -1126,9 +1141,10 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
   await expect(page.locator('.workspace')).toBeVisible();
   expect(page.url()).toBe(pageUrl);
   await page.getByRole('button',{name:/Restart/}).click();
-  await expect(page.getByRole('button',{name:/Start performance/})).toBeVisible();
-  await expect(page.getByRole('button',{name:/Pause/})).toHaveCount(0);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Start performance/})).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await page.getByRole('button',{name:/Pause/}).click();
   await page.reload();
   await page.evaluate(() => window.scrollTo(0, 0));
 
@@ -1378,12 +1394,12 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(page.locator('#notation')).toContainText('L');
   await expect(page.locator('.warning-row')).toHaveCount(0);
   await expect(page.locator('.score-meta .file-details')).toHaveCount(0);
-  await page.locator('.score-file-info summary').click();
-  await expect(page.locator('.score-file-info-popover')).toContainText('1 playable drum track');
-  await expect(page.getByLabel('Drum track')).toBeHidden();
-  await page.locator('.score-file-info summary').click();
+  await expect(page.locator('.score-file-info')).toHaveCount(0);
   await libraryTrigger.click();
-  await expect(libraryDialog.getByRole('button',{name:/File information/})).toHaveCount(0);
+  const currentFile=libraryDialog.getByLabel('Current file information');
+  await expect(currentFile).toContainText('Single Paradiddle');
+  await expect(currentFile).toContainText('1 playable drum track');
+  await expect(currentFile.getByLabel('Drum track')).toBeHidden();
   await libraryDialog.getByRole('button',{name:'Close MIDI library'}).click();
 
   const quarterChooser=page.waitForEvent('filechooser');
@@ -1397,11 +1413,11 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(page.locator('.score-note[data-written-duration="q"]')).toHaveCount(8);
   await expect(page.locator('.warning-row')).toHaveCount(0);
   await expect(page.locator('.score-meta .file-details')).toHaveCount(0);
-  await page.locator('.score-file-info summary').click();
-  await expect(page.locator('.score-file-info-popover')).toContainText('1 playable drum track');
-  await expect(page.getByLabel('Drum track')).toBeHidden();
-  await page.locator('.score-file-info summary').click();
   await libraryTrigger.click();
+  const importedFile=libraryDialog.getByLabel('Current file information');
+  await expect(importedFile).toContainText('quarter-note-reference');
+  await expect(importedFile).toContainText('1 playable drum track');
+  await expect(importedFile.getByLabel('Drum track')).toBeHidden();
   await libraryDialog.getByRole('tab',{name:/Your imports/}).click();
   await expect(libraryDialog.getByRole('button',{name:/File information/})).toHaveCount(0);
   await libraryDialog.getByRole('button',{name:'Close MIDI library'}).click();
@@ -1513,13 +1529,14 @@ test('score popovers stay inside the viewport and footer controls remain compact
     await page.setViewportSize(viewport);
     await page.goto('/');
 
-    await page.locator('.score-file-info summary').click();
-    await expect(page.locator('.score-file-info-popover')).toBeVisible();
-    expect(await page.locator('.score-file-info-popover').evaluate(element => {
+    await page.getByRole('button',{name:/MIDI library/}).click();
+    const currentFile=page.getByLabel('Current file information');
+    await expect(currentFile).toBeVisible();
+    expect(await currentFile.evaluate(element => {
       const rect = element.getBoundingClientRect();
       return rect.left >= 0 && rect.right <= window.innerWidth && rect.top >= 0 && rect.bottom <= window.innerHeight;
     })).toBe(true);
-    await page.locator('.score-file-info summary').click();
+    await page.getByRole('button',{name:'Close MIDI library'}).click();
 
     await page.getByLabel('Select bars').click();
     await expect(page.locator('#bar-selection-popover')).toBeVisible();
@@ -1620,15 +1637,11 @@ test('metronome and bar popovers share dismissal and persisted settings', async 
     await expect(popup.getByLabel('Click timbre')).toHaveValue('crisp');
     await page.getByLabel('Close metronome settings').click();
     await expect(trigger).toBeFocused();
-    await page.locator('.score-file-info summary').click();
-    await expect(page.locator('.score-file-info-popover')).toBeVisible();
-    await trigger.click();
-    await expect(page.locator('.score-file-info-popover')).toBeHidden();
-    await page.locator('.score-file-info summary').click();
+    await page.getByRole('button', { name: /MIDI library/ }).click();
+    await expect(page.getByRole('dialog', { name: 'MIDI library' })).toBeVisible();
     await expect(popup).toBeHidden();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.score-file-info-popover')).toBeHidden();
-    await expect(page.locator('.score-file-info summary')).toBeFocused();
+    await page.getByRole('button', { name: 'Close MIDI library' }).click();
+    await expect(page.getByRole('button', { name: /MIDI library/ })).toBeFocused();
     await expect.poll(() => page.evaluate(() => new Promise<number | undefined>((resolve, reject) => {
       const request = indexedDB.open('rudiment');
       request.onerror = () => reject(request.error);
@@ -2117,8 +2130,11 @@ test('opt-in playhead diagnostic compares wall-clock motion and follows pause, r
   expect(csv).toContain('frame_interval_ms,green_x,blue_x,green_increment,blue_increment');
 
   await page.getByRole('button',{name:/Restart/}).click();
-  await expect(reference).not.toHaveClass(/visible/);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  await expect(page.locator('#playhead')).toHaveClass(/visible/);
+  await expect(reference).toHaveClass(/visible/);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat())).toBeLessThan(2);
+  await page.getByRole('button',{name:/Pause/}).click();
 });
 
 test('settings diagnostics toggle the reference overlay at runtime and reset restores defaults',async({page})=>{
@@ -2639,13 +2655,23 @@ test('notation theme defaults to dark from the first render and respects a saved
   };
   const dark=await notationColors();
   expect(dark.measureNumber).toBe('rgb(158, 169, 163)');
-  await page.getByRole('button',{name:'Notation theme: Dark. Switch to Light'}).click();
+  await expect(page.locator('.score-view-controls')).toHaveCount(0);
+  await page.getByRole('button',{name:'Open settings'}).click();
+  const darkToggle=page.locator('#settings-dialog').getByLabel('Dark notation');
+  await expect(darkToggle).toBeChecked();
+  await darkToggle.uncheck();
+  await page.getByRole('button',{name:'Close settings'}).first().click();
   expect(await notationColors()).toEqual({measureNumber:'rgb(102, 109, 104)'});
   await expect(page.locator('#score-card')).not.toHaveClass(/notation-dark/);
   await page.reload();
   await expect(page.locator('#notation svg')).toHaveCount(1);
   await expect(page.locator('#score-card')).not.toHaveClass(/notation-dark/);
   expect(await notationColors()).toEqual({measureNumber:'rgb(102, 109, 104)'});
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await expect(page.locator('#settings-dialog').getByLabel('Dark notation')).not.toBeChecked();
+  await page.locator('#settings-dialog').getByLabel('Dark notation').check();
+  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await expect(page.locator('#score-card')).toHaveClass(/notation-dark/);
 });
 
 test('notehead feedback and unmatched strike markers stay at their own timestamps',async({page})=>{
@@ -2976,8 +3002,8 @@ test('restarting practice clears the previous session note colours',async({page}
   expect(await hit.locator(':scope > .vf-notehead > text').first().evaluate(element=>getComputedStyle(element).fill)).toBe('rgb(36, 147, 87)');
 
   await page.getByRole('button',{name:/Restart/}).click();
-  await expect(page.getByRole('button',{name:/Start practice/})).toBeVisible();
-  await expect(page.getByText(/Count-in ·/)).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  await page.getByRole('button',{name:/Pause/}).click();
   await expect(page.locator('.feedback-strip')).toHaveCount(0);
   await expect(hit).not.toHaveAttribute('data-judgement','good');
   await expect(hit.locator('.judgement-halo')).toHaveCount(0);
@@ -3096,7 +3122,7 @@ test('reference drums can follow written notes instead of physical hits', async 
   await expect(page.getByLabel('Reference drum timing')).toHaveValue('notes');
 });
 
-test('loop and restart leave practice stopped until started again', async ({ page }) => {
+test('loop and restart restart practice with the same loop settings', async ({ page }) => {
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
@@ -3129,8 +3155,11 @@ test('loop and restart leave practice stopped until started again', async ({ pag
   await page.evaluate(() => (window as any).__loopFeedbackObserver.disconnect());
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(0);
   await page.getByRole('button', { name: /Restart/ }).click();
-  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(page.getByLabel('Loops')).toHaveValue('2');
+  await expect(page.locator('#loop-progress')).toHaveText('LOOP 1 / 2');
   await expect(page.locator('.feedback-strip')).toHaveCount(0);
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('repeat-until-good setting persists and retries a failed bar', async ({ page }) => {
@@ -3272,7 +3301,9 @@ test('bar retries stay on tempo and pause/resume preserves position without scor
   await expect.poll(() => diagnostics().then(value => value.currentBeat)).toBeGreaterThanOrEqual(pausedBeat - 0.03);
   await expect.poll(() => diagnostics().then(value => value.currentBeat)).toBeGreaterThan(pausedBeat + 0.15);
   await page.getByRole('button', { name: /Restart/ }).click();
-  expect((await diagnostics()).scheduledVoices).toBe(0);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('the loop indicator counts passes through a repeated two-bar selection', async ({ page }) => {
@@ -3312,48 +3343,50 @@ test('the loop indicator counts passes through a repeated two-bar selection', as
   // The final configured pass reads 4 / 4.
   await expect(loopProgress).toHaveText('LOOP 4 / 4', { timeout: 15_000 });
   await expect.poll(() => page.evaluate(() => !(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
-  // Restart clears the run and a fresh session starts again at 1 / 4.
+  // Restart immediately starts a fresh run at 1 / 4 with the same loop count.
   await page.getByRole('button', { name: /Restart/ }).click();
   await expect(loopProgress).toHaveText('LOOP 1 / 4');
-  await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect(loopProgress).toHaveText('LOOP 1 / 4');
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
-test('top toolbar fits and preserves control order at mobile and desktop widths', async ({ page }) => {
+test('score header actions fit and preserve control order at mobile and desktop widths', async ({ page }) => {
   const widths=[320,360,375,390,430,520,1440];
   await page.goto('/');
+  await expect(page.locator('.topbar #midi-library-trigger, .topbar #stats-trigger, .topbar .settings-trigger')).toHaveCount(0);
 
   for(const width of widths){
     await page.setViewportSize({width,height:900});
-    const layout=await page.locator('.topbar').evaluate((topbar,width)=>{
+    const layout=await page.locator('.score-meta').evaluate((meta,width)=>{
       const controls=[
-        topbar.querySelector<HTMLElement>('#midi-library-trigger')!,
-        topbar.querySelector<HTMLElement>('#stats-trigger')!,
-        topbar.querySelector<HTMLElement>('.brand')!,
-        topbar.querySelector<HTMLElement>('.settings-trigger')!,
+        meta.querySelector<HTMLElement>('#midi-library-trigger')!,
+        meta.querySelector<HTMLElement>('#stats-trigger')!,
+        meta.querySelector<HTMLElement>('.settings-trigger')!,
       ].map(element=>element.getBoundingClientRect());
-      const toolbar=topbar.getBoundingClientRect();
+      const metronome=meta.querySelector<HTMLElement>('#visual-metronome')!.getBoundingClientRect();
+      const metaBox=meta.getBoundingClientRect();
       const overlaps=(a:DOMRect,b:DOMRect)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
       return {
         horizontalOverflow:document.documentElement.scrollWidth>width||document.body.scrollWidth>width,
-        controlsFit:controls.every(box=>box.left>=toolbar.left&&box.right<=toolbar.right&&box.top>=toolbar.top&&box.bottom<=toolbar.bottom),
+        controlsFit:controls.every(box=>box.left>=metaBox.left&&box.right<=metaBox.right&&box.top>=metaBox.top&&box.bottom<=metaBox.bottom),
         controlsOverlap:controls.some((box,index)=>controls.slice(index+1).some(other=>overlaps(box,other))),
-        order:controls.map(box=>({left:box.left,top:box.top,centerY:(box.top+box.bottom)/2})),
-        sourceOrder:[...topbar.children]
-          .filter(element=>element.matches('#midi-library-trigger,#stats-trigger,.settings-trigger,.brand'))
+        order:controls.map(box=>box.left),
+        centerYs:controls.map(box=>(box.top+box.bottom)/2),
+        sizes:controls.map(box=>[box.width,box.height]),
+        sourceOrder:[...meta.querySelectorAll('#midi-library-trigger,#stats-trigger,.settings-trigger')]
           .map(element=>element.getAttribute('aria-label')),
+        separatedFromMetronome:Math.max(...controls.map(box=>box.right))<=metronome.left||metronome.right<=Math.min(...controls.map(box=>box.left)),
       };
     },width);
 
     expect(layout.horizontalOverflow,`${width}px has horizontal overflow`).toBe(false);
-    expect(layout.controlsFit,`${width}px clips a toolbar control`).toBe(true);
-    expect(layout.controlsOverlap,`${width}px overlaps toolbar controls`).toBe(false);
-    expect(layout.sourceOrder).toEqual(['MIDI library · 13 exercises','Stats','Rudiment','Open settings']);
-
-    if(width<=700){
-      expect(layout.order.map(control=>control.left),`${width}px changes toolbar control order`).toEqual([...layout.order.map(control=>control.left)].sort((a,b)=>a-b));
-      expect(Math.max(...layout.order.map(control=>control.centerY))-Math.min(...layout.order.map(control=>control.centerY)),`${width}px unnecessarily wraps toolbar controls`).toBeLessThanOrEqual(1);
-    }
+    expect(layout.controlsFit,`${width}px clips a score header control`).toBe(true);
+    expect(layout.controlsOverlap,`${width}px overlaps score header controls`).toBe(false);
+    expect(layout.separatedFromMetronome,`${width}px overlaps the metronome`).toBe(true);
+    expect(layout.sourceOrder).toEqual(['MIDI library · 13 exercises','Stats','Open settings']);
+    expect(layout.order,`${width}px changes score header control order`).toEqual([...layout.order].sort((a,b)=>a-b));
+    expect(Math.max(...layout.centerYs)-Math.min(...layout.centerYs),`${width}px unnecessarily wraps score header controls`).toBeLessThanOrEqual(1);
+    expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44]]);
   }
 });
 

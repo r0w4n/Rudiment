@@ -128,7 +128,9 @@ test('Highway rests at the count-in position without jumping on start', async ({
   expect(Math.min(...observed)).toBeGreaterThan(3.9);
   expect(Math.max(...observed)).toBeLessThan(5);
   await page.getByRole('button', { name: /Restart/ }).click();
-  await expect.poll(position).toBeCloseTo(4, 3);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await expect.poll(position).toBeGreaterThanOrEqual(3.9);
 });
 
 test('Highway colours the expected note directly without secondary hit markers', async ({ page }) => {
@@ -233,8 +235,10 @@ test('unmatched live strikes render as lane-aligned red dots and clear on restar
   await selectDisplayMode(page, 'Highway');
   await expect(dot).toHaveCount(2);
   await page.getByRole('button', { name: /Restart/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect(dot).toHaveCount(0);
   await expect(page.locator('.highway-note[data-judgement="expected"]')).not.toHaveCount(0);
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('Highway colours only the scored repetition and disposes when switched away', async ({ page }) => {
@@ -358,7 +362,7 @@ test('Highway renders simultaneous kit notes in kick, snare and hi-hat lanes', a
   expect(laneY.snare).not.toBe(laneY.closed_hat);
 });
 
-test('Highway header and timing legend remain usable at narrow widths', async ({ page }) => {
+test('Highway shares the notation timing legend behaviour across widths', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   await selectDisplayMode(page, 'Highway');
@@ -368,9 +372,14 @@ test('Highway header and timing legend remain usable at narrow widths', async ({
   const selector = (await page.locator('#settings-dialog .visualisation-selector').boundingBox())!;
   expect(selector.height).toBeGreaterThanOrEqual(44);
   await page.getByRole('button', { name: 'Close settings' }).first().click();
+  // Both views hide the legend at narrow widths rather than shrinking it into
+  // an unreadable strip.
+  await expect(page.getByLabel('Timing feedback key')).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+  await page.setViewportSize({ width: 1024, height: 812 });
   await expect(page.getByLabel('Timing feedback key')).toBeVisible();
   await expect(page.getByLabel('Timing feedback key')).toBeInViewport();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
 test('Highway repositions stable note IDs when a noncontiguous selection changes', async ({ page }) => {
@@ -586,8 +595,10 @@ test('paused selection seeks through the normal app flow and restart resets the 
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.position)).toBeGreaterThanOrEqual(8);
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.timeline.bars)).toEqual([2]);
   await page.getByRole('button', { name: /Restart/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.playback.phase)).toBe('idle');
-  expect(await page.evaluate(() => (window as any).__presentation.model.position)).toBe(8);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.playback.phase)).toBe('paused');
+  expect(await page.evaluate(() => (window as any).__presentation.model.position)).toBeGreaterThanOrEqual(8);
   expect(await page.evaluate(() => (window as any).__presentation.model.notes.some((note: any) => note.judgement))).toBe(false);
 });
 

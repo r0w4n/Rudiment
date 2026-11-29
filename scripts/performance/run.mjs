@@ -130,6 +130,9 @@ async function runInteractions(page,fixtureId){
   for(const name of [/Pause/,/Resume/,/Pause/,/Restart/]){
     const start=Date.now();await page.getByRole('button',{name}).click();transition.push(Date.now()-start);
   }
+  // Restart now begins a new run immediately; pause it so the following
+  // modal and bar-selection measurements start from the same idle state.
+  await page.getByRole('button',{name:/Pause/}).click();
   const modal=[];
   for(let index=0;index<4;index++){
     let start=Date.now();await page.getByRole('button',{name:'Stats'}).click();await page.getByRole('dialog',{name:'Performance history'}).waitFor();modal.push(Date.now()-start);
@@ -144,10 +147,11 @@ async function runInteractions(page,fixtureId){
   await page.getByLabel('Close bar selection').click();
   await page.getByLabel('Loops').selectOption('2');
   const selectionStart=Date.now();
-  await page.getByRole('button',{name:/Start practice/}).click();
+  await page.getByRole('button',{name:/Start selected bars/}).click();
   await page.waitForFunction(()=>document.querySelector('#playhead')?.getAttribute('data-bar')==='4',null,{timeout:20_000});
   const noncontiguous={bars:[2,3,5],jumpResponseMs:Date.now()-selectionStart};
   await page.getByRole('button',{name:/Restart/}).click();
+  await page.getByRole('button',{name:/Pause/}).click();
   // Measure the actual SVG renderer separately from notation and controller.
   // The display selector lives in the Settings drawer (#34); switching views
   // mid-run pauses practice, so resume before measuring the renderer.
@@ -160,7 +164,7 @@ async function runInteractions(page,fixtureId){
     highway={unsupported:await page.locator('#highway-error').innerText()};
   }else{
     await page.evaluate(()=>window.rudiment.resetPerformanceDiagnostics());
-    await page.getByRole('button',{name:/Start practice/}).click();
+    await page.getByRole('button',{name:/Resume/}).click();
     await page.waitForTimeout(3000);
     const samples=await page.evaluate(()=>window.rudiment.performanceDiagnostics().highway_render_ms??[]);
     highway={renderer_update_ms:summary(samples)};
@@ -194,6 +198,7 @@ async function runEndurance(page){
     cycle++;await page.waitForTimeout(1000);
   }
   await page.getByRole('button',{name:/Restart/}).click();
+  await page.getByRole('button',{name:/Pause/}).click();
   await page.waitForTimeout(3000);
   const afterStop=await page.evaluate(()=>({time:performance.now(),heap:performance.memory?.usedJSHeapSize??null,notes:document.querySelectorAll('.score-note').length,markers:document.querySelectorAll('.unmatched-hit-marker').length,audio:window.rudiment.audioDiagnostics()}));
   return {durationMs,samples,afterStop};

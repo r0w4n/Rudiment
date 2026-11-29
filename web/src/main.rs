@@ -1,8 +1,8 @@
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
-    ArrowLeft, ArrowRight, ChartNoAxesCombined, FolderOpen, Info, Moon, Pause, Play, RotateCcw,
-    Settings as SettingsIcon, Star, Sun, X,
+    ArrowLeft, ArrowRight, ChartNoAxesCombined, FolderOpen, Pause, Play, RotateCcw,
+    Settings as SettingsIcon, Star, X,
 };
 use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
@@ -253,6 +253,8 @@ extern "C" {
     fn saved_onboarding_skip() -> bool;
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveOnboardingSkip)]
     fn save_onboarding_skip(skip: bool);
+    #[wasm_bindgen(js_namespace = rudiment, js_name = configuredMidiInputId)]
+    fn configured_midi_input_id() -> Option<String>;
     #[wasm_bindgen(js_namespace = rudiment, js_name = startCalibration)]
     fn start_calibration() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = renderScore)]
@@ -3507,6 +3509,16 @@ fn App() -> impl IntoView {
                 midi_ports.set(event.ports.clone());
                 selected_midi.set(event.selected_id.clone());
                 midi_permission.set(event.permission.clone());
+                // Returning users who previously configured a kit should go
+                // straight to practice once that exact input is available.
+                // Fresh profiles (no stored input id) still see onboarding.
+                if onboarding_open.get_untracked()
+                    && event.error.is_none()
+                    && event.selected_id.is_some()
+                    && configured_midi_input_id().as_deref() == event.selected_id.as_deref()
+                {
+                    onboarding_open.set(false);
+                }
                 if let Some(error) = event.error {
                     midi_status.set(format!("MIDI error · {error}"));
                 } else {
@@ -3918,7 +3930,7 @@ fn App() -> impl IntoView {
             });
         if let Some(control) = control
             && control
-                .closest(".start-button, .restart-button, .notation-theme-toggle")
+                .closest(".start-button, .restart-button")
                 .ok()
                 .flatten()
                 .is_none()
@@ -3940,22 +3952,6 @@ fn App() -> impl IntoView {
         let target = event
             .target()
             .and_then(|target| target.dyn_into::<web_sys::Element>().ok());
-        let inside_file_info = target
-            .as_ref()
-            .and_then(|element| element.closest(".score-file-info").ok().flatten())
-            .is_some();
-        if !inside_file_info
-            && let Some(details) = web_sys::window()
-                .and_then(|window| window.document())
-                .and_then(|document| {
-                    document
-                        .query_selector(".score-file-info[open]")
-                        .ok()
-                        .flatten()
-                })
-        {
-            let _ = details.remove_attribute("open");
-        }
         let Some(popup) = context_popup.get_untracked() else {
             return;
         };
@@ -3985,31 +3981,12 @@ fn App() -> impl IntoView {
         if event.repeat() {
             return;
         }
-        if let Some(popup) = context_popup.get_untracked()
-            && event.key() == "Escape"
+        if event.key() == "Escape"
+            && let Some(popup) = context_popup.get_untracked()
         {
             event.prevent_default();
             context_popup.set(None);
             focus_popup_trigger(popup);
-            return;
-        }
-        if event.key() == "Escape"
-            && let Some(details) = web_sys::window()
-                .and_then(|window| window.document())
-                .and_then(|document| {
-                    document
-                        .query_selector(".score-file-info[open]")
-                        .ok()
-                        .flatten()
-                })
-        {
-            event.prevent_default();
-            let _ = details.remove_attribute("open");
-            if let Some(summary) = details.query_selector("summary").ok().flatten()
-                && let Ok(summary) = summary.dyn_into::<web_sys::HtmlElement>()
-            {
-                let _ = summary.focus();
-            }
             return;
         }
         if event.default_prevented() {
@@ -4228,7 +4205,6 @@ fn App() -> impl IntoView {
         onboarding_open.set(false);
     });
     let enter_practice_action = enter_practice.clone();
-    let enter_without_midi = enter_practice.clone();
     let presenter_view = presenter.clone();
     view! {
       <section id="onboarding" class=move || if onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
@@ -4257,31 +4233,29 @@ fn App() -> impl IntoView {
           <label class="toggle-row onboarding-skip"><input type="checkbox" prop:checked=move || onboarding_skip.get() on:change=move |event|onboarding_skip.set(event_target_checked(&event))/><span>"Don't show me this again"</span></label>
           <div class="onboarding-actions">
             <button id="onboarding-enter" class="primary" on:click=move |_|enter_practice_action()>"Enter practice workspace"</button>
-            <button id="onboarding-without-midi" on:click=move |_|enter_without_midi()>"Continue without MIDI"</button>
           </div>
         </div>
       </section>
       <main class="app" inert=move || onboarding_open.get()>
         <header class="topbar">
-          <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+BUILTIN_RUDIMENTS.len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+BUILTIN_RUDIMENTS.len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
-            pending_import_delete.set(None);
-            library_personal.set(false);
-            library_page.set(0);
-            library_open.set(true);
-            focus_library_close();
-          }><FolderOpen size=19/><span class="library-count" aria-hidden="true">{move || saved_imports.get().len()+BUILTIN_RUDIMENTS.len()}</span></button>
-          <button id="stats-trigger" class="stats-trigger" aria-label="Stats" title="Performance history" aria-haspopup="dialog" aria-expanded=move || stats_open.get().to_string() on:click=move |_|{stats_open.set(true);focus_stats_close();practice_time_ms.set(None);let promise=load_practice_time();spawn_local(async move{match JsFuture::from(promise).await{Ok(value)=>practice_time_ms.set(value.as_f64()),Err(error)=>import_error.set(Some(format!("Practice time could not load: {error:?}")))}});}><ChartNoAxesCombined size=19/></button>
           <a class="brand" href="#" aria-label="Rudiment"><span class="brand-mark" aria-hidden="true"></span><span>"Rudiment"</span></a>
           <div class="exercise-heading"><span class="eyebrow">"CURRENT EXERCISE"</span><strong>{move || exercise.get().title}</strong><small>"4/4 · sticking and accents"</small></div>
-          <button id="settings-trigger" class="stats-trigger settings-trigger" aria-label="Open settings" title="Rudiment settings" aria-haspopup="dialog" aria-expanded=move || settings_open.get().to_string() on:click=move |_|{settings_open.set(true);focus_settings_close();}><SettingsIcon size=19/></button>
         </header>
 
           <section class=move || if highway.get(){"workspace highway-workspace"}else{"workspace"}>
               <aside class=move || if welcome.get(){"welcome"}else{"welcome hidden"}><div><strong>              "A paradiddle is ready."</strong><span>"Space pauses; R restarts."</span></div><button aria-label="Got it, dismiss welcome hint" on:click=move |_|{welcome.set(false);save_welcome();}>"Got it"</button></aside>
             <section id="score-card" class=move || if highway.get(){"score-card highway-active"}else if notation_dark.get(){"score-card notation-dark"}else{"score-card"}>
               <div class="score-meta">
-                <div class="score-view-controls">
-                  <button type="button" class=move || if highway.get(){"notation-theme-toggle hidden"}else{"notation-theme-toggle"} aria-label=move || if notation_dark.get(){"Notation theme: Dark. Switch to Light"}else{"Notation theme: Light. Switch to Dark"} aria-pressed=move || notation_dark.get().to_string() title=move || if notation_dark.get(){"Switch to light notation"}else{"Switch to dark notation"} on:click=move |_|{let dark=!notation_dark.get_untracked();notation_dark.set(dark);save_notation_theme(dark);}>{move || if notation_dark.get(){view!{<Moon size=18/>}.into_any()}else{view!{<Sun size=18/>}.into_any()}}</button>
+                <div class="score-actions" role="group" aria-label="Workspace actions">
+                  <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+BUILTIN_RUDIMENTS.len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+BUILTIN_RUDIMENTS.len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
+                    pending_import_delete.set(None);
+                    library_personal.set(false);
+                    library_page.set(0);
+                    library_open.set(true);
+                    focus_library_close();
+                  }><FolderOpen size=19/><span class="library-count" aria-hidden="true">{move || saved_imports.get().len()+BUILTIN_RUDIMENTS.len()}</span></button>
+                  <button id="stats-trigger" class="stats-trigger" aria-label="Stats" title="Performance history" aria-haspopup="dialog" aria-expanded=move || stats_open.get().to_string() on:click=move |_|{stats_open.set(true);focus_stats_close();practice_time_ms.set(None);let promise=load_practice_time();spawn_local(async move{match JsFuture::from(promise).await{Ok(value)=>practice_time_ms.set(value.as_f64()),Err(error)=>import_error.set(Some(format!("Practice time could not load: {error:?}")))}});}><ChartNoAxesCombined size=19/></button>
+                  <button id="settings-trigger" class="stats-trigger settings-trigger" aria-label="Open settings" title="Rudiment settings" aria-haspopup="dialog" aria-expanded=move || settings_open.get().to_string() on:click=move |_|{settings_open.set(true);focus_settings_close();}><SettingsIcon size=19/></button>
                 </div>
                 <div class="metronome-context">
                   <button id="visual-metronome" class="visual-metronome" type="button" aria-label=move || format!("Metronome settings, {:.0} BPM", bpm.get()) aria-haspopup="dialog" aria-controls="metronome-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Metronome)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Metronome){None}else{Some(ContextPopup::Metronome)})>
@@ -4294,15 +4268,6 @@ fn App() -> impl IntoView {
                       <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone()/>
                     </div>
                 </div>
-                <details class="score-file-info">
-                  <summary role="button" aria-label="File information" title="File information"><Info size=16/></summary>
-                  <div class="score-file-info-popover">
-                    <strong>{move || if imported_name.get().is_empty(){exercise.get().title}else{imported_name.get()}}</strong>
-                    <span>{move || format!("{} playable drum track{}",exercise.get().playable_tracks.len(),if exercise.get().playable_tracks.len()==1{""}else{"s"})}</span>
-                    <label class={move || if exercise.get().playable_tracks.len()>1{"track-picker"}else{"track-picker hidden"}}>"Drum track"<select aria-label="Drum track" prop:value=move || exercise.get().selected_track.to_string() on:change=move |event|{let index=event_target_value(&event).parse::<usize>().unwrap_or(0);if let Ok(parsed)=parse_midi(&imported_bytes.get_untracked(),&imported_name.get_untracked(),Some(index)){exercise.set(parsed);}}>{move || exercise.get().playable_tracks.into_iter().map(|track|view!{<option value=track.index.to_string()>{track.name}</option>}).collect_view()}</select></label>
-                    <ul class={move || if exercise.get().warnings.is_empty(){"file-warnings hidden"}else{"file-warnings"}}>{move || exercise.get().warnings.into_iter().map(|warning|view!{<li>{warning}</li>}).collect_view()}</ul>
-                  </div>
-                </details>
               </div>
               <div id="notation" class="notation" role="region" aria-label="Musical notation" aria-live="off" tabindex="0"></div>
               <div id="highway" class=move || if highway.get(){"highway-view"}else{"highway-view hidden"} role="region" aria-label="Drum highway">
@@ -4371,7 +4336,7 @@ fn App() -> impl IntoView {
             </section>
             <section class="practice-controls">
               <div class="transport">
-                <button class="restart-button" on:click={let reset=reset_run.clone();move |_|reset()}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><span>"Restart"</span></span><small>"Clear current run"</small></button>
+                <button class="restart-button" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><span>"Restart"</span></span><small>"Restart practice"</small></button>
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum or press J to start Start practice")}else{String::from("Start practice Hit your drum or press J to start Start performance")}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum or press J to start"</small></button>
                 <aside class="timing-key" aria-label="Timing feedback key">
                   <span class="perfect"><i aria-hidden="true"></i>"Perfect"</span>
@@ -4398,6 +4363,14 @@ fn App() -> impl IntoView {
                   <div><span class="eyebrow">"EXERCISES"</span><h2 id="midi-library-title">"MIDI library"</h2><p>{move || format!("{} built-in · {} personal",BUILTIN_RUDIMENTS.len(),saved_imports.get().len())}</p></div>
                   <button id="midi-library-close" aria-label="Close MIDI library" on:click=move |_|{pending_import_delete.set(None);library_open.set(false);restore_library_focus();}><X size=20/></button>
                 </div>
+                <section class="library-current-file" aria-label="Current file information">
+                  <div class="library-current-file-heading">
+                    <div><span class="eyebrow">"CURRENT FILE"</span><strong>{move || if imported_name.get().is_empty(){exercise.get().title}else{imported_name.get()}}</strong></div>
+                    <span>{move || format!("{} playable drum track{}",exercise.get().playable_tracks.len(),if exercise.get().playable_tracks.len()==1{""}else{"s"})}</span>
+                  </div>
+                  <label class={move || if exercise.get().playable_tracks.len()>1{"track-picker"}else{"track-picker hidden"}}>"Drum track"<select aria-label="Drum track" prop:value=move || exercise.get().selected_track.to_string() on:change=move |event|{let index=event_target_value(&event).parse::<usize>().unwrap_or(0);if let Ok(parsed)=parse_midi(&imported_bytes.get_untracked(),&imported_name.get_untracked(),Some(index)){exercise.set(parsed);}}>{move || exercise.get().playable_tracks.into_iter().map(|track|view!{<option value=track.index.to_string()>{track.name}</option>}).collect_view()}</select></label>
+                  <ul class={move || if exercise.get().warnings.is_empty(){"file-warnings hidden"}else{"file-warnings"}}>{move || exercise.get().warnings.into_iter().map(|warning|view!{<li>{warning}</li>}).collect_view()}</ul>
+                </section>
                 <div class="library-actions">
                   <button class="primary" on:click={let callback=choose_cb.clone();let stop=stop_for_import.clone();move |_|{
                     stop();
@@ -4577,7 +4550,7 @@ fn App() -> impl IntoView {
                 <button type="button" class=move || if !highway.get(){"active"}else{""} aria-pressed=move || (!highway.get()).to_string() on:click=move |_|{highway.set(false);save_highway_mode(false);}>"Notation"</button>
                 <button type="button" class=move || if highway.get(){"active"}else{""} aria-pressed=move || highway.get().to_string() on:click=move |_|{highway.set(true);save_highway_mode(true);}>"Highway"</button>
               </div>
-              <div class="button-row"><button on:click=move |_|{settings_open.set(false);onboarding_open.set(true);}>"Reopen setup page…"</button></div>
+              <label class="toggle-row"><span>"Dark notation"<small>"Use the dark score theme for written notation."</small></span><input type="checkbox" aria-label="Dark notation" prop:checked=move || notation_dark.get() on:change=move |event|{let dark=event_target_checked(&event);notation_dark.set(dark);save_notation_theme(dark);}/></label>
             </section>
             <section><h3>"Metronome"</h3>
               <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone()/>
