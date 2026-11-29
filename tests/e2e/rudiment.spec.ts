@@ -2231,7 +2231,13 @@ test('settings diagnostics toggle the reference overlay at runtime and reset res
   await page.getByRole('button',{name:'Resume'}).click();
   await page.waitForTimeout(400);
   expect(await page.evaluate(()=>document.querySelector('.visual-metronome-sweep i')?.getAnimations().length??0)).toBe(0);
-  expect(await page.evaluate(()=>document.querySelector('.visual-metronome-beats')?.getAnimations({subtree:true} as GetAnimationsOptions).length??0)).toBe(0);
+  // Only the pulse channel's own animations (the dot's pulse and its glow)
+  // must be gone and stay un-re-armed while disabled. The master beat-lights
+  // channel is still enabled here, so its pre-armed highlight transitions on
+  // each dot's last element legitimately keep running and must not be counted.
+  expect(await page.evaluate(()=>[...document.querySelectorAll('.visual-metronome-beats i')]
+    .flatMap(dot=>[dot,...dot.querySelectorAll('.visual-metronome-glow')])
+    .reduce((sum,el)=>sum+el.getAnimations().length,0))).toBe(0);
 
   // The sub-toggles are INDEPENDENT enables: with the master beat lights
   // off, the needle alone still animates (and nothing else does).
