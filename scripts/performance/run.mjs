@@ -3,6 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { analyzeFrameSamples, estimateRefreshMs } from './frame-metrics.mjs';
 
 const argument=(name,fallback)=>{const index=process.argv.indexOf(name);return index>=0?process.argv[index+1]:fallback;};
 const flag=name=>process.argv.includes(name);
@@ -39,10 +40,13 @@ const browserVersion=browser.version();
 const results=[];
 const startedAt=new Date().toISOString();
 
-async function createContext(label){
+async function createContext(label,{instrumented=true}={}){
   const context=await browser.newContext({viewport:{width:1440,height:900}});
-  await context.addInitScript(() => {
-    window.__RUDIMENT_PERF__=true;
+  await context.addInitScript(instrumented => {
+    // Instrumentation only when requested: the overhead comparison pass runs
+    // the same scenario with performance counters disabled so instrumentation
+    // cost can be measured against an uninstrumented baseline (#42).
+    if(instrumented)window.__RUDIMENT_PERF__=true;
     // Measure the practice workspace directly: skip first-run onboarding (#34).
     localStorage.setItem('rudiment-onboarding-skipped','true');
     const input={
@@ -53,19 +57,36 @@ async function createContext(label){
     const access={inputs:new Map([[input.id,input]]),outputs:new Map(),sysexEnabled:false,onstatechange:null,addEventListener:()=>{},removeEventListener:()=>{}};
     Object.defineProperty(navigator,'requestMIDIAccess',{configurable:true,value:async()=>access});
     Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
-    Object.assign(window,{__rudimentPerfInput:input,__rudimentObserved:{longTasks:[],frames:[],eventToPaint:[],keyboardDispatch:[]}});
-    new PerformanceObserver(list=>{for(const entry of list.getEntries())window.__rudimentObserved.longTasks.push(entry.duration);}).observe({type:'longtask',buffered:true});
-    let previous=performance.now();
-    const frame=now=>{window.__rudimentObserved.frames.push(now-previous);previous=now;requestAnimationFrame(frame);};
-    requestAnimationFrame(frame);
-  });
+    Object.assign(window,{__rudimentPerfInput:input,__rudimentObserved:{longTasks:[],frames:[],eventToPaint:[],keyboardDispatch:[],frameSamples:[]}});
+    if(instrumented){
+      new PerformanceObserver(list=>{for(const entry of list.getEntries())window.__rudimentObserved.longTasks.push(entry.duration);}).observe({type:'longtask',buffered:true});
+      // Pair every animation-frame interval with the playhead position the
+      // presentation actually rendered and the transport position at the
+      // audio output's current time. This reuses the harness's existing
+      // frame recorder; it adds no scheduler and reads only diagnostics.
+      let previous=performance.now();
+      const frame=now=>{
+        const observed=window.__rudimentObserved;observed.frames.push(now-previous);
+        const raw=document.getElementById('playhead')?.dataset.beat;
+        const beat=raw===undefined?null:Number(raw);
+        const audioBeat=window.rudiment?.currentAudioBeat?.();
+        observed.frameSamples.push({t:now,intervalMs:now-previous,beat:beat!==null&&Number.isFinite(beat)?beat:null,audioBeat:Number.isFinite(audioBeat)?audioBeat:null});
+        previous=now;requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }else{
+      let previous=performance.now();
+      const frame=now=>{window.__rudimentObserved.frames.push(now-previous);previous=now;requestAnimationFrame(frame);};
+      requestAnimationFrame(frame);
+    }
+  },instrumented);
   if(trace)await context.tracing.start({screenshots:true,snapshots:true,sources:true,title:label});
   return context;
 }
 
 async function loadFixture(page,id){
   const fixture=fixtureManifest.fixtures[id],expectedOnsets=fixture.bars*4*fixture.subdivision;
-  await page.evaluate(()=>{window.rudiment.resetPerformanceDiagnostics();window.__rudimentObserved.longTasks.length=0;window.__rudimentObserved.frames.length=0;});
+  await page.evaluate(()=>{window.rudiment.resetPerformanceDiagnostics();window.__rudimentObserved.longTasks.length=0;window.__rudimentObserved.frames.length=0;window.__rudimentObserved.frameSamples.length=0;});
   const heapBefore=await page.evaluate(()=>performance.memory?.usedJSHeapSize??null);
   const started=await page.evaluate(()=>performance.now());
   await page.evaluate(({id,name})=>window.rudiment.loadBundledFromLibrary(`public/exercises/performance/${id}.mid`,name),{id,name:fixture.name});
@@ -101,26 +122,53 @@ async function configurePractice(page){
 }
 
 async function measurePaintLatency(page,dispatch){
+  // Relabelled for #42: the MutationObserver resolves *before* paint, so this
+  // measures input-to-DOM-mutation (or the 250 ms cap when no mutation occurs),
+  // not paint or compositor presentation time. The resolution path is
+  // reported so timeout-inflated samples cannot masquerade as mutation latency.
   return page.evaluate(async ({dispatch})=>{
     const root=document.querySelector('#notation'),input=window.__rudimentPerfInput;
     return new Promise(resolve=>{
       const start=performance.now();let settled=false;
-      const finish=()=>{if(settled)return;settled=true;observer.disconnect();resolve(performance.now()-start);};
-      const observer=new MutationObserver(finish);observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-judgement']});
+      const finish=via=>{if(settled)return;settled=true;observer.disconnect();resolve({ms:performance.now()-start,via});};
+      const observer=new MutationObserver(()=>finish('mutation'));observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-judgement']});
       if(dispatch==='midi')input.dispatch([0x99,38,96]);
       else window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',code:'KeyJ',bubbles:true}));
-      setTimeout(finish,250);
+      setTimeout(()=>finish('timeout'),250);
     });
   },{dispatch});
 }
 
+async function sampleSteadyWindow(page,channel,{midi=false,durationMs=2500}={}){
+  await page.evaluate(()=>{window.rudiment.resetPerformanceDiagnostics();window.__rudimentObserved.frames.length=0;window.__rudimentObserved.frameSamples.length=0;});
+  if(midi)await page.evaluate(()=>{window.__steadyMidiTimer=setInterval(()=>window.__rudimentPerfInput.dispatch([0x99,38,96]),200);});
+  await page.waitForTimeout(durationMs);
+  if(midi)await page.evaluate(()=>clearInterval(window.__steadyMidiTimer));
+  const collected=await page.evaluate(()=>({
+    frameSamples:[...window.__rudimentObserved.frameSamples],
+    frames:[...window.__rudimentObserved.frames],
+    metronomeClick:window.rudiment.audioDiagnostics().runMetronome===true,
+    instrumented:window.__RUDIMENT_PERF__===true,
+  }));
+  const analysis=analyzeFrameSamples(collected.frameSamples);
+  return {channel,durationMs,midi,metronomeClick:collected.metronomeClick,instrumented:collected.instrumented,
+    refreshMs:analysis.refreshMs,pacing:analysis.pacing,missed:analysis.missed,
+    positionResidual:{...analysis.positionResidual,unit:'beats'},flags:analysis.flags,
+    samples:collected.frameSamples};
+}
+
 async function runInteractions(page,fixtureId){
   await configurePractice(page);
+  // Steady-playback presentation matrix (#42): paired frame/position samples
+  // under undisturbed playback. Channels isolate the reported iPad symptom
+  // (notation with visual metronome and click), MIDI input load, and use
+  // Highway as the comparison renderer.
+  const steady=[await sampleSteadyWindow(page,'notation_metronome'),await sampleSteadyWindow(page,'notation_midi',{midi:true})];
   await page.evaluate(()=>window.rudiment.resetPerformanceDiagnostics());
-  const midiPaint=[];
-  for(let index=0;index<12;index++)midiPaint.push(await measurePaintLatency(page,'midi'));
-  const keyboardPaint=[];
-  for(let index=0;index<12;index++)keyboardPaint.push(await measurePaintLatency(page,'keyboard'));
+  const midiPaint=[],midiMutation=[],keyboardPaint=[],keyboardMutation=[];
+  let midiMutationTimeouts=0,keyboardMutationTimeouts=0;
+  for(let index=0;index<12;index++){const sample=await measurePaintLatency(page,'midi');midiPaint.push(sample.ms);if(sample.via==='mutation')midiMutation.push(sample.ms);else midiMutationTimeouts++;}
+  for(let index=0;index<12;index++){const sample=await measurePaintLatency(page,'keyboard');keyboardPaint.push(sample.ms);if(sample.via==='mutation')keyboardMutation.push(sample.ms);else keyboardMutationTimeouts++;}
   await page.evaluate(()=>{for(let index=0;index<250;index++)window.__rudimentPerfInput.dispatch([0x99,index%9===0?36:38,40+index%88]);});
   await page.waitForTimeout(150);
   const scroll=await page.evaluate(()=>{
@@ -169,9 +217,18 @@ async function runInteractions(page,fixtureId){
     const samples=await page.evaluate(()=>window.rudiment.performanceDiagnostics().highway_render_ms??[]);
     highway={renderer_update_ms:summary(samples)};
     await page.getByRole('button',{name:/Restart/}).click();
+    if(!highway.unsupported)steady.push(await sampleSteadyWindow(page,'highway_midi',{midi:true}));
+    // The display selector persists; restore notation for later scenarios.
+    await page.getByRole('button',{name:'Open settings'}).click();
+    await page.locator('#settings-dialog').getByRole('button',{name:'Notation',exact:true}).click();
+    await page.getByRole('button',{name:'Close settings'}).first().click();
   }
-  return {fixtureId,noncontiguous,highway,measurements:{
+  return {fixtureId,noncontiguous,highway,steady,mutationLatency:{
+    midi:{mutations:midiMutation.length,timeouts:midiMutationTimeouts},
+    keyboard:{mutations:keyboardMutation.length,timeouts:keyboardMutationTimeouts},
+  },measurements:{
     midi_event_to_paint_ms:midiPaint,keyboard_event_to_paint_ms:keyboardPaint,scroll_call_ms:scroll,
+    midi_event_to_mutation_ms:midiMutation,keyboard_event_to_mutation_ms:keyboardMutation,
     transition_response_ms:transition,modal_response_ms:modal,midi_callback_ms:diagnostics.midi_callback_ms??[],
     score_update_ms:diagnostics.score_update_ms??[],feedback_paint_work_ms:diagnostics.feedback_paint_work_ms??[],
     audio_scheduling_ms:diagnostics.audio_scheduling_ms??[],animation_frame_interval_ms:diagnostics.animation_frame_interval_ms??[],
@@ -179,8 +236,32 @@ async function runInteractions(page,fixtureId){
   }};
 }
 
-async function runEndurance(page){
-  await page.getByLabel('Loops').selectOption('0');
+// Instrumentation-overhead comparison (#42): the identical steady-playback
+// scenario with performance counters on versus off. Positions and diagnostics
+// recording only exist in the instrumented context, so the comparison bounds
+// callback pacing; presented pixels are unobservable in both contexts.
+async function measureInstrumentationOverhead(fixtureId){
+  const comparison={};
+  for(const instrumented of [true,false]){
+    const context=await createContext(`overhead-${instrumented?'instrumented':'uninstrumented'}`,{instrumented});
+    const page=await context.newPage();
+    try{
+      await page.goto(baseURL,{waitUntil:'networkidle'});
+      await page.locator('.score-note').first().waitFor();
+      await loadFixture(page,fixtureId);
+      await configurePractice(page);
+      comparison[instrumented?'instrumented':'uninstrumented']=await sampleSteadyWindow(page,'overhead_midi',{midi:true});
+    }finally{await context.close();}
+  }
+  return {fixtureId,overhead:{
+    instrumented:comparison.instrumented,
+    uninstrumented:{...comparison.uninstrumented,positionResidual:null,flags:null},
+    pacingP95DeltaMs:(comparison.instrumented.pacing.p95??0)-(comparison.uninstrumented.pacing.p95??0),
+    note:'Instrumented runs record data-beat, diagnostics and frame samples; the uninstrumented context disables all of them. Pacing is callback-regularity only.',
+  }};
+}
+
+async function runEndurance(page){  await page.getByLabel('Loops').selectOption('0');
   await configurePractice(page);
   const samples=[];const deadline=Date.now()+durationMs;let cycle=0;
   while(Date.now()<deadline){
@@ -209,8 +290,17 @@ try{
     for(let repeat=0;repeat<repeats;repeat++){
       const context=await createContext(`${tier}-${fixtureId}-${repeat+1}`),page=await context.newPage();
       await page.goto(baseURL,{waitUntil:'networkidle'});await page.locator('.score-note').first().waitFor();
-      const loaded=await loadFixture(page,fixtureId);loaded.repeat=repeat+1;results.push(loaded);
-      if((tier==='fast'&&fixtureId==='medium'&&repeat===0)||(tier==='full'&&['large','extreme','dense'].includes(fixtureId)))results.push(await runInteractions(page,fixtureId));
+      const identity=await page.evaluate(()=>({userAgent:navigator.userAgent,devicePixelRatio:window.devicePixelRatio||null,hardwareConcurrency:navigator.hardwareConcurrency??null,screen:{width:screen?.width??null,height:screen?.height??null},bridgeBuild:window.rudiment?.bridgeBuild?.()??null,diagnosticFlags:window.rudiment?.diagnosticsSnapshot?.()??null}));
+      const loaded=await loadFixture(page,fixtureId);loaded.repeat=repeat+1;loaded.deviceIdentity=identity;results.push(loaded);
+      if((tier==='fast'&&fixtureId==='medium'&&repeat===0)||(tier==='full'&&['large','extreme','dense'].includes(fixtureId))){
+        const interactions=await runInteractions(page,fixtureId);interactions.deviceIdentity=identity;
+        // The overhead comparison rides on the interactions scenario instead of
+        // being its own top-level scenario: compare.mjs enforces that the
+        // scenario list matches the baseline workload signature, and an extra
+        // scenario would fail every enforced run (#42).
+        if(tier==='fast'&&fixtureId==='medium'&&repeat===0)interactions.overhead=(await measureInstrumentationOverhead(fixtureId)).overhead;
+        results.push(interactions);
+      }
       if(tier==='endurance'){results.push({fixtureId,endurance:await runEndurance(page)});}
       if(trace){await mkdir(path.dirname(output),{recursive:true});await context.tracing.stop({path:path.join(path.dirname(output),`${tier}-${fixtureId}-${repeat+1}.zip`)});}
       await context.close();
@@ -222,12 +312,26 @@ const metrics={};
 for(const result of results)for(const [name,values] of Object.entries(result.measurements??{})){metrics[name]??=[];metrics[name].push(...values);}
 const report={
   schemaVersion:1,label:argument('--label',tier),tier,startedAt,finishedAt:new Date().toISOString(),
-  methodology:{observed:'Browser Performance API, Long Tasks API, requestAnimationFrame, synchronous callback timings, DOM mutation latency and Chromium precise heap size.',estimated:'Dropped-frame counts are estimated from frame intervals above 16.7 ms. Audio output and USB/driver latency are not measured.',repeats,durationMs:tier==='endurance'?durationMs:null},
+  methodology:{observed:'Browser Performance API, Long Tasks API, requestAnimationFrame, synchronous callback timings, DOM mutation latency and Chromium precise heap size. Steady-playback channels pair animation-frame intervals with the rendered playhead position and the Tone.Transport position at the audio output time; pacing is analysed relative to the measured refresh median, with missed-frame clusters and trajectory residuals.',
+    latencySemantics:'Distinct latency kinds are reported separately: event-to-DOM-mutation (MutationObserver, pre-paint; the legacy *_event_to_paint_ms keys retain the old mutation-or-250 ms-timeout measurement for budget continuity, with the timeout share in scenario mutationLatency), animation-frame callback timing, and renderer work times. Compositor paint/presentation and input-to-visible latency are NOT measured: headless Chromium exposes no presented-pixel telemetry, so those are reported as unsupported rather than estimated from callback regularity (#42).',
+    estimated:'Dropped-frame counts are estimated from animation-frame intervals beyond 1.5x the measured refresh median (fallback 16.7 ms), which no longer counts ordinary fractional refresh jitter as dropped frames; this is still an estimate, not compositor telemetry. Audio output and USB/driver latency are not measured. Frame pacing does not establish presented-frame smoothness on physical devices.',
+    repeats,durationMs:tier==='endurance'?durationMs:null},
   environment:{platform:process.platform,release:os.release(),arch:os.arch(),cpus:os.cpus().length,node:process.version,browser:{channel:'chrome',version:browserVersion},commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain'))},
   scenarios:results,
   metrics:Object.fromEntries(Object.entries(metrics).map(([name,values])=>[name,{...summary(values),values}])),
 };
-report.metrics.estimated_dropped_frames={samples:metrics.frame_interval_ms?.length??0,count:(metrics.frame_interval_ms??[]).filter(value=>value>16.7).length,method:'Frame intervals above 16.7 ms; this is an estimate, not compositor telemetry.'};
+const intervals=metrics.frame_interval_ms??[];
+const estimatedRefresh=estimateRefreshMs(intervals);
+report.metrics.estimated_dropped_frames={samples:intervals.length,count:intervals.filter(value=>estimatedRefresh?value>1.5*estimatedRefresh:value>16.7).length,estimatedRefreshMs:estimatedRefresh,method:'Frame intervals beyond 1.5x the measured refresh median (fallback 16.7 ms when refresh is unmeasurable); an estimate, not compositor telemetry.'};
+const steadyChannels=report.scenarios.flatMap(scenario=>scenario.steady??[]);
+if(steadyChannels.length){
+  report.steadyPlayback={methodology:'Paired animation-frame interval / rendered playhead position / transport-at-output-time samples during undisturbed playback, analysed refresh-relative with missed-frame clusters and trajectory residuals (scripts/performance/frame-metrics.mjs). Callback regularity is not presented-pixel smoothness; no presented-pixel telemetry is available headless.',
+    channels:steadyChannels.map(entry=>({channel:entry.channel,metronomeClick:entry.metronomeClick,instrumented:entry.instrumented,refreshMs:entry.refreshMs,pacingP95:entry.pacing.p95,missedFrames:entry.missed.frames,missedClusters:entry.missed.clusters.length,maxPositionResidualDelta:entry.positionResidual.maxAbsDelta,flags:entry.flags}))};
+}
+const overheadScenarios=report.scenarios.filter(scenario=>scenario.overhead);
+if(overheadScenarios.length)report.instrumentationOverhead=overheadScenarios.map(scenario=>({fixtureId:scenario.fixtureId,pacingP95DeltaMs:scenario.overhead.pacingP95DeltaMs,note:scenario.overhead.note}));
+// Explicit unsupported-measurement disclosure (#42).
+report.unsupported={paint_presentation_latency:'Not measured: headless Chromium provides no compositor presented-pixel or GPU frame telemetry.',input_to_visible_latency:'Not measured: requires the same presentation telemetry; event-to-mutation is the closest supported proxy and is reported separately.'};
 await mkdir(path.dirname(output),{recursive:true});await writeFile(output,`${JSON.stringify(report,null,2)}\n`);
 console.log(`Performance report: ${output}`);
 for(const [name,metric] of Object.entries(report.metrics))if('p95'in metric)console.log(`${name}: p95=${metric.p95?.toFixed?.(2)??'n/a'}${name.endsWith('_bytes')?' bytes':' ms'}, n=${metric.samples}`);
