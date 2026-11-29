@@ -1568,23 +1568,44 @@ function scrollScoreToBeat(beat) {
   scoreData.preserveViewportOnRewind=false;
 }
 function expectedJudgementKey(result){return result.expected_id?`id:${result.expected_id}`:`beat:${Number(result.expected_beat).toFixed(6)}|${result.instrument??''}`;}
+// Feedback diagnostics for one projection. Counting only happens when
+// performance counters are enabled, so production painting stays allocation
+// free.
+let feedbackWrites=0,feedbackGeometryFallbacks=0,feedbackReused=0;
+function countFeedbackWrite(){if(performanceProfile.enabled)feedbackWrites++;}
+function setFeedbackAttribute(element,name,value){
+  if(element.getAttribute(name)===value)return;
+  element.setAttribute(name,value);countFeedbackWrite();
+}
+function setFeedbackDataset(element,name,value){
+  if(element.dataset[name]===value)return;
+  element.dataset[name]=value;countFeedbackWrite();
+}
+function removeFeedbackDataset(element,name){
+  if(element.dataset[name]===undefined)return;
+  delete element.dataset[name];countFeedbackWrite();
+}
+// Derive only what the notation feedback actually renders. A provisional
+// judgement can gain confirmation, event identity and a final score without
+// changing the halo, its colour or the text alternative; comparing those
+// visible fields avoids replacing nodes for a visually identical update.
+function visibleJudgement(result){
+  const judgement=result.judgement==='on_time'?(result.excellent?'perfect':'good'):(result.excellent?'perfect':result.judgement);
+  const hasOffset=judgement!=='missed'&&Number.isFinite(result.error_ms);
+  return {
+    judgement,
+    halo:['perfect','good','early','late'].includes(judgement),
+    label:`${judgement.replace('_',' ')}${hasOffset?` ${Number(result.error_ms)>=0?'+':''}${Number(result.error_ms).toFixed(0)} milliseconds`:''}`
+  };
+}
 // Compare the fields that affect notation feedback without serialising the
 // whole projection. Long sessions accumulate confirmed judgements, so avoiding
 // JSON.stringify here keeps each new hit O(fields) instead of O(JSON bytes).
-function sameJudgement(left,right){
+function sameVisibleJudgement(left,right){
   if(left===right)return true;
   if(!left||!right)return false;
-  return left.expected_id===right.expected_id
-    &&left.iteration===right.iteration
-    &&left.expected_beat===right.expected_beat
-    &&left.actual_beat===right.actual_beat
-    &&left.instrument===right.instrument
-    &&left.judgement===right.judgement
-    &&left.error_ms===right.error_ms
-    &&left.excellent===right.excellent
-    &&left.note_score===right.note_score
-    &&left.event_id===right.event_id
-    &&left.confirmed===right.confirmed;
+  const leftVisible=visibleJudgement(left),rightVisible=visibleJudgement(right);
+  return leftVisible.judgement===rightVisible.judgement&&leftVisible.label===rightVisible.label;
 }
 function noteForJudgement(result){
   return (result.expected_id&&scoreData.noteByExpectedId?.get(result.expected_id))
@@ -1594,28 +1615,48 @@ function noteForJudgement(result){
 function clearExpectedJudgement(result,touchedGroups){
   const meta=noteForJudgement(result),group=meta?.group??meta?.note.getSVGElement?.();if(!group)return;
   const noteheads=meta?.noteheads??group.querySelectorAll('.vf-notehead'),notehead=meta?.notehead??noteheads[meta?.headIndex??0]??noteheads[0];
-  if(noteheads.length<=1)delete group.dataset.judgement;
-  if(notehead){delete notehead.dataset.judgement;notehead.removeAttribute('role');notehead.removeAttribute('aria-label');notehead.querySelector('.judgement-halo')?.remove();}
+  if(noteheads.length<=1)removeFeedbackDataset(group,'judgement');
+  if(notehead){
+    removeFeedbackDataset(notehead,'judgement');
+    if(notehead.hasAttribute('role')){notehead.removeAttribute('role');countFeedbackWrite();}
+    if(notehead.hasAttribute('aria-label')){notehead.removeAttribute('aria-label');countFeedbackWrite();}
+    const halo=notehead.querySelector('.judgement-halo');
+    if(halo){halo.remove();countFeedbackWrite();}
+  }
   touchedGroups.add(group);
 }
 function paintExpectedJudgement(result,touchedGroups){
   const meta=noteForJudgement(result),group=meta?.group??meta?.note.getSVGElement?.();if(!group)return;
-  const judgement=result.judgement==='on_time'?(result.excellent?'perfect':'good'):(result.excellent?'perfect':result.judgement);
+  const visible=visibleJudgement(result);
   const noteheads=meta?.noteheads??group.querySelectorAll('.vf-notehead'),notehead=meta?.notehead??noteheads[meta?.headIndex??0]??noteheads[0];
-  if(noteheads.length<=1)group.dataset.judgement=judgement;
-  if(notehead){const hasOffset=judgement!=='missed'&&Number.isFinite(result.error_ms);notehead.dataset.judgement=judgement;notehead.setAttribute('role','img');notehead.setAttribute('aria-label',`${judgement.replace('_',' ')}${hasOffset?` ${Number(result.error_ms)>=0?'+':''}${Number(result.error_ms).toFixed(0)} milliseconds`:''}`);}
-  if(['perfect','good','early','late'].includes(judgement)){
-    const bounds=meta?.headBounds;
-    const head=meta?.headText??notehead?.querySelector(':scope > text');
-    if(notehead&&(bounds||head)){
-      const cx=bounds?bounds.cx:(()=>{const b=head.getBBox();return b.x+b.width/2;})();
-      const cy=bounds?bounds.cy:(()=>{const b=head.getBBox();return b.y+b.height/2;})();
-      const r=bounds?bounds.r:(()=>{const b=head.getBBox();return Math.max(6,b.width*.84);})();
-      const halo=document.createElementNS('http://www.w3.org/2000/svg','circle');
-      halo.setAttribute('class','judgement-halo');halo.setAttribute('cx',String(cx));halo.setAttribute('cy',String(cy));halo.setAttribute('r',String(r));
-      notehead.insertBefore(halo,head);
-    }
+  if(noteheads.length<=1)setFeedbackDataset(group,'judgement',visible.judgement);
+  if(notehead){
+    setFeedbackDataset(notehead,'judgement',visible.judgement);
+    setFeedbackAttribute(notehead,'role','img');
+    setFeedbackAttribute(notehead,'aria-label',visible.label);
   }
+  // A correction rewrites the existing halo's presentation through the
+  // notehead dataset. Reuse the circle itself; only add or remove it when the
+  // new judgement does or does not call for one.
+  const halo=notehead?.querySelector(':scope > .judgement-halo');
+  if(visible.halo&&notehead){
+    if(!halo){
+      const bounds=meta?.headBounds;
+      const head=meta?.headText??notehead.querySelector(':scope > text');
+      if(bounds||head){
+        let cx,cy,r;
+        if(bounds){cx=bounds.cx;cy=bounds.cy;r=bounds.r;}
+        else{
+          if(performanceProfile.enabled)feedbackGeometryFallbacks++;
+          const box=head.getBBox();cx=box.x+box.width/2;cy=box.y+box.height/2;r=Math.max(6,box.width*.84);
+        }
+        const circle=document.createElementNS('http://www.w3.org/2000/svg','circle');
+        circle.setAttribute('class','judgement-halo');circle.setAttribute('cx',String(cx));circle.setAttribute('cy',String(cy));circle.setAttribute('r',String(r));
+        notehead.insertBefore(circle,head);
+        countFeedbackWrite();
+      }
+    }
+  }else if(halo){halo.remove();countFeedbackWrite();}
   scoreData.paintedGroups?.add(group);
   touchedGroups.add(group);
 }
@@ -1631,6 +1672,7 @@ function noteHeadY(meta,fallback){
   const head=meta?.headText??meta?.note.getSVGElement?.()?.querySelectorAll('.vf-notehead > text')[meta?.headIndex??0];
   if(!head)return fallback;
   const cached=scoreData.headYCache?.get(head);if(Number.isFinite(cached))return cached;
+  if(performanceProfile.enabled)feedbackGeometryFallbacks++;
   const bounds=head.getBBox(),matrix=head.getCTM(),value=matrix?matrix.b*(bounds.x+bounds.width/2)+matrix.d*(bounds.y+bounds.height/2)+matrix.f:fallback;
   scoreData.headYCache?.set(head,value);return value;
 }
@@ -1701,14 +1743,26 @@ function applyJudgements(judgements) {
   if(!diagnostics.visualFeedback)return;
   if(judgements===scoreData.lastJudgements)return;
   const profileStart=performanceProfile.enabled?performance.now():0;
+  feedbackWrites=0;feedbackGeometryFallbacks=0;feedbackReused=0;
   scoreData.lastJudgements=judgements;
   const previous=scoreData.appliedExpectedJudgements??new Map(),next=new Map(),touchedGroups=new Set();
   for(const result of judgements)if(Number.isFinite(result.expected_beat))next.set(expectedJudgementKey(result),result);
-  for(const [key,result] of previous)if(!next.has(key)||!sameJudgement(next.get(key),result))clearExpectedJudgement(result,touchedGroups);
-  for(const [key,result] of next)if(!previous.has(key)||!sameJudgement(previous.get(key),result))paintExpectedJudgement(result,touchedGroups);
+  for(const [key,result] of previous){
+    const current=next.get(key);
+    if(!current){clearExpectedJudgement(result,touchedGroups);continue;}
+    // Confirmation and final scores can change without changing the visible
+    // halo or text alternative. Skip those projections entirely; a real
+    // correction repaints in place so its halo node is reused.
+    if(sameVisibleJudgement(current,result)){if(performanceProfile.enabled)feedbackReused++;continue;}
+    paintExpectedJudgement(current,touchedGroups);
+  }
+  for(const [key,result] of next)if(!previous.has(key))paintExpectedJudgement(result,touchedGroups);
   scoreData.appliedExpectedJudgements=next;
   applyUnmatchedMarkers(judgements);
   performanceProfile.record('feedback_paint_work_ms',performance.now()-profileStart);
+  performanceProfile.record('feedback_visible_mutations',feedbackWrites);
+  performanceProfile.record('feedback_geometry_fallbacks',feedbackGeometryFallbacks);
+  performanceProfile.record('feedback_reused_judgements',feedbackReused);
 }
 function updateScore(beat, judgements, loopAware=false, leadInBeat=null) {
   const profileStart=performanceProfile.enabled?performance.now():0;
