@@ -152,7 +152,29 @@ test('live hit feedback never rewinds the playhead within a bar',async({page})=>
 
 test('dense MIDI traffic and a delayed frame recover both views to the audio timeline',async({page})=>{
   test.setTimeout(60_000);
-  await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__=true; });
+  await page.addInitScript(() => {
+    (window as any).__RUDIMENT_PERF__=true;
+    // The traffic below must arrive through the MIDI input path so its event
+    // timestamps can be chosen explicitly (see the delivery note in the
+    // sampling loop). This mirrors the simulated input used by
+    // scripts/performance/run.mjs.
+    const input:{
+      id:string;name:string;manufacturer:string;type:string;state:string;connection:string;
+      onmidimessage:((event:{data:Uint8Array;timeStamp:number})=>void)|null;
+      onstatechange:((event:unknown)=>void)|null;
+      open:()=>Promise<unknown>;close:()=>Promise<unknown>;
+      addEventListener:()=>void;removeEventListener:()=>void;
+      dispatch:(data:number[],timestamp?:number)=>void;
+    }={
+      id:'perf-kit',name:'Performance Kit',manufacturer:'Rudiment',type:'input',state:'connected',connection:'open',onmidimessage:null,onstatechange:null,
+      open:async()=>input,close:async()=>input,addEventListener:()=>{},removeEventListener:()=>{},
+      dispatch:(data,timestamp=performance.now())=>input.onmidimessage?.({data:new Uint8Array(data),timeStamp:timestamp}),
+    };
+    const access={inputs:new Map([[input.id,input]]),outputs:new Map(),sysexEnabled:false,onstatechange:null,addEventListener:()=>{},removeEventListener:()=>{}};
+    Object.defineProperty(navigator,'requestMIDIAccess',{configurable:true,value:async()=>access});
+    Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
+    Object.assign(window,{__rudimentPerfInput:input});
+  });
   await page.goto('/');
   await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/performance/dense.mid','Performance Dense'));
   await expect(page.locator('.score-note')).toHaveCount(manifest.fixtures.dense.bars*4*manifest.fixtures.dense.subdivision);
@@ -164,6 +186,7 @@ test('dense MIDI traffic and a delayed frame recover both views to the audio tim
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.05);
+  await page.waitForFunction(()=>typeof (window as any).__rudimentPerfInput?.onmidimessage==='function',null,{timeout:15_000});
   for(const view of ['notation','highway'] as const){
     if(view==='highway'){await selectDisplayMode(page,'Highway');await page.getByRole('button',{name:/Resume/}).click();}
     const result=await page.evaluate(async currentView=>{
@@ -176,11 +199,21 @@ test('dense MIDI traffic and a delayed frame recover both views to the audio tim
         const translate=svg.querySelector<SVGGElement>('.highway-moving')!.transform.baseVal.consolidate()!.matrix.e;
         return (svg.viewBox.baseVal.width/2-translate)/Math.max(80,svg.viewBox.baseVal.width/10);
       };
+      // Hits are stamped 600 ms into the future on purpose: the scoring
+      // watermark advances to (now − 32 ms delivery grace) every frame, so a
+      // wall-clock-stamped hit queued before a long render frame — common at
+      // 240 BPM with 2 560 notes — is rejected as a late delivery, which
+      // deliberately stops the run and would end the measured session. A
+      // future stamp keeps every hit deliverable across such frames without
+      // changing any assertion below.
+      const dispatchHits=()=>{
+        const lead=performance.now()+600;
+        const input=(window as any).__rudimentPerfInput;
+        input.dispatch([0x99,38,96],lead);
+        input.dispatch([0x99,36,96],lead+1);
+      };
       for(let index=0;index<32;index++){
-        if(index%3===0){
-          window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true}));
-          window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',bubbles:true}));
-        }
+        if(index%3===0)dispatchHits();
         await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
         const now=performance.now();
         samples.push({error:Math.abs(read()-app.currentAudioBeat()),interval:now-previous});
@@ -188,10 +221,14 @@ test('dense MIDI traffic and a delayed frame recover both views to the audio tim
       }
       const before=read(),start=performance.now();
       while(performance.now()-start<90){/* Simulate a blocked main thread. */}
+      dispatchHits();
       await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
       const after=read(),timeline=app.currentAudioBeat();
-      return {before,after,timeline,samples};
+      return {before,after,timeline,samples,errorRow:document.querySelector('.error-row:not(.hidden)')?.textContent?.trim()??null};
     },view);
+    // A stopped run would make every sync number meaningless, so fail with
+    // the actual scoring error instead of a confusing sample count.
+    expect(result.errorRow,`run stopped during ${view} sampling`).toBeNull();
     expect(result.samples.filter(sample=>sample.error<0.12).length).toBeGreaterThan(24);
     expect(result.after-result.before).toBeGreaterThan(0.15);
     expect(Math.abs(result.after-result.timeline)).toBeLessThan(0.12);
