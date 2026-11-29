@@ -710,13 +710,22 @@ const audio = {
   },
   // Both projections use the same output-clock correlation. A fresh device
   // timestamp can trail the rendering clock by hundreds of milliseconds.
+  // The last correlation source and its residual against the context-time
+  // fallback are recorded for the playhead-projection diagnostic; assignments
+  // only, so normal playback pays nothing beyond two field writes.
   outputTime(now) {
     const context=this.outputContext,time=context.getOutputTimestamp?.();
+    const fallback=context.currentTime-(context.outputLatency||0);
     if(time&&time.performanceTime>0&&Number.isFinite(time.contextTime)&&time.contextTime>=0
       &&Math.abs(now-time.performanceTime)<1000){
-      return time.contextTime+(now-time.performanceTime)/1000;
+      const correlated=time.contextTime+(now-time.performanceTime)/1000;
+      this.lastOutputSource='correlated';
+      this.lastOutputResidualMs=(correlated-fallback)*1000;
+      return correlated;
     }
-    return context.currentTime-(context.outputLatency||0);
+    this.lastOutputSource='fallback';
+    this.lastOutputResidualMs=Number.NaN;
+    return fallback;
   },
   perfAt(audioTime) {
     const now=performance.now();
@@ -922,12 +931,20 @@ const audio = {
     if(presentation.isActive())presentation.position(initialBeat,transport.bpm.value);
     let lastStateFrame=-Infinity;
     let lastAnimationFrame=performance.now();
-    const frame = () => {
+    const frame = frameTimestamp => {
       if (generation !== this.generation) return;
       // Keep the score at the exact paused position during the short audio
       // scheduling lead-in. Without the clamp, resuming visibly jumps the
       // playhead backwards before the Tone transport starts.
-      const now = performance.now(), elapsedBeats=elapsedTransportBeats(this.activeRun,now);
+      const now = performance.now();
+      // One authoritative transport clock, two sampling bases: scoring,
+      // completion and state bookkeeping sample at callback time (real
+      // elapsed time, matching hit timestamps), while the presented playhead
+      // projects the same transport at the animation frame's own timestamp so
+      // callback-delay jitter cannot bend the within-bar displacement.
+      const elapsedBeats=elapsedTransportBeats(this.activeRun,now);
+      const projectedMs=Number.isFinite(frameTimestamp)?frameTimestamp:now;
+      const projectedBeats=elapsedTransportBeats(this.activeRun,projectedMs);
       const frameInterval=now-lastAnimationFrame;
       performanceProfile.record('animation_frame_interval_ms',frameInterval);lastAnimationFrame=now;
       // The HUD measures the PRODUCTION transport frame's own cadence (not
@@ -936,7 +953,8 @@ const audio = {
       // normal playback and usable with the overlay disabled.
       if(playheadHud.active()){playheadHud.sample(frameInterval);playheadHud.render(now);}
       const beat = offset + elapsedBeats-countBeats;
-      const musicalBeat=Math.min(beat,options.totalBeats-.000001);
+      const projectedBeat = offset + projectedBeats-countBeats;
+      const musicalBeat=Math.min(projectedBeat,options.totalBeats-.000001);
       this.lastBeat=Math.min(beat,options.totalBeats);
       const scoreBeat=scoreBeatForDisplay(musicalBeat,offset,options);
       const leadInBeat=scoreBeat>=0?nextDownbeatScoreBeat(musicalBeat,options):null;
@@ -946,9 +964,17 @@ const audio = {
         if(Number.isInteger(previous)&&displayBar!==previous&&displayBar!==previous+1)scrollScoreToBeat(scoreBeat);
         if(this.activeRun)this.activeRun.lastDisplayBar=displayBar;
       }
+      // Opt-in comparison channel: record what the presented projection would
+      // have been under the former callback-time sampling, so the trace can
+      // compare both sampling bases from a single run. Nothing here feeds
+      // playback or scoring.
+      if(playheadDebug.enabled){
+        const callbackSampleBeat=scoreBeatForDisplay(Math.min(beat,options.totalBeats-.000001),offset,options);
+        playheadDebug.observe({projectionMs:projectedMs,now,source:audio.lastOutputSource,residualMs:audio.lastOutputResidualMs,callbackX:positionAtBeat(callbackSampleBeat).x});
+      }
       updateScore(scoreBeat,undefined,true,leadInBeat);
       if(presentation.isActive())presentation.position(musicalBeat,transport.bpm.value);
-      visualMetronome.render(musicalBeat,options.meter,subdivision,now);
+      visualMetronome.render(Math.min(beat,options.totalBeats-.000001),options.meter,subdivision,now);
       // UI counters and scoring state do not need 60 updates per second. Keep
       // the playhead on every display frame, independent of the WASM work.
       // The scoring/UI tick is also a diagnostic switch: with it off, the
@@ -1420,7 +1446,13 @@ function positionAtBeat(beat) {
 // Temporary opt-in comparison clock for diagnosing notation playhead motion.
 // It deliberately does not feed playback, scoring, feedback, or scrolling.
 const playheadDebug={
-  get enabled(){return diagnostics.referenceOverlay},container:null,overlay:null,raf:0,run:null,runId:0,startedAt:performance.now(),frames:[],lastFrame:null,lastRendered:null,lastPaintRow:null,lastDatasetRow:null,lastDatasetWrite:0,
+  get enabled(){return diagnostics.referenceOverlay},container:null,overlay:null,raf:0,run:null,runId:0,startedAt:performance.now(),frames:[],lastFrame:null,lastRendered:null,lastPaintRow:null,lastDatasetRow:null,lastDatasetWrite:0,lastProjection:null,
+  // Production transport-frame projection inputs for one animation frame:
+  // the rAF timestamp the playhead was projected from, callback-time now,
+  // the output-clock correlation source and residual, and the x the former
+  // callback-time sampling would have presented. Written only while the
+  // diagnostic is enabled; read by the next render in the same frame batch.
+  observe(projection){this.lastProjection=projection;},
   attachContainer(container){
     // Attach unconditionally: the overlay is invisible unless a run is
     // active, and the diagnostic can be enabled at any time from Settings.
@@ -1441,7 +1473,7 @@ const playheadDebug={
     // Always remember the run so Settings can enable the reference overlay
     // mid-practice; only sample frames while the diagnostic is on.
     this.run={options,visibleOffset:offset,initialBeat:offset-countBeats,baseBeat:offset,basePerformance:runPerformance,tempoMap,sourceBpm,tempoScale};
-    this.runId++;this.lastFrame=null;
+    this.runId++;this.lastFrame=null;this.lastProjection=null;
     // Fresh measurement windows per run so HUD readings describe this run.
     playheadHud.reset();
     this.lastPaintRow=null;this.lastDatasetRow=null;this.lastDatasetWrite=0;
@@ -1449,7 +1481,7 @@ const playheadDebug={
     this.raf=requestAnimationFrame(now=>this.frame(now));
   },
   pause(){
-    cancelAnimationFrame(this.raf);this.raf=0;this.run=null;this.lastFrame=null;
+    cancelAnimationFrame(this.raf);this.raf=0;this.run=null;this.lastFrame=null;this.lastProjection=null;
   },
   hide(){
     this.lastRendered=null;
@@ -1508,12 +1540,20 @@ const playheadDebug={
     this.lastRendered=rendered;this.paint(rendered);
     const green=scoreData.playhead,greenX=green?.classList.contains('visible')?Number(green.dataset.x):Number.NaN;
     const previous=this.lastFrame,blueX=rendered.visible?position.x:Number.NaN;
+    const projection=this.lastProjection,projected=projection&&Number.isFinite(projection.projectionMs);
+    const callbackX=projected?projection.callbackX:Number.NaN;
     const sample={
       run:this.runId,timestamp_ms:now,elapsed_ms:now-this.startedAt,frame_interval_ms:previous?now-previous.timestamp_ms:Number.NaN,
       green_x:greenX,blue_x:blueX,green_increment:previous&&Number.isFinite(greenX)&&Number.isFinite(previous.green_x)?greenX-previous.green_x:Number.NaN,
       blue_increment:previous&&Number.isFinite(blueX)&&Number.isFinite(previous.blue_x)?blueX-previous.blue_x:Number.NaN,
       position_error:Number.isFinite(greenX)&&Number.isFinite(blueX)?greenX-blueX:Number.NaN,
-      green_row:green?.classList.contains('visible')?Number(green.dataset.row):Number.NaN,blue_row:rendered.visible?position.row:Number.NaN
+      green_row:green?.classList.contains('visible')?Number(green.dataset.row):Number.NaN,blue_row:rendered.visible?position.row:Number.NaN,
+      green_projection_ms:projected?projection.projectionMs:Number.NaN,
+      green_callback_delay_ms:projected?projection.now-projection.projectionMs:Number.NaN,
+      green_output_source:projected?(projection.source==='correlated'?1:0):Number.NaN,
+      green_output_residual_ms:projected?projection.residualMs:Number.NaN,
+      callback_sample_x:callbackX,
+      callback_sample_error:Number.isFinite(greenX)&&Number.isFinite(callbackX)?greenX-callbackX:Number.NaN
     };
     // Bounded trace: an unbounded per-frame array grows for the whole session
     // and its GC pauses perturb the very pacing being measured.
@@ -1528,7 +1568,7 @@ const playheadDebug={
   reset(){this.frames.length=0;this.startedAt=performance.now();this.lastFrame=null;},
   snapshot(){return {enabled:this.enabled,running:Boolean(this.run),frames:this.frames.map(frame=>({...frame}))};},
   csv(){
-    const columns=['run','timestamp_ms','elapsed_ms','frame_interval_ms','green_x','blue_x','green_increment','blue_increment','position_error','green_row','blue_row'];
+    const columns=['run','timestamp_ms','elapsed_ms','frame_interval_ms','green_x','blue_x','green_increment','blue_increment','position_error','green_row','blue_row','green_projection_ms','green_callback_delay_ms','green_output_source','green_output_residual_ms','callback_sample_x','callback_sample_error'];
     const value=item=>Number.isFinite(item)?String(item):'';
     return `${columns.join(',')}\n${this.frames.map(frame=>columns.map(column=>value(frame[column])).join(',')).join('\n')}\n`;
   },
