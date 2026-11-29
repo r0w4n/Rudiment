@@ -90,7 +90,7 @@ export function analyzeFrameSamples(samples,{refreshBand=DEFAULT_REFRESH_BAND}={
   const refreshMs=estimateRefreshMs(intervals,{band:refreshBand});
   const pacing=refreshMs?intervals.map(value=>value/refreshMs):[];
   const clusters=missedFrameClusters(intervals,refreshMs);
-  const {residuals,deltas}=positionResiduals(list);
+  const {deltas}=positionResiduals(list);
   const advances=[];
   for(let index=1;index<list.length;index++){
     const current=list[index],previous=list[index-1];
