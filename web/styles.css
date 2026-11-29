@@ -376,7 +376,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-meta>div.metronome-context{position:relative;z-index:20;display:block;justify-self:center;overflow:visible;white-space:normal}
 .metronome-context>.visual-metronome{width:126px;height:38px;display:grid;grid-template-columns:58px 1fr auto;grid-template-rows:20px;column-gap:9px;align-content:center;align-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#65706a}
 .metronome-context>.visual-metronome:hover,.metronome-context>.visual-metronome[aria-expanded=true]{background:#26352e0d}
-.metronome-popover{top:calc(100% + 5px);bottom:auto;left:50%;transform:translate(-50%,var(--metronome-offset-y,0px));width:min(420px,calc(100vw - 32px));display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-fields);max-height:none;overflow:visible}
+.metronome-popover{top:calc(100% + 5px);bottom:auto;left:50%;transform:translate(calc(-50% + var(--metronome-offset-x,0px)),var(--metronome-offset-y,0px));width:min(420px,calc(100vw - 32px));display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-fields);max-height:none;overflow:visible}
 .metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help{grid-column:1/-1}
 .metronome-popover .bar-selection-popover-head{margin:0}
 .metronome-popover>label,.metronome-popover>.tempo-field{min-width:0;margin:0}
@@ -530,7 +530,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .midi-mapping-row span{color:#aab5af;font-size:11px;text-transform:capitalize}
 @media(max-width:600px){
   .score-meta>div.metronome-context{justify-self:start}
-  .metronome-context .metronome-popover{left:0;transform:translate(0,var(--metronome-offset-y,0px))}
+  .metronome-context .metronome-popover{left:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
   .score-meta>.score-view-controls{gap:3px}
   .visualisation-selector button,.notation-theme-toggle{padding-inline:5px;font-size:10px}
   .highway-lane-name{font-size:8px}
@@ -584,7 +584,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-actions{gap:4px}
   .score-actions .stats-trigger{width:44px;height:44px}
   .score-meta>div.metronome-context{grid-column:2;justify-self:end}
-  .metronome-context .metronome-popover{left:auto;right:0;transform:translate(0,var(--metronome-offset-y,0px))}
+  .metronome-context .metronome-popover{left:auto;right:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
   .library-current-file-heading{flex-wrap:wrap;gap:4px 10px}
 }
 @media(max-height:600px){

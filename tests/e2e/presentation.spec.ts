@@ -281,6 +281,48 @@ test('Highway colours only the scored repetition and disposes when switched away
   await expect(second).toHaveAttribute('data-judgement', assessment!);
 });
 
+test('a confirmed judgement survives pause and resume with the scorer preserved', async ({ page }) => {
+  await page.goto('/');
+  // Throttle the page so a transport frame can plausibly land after the
+  // pause stops the transport, like on a loaded CI runner.
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await page.getByLabel('Loops').selectOption('2');
+  await selectDisplayMode(page, 'Highway');
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  const hit = async (target: number) => page.evaluate(async (beat) => {
+    const app = (window as any).rudiment;
+    while (app.audioDiagnostics().currentBeat < beat - 0.03) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+  }, target);
+  await hit(1);
+  const first = page.locator('.highway-note[data-note-id="p-0-2"][data-iteration="0"]');
+  await expect(first).toHaveAttribute('data-judgement', /perfect|good|early|late/);
+  const assessment = await first.getAttribute('data-judgement');
+  // Repeated pause/resume cycles inside the first loop. If a straggler
+  // transport frame ever consumes the resume marker, the next resume would
+  // launch as a fresh run, discard the preserved scorer and re-score the
+  // already-decided hit over the confirmed feedback.
+  const beat = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat);
+  for (const pauseAt of [1.4, 2, 2.6]) {
+    await expect.poll(beat).toBeGreaterThan(pauseAt);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+    await expect(first).toHaveAttribute('data-judgement', assessment!);
+  }
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+});
+
 test('unsupported instruments are announced and a later snare exercise remounts', async ({ page }) => {
   const track = [0, 0x99, 51, 100, 0x83, 0x60, 0x99, 38, 100, 0x83, 0x60, 0xff, 0x2f, 0];
   const midi = Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);

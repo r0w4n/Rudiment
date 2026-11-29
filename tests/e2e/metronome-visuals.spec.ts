@@ -9,6 +9,11 @@ import { test, expect } from './fixtures';
 //   quarters of a beat late at sixteenth-note subdivision);
 // - the current-dot highlight must be pre-armed on the animation timeline
 //   at the scheduled beat instead of toggled at frame time.
+// F16 follow-up: the metronome caches its root element and the needle's
+// effect duration to keep steady-state arming free of DOM queries and
+// effect-timing reads inside the playhead's callback batch. A resize drops
+// the cached needle so the sweep re-measures; this must not stall or hold
+// the pendulum afterwards.
 
 async function startPractice(page: any, options: { subdivision?: string; bpm?: string } = {}) {
   await page.goto('/');
@@ -66,6 +71,46 @@ test('sweep needle never snaps back to centre between beats', async ({ page }) =
   for(let i=1;i<samples.length;i++){
     expect(Math.max(Math.abs(samples[i-1]),Math.abs(samples[i]))).toBeGreaterThan(1);
   }
+});
+
+test('needle keeps sweeping after a resize invalidates the cached sweep', async ({ page }) => {
+  await startPractice(page, { bpm: '120' });
+  await expect(page.locator('#visual-metronome')).toHaveClass(/active/);
+  const size = page.viewportSize()!;
+  // Shrink the height without crossing the 600 px compact-layout breakpoint,
+  // so only the resize handler's needle invalidation is exercised.
+  await page.setViewportSize({ width: size.width, height: size.height - 100 });
+  const samples = await page.evaluate(() => new Promise<number[]>(resolve => {
+    const sweep = document.querySelector('.visual-metronome-sweep') as HTMLElement;
+    const needle = sweep.querySelector('i') as HTMLElement;
+    const rect = sweep.getBoundingClientRect();
+    const centre = rect.left + rect.width / 2;
+    const xs: number[] = [];
+    const tick = () => {
+      // Skip the window before the next scheduled even beat re-arms the
+      // needle: during it the cached animation is deliberately absent and
+      // the needle holds its CSS centre, unrelated to steady-state motion.
+      if (!needle.getAnimations().length) { requestAnimationFrame(tick); return; }
+      const startedAt = performance.now();
+      const run = () => {
+        if (performance.now() - startedAt >= 1500) { resolve(xs); return; }
+        xs.push(needle.getBoundingClientRect().left + needle.getBoundingClientRect().width / 2 - centre);
+        requestAnimationFrame(run);
+      };
+      run();
+    };
+    tick();
+  }));
+  expect(samples.length).toBeGreaterThan(40);
+  const travel = Math.max(...samples.map(Math.abs));
+  expect(travel).toBeGreaterThan(8);
+  for (let i = 1; i < samples.length; i++) {
+    expect(Math.max(Math.abs(samples[i - 1]), Math.abs(samples[i]))).toBeGreaterThan(1);
+  }
+  // The re-armed sweep must keep the same tempo-derived half-cycle.
+  const duration = await page.locator('.visual-metronome-sweep i').evaluate(needle =>
+    Number(needle.getAnimations()[0]?.effect?.getTiming().duration));
+  expect(duration).toBeCloseTo(500, 0);
 });
 
 test('beat dot pulses arm exactly on integer beats under sixteenth subdivision', async ({ page }) => {

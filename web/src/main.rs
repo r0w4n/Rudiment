@@ -2555,6 +2555,16 @@ fn App() -> impl IntoView {
             let presenter_frame = presenter_frame.clone();
             let presenter_done = presenter_frame.clone();
             let frame = Closure::wrap(Box::new(move |beat: f64, now: f64, start: f64| {
+                // Tone can still deliver a frame callback that was already
+                // scheduled when the pause stopped the transport. A paused
+                // run must score, commit or advance nothing; worse, treating
+                // such a straggler as a resume frame would consume the
+                // resume marker (paused_run_start_ms), so the actual resume
+                // launched as a fresh run, discarded the preserved scorer and
+                // re-scored already-decided notes over confirmed feedback.
+                if phase.get_untracked() == "paused" {
+                    return;
+                }
                 let score_tempo_map = runtime_tempo_map.get_untracked();
                 let scoring_bpm = score_tempo_map
                     .first()

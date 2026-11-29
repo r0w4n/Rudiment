@@ -152,6 +152,59 @@ speaker latency, real-device display frame rates, or physical MIDI timing.
 
 See `PERFORMANCE_REPORT.md` for the measured comparison. Large score import still causes an isolated main-thread task, especially at 10,000 notes. It occurs before practice, not recurrently during musical playback; renderer virtualisation should only be considered with further evidence and correctness coverage.
 
+## Visual metronome interference investigation (issue 40, F16)
+
+An iPad Air report describes jerky notation playhead movement that is reportedly
+worse with the visual metronome and MIDI hits on; the highway view does not
+appear to show the same symptom. The physical device and kit were **not**
+available to the investigation, so no claim is made that the metronome is the
+sole cause, or that the device symptom is resolved. The audit's limited desktop
+callback samples (isolated >25 ms intervals with and without MIDI, the longest
+interval occurring with visuals off) are consistent with ordinary scheduling
+noise and do not establish a root cause.
+
+Source reconciliation against current `main` confirmed the audit's
+characterisation of `web/js/bridge.js`: pre-armed reusable WAAPI effects still
+required, per beat or per frame, a `document.getElementById('visual-metronome')`
+root query in `render` (every animation frame), `armNeedle` (every scheduled
+even beat), `armPulse`, `pulse`, `armLights` and the teardown paths; a
+`effect.getTiming()` read on every even beat before the needle's cheap
+phase/duration early return; and an `effect.updateTiming({direction})` write on
+every beat-light change even when the direction had not flipped. All of this
+ran inside the same transport rAF callback batch as the notation playhead
+commit. The needle re-anchor remains correctly gated (phase difference < 2 ms
+with unchanged duration returns without touching the animation), so no
+re-anchor change was made: the reconciliation found no evidence that reanchors
+fire in steady state, and altering the 2 ms threshold would risk audible-phase
+drift for no measured benefit.
+
+Applied remediation is strictly bookkeeping removal on unchanged paths:
+
+- the metronome root is cached with the same `isConnected` staleness policy as
+  the beat dots, removing per-frame and per-beat root queries;
+- the needle effect duration is cached from the last create/`updateTiming`
+  write, so the steady-state even beat performs no effect-timing read (a stale
+  value only skips the early return and falls through to the same
+  `updateTiming` the uncached path ran);
+- the light direction is tracked per dot, so `updateTiming` runs only when the
+  direction actually flips; the audible-timeline `startTime` seek still runs
+  every beat;
+- opt-in `performanceProfile` metrics (`metronome_pulse_arm_ms`,
+  `metronome_lights_arm_ms`, `metronome_needle_arm_ms`) record the three
+  arming channels independently, so a future device session can correlate
+  scheduling/arming with `metronome_visual_jitter_ms`, the audible click and
+  `animation_frame_interval_ms` without touching production behaviour.
+
+Residual uncertainty and required follow-up: the randomized all-off,
+lights/labels-only, pulses-only, needle-only and all-on comparisons with and
+without MIDI and click state (F16 acceptance) still need a physical iPad
+session; desktop observations cannot measure presented-frame smoothness.
+Behavioral phase guarantees (subdivision, tempo changes, resize,
+start/stop/restart) are covered by the existing `metronome-visuals` browser
+suite plus a new resize-invalidation regression test; the resize test verifies
+the sweep re-arms without holding its centre after the cached needle is
+dropped, not device smoothness.
+
 ## Regression policy
 
 `tests/performance/budgets.json` combines absolute interaction targets with a relative threshold, an absolute change floor, and minimum sample count. Relative comparisons are only enforced on matching OS/architecture. A single noisy sample is not authoritative. Chrome version, fixture manifest, commit, environment, sample counts and methodology are stored in every JSON report.
