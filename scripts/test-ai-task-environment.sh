@@ -9,7 +9,9 @@ project_setup="$root/.github/actions/setup-rudiment/action.yml"
 preview="$root/.github/workflows/ai-pr-preview.yml"
 
 grep -q 'setup: true' "$caller"
-grep -Eq 'opencode-ai-task\.yml@[0-9a-f]{40}$' "$caller"
+# The caller must use the trusted Central reusable workflow at the approved
+# protected-branch ref (or an immutable reviewed commit SHA); never a fork.
+grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/opencode-ai-task\.yml@(main|[0-9a-f]{40})$' "$caller"
 ! grep -q 'toolchain_profile' "$caller"
 grep -q 'issue_comment:' "$caller"
 grep -q 'types: \[created\]' "$caller"
@@ -83,4 +85,4 @@ grep -q 'pull_request:' "$root/.github/workflows/performance.yml"
 grep -q 'pull_request:' "$root/.github/workflows/codeql.yml"
 grep -q 'pull_request:' "$root/.github/workflows/security.yml"
 
-echo 'PASS: generic AI implementation, revision, remediation routing and feedback use immutable Central orchestration; Rudiment owns setup, checks and preview regeneration'
+echo 'PASS: generic AI implementation, revision, remediation routing and feedback use trusted Central orchestration; Rudiment owns setup, checks and preview regeneration'
