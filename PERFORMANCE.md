@@ -274,7 +274,9 @@ and compare missed-frame clusters and residual behaviour against the desktop
 report. Desktop Chrome/WebKit QA — including any pass of this suite — does
 not establish iPad presented-frame smoothness; the report's
 `unsupported` block and `methodology.latencySemantics` state this so no
-desktop result can be read as device validation.
+desktop result can be read as device validation. The traceability matrix of
+the closed P1 remediations and the residual-gap analysis is in
+[`docs/p1-playhead-judder-traceability.md`](docs/p1-playhead-judder-traceability.md).
 
 `tests/performance/budgets.json` combines absolute interaction targets with a relative threshold, an absolute change floor, and minimum sample count. Relative comparisons are only enforced on matching OS/architecture. A single noisy sample is not authoritative. Chrome version, fixture manifest, commit, environment, sample counts and methodology are stored in every JSON report.
 
