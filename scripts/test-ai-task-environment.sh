@@ -10,7 +10,7 @@ preview="$root/.github/workflows/ai-pr-preview.yml"
 
 grep -q 'setup: true' "$caller"
 # The caller follows Central main; each run verifies the immutable job.workflow_sha.
-grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/opencode-ai-task\.yml@(main|[0-9a-f]{40})
+grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/opencode-ai-task\.yml@(main|[0-9a-f]{40})$' "$caller"
 ! grep -q 'toolchain_profile' "$caller"
 grep -q 'issue_comment:' "$caller"
 grep -q 'types: \[created\]' "$caller"
