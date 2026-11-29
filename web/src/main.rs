@@ -172,6 +172,14 @@ fn builtin_count(difficulty: Option<Difficulty>) -> usize {
 
 const LIBRARY_PAGE_SIZE: usize = 6;
 const CONTINUOUS_LOOP_CHUNK: u8 = 240;
+/// Usable metronome tempo range (#54): every integer BPM inside it must stay
+/// selectable, so sliders keep unit steps and snapping is applied to pointer
+/// input only.
+const TEMPO_MIN: f64 = 30.0;
+const TEMPO_MAX: f64 = 250.0;
+/// Slider drags and taps snap to this grid; the -/+ buttons and typed values
+/// keep 1 BPM precision.
+const TEMPO_SLIDER_SNAP: f64 = 5.0;
 const RESULT_DISMISS_GRACE_MS: f64 = 500.0;
 const SCORING_DELIVERY_GRACE_MS: f64 = 32.0;
 const SCORING_TAIL_MS: f64 = 2.0 * DEFAULT_MATCH_MS + SCORING_DELIVERY_GRACE_MS + 2.0;
@@ -2166,92 +2174,213 @@ fn MidiConfigSection(
 }
 
 #[component]
-fn MetronomeSettings(
+fn TempoNumberInput(
     bpm: RwSignal<f64>,
+    change_tempo: Rc<dyn Fn(f64)>,
+    save: Rc<dyn Fn()>,
+    bpm_display: NodeRef<leptos::html::Input>,
+) -> impl IntoView {
+    let tempo_input = change_tempo.clone();
+    let tempo_enter = change_tempo.clone();
+    let tempo_commit = change_tempo;
+    let save_input = save.clone();
+    let save_enter = save.clone();
+    let save_commit = save;
+    view! {
+      <input
+        aria-label="Tempo in BPM"
+        title=format!("Type a tempo from {} to {} BPM", TEMPO_MIN, TEMPO_MAX)
+        type="number"
+        inputmode="numeric"
+        min=format!("{TEMPO_MIN}")
+        max=format!("{TEMPO_MAX}")
+        step="1"
+        node_ref=bpm_display
+        prop:value=move || bpm.get().round().to_string()
+        on:focus=move |event|{event_target::<web_sys::HtmlInputElement>(&event).select();}
+        on:input=move |event|{
+          if let Ok(value)=event_target_value(&event).parse::<f64>() && (TEMPO_MIN..=TEMPO_MAX).contains(&value){
+            tempo_input(value.round());save_input();
+          }
+        }
+        on:keydown=move |event: web_sys::KeyboardEvent|{
+          if event.key()=="Enter" {
+            event.prevent_default();
+            event.stop_propagation();
+            let input=event_target::<web_sys::HtmlInputElement>(&event);
+            let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(TEMPO_MIN,TEMPO_MAX);
+            tempo_enter(value);input.set_value(&bpm.get_untracked().round().to_string());save_enter();
+          }
+        }
+        on:change=move |event|{
+          let input=event_target::<web_sys::HtmlInputElement>(&event);
+          let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(TEMPO_MIN,TEMPO_MAX);
+          tempo_commit(value);input.set_value(&bpm.get_untracked().round().to_string());save_commit();
+        }
+      />
+    }
+}
+
+#[component]
+fn TempoSlider(
+    bpm: RwSignal<f64>,
+    change_tempo: Rc<dyn Fn(f64)>,
+    save: Rc<dyn Fn()>,
+    bpm_display: NodeRef<leptos::html::Input>,
+    // Pointer drags and taps snap to `TEMPO_SLIDER_SNAP`; keyboard input keeps
+    // 1 BPM steps so fine-adjusted values stay reachable on the slider itself.
+    snap: bool,
+) -> impl IntoView {
+    let tempo_input = change_tempo.clone();
+    let tempo_commit = change_tempo;
+    let save_input = save.clone();
+    let save_commit = save;
+    // The BPM value beside the slider must follow the thumb live. The reactive
+    // `prop:value` bindings already track `bpm`, but dragging was observed
+    // leaving displays stale (#18), so input/change events also mirror the
+    // authoritative tempo into both displays. Reading `bpm` after
+    // `change_tempo` keeps the mirrors desync-safe: when tempo changes are
+    // suppressed (adaptive sessions) or clamped, the unchanged tempo is
+    // mirrored instead of the raw slider position.
+    let mirror_display = move || {
+        if let Some(display) = bpm_display.get() {
+            display.set_value(&bpm.get_untracked().round().to_string());
+        }
+    };
+    let mirror_on_input = mirror_display;
+    // Tracks whether the live input event stream comes from a pointer
+    // interaction so only drags and taps snap; the next change, keydown or
+    // pointercancel closes it.
+    let pointer_active = Rc::new(Cell::new(false));
+    let pointer_down = pointer_active.clone();
+    let pointer_input = pointer_active.clone();
+    let pointer_key = pointer_active.clone();
+    let pointer_cancelled = pointer_active.clone();
+    let pointer_change = pointer_active;
+    let snap_input = move |raw: f64| {
+        if snap {
+            (raw / TEMPO_SLIDER_SNAP).round() * TEMPO_SLIDER_SNAP
+        } else {
+            raw
+        }
+    };
+    let snap_commit = snap_input;
+    view! {
+      <input
+        type="range"
+        class="tempo-slider"
+        aria-label="Tempo slider"
+        title=move || format!("Drag to change tempo from {} to {} BPM", TEMPO_MIN, TEMPO_MAX)
+        min=format!("{TEMPO_MIN}")
+        max=format!("{TEMPO_MAX}")
+        step="1"
+        prop:value=move || bpm.get().round().to_string()
+        on:pointerdown=move |_|{pointer_down.set(true);}
+        on:pointercancel=move |_|{pointer_cancelled.set(false);}
+        on:keydown=move |_|{pointer_key.set(false);}
+        on:input=move |event|{
+          let input=event_target::<web_sys::HtmlInputElement>(&event);
+          if let Ok(raw)=event_target_value(&event).parse::<f64>() {
+            let value=if pointer_input.get(){snap_input(raw.round())}else{raw.round()};
+            tempo_input(value);save_input();
+            let applied=bpm.get_untracked().round().to_string();
+            input.set_value(&applied);mirror_on_input();
+          }
+        }
+        on:change=move |event|{
+          let was_pointer=pointer_change.get();pointer_change.set(false);
+          let input=event_target::<web_sys::HtmlInputElement>(&event);
+          let raw=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round();
+          let value=if was_pointer{snap_commit(raw)}else{raw};
+          tempo_commit(value);
+          let applied=bpm.get_untracked().round().to_string();
+          input.set_value(&applied);mirror_display();save_commit();
+        }
+      />
+    }
+}
+
+// #54: the metronome pop-up gives tempo its own full-width section at the
+// bottom (slider that snaps to 5 BPM plus -/+ buttons for 1 BPM precision),
+// while the Settings drawer keeps its compact tempo field. Both edit the same
+// `bpm` signal through `change_tempo`, so persistence and playback behave
+// identically.
+#[component]
+fn TempoControl(
+    bpm: RwSignal<f64>,
+    change_tempo: Rc<dyn Fn(f64)>,
+    save: Rc<dyn Fn()>,
+    popup: bool,
+) -> impl IntoView {
+    let bpm_display = NodeRef::<leptos::html::Input>::new();
+    if popup {
+        let step_down = change_tempo.clone();
+        let step_up = change_tempo.clone();
+        let slider_tempo = change_tempo.clone();
+        let save_down = save.clone();
+        let save_up = save.clone();
+        let slider_save = save.clone();
+        let number_display = bpm_display;
+        view! {
+          <div class="metronome-tempo">
+            <div class="metronome-tempo-head">
+              <span class="metronome-tempo-label">"Tempo"</span>
+              <span class="metronome-tempo-range">{format!("{}–{} BPM", TEMPO_MIN, TEMPO_MAX)}</span>
+            </div>
+            <div class="metronome-tempo-adjust">
+              <button type="button" class="metronome-tempo-step" aria-label="Decrease tempo by 1 BPM" title="Decrease tempo by 1 BPM"
+                prop:disabled=move || { bpm.get().round() <= TEMPO_MIN }
+                on:click=move |_|{step_down(bpm.get_untracked()-1.0);save_down();}
+              >"−"</button>
+              <div class="metronome-tempo-value">
+                <TempoNumberInput bpm=bpm change_tempo=change_tempo save=save bpm_display=number_display/>
+                <span>"BPM"</span>
+              </div>
+              <button type="button" class="metronome-tempo-step" aria-label="Increase tempo by 1 BPM" title="Increase tempo by 1 BPM"
+                prop:disabled=move || { bpm.get().round() >= TEMPO_MAX }
+                on:click=move |_|{step_up(bpm.get_untracked()+1.0);save_up();}
+              >"+"</button>
+            </div>
+            <TempoSlider bpm=bpm change_tempo=slider_tempo save=slider_save bpm_display=bpm_display snap=true/>
+          </div>
+        }
+        .into_any()
+    } else {
+        view! {
+          <div class="tempo-field"><span>"Tempo (BPM)"</span>
+            <div class="tempo-value">
+              <TempoNumberInput bpm=bpm change_tempo=change_tempo.clone() save=save.clone() bpm_display=bpm_display/>
+              <span>"BPM"</span>
+            </div>
+            <TempoSlider bpm=bpm change_tempo=change_tempo save=save bpm_display=bpm_display snap=false/>
+          </div>
+        }
+        .into_any()
+    }
+}
+
+#[component]
+fn MetronomeEnabledToggle(metronome: RwSignal<bool>, save: Rc<dyn Fn()>) -> impl IntoView {
+    view! {
+      <label class="toggle-row metronome-enabled"><span>"Click during exercise"</span><input type="checkbox" prop:checked=move || metronome.get() on:change=move |event|{metronome.set(event_target_checked(&event));save();}/></label>
+    }
+}
+
+#[component]
+fn MetronomeSharedFields(
     count_in: RwSignal<u8>,
     subdivision: RwSignal<u8>,
     timbre: RwSignal<String>,
-    metronome: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
     click_volume: RwSignal<f64>,
     snare_volume: RwSignal<f64>,
     snare_muted: RwSignal<bool>,
-    error: RwSignal<Option<String>>,
-    change_tempo: Rc<dyn Fn(f64)>,
     save: Rc<dyn Fn()>,
 ) -> impl IntoView {
-    let tempo_input = change_tempo.clone();
-    let tempo_input2 = change_tempo.clone();
-
-    let tempo_commit = change_tempo.clone();
-    let tempo_commit2 = change_tempo.clone();
-    let tempo_enter = change_tempo;
-    let save_input = save.clone();
-    let save_input2 = save.clone();
-    let save_commit = save.clone();
-    let save_commit2 = save.clone();
-    let save_enter = save.clone();
-    let save_enabled = save.clone();
     let save_count = save.clone();
     let save_subdivision = save.clone();
     let save_timbre = save.clone();
-    // The BPM value above the tempo slider must follow the thumb live. The
-    // reactive `prop:value` binding already tracks `bpm`, but dragging was
-    // observed leaving the number stale in the field (#18), so the slider's
-    // own input/change events also mirror the authoritative tempo straight
-    // into the display. Reading `bpm` after `change_tempo` keeps the mirror
-    // desync-safe: when tempo changes are suppressed (adaptive sessions) the
-    // unchanged tempo is mirrored instead of the raw slider position.
-    let bpm_display = NodeRef::<leptos::html::Input>::new();
-    let mirror_bpm_display = move || {
-        if let Some(bpm_display) = bpm_display.get() {
-            bpm_display.set_value(&bpm.get_untracked().round().to_string());
-        }
-    };
-    let mirror_on_input = mirror_bpm_display;
-    let mirror_on_commit = mirror_bpm_display;
     view! {
-      <label class="toggle-row metronome-enabled"><span>"Click during exercise"</span><input type="checkbox" prop:checked=move || metronome.get() on:change=move |event|{metronome.set(event_target_checked(&event));save_enabled();}/></label>
-      <div class="tempo-field"><span>"Tempo (BPM)"</span>
-          <div class="tempo-value">
-            <input aria-label="Tempo in BPM" title="Type a tempo from 30 to 240 BPM" type="number" inputmode="numeric" min="30" max="240" step="1"
-              node_ref=bpm_display
-              prop:value=move || bpm.get().round().to_string()
-              on:focus=move |event|{event_target::<web_sys::HtmlInputElement>(&event).select();}
-              on:input=move |event|{
-                if let Ok(value)=event_target_value(&event).parse::<f64>() && (30.0..=240.0).contains(&value){
-                  tempo_input2(value.round());save_input2();
-                }
-              }
-              on:keydown=move |event: web_sys::KeyboardEvent|{
-                if event.key()=="Enter" {
-                  event.prevent_default();
-                  event.stop_propagation();
-                  let input=event_target::<web_sys::HtmlInputElement>(&event);
-                  let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(30.0,240.0);
-                  tempo_enter(value);input.set_value(&value.to_string());save_enter();
-                }
-              }
-              on:change=move |event|{
-                let input=event_target::<web_sys::HtmlInputElement>(&event);
-                let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(30.0,240.0);
-                tempo_commit2(value);input.set_value(&value.to_string());save_commit2();
-              }/>
-            <span>"BPM"</span>
-          </div>
-        <input type="range" class="tempo-slider" aria-label="Tempo slider" title="Drag to change tempo from 30 to 240 BPM" min="30" max="240" step="1"
-          prop:value=move || bpm.get().round().to_string()
-          on:input=move |event|{
-            if let Ok(value)=event_target_value(&event).parse::<f64>() {
-              tempo_input(value.round());save_input();
-              mirror_on_input();
-            }
-          }
-          on:change=move |event|{
-            let input=event_target::<web_sys::HtmlInputElement>(&event);
-            let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(30.0,240.0);
-            tempo_commit(value);input.set_value(&value.to_string());mirror_on_commit();save_commit();
-          }/>
-      </div>
       <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(event_target_value(&event).parse().unwrap_or(1));save_count();}><option value="0">"Off"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
       <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(event_target_value(&event).parse().unwrap_or(1));save_subdivision();}><option value="1">"Quarter notes"</option><option value="2">"Eighth notes"</option><option value="4">"Sixteenth notes"</option></select></label>
       <label class="metronome-timbre">"Click timbre"<div class="inline-select"><select prop:value=move || timbre.get() on:change=move |event|{timbre.set(event_target_value(&event));save_timbre();}><option value="woodblock">"Warm woodblock"</option><option value="crisp">"Crisp click"</option><option value="cowbell">"Cowbell"</option></select><button type="button" on:click=move |_|{
@@ -2266,7 +2395,42 @@ fn MetronomeSettings(
       }>"Preview"</button></div></label>
       <small role="alert" class=move || if error.get().is_some(){"metronome-preview-error"}else{"metronome-preview-error hidden"}>{move || error.get().unwrap_or_default()}</small>
       <label class="metronome-volume">"Metronome volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || click_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);click_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},value);save();}/></label>
-      <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
+    }
+}
+
+#[component]
+fn MetronomeSettings(
+    bpm: RwSignal<f64>,
+    count_in: RwSignal<u8>,
+    subdivision: RwSignal<u8>,
+    timbre: RwSignal<String>,
+    metronome: RwSignal<bool>,
+    click_volume: RwSignal<f64>,
+    snare_volume: RwSignal<f64>,
+    snare_muted: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+    change_tempo: Rc<dyn Fn(f64)>,
+    save: Rc<dyn Fn()>,
+    // The metronome pop-up places the tempo control in its own full-width
+    // section at the bottom; the Settings drawer keeps the compact field.
+    popup: bool,
+) -> impl IntoView {
+    if popup {
+        view! {
+          <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
+          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
+          <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
+          <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() popup=true/>
+        }
+        .into_any()
+    } else {
+        view! {
+          <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
+          <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() popup=false/>
+          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
+          <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
+        }
+        .into_any()
     }
 }
 
@@ -2329,6 +2493,12 @@ fn App() -> impl IntoView {
     let timeline_beat = RwSignal::new(-1.0);
     let run_start_ms = RwSignal::new(0.0);
     let paused_run_start_ms = RwSignal::new(None::<f64>);
+    // Monotonic launch token for transport callbacks. Each launch owns a
+    // generation, and a frame or done callback that outlives its run (a
+    // deferred scoring tick flushed during teardown, or a transport callback
+    // Tone had already scheduled) must not score, commit or consume resume
+    // state on behalf of a run that was replaced.
+    let run_generation = RwSignal::new(0u64);
     let run_expected = RwSignal::new(Arc::new(Vec::<ExpectedHit>::new()));
     let active_segment_start = RwSignal::new(0.0);
     let visible_loop_index = RwSignal::new(0usize);
@@ -2426,6 +2596,7 @@ fn App() -> impl IntoView {
     // which MIDI wrapper produced the audited timestamps.
     let midi_wrapper_version = RwSignal::new(None::<String>);
     let settings_loaded = RwSignal::new(false);
+    let imports_restored = RwSignal::new(false);
     let snare_note = RwSignal::new(38u8);
     let snare_channel = RwSignal::new(10u8);
     let latency_ms = RwSignal::new(0.0);
@@ -2562,7 +2733,11 @@ fn App() -> impl IntoView {
 
     let save_current_settings: Rc<dyn Fn()> = {
         let snapshot = snapshot_settings.clone();
-        Rc::new(move || persist_settings(snapshot()))
+        Rc::new(move || {
+            if settings_loaded.get_untracked() && imports_restored.get_untracked() {
+                persist_settings(snapshot());
+            }
+        })
     };
     ADAPTIVE_SAVE.with(|cell| {
         *cell.borrow_mut() = Some(save_current_settings.clone());
@@ -2576,7 +2751,9 @@ fn App() -> impl IntoView {
     // state so closing the browser also retains the latest settings.
     let auto_save_timer: Rc<RefCell<Option<i32>>> = Rc::new(RefCell::new(None));
     Effect::new(move |_| {
-        if !settings_loaded.get() {
+        // Do not overwrite the saved exercise/track with the startup defaults
+        // while the independent settings and library reads are still in flight.
+        if !settings_loaded.get() || !imports_restored.get() {
             return;
         }
         let snapshot = snapshot_settings();
@@ -2707,6 +2884,13 @@ fn App() -> impl IntoView {
         let scoring_for_launch = scoring_engine.clone();
         let presenter_frame = presenter.clone();
         Rc::new(move |offset, count_beats, immediate| {
+            // Claim the run before any callback registration: a stale
+            // callback from the replaced run can already be queued (the
+            // audio teardown inside start_audio flushes a pending scoring
+            // tick synchronously), and it must see its own generation as
+            // superseded.
+            let generation = run_generation.get_untracked() + 1;
+            run_generation.set(generation);
             phase.set(if count_beats > 0.0 {
                 "count_in".into()
             } else {
@@ -2809,6 +2993,13 @@ fn App() -> impl IntoView {
                 // launched as a fresh run, discarded the preserved scorer and
                 // re-scored already-decided notes over confirmed feedback.
                 if phase.get_untracked() == "paused" {
+                    return;
+                }
+                // A callback from a replaced run must do nothing at all: the
+                // deferred scoring tick that stop_audio() flushes belongs to
+                // the old run, and a new launch may already have claimed the
+                // generation before that flush runs.
+                if run_generation.get_untracked() != generation {
                     return;
                 }
                 let score_tempo_map = runtime_tempo_map.get_untracked();
@@ -2965,6 +3156,10 @@ fn App() -> impl IntoView {
             let scoring_for_done = scoring_for_launch.clone();
             let value = adaptive_advance_holder_for_launch.clone();
             let done = Closure::wrap(Box::new(move || {
+                // A replaced run's completion must not finish the successor.
+                if run_generation.get_untracked() != generation {
+                    return;
+                }
                 set_practice_active(false);
                 if adaptive_session_active.get_untracked() {
                     let attempt_summary = {
@@ -3113,10 +3308,17 @@ fn App() -> impl IntoView {
         };
         progress.set(position);
         timeline_beat.set(position);
+        stop_audio();
+        // Set the resume marker only after the audio teardown: stop_audio()
+        // settles any pending deferred scoring tick synchronously, and that
+        // tick runs the transport frame's resume-rebase branch. If the
+        // marker were already set, the settling tick would consume it and
+        // the actual resume would launch as a fresh run - discarding the
+        // preserved scorer and re-scoring already-decided notes over
+        // confirmed feedback.
         if run_start_ms.get_untracked() > 0.0 {
             paused_run_start_ms.set(Some(run_start_ms.get_untracked()));
         }
-        stop_audio();
         // A hit after the previous visual commit is still unserialized in the
         // keyed presentation state; flush it here so pausing immediately
         // after a hit cannot strand feedback.
@@ -3257,9 +3459,9 @@ fn App() -> impl IntoView {
             return;
         }
         if adaptive_enabled.get_untracked() {
-            adaptive_original_bpm.set(value.clamp(30.0, 240.0));
+            adaptive_original_bpm.set(value.clamp(TEMPO_MIN, TEMPO_MAX));
         }
-        let value = value.clamp(30.0, 240.0);
+        let value = value.clamp(TEMPO_MIN, TEMPO_MAX);
         bpm.set(value);
         if matches!(
             phase.get_untracked().as_str(),
@@ -3608,6 +3810,7 @@ fn App() -> impl IntoView {
         },
     );
 
+    let save_for_file = save_current_settings.clone();
     let scoring_for_file = scoring_engine.clone();
     let presenter_for_file = presenter.clone();
     let file_callback: Rc<MidiFileCallback> = Rc::new(Closure::wrap(Box::new(
@@ -3652,7 +3855,7 @@ fn App() -> impl IntoView {
             match parse_midi(&data, &name, None) {
                 Ok(parsed) => {
                     if !restoring_import.get_untracked() {
-                        bpm.set(parsed.tempo_bpm.clamp(30.0, 240.0).round());
+                        bpm.set(parsed.tempo_bpm.clamp(TEMPO_MIN, TEMPO_MAX).round());
                     }
                     import_error.set(None);
                     imported_bytes.set(data.clone());
@@ -3660,7 +3863,9 @@ fn App() -> impl IntoView {
                     let metadata = serde_wasm_bindgen::to_value(&parsed).unwrap_or(JsValue::NULL);
                     let bytes_copy = Uint8Array::from(data.as_slice());
                     let hash = parsed.content_hash.clone();
-                    if save_to_library {
+                    if restoring_import.get_untracked() {
+                        selected_import.set(Some(hash));
+                    } else if save_to_library {
                         selected_import.set(Some(hash.clone()));
                         let last_hash = hash.clone();
                         spawn_local(async move {
@@ -3724,6 +3929,9 @@ fn App() -> impl IntoView {
                     exercise.set(parsed);
                     result_modal_open.set(false);
                     phase.set("idle".into());
+                    if !restoring_import.get_untracked() {
+                        save_for_file();
+                    }
                 }
                 Err(err) => import_error.set(Some(err.to_string())),
             }
@@ -3951,12 +4159,15 @@ fn App() -> impl IntoView {
                 ))),
             }
             let Ok(value) = JsFuture::from(load_settings()).await else {
+                imports_restored.set(true);
                 return;
             };
             let Ok(settings) = serde_wasm_bindgen::from_value::<Settings>(value) else {
+                imports_restored.set(true);
                 return;
             };
             let Some(hash) = settings.last_import_hash else {
+                imports_restored.set(true);
                 return;
             };
             match JsFuture::from(load_import(&hash)).await {
@@ -4000,6 +4211,7 @@ fn App() -> impl IntoView {
                     error.as_string().unwrap_or_else(|| format!("{error:?}"))
                 ))),
             }
+            imports_restored.set(true);
         });
     }
     spawn_local(async move {
@@ -4037,8 +4249,8 @@ fn App() -> impl IntoView {
                     if let Some(v) = saved.mode {
                         app_mode.set(v);
                     }
-                    if let Some(v) = saved.bpm {
-                        bpm.set(v);
+                    if let Some(v) = saved.bpm.filter(|v| v.is_finite()) {
+                        bpm.set(v.clamp(TEMPO_MIN, TEMPO_MAX).round());
                     }
                     if let Some(v) = saved.count_in_bars {
                         count_in.set(v);
@@ -4521,7 +4733,7 @@ fn App() -> impl IntoView {
                   </button>
                     <div id="metronome-popover" class=move || if context_popup.get()==Some(ContextPopup::Metronome){"bar-selection-popover metronome-popover"}else{"bar-selection-popover metronome-popover hidden"} role="dialog" aria-label="Metronome">
                       <div class="bar-selection-popover-head"><strong>"Metronome"</strong><button class="bar-selection-close" type="button" aria-label="Close metronome settings" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Metronome);}><X size=15/></button></div>
-                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone()/>
+                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() popup=true/>
                     </div>
                 </div>
               </div>
@@ -4809,7 +5021,7 @@ fn App() -> impl IntoView {
               <label class="toggle-row"><span>"Dark notation"<small>"Use the dark score theme for written notation."</small></span><input type="checkbox" aria-label="Dark notation" prop:checked=move || notation_dark.get() on:change=move |event|{let dark=event_target_checked(&event);notation_dark.set(dark);save_notation_theme(dark);}/></label>
             </section>
             <section><h3>"Metronome"</h3>
-              <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone()/>
+              <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() popup=false/>
             </section>
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
             <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label></section>

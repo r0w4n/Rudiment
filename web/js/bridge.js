@@ -13,7 +13,7 @@ const bridgeUrl = document.currentScript?.src || document.querySelector('script[
 const publicAsset = path => new URL(path, bridgeUrl).toString();
 // Build identity for the diagnostic drawer and HUD. Bump together with the
 // bridge cache-busting query in web/index.html.
-const BRIDGE_BUILD='20261128-1';
+const BRIDGE_BUILD='20261129-1';
 // Session-only diagnostic switches for the playhead-smoothness investigation.
 // URL parameters seed them so existing links and browser tests keep working;
 // the Settings drawer toggles them at runtime so iPad experiments do not
@@ -44,7 +44,7 @@ const dbPromise = openDB(DB_NAME, DB_VERSION, {
 });
 let midiLoadGeneration=0;
 async function loadSavedImport(hash){const generation=++midiLoadGeneration;try{const item=await (await dbPromise).get('imports',hash);if(generation!==midiLoadGeneration)return;if(!item)throw new Error('This MIDI file is no longer in the local library.');if(!midiFileCallback)throw new Error('MIDI import is not ready yet.');midiFileCallback(new Uint8Array(item.bytes),item.name,'');}catch(error){if(generation===midiLoadGeneration)throw error;}}
-async function saveLastImport(hash){const db=await dbPromise,current=await db.get('settings','app');await db.put('settings',{key:'app',value:{...(current?.value||{}),lastImportHash:hash||null}});}
+async function saveLastImport(hash){const db=await dbPromise,tx=db.transaction('settings','readwrite'),current=await tx.store.get('app');await tx.store.put({key:'app',value:{...(current?.value||{}),lastImportHash:hash||null}});await tx.done;}
 const put = async (store, value) => (await dbPromise).put(store, value);
 const all = async store => (await dbPromise).getAll(store);
 const clear = async store => (await dbPromise).clear(store);
@@ -850,7 +850,7 @@ const audio = {
     this.activeRun=null;visualMetronome.stop();
   },
   setTempo(bpm) {
-    const requested=Math.max(30,Math.min(240,Number(bpm)||60)),run=this.activeRun;
+    const requested=Math.max(30,Math.min(250,Number(bpm)||60)),run=this.activeRun;
     if(!run)return false;
     run.tempoScale=requested/run.sourceBpm;
     const transport=Tone.getTransport(),elapsed=elapsedTransportBeats(run,performance.now());
