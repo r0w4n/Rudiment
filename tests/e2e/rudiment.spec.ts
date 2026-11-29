@@ -8,6 +8,14 @@ async function setTempo(page: Page, value: string) {
   await page.getByLabel('Close metronome settings').click();
 }
 
+// The combined loop progress/count control opens its own popover; pick a
+// configured loop count from it (`'0'` selects the infinite option).
+async function selectLoops(page: Page, count: '1' | '2' | '3' | '4' | '5' | '6' | '0') {
+  await page.locator('#loop-control-trigger').click();
+  const name = count === '0' ? '∞ LOOPS' : count === '1' ? '1 LOOP' : `${count} LOOPS`;
+  await page.getByRole('button', { name, exact: true }).click();
+}
+
 const topNavSelectors = ['#midi-library-trigger', '#stats-trigger', '#settings-trigger'];
 
 // Guards the iPad top-navigation touch fix: every control must keep a
@@ -744,27 +752,19 @@ test('bar popover trigger has no persistent pointer outline and keeps keyboard f
   expect(await trigger.evaluate(element=>element.matches(':focus-visible')&&getComputedStyle(element).outlineStyle!=='none')).toBe(true);
 });
 
-test('loop count pointer focus does not leave an outline but keyboard focus remains visible',async({page})=>{
+test('loop popover trigger has no persistent pointer outline and keeps keyboard focus',async({page})=>{
   await page.goto('/');
-  const loop=page.locator('.loop-control');
-  await loop.click();
-  const state=await loop.evaluate(element=>({outline:getComputedStyle(element).outlineStyle,focusVisible:element.matches(':focus-visible'),focused:document.activeElement===element}));
-  expect(state.outline).toBe('none');
-  await loop.selectOption('2');
-  await expect(loop).toHaveCSS('outline-style','none');
-  await loop.click();
-  await page.locator('#notation').click({position:{x:4,y:4}});
-  await expect(loop).toHaveCSS('outline-style','none');
-  await loop.click();
+  const trigger=page.locator('#loop-control-trigger');
+  await trigger.click();
+  await expect(page.getByRole('dialog',{name:'Loop count'})).toBeVisible();
+  const pointerStyle=await trigger.evaluate(element=>({outline:getComputedStyle(element).outlineStyle,focusVisible:element.matches(':focus-visible')}));
+  expect(pointerStyle).toEqual({outline:'none',focusVisible:false});
   await page.keyboard.press('Escape');
-  // Linux Chrome consumes Escape while closing a native select popup, so it
-  // does not reliably reach the page's keyboard-modality listener. Traverse
-  // away and back with real keyboard events before checking the focus ring.
+  await expect(page.locator('#loop-selection-popover')).toBeHidden();
   await page.keyboard.press('Tab');
-  await page.keyboard.press('Shift+Tab');
-  await expect(loop).toBeFocused();
-  await expect(loop).toHaveCSS('outline-style','solid');
-  expect(await loop.evaluate(element=>element.matches(':focus-visible'))).toBe(true);
+  await trigger.focus();
+  await expect(trigger).toBeFocused();
+  expect(await trigger.evaluate(element=>element.matches(':focus-visible')&&getComputedStyle(element).outlineStyle!=='none')).toBe(true);
 });
 
 test('practice time persists active playback but excludes pauses and settings', async ({page}) => {
@@ -888,7 +888,7 @@ test('non-contiguous selected bars play in score order and accept the first hit 
   await expect(page.getByLabel('Bar 3',{exact:true})).toBeChecked();
   await expect(page.getByLabel('Bar 5',{exact:true})).toBeChecked();
   await page.getByLabel('Close bar selection').click();
-  await page.getByLabel('Loops').selectOption('2');
+  await selectLoops(page, '2');
   await page.evaluate(()=>{
     const bridge=(window as any).rudiment,original=bridge.startAudio;
     bridge.startAudio=(options:unknown,frame:(beat:number,now:number,start:number)=>void,done:()=>void)=>original(options,(beat:number,now:number,start:number)=>{(window as any).__sequenceStart=start;frame(beat,now,start);},done);
@@ -941,7 +941,7 @@ test('non-contiguous selected bars play in score order and accept the first hit 
   await expect(page.getByLabel('Bar 3',{exact:true})).not.toBeChecked();
   await page.getByLabel('Close bar selection').click();
   await recordRun([1,4]);
-  await page.getByLabel('Loops').selectOption('1');
+  await selectLoops(page, '1');
   await page.getByLabel('Select bars').click();
   await page.getByRole('button',{name:'All bars'}).click();
   await page.getByLabel('Close bar selection').click();
@@ -978,16 +978,15 @@ test.describe('touch notation selection',()=>{
     await expect(page.getByLabel('Bar 1',{exact:true})).toBeChecked();
     await expect(page.getByLabel('Bar 2',{exact:true})).toBeChecked();
   });
-  test('loop count retains no pointer outline after touch selection',async({page})=>{
+  test('loop popover selection keeps no pointer outline after touch',async({page})=>{
     await page.goto('/');
-    const loop=page.locator('.loop-control');
-    for(const value of ['2','4']){
-      await loop.tap();
-      await loop.selectOption(value);
-      await expect(loop).toHaveCSS('outline-style','none');
-    }
+    const trigger=page.locator('#loop-control-trigger');
+    await trigger.tap();
+    await expect(page.getByRole('dialog',{name:'Loop count'})).toBeVisible();
+    await page.getByRole('button',{name:'4 LOOPS',exact:true}).tap();
+    await expect(trigger).toHaveCSS('outline-style','none');
     await page.locator('#notation').tap({position:{x:4,y:4}});
-    await expect(loop).toHaveCSS('outline-style','none');
+    await expect(trigger).toHaveCSS('outline-style','none');
   });
 });
 
@@ -2347,7 +2346,7 @@ test('early first downbeat and later loop hits stay on the selected bar', async 
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 2',{exact:true}).check();
   await page.getByLabel('Close bar selection').click();
-  await page.getByLabel('Loops').selectOption('4');
+  await selectLoops(page, '4');
   await page.getByRole('button', { name: /Start practice/ }).click();
 
   // Capture feedback in the page while its loop is still visible. A Playwright
@@ -3132,9 +3131,9 @@ test('loop and restart restart practice with the same loop settings', async ({ p
   await page.getByLabel('Bar 1',{exact:true}).check();
   await expect(page.getByText('1 selected · Practice', { exact: true })).toBeVisible();
   await page.getByLabel('Close bar selection').click();
-  await page.getByLabel('Loops').selectOption('2');
+  await selectLoops(page, '2');
   await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect(page.getByLabel('Loops')).toHaveValue('2');
+  await expect(page.locator('#loop-control-trigger')).toHaveText('1/2 LOOPS');
   await expect(page.locator('#playhead')).toHaveClass(/visible/);
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.04);
   await page.keyboard.press('j');
@@ -3156,8 +3155,7 @@ test('loop and restart restart practice with the same loop settings', async ({ p
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(0);
   await page.getByRole('button', { name: /Restart/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect(page.getByLabel('Loops')).toHaveValue('2');
-  await expect(page.locator('#loop-progress')).toHaveText('LOOP 1 / 2');
+  await expect(page.locator('#loop-control-trigger')).toHaveText('1/2 LOOPS');
   await expect(page.locator('.feedback-strip')).toHaveCount(0);
   await page.getByRole('button', { name: /Pause/ }).click();
 });
@@ -3313,19 +3311,19 @@ test('the loop indicator counts passes through a repeated two-bar selection', as
   await page.locator('.score-note[data-score-bar="0"]').first().click();
   await page.locator('.score-note[data-score-bar="1"]').first().click();
   await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(2);
-  const loopProgress = page.locator('#loop-progress');
+  const loopProgress = page.locator('#loop-control-trigger');
   const barLabel = page.locator('#bar-selection-current');
-  await page.locator('.loop-control').selectOption('4');
+  await selectLoops(page, '4');
   // A fresh session with four configured repetitions starts at 1 / 4 while
   // the bar readout keeps its own bars convention.
-  await expect(loopProgress).toHaveText('LOOP 1 / 4');
+  await expect(loopProgress).toHaveText('1/4 LOOPS');
   await expect(barLabel).toHaveText('BAR 1 / 4');
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect(loopProgress).toHaveText('LOOP 1 / 4');
+  await expect(loopProgress).toHaveText('1/4 LOOPS');
   // The readout advances at the loop boundary, not on bar transitions: wait
   // for the second pass, then pause early inside it (beats 8-16 are pass 2).
-  await expect(loopProgress).toHaveText('LOOP 2 / 4', { timeout: 15_000 });
+  await expect(loopProgress).toHaveText('2/4 LOOPS', { timeout: 15_000 });
   await page.waitForFunction(() => {
     const beat = (window as any).rudiment.audioDiagnostics().currentBeat;
     return typeof beat === 'number' && beat >= 8.5 && beat < 14;
@@ -3334,20 +3332,45 @@ test('the loop indicator counts passes through a repeated two-bar selection', as
   await expect.poll(() => page.evaluate(() => !(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   // The iteration is preserved while paused and across resume, while the bar
   // readout independently counts bars inside the pass.
-  await expect(loopProgress).toHaveText('LOOP 2 / 4');
+  await expect(loopProgress).toHaveText('2/4 LOOPS');
   await expect(barLabel).toHaveText(/BAR [12] \/ 4/);
   await page.waitForTimeout(1_200);
-  await expect(loopProgress).toHaveText('LOOP 2 / 4');
+  await expect(loopProgress).toHaveText('2/4 LOOPS');
   await page.getByRole('button', { name: /Resume/ }).click();
-  await expect(loopProgress).toHaveText('LOOP 2 / 4', { timeout: 7_000 });
+  await expect(loopProgress).toHaveText('2/4 LOOPS', { timeout: 7_000 });
   // The final configured pass reads 4 / 4.
-  await expect(loopProgress).toHaveText('LOOP 4 / 4', { timeout: 15_000 });
+  await expect(loopProgress).toHaveText('4/4 LOOPS', { timeout: 15_000 });
   await expect.poll(() => page.evaluate(() => !(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   // Restart immediately starts a fresh run at 1 / 4 with the same loop count.
   await page.getByRole('button', { name: /Restart/ }).click();
-  await expect(loopProgress).toHaveText('LOOP 1 / 4');
+  await expect(loopProgress).toHaveText('1/4 LOOPS');
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await page.getByRole('button', { name: /Pause/ }).click();
+});
+
+test('the combined loop control counts endless passes with an infinite total', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await setTempo(page, '240');
+  await selectLoops(page, '0');
+  const loopProgress = page.locator('#loop-control-trigger');
+  await expect(loopProgress).toHaveText('1/∞ LOOPS');
+  await expect(page.locator('#loop-selection-popover')).toBeHidden();
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(loopProgress).toHaveText('1/∞ LOOPS');
+  // The total stays ∞ while the one-based index keeps incrementing.
+  await expect(loopProgress).toHaveText('2/∞ LOOPS', { timeout: 15_000 });
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect.poll(() => page.evaluate(() => !(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  // The paused endless session keeps its iteration and the popover still
+  // marks Infinite as the configured count.
+  await expect(loopProgress).toHaveText('2/∞ LOOPS');
+  await loopProgress.click();
+  await expect(page.getByRole('dialog', { name: 'Loop count' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '∞ LOOPS', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#loop-selection-popover')).toBeHidden();
 });
 
 test('score header actions fit and preserve control order at mobile and desktop widths', async ({ page }) => {

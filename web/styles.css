@@ -234,7 +234,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 
 /* Bar range and loop choices deliberately reuse the original footer text.
    Their compact editors float above the footer instead of adding another row. */
-.position-row{grid-template-columns:minmax(150px,auto) minmax(80px,1fr) auto minmax(92px,auto);overflow:visible}
+.position-row{grid-template-columns:minmax(150px,auto) minmax(80px,1fr) auto;overflow:visible}
 .bar-selection-control{position:relative;min-width:0}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .bar-selection-trigger{display:block;width:100%;min-height:26px;padding:0;overflow:hidden;border:0;background:transparent;color:#56615b;font:inherit;letter-spacing:inherit;text-align:left;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;outline:none}
@@ -252,9 +252,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .bar-selection-popover .select-all-bars{width:100%;min-height:32px;margin-top:9px;border:1px solid var(--border-light);border-radius:var(--radius-control);background:#edf3ef;color:#2c6255;font:700 10px Manrope}
 .bar-selection-popover .select-all-bars:hover{background:#e2eee8}
 .bar-selection-popover small{display:block;margin-top:8px;color:#748078;line-height:1.4}
-.loop-progress{justify-self:end;text-align:right;white-space:nowrap;color:#56615b}
-.loop-control{justify-self:end;box-sizing:border-box;width:auto;max-width:100%;height:26px;padding:0;border:0;background:transparent;color:#56615b;font:700 10px Inter;letter-spacing:.07em;text-align:right;text-align-last:right;cursor:pointer;appearance:none;-webkit-appearance:none}
-.loop-control:hover,.loop-control:focus-visible{color:#287d69}
+.loop-control{position:relative;justify-self:end;min-width:0}
+.loop-control-trigger{display:block;min-height:26px;padding:0;border:0;background:transparent;color:#56615b;font:700 10px Inter;letter-spacing:.07em;text-align:right;white-space:nowrap;cursor:pointer}
+.loop-control-trigger:hover{color:#287d69}
+.loop-control-trigger:disabled{cursor:not-allowed;opacity:.6}
+.loop-selection-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.loop-option{min-height:32px;padding:0;border:1px solid var(--border-light);border-radius:var(--radius-control);background:var(--surface-light-input);color:var(--ink-light);font:700 10px var(--font-ui);cursor:pointer}
+.loop-option:hover{background:#e2eee8}
+.loop-option.selected{border-color:#2c6255;background:#edf3ef;color:#2c6255}
 .score-measure-number{fill:#666d68}
 .score-measure-number.selected-bar-number{fill:#187c64!important;font-weight:800}
 .score-barline{stroke:#343a36}
@@ -263,9 +268,9 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-bar-highlight:focus-visible{stroke:#246c5b;stroke-width:2;outline:none}
 
 @media(max-width:700px){
-  .position-row{grid-template-columns:minmax(116px,auto) minmax(34px,1fr) auto minmax(72px,auto);gap:6px;padding-inline:10px}
+  .position-row{grid-template-columns:minmax(116px,auto) minmax(34px,1fr) auto;gap:6px;padding-inline:10px}
   .bar-selection-popover{left:-2px}
-  .loop-control{font-size:8px}
+  .loop-control-trigger{font-size:8px}
 }
 @media(orientation:landscape) and (max-height:600px){
   .position-row{grid-template-columns:minmax(115px,auto) minmax(34px,1fr) minmax(68px,auto)}
@@ -413,10 +418,9 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .stats-session:hover{background:#ffffff08}
 
 /* Light-surface focus must remain visible against the paper and popovers. */
-.bar-selection-popover :is(button,input,select):focus-visible,.loop-control:focus-visible,.visual-metronome:focus-visible{
+.bar-selection-popover :is(button,input,select):focus-visible,.visual-metronome:focus-visible{
   outline:2px solid var(--focus-light);outline-offset:2px
 }
-.loop-control[data-pointer-focus]:focus{outline:none}
 .app :is(button,input,select,summary),.bar-selection-popover-head strong,.metronome-popover .tempo-field,
 .app :is(.drawer-head,.stats-modal-header,.summary-header,.summary-card) :is(h2,h3){font-family:var(--font-ui)}
 .metronome-popover .inline-select button,.start-button small,.restart-button small{font-family:var(--font-ui)}
@@ -489,17 +493,17 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .notation-dark .score-measure-number.selected-bar-number{fill:var(--teal)!important}
 .notation-dark .score-bar-highlight.selected{fill:var(--teal);fill-opacity:.13}
 .notation-dark .score-bar-highlight:focus-visible{stroke:var(--teal)}
-.notation-dark .score-file-info summary,.notation-dark .metronome-context>.visual-metronome,.notation-dark .visual-metronome-label,.notation-dark .bar-selection-trigger,.notation-dark .loop-progress,.notation-dark .loop-control{color:var(--muted)}
+.notation-dark .score-file-info summary,.notation-dark .metronome-context>.visual-metronome,.notation-dark .visual-metronome-label,.notation-dark .bar-selection-trigger,.notation-dark .loop-control-trigger{color:var(--muted)}
 .notation-dark .timeline{background:var(--line)}
 .notation-dark .timeline i{background:var(--teal)}
-.notation-dark .bar-selection-trigger:focus-visible,.notation-dark .loop-control:focus-visible,.notation-dark .visual-metronome:focus-visible{outline-color:var(--teal)}
+.notation-dark .bar-selection-trigger:focus-visible,.notation-dark .loop-control-trigger:focus-visible,.notation-dark .visual-metronome:focus-visible{outline-color:var(--teal)}
 .score-card.highway-active{background:var(--panel);border-color:var(--line);color:var(--ink);box-shadow:none}
 .highway-active .score-meta,.highway-active .position-row{border-color:var(--line)}
 .highway-active .notation{visibility:hidden;pointer-events:none}
-.highway-active .score-file-info summary,.highway-active .metronome-context>.visual-metronome,.highway-active .visual-metronome-label,.highway-active .bar-selection-trigger,.highway-active .loop-progress,.highway-active .loop-control{color:var(--muted)}
+.highway-active .score-file-info summary,.highway-active .metronome-context>.visual-metronome,.highway-active .visual-metronome-label,.highway-active .bar-selection-trigger,.highway-active .loop-control-trigger{color:var(--muted)}
 .highway-active .timeline{background:var(--line)}
 .highway-active .timeline i{background:var(--teal)}
-.highway-active .bar-selection-trigger:focus-visible,.highway-active .loop-control:focus-visible,.highway-active .visual-metronome:focus-visible{outline-color:var(--teal)}
+.highway-active .bar-selection-trigger:focus-visible,.highway-active .loop-control-trigger:focus-visible,.highway-active .visual-metronome:focus-visible{outline-color:var(--teal)}
 .highway-view{grid-row:2;grid-column:1;min-width:0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);position:relative;overflow:hidden;background:var(--panel)}
 .highway-timeline{min-width:0;min-height:0;overflow:hidden}
 .highway-svg{display:block;width:100%;height:100%;overflow:hidden}
