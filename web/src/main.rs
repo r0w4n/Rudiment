@@ -1424,15 +1424,15 @@ fn rebase_hits_for_resume(hits: &mut [ObservedHit], previous_start_ms: f64, next
     }
 }
 
-/// Loop readout in the same current/total convention as the bar indicator.
-/// `iteration` is the zero-based visible loop index, so the first pass reads
-/// "LOOP 1 / N" and the final configured pass reads "LOOP N / N". A
-/// configured value of 0 is the endless loop, whose total is shown as "∞".
+/// Combined loop progress/count readout. `iteration` is the zero-based
+/// visible loop index, so the first pass reads "1/1 LOOPS" and the final
+/// configured pass reads "N/N LOOPS". A configured value of 0 is the endless
+/// loop, whose total is shown as "∞" while the index keeps incrementing.
 fn loop_label(iteration: usize, configured_loops: u8) -> String {
     if configured_loops == 0 {
-        format!("LOOP {} / \u{221e}", iteration + 1)
+        format!("{}/\u{221e} LOOPS", iteration + 1)
     } else {
-        format!("LOOP {} / {}", iteration + 1, configured_loops)
+        format!("{}/{} LOOPS", iteration + 1, configured_loops)
     }
 }
 
@@ -2036,12 +2036,14 @@ fn focus_midi_modal_close() {
 enum ContextPopup {
     Bars,
     Metronome,
+    Loops,
 }
 
 fn focus_popup_trigger(popup: ContextPopup) {
     let id = match popup {
         ContextPopup::Bars => "bar-selection-trigger",
         ContextPopup::Metronome => "visual-metronome",
+        ContextPopup::Loops => "loop-control-trigger",
     };
     if let Some(element) = web_sys::window()
         .and_then(|window| window.document())
@@ -4429,6 +4431,7 @@ fn App() -> impl IntoView {
         let selector = match popup {
             ContextPopup::Bars => ".bar-selection-control",
             ContextPopup::Metronome => ".metronome-context",
+            ContextPopup::Loops => ".loop-control",
         };
         let inside = target
             .and_then(|element| element.closest(selector).ok().flatten())
@@ -4658,7 +4661,7 @@ fn App() -> impl IntoView {
     let save_snare_mute = save_current_settings.clone();
     let save_snare_reference_mode = save_current_settings.clone();
     let save_snare_volume = save_current_settings.clone();
-    let save_loops = save_current_settings.clone();
+    let save_loops = StoredValue::new_local(save_current_settings.clone());
     let save_repeat_bar = save_current_settings.clone();
     let save_repeat_tolerance = save_current_settings.clone();
     let save_selection_all = save_current_settings.clone();
@@ -4754,8 +4757,13 @@ fn App() -> impl IntoView {
                   </div>
                 </div>
                 <div class="timeline"><i style=move || {let sequence=bar_sequence.get();let fraction=(((timeline_beat.get().max(sequence.origin)-sequence.origin)/sequence.length()*100.0).rem_euclid(100.0).clamp(0.0,100.0))/100.0;format!("transform:scaleX({:.4})",fraction)}></i></div>
-                <span id="loop-progress" class="loop-progress">{move || displayed_loop.get()}</span>
-                <select class="loop-control" disabled=move || adaptive_session_active.get() aria-label=move || format!("Loops: {}", match loops.get(){2=>"2 LOOPS",4=>"4 LOOPS",0=>"∞ LOOP",_=>"1 / 1 LOOP"}) title="Choose how many times to play the selected bars" prop:value=move || loops.get().to_string() on:change={let save=save_loops.clone();move |event|{let value=event_target_value(&event).parse().unwrap_or(1);if phase.get_untracked()=="paused" && value!=loops.get_untracked(){selection_changed.set(true);}loops.set(value);save();}}><option value="1">"1 / 1 LOOP"</option><option value="2">"2 LOOPS"</option><option value="4">"4 LOOPS"</option><option value="0">"∞ LOOP"</option></select>
+                <div class=move || if context_popup.get()==Some(ContextPopup::Loops){"loop-control open"}else{"loop-control"}>
+                  <button id="loop-control-trigger" class="loop-control-trigger" type="button" disabled=move || adaptive_session_active.get() aria-haspopup="dialog" aria-controls="loop-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Loops)).to_string() aria-label=move || format!("Loops: {}", displayed_loop.get()) title="Choose how many times to play the selected bars" on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Loops){None}else{Some(ContextPopup::Loops)})>{move || displayed_loop.get()}</button>
+                  <div id="loop-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Loops){"bar-selection-popover loop-selection-popover"}else{"bar-selection-popover loop-selection-popover hidden"} role="dialog" aria-label="Loop count">
+                    <div class="bar-selection-popover-head"><strong>"Loops"</strong><button class="bar-selection-close" type="button" aria-label="Close loop count selector" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Loops);}><X size=15/></button></div>
+                    <div class="loop-selection-options" role="group" aria-label="Loop count choices">{move || {let save=save_loops.get_value();[(1u8,"1 LOOP"),(2,"2 LOOPS"),(3,"3 LOOPS"),(4,"4 LOOPS"),(5,"5 LOOPS"),(6,"6 LOOPS"),(0,"\u{221e} LOOPS")].into_iter().map(|(value,label)|{let save=save.clone();view!{<button class=move || if loops.get()==value{"loop-option selected"}else{"loop-option"} type="button" aria-pressed=move || (loops.get()==value).to_string() on:click=move |_|{if phase.get_untracked()=="paused" && value!=loops.get_untracked(){selection_changed.set(true);}loops.set(value);save();context_popup.set(None);focus_popup_trigger(ContextPopup::Loops);}>{label}</button>}}).collect_view()}}</div>
+                  </div>
+                </div>
               </div>
               <div class=move || if result_modal_open.get(){"result-backdrop"}else{"result-backdrop hidden"} on:click=move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open)>
               <section id="result-dialog" class="stats-modal results-modal" role="dialog" aria-modal="true" aria-labelledby="result-title" on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
@@ -5752,12 +5760,12 @@ mod tests {
 
     #[test]
     fn loop_label_follows_the_bar_indicator_current_total_convention() {
-        assert_eq!(loop_label(0, 1), "LOOP 1 / 1");
-        assert_eq!(loop_label(0, 4), "LOOP 1 / 4");
-        assert_eq!(loop_label(1, 4), "LOOP 2 / 4");
-        assert_eq!(loop_label(3, 4), "LOOP 4 / 4");
-        assert_eq!(loop_label(0, 0), "LOOP 1 / ∞");
-        assert_eq!(loop_label(2, 0), "LOOP 3 / ∞");
+        assert_eq!(loop_label(0, 1), "1/1 LOOPS");
+        assert_eq!(loop_label(0, 4), "1/4 LOOPS");
+        assert_eq!(loop_label(1, 4), "2/4 LOOPS");
+        assert_eq!(loop_label(3, 4), "4/4 LOOPS");
+        assert_eq!(loop_label(0, 0), "1/∞ LOOPS");
+        assert_eq!(loop_label(2, 0), "3/∞ LOOPS");
     }
 
     #[test]

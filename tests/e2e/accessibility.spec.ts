@@ -50,16 +50,17 @@ test('Highway selector and musical feedback are accessible', async ({ page }) =>
 
 test('loop control names include the selected visible option', async ({ page }) => {
   await page.goto('/');
-  const loops = page.getByRole('combobox', { name: /Loops/ });
-  for (const [value, text] of [
-    ['1', '1 / 1 LOOP'],
-    ['2', '2 LOOPS'],
-    ['4', '4 LOOPS'],
-    ['0', '∞ LOOP'],
-  ]) {
-    await loops.selectOption(value);
-    await expect(loops).toHaveAccessibleName(`Loops: ${text}`);
-    await expect(loops.locator('option:checked')).toHaveText(text);
+  const trigger = page.locator('#loop-control-trigger');
+  await expect(trigger).toHaveAccessibleName('Loops: 1/1 LOOPS');
+  for (const [option, progress] of [
+    ['2 LOOPS', '1/2 LOOPS'],
+    ['4 LOOPS', '1/4 LOOPS'],
+    ['∞ LOOPS', '1/∞ LOOPS'],
+    ['1 LOOP', '1/1 LOOPS'],
+  ] as const) {
+    await trigger.click();
+    await page.getByRole('button', { name: option, exact: true }).click();
+    await expect(trigger).toHaveAccessibleName(`Loops: ${progress}`);
   }
 });
 
@@ -82,7 +83,7 @@ test('paper controls retain a visible keyboard focus outline', async ({ page }) 
     expect(style.width).toBeGreaterThanOrEqual(2);
     expect(style.color).toBe(color);
   };
-  await expectFocusOutline('.loop-control', 'rgb(114, 209, 189)');
+  await expectFocusOutline('.loop-control-trigger', 'rgb(114, 209, 189)');
   await page.locator('#bar-selection-trigger').click();
   await page.keyboard.press('Tab');
   await expectFocusOutline('#bar-selection-popover .bar-selection-close');

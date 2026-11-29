@@ -196,15 +196,6 @@ window.addEventListener('resize',positionMetronomePopover);
 // needle so the next frame re-measures its travel.
 window.addEventListener('resize',()=>{visualMetronome.needle=null;});
 
-// Native selects can match :focus-visible even when opened by a pointer.
-// Keep keyboard focus visible, but do not retain that ring after mouse/touch.
-document.addEventListener('pointerdown',event=>{
-  if(event.target instanceof Element)event.target.closest('.loop-control')?.setAttribute('data-pointer-focus','');
-},true);
-document.addEventListener('keydown',event=>{
-  if(event.key==='Tab'||event.target instanceof Element&&event.target.closest('.loop-control'))document.querySelector('.loop-control')?.removeAttribute('data-pointer-focus');
-},true);
-
 // A glanceable drummer-style display: the sweep borrows the left/right motion
 // of a digital needle, while the LEDs show beat position and a stronger
 // downbeat. Pulses are queued from the same Tone callback and output timestamp

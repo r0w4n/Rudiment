@@ -193,7 +193,8 @@ async function runInteractions(page,fixtureId){
   await page.getByLabel('Select bars').click();
   for(const bar of [2,3,5])await page.getByLabel(`Bar ${bar}`,{exact:true}).check();
   await page.getByLabel('Close bar selection').click();
-  await page.getByLabel('Loops').selectOption('2');
+  await page.locator('#loop-control-trigger').click();
+  await page.getByRole('button',{name:'2 LOOPS',exact:true}).click();
   const selectionStart=Date.now();
   await page.getByRole('button',{name:/Start selected bars/}).click();
   await page.waitForFunction(()=>document.querySelector('#playhead')?.getAttribute('data-bar')==='4',null,{timeout:20_000});
@@ -261,7 +262,9 @@ async function measureInstrumentationOverhead(fixtureId){
   }};
 }
 
-async function runEndurance(page){  await page.getByLabel('Loops').selectOption('0');
+async function runEndurance(page){
+  await page.locator('#loop-control-trigger').click();
+  await page.getByRole('button',{name:'∞ LOOPS',exact:true}).click();
   await configurePractice(page);
   const samples=[];const deadline=Date.now()+durationMs;let cycle=0;
   while(Date.now()<deadline){
