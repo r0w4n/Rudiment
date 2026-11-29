@@ -277,6 +277,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .bar-selection-popover{bottom:calc(100% + 5px);max-height:calc(100dvh - 75px);overflow:auto}
 }
 
+/* The loop control sits at the right edge of the score, so anchor its popover
+   to the trigger's right edge (mirroring the bar popover's 9px overhang) and
+   open it above as usual. Its width is already clamped to the viewport
+   (`min(310px,calc(100vw - 32px))`), so with the workspace, card and row
+   padding as a small gutter every option stays visible and clickable at any
+   viewport size or orientation, including after resize or rotation. */
+.loop-selection-popover{left:auto;right:-9px}
+
 /* Keep the header and actions in view; only the middle scrolls on short screens. */
 .results-modal{width:min(78vw,1180px);max-height:calc(100dvh - 32px);padding:20px 30px;display:flex;flex-direction:column;gap:14px;border:1px solid #34443d;border-radius:22px;background:#121915;overflow:hidden;box-shadow:0 30px 90px #0008}
 .summary-content{min-height:0;overflow-y:auto;overscroll-behavior:contain;display:grid;align-content:start;gap:14px}
