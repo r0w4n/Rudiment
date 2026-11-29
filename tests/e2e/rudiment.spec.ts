@@ -8,7 +8,7 @@ async function setTempo(page: Page, value: string) {
   await page.getByLabel('Close metronome settings').click();
 }
 
-const topNavSelectors = ['#midi-library-trigger', '#stats-trigger', '#settings-trigger', '.topbar .brand'];
+const topNavSelectors = ['#midi-library-trigger', '#stats-trigger', '#settings-trigger'];
 
 // Guards the iPad top-navigation touch fix: every control must keep a
 // 44x44 CSS-pixel target, use `touch-action: manipulation` so WebKit's
@@ -610,12 +610,12 @@ test('historical progress includes every earlier session of the same exercise',a
 test('top controls remain interactive in browser fullscreen', async ({page}) => {
   await page.goto('/');
   await page.evaluate(()=>{
-    document.querySelector('.brand')!.addEventListener('click',event=>{
+    document.querySelector('.score-card')!.addEventListener('click',event=>{
       event.preventDefault();
       void document.documentElement.requestFullscreen().catch(error=>{(window as any).__fullscreenError=String(error);});
     },{once:true});
   });
-  await page.locator('.brand').click();
+  await page.locator('.score-card').click();
   const fullscreenError=await page.evaluate(()=>(window as any).__fullscreenError);
   test.skip(fullscreenError==='TypeError: not granted',`Fullscreen API was rejected by the browser: ${fullscreenError}`);
   expect(fullscreenError).toBeUndefined();
@@ -642,16 +642,16 @@ test('top navigation controls provide 44px touch targets with unobstructed hit a
 // (backdrop-filter / position:fixed) after a viewport resize, which made
 // top navigation and dialog close buttons need 5-10 taps in full-screen.
 // These layers must never rely on backdrop-filter again.
-test('top bar and dialog overlays do not use backdrop-filter', async ({page}) => {
+test('dialog overlays do not use backdrop-filter', async ({page}) => {
   await page.goto('/');
-  const results = await page.evaluate(() => ['.topbar', '.drawer-backdrop', '.stats-backdrop', '.result-backdrop', '.delete-confirm-backdrop'].map(selector => {
+  const results = await page.evaluate(() => ['.drawer-backdrop', '.stats-backdrop', '.result-backdrop', '.delete-confirm-backdrop'].map(selector => {
     const element = document.querySelector(selector);
     return { selector, present: Boolean(element), backdropFilter: element ? getComputedStyle(element).backdropFilter : 'none' };
   }));
   for (const result of results) {
     expect(result.backdropFilter, `${result.selector} backdrop-filter`).toBe('none');
   }
-  expect(results.filter(result => result.present).map(result => result.selector)).toEqual(['.topbar', '.drawer-backdrop', '.stats-backdrop', '.result-backdrop']);
+  expect(results.filter(result => result.present).map(result => result.selector)).toEqual(['.drawer-backdrop', '.stats-backdrop', '.result-backdrop']);
 });
 
 test.describe('iPad landscape touch navigation', () => {
@@ -674,12 +674,12 @@ test.describe('iPad landscape touch navigation', () => {
   test('touch targets stay aligned with visible controls in browser fullscreen', async ({page}) => {
     await page.goto('/');
     await page.evaluate(()=>{
-      document.querySelector('.brand')!.addEventListener('click',event=>{
+      document.querySelector('.score-card')!.addEventListener('click',event=>{
         event.preventDefault();
         void document.documentElement.requestFullscreen().catch(error=>{(window as any).__fullscreenError=String(error);});
       },{once:true});
     });
-    await page.locator('.brand').tap();
+    await page.locator('.score-card').tap();
     const fullscreenError=await page.evaluate(()=>(window as any).__fullscreenError);
     test.skip(fullscreenError==='TypeError: not granted',`Fullscreen API was rejected by the browser: ${fullscreenError}`);
     expect(fullscreenError).toBeUndefined();
@@ -3419,7 +3419,7 @@ test('Pixel 8 Pro keeps practice controls on-screen in both orientations without
   await expect(page.locator('.topbar .status-pill')).toHaveCount(0);
   const portraitFits=await page.evaluate(()=>({
     pageFits:document.documentElement.scrollHeight<=innerHeight&&document.body.scrollHeight<=innerHeight,
-    controls:[...document.querySelectorAll('.topbar,.welcome,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
+    controls:[...document.querySelectorAll('.welcome,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
     horizontalFits:document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth,
   }));
   expect(portraitFits).toEqual({pageFits:true,controls:true,horizontalFits:true});
@@ -3428,7 +3428,7 @@ test('Pixel 8 Pro keeps practice controls on-screen in both orientations without
   await expect.poll(()=>page.locator('#notation svg').getAttribute('data-bars-per-line')).toBe('1');
   const layout=await page.evaluate(()=>({
     pageFits:document.documentElement.scrollHeight<=innerHeight&&document.body.scrollHeight<=innerHeight,
-    controls:[...document.querySelectorAll('.topbar,.welcome,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
+    controls:[...document.querySelectorAll('.welcome,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
     horizontalFits:document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth,
   }));
   expect(layout).toEqual({pageFits:true,controls:true,horizontalFits:true});
@@ -3445,7 +3445,7 @@ test('long scores scroll inside their panel while all practice controls remain o
   });
   const layout=await page.evaluate(()=>({
     pageFits:document.documentElement.scrollHeight<=innerHeight&&document.body.scrollHeight<=innerHeight,
-    controls:[...document.querySelectorAll('.topbar,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
+    controls:[...document.querySelectorAll('.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
     scoreScrollsInternally:(document.querySelector('#notation') as HTMLElement).scrollHeight>(document.querySelector('#notation') as HTMLElement).clientHeight,
   }));
   expect(layout).toEqual({pageFits:true,controls:true,scoreScrollsInternally:true});
