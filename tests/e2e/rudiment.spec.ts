@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test, expect } from './fixtures';
+import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
 async function setTempo(page: Page, value: string) {
@@ -7,7 +8,7 @@ async function setTempo(page: Page, value: string) {
   await page.getByLabel('Close metronome settings').click();
 }
 
-const topNavSelectors = ['#midi-library-trigger', '#stats-trigger', '#settings-trigger', '.topbar .brand'];
+const topNavSelectors = ['#midi-library-trigger', '#stats-trigger', '#settings-trigger'];
 
 // Guards the iPad top-navigation touch fix: every control must keep a
 // 44x44 CSS-pixel target, use `touch-action: manipulation` so WebKit's
@@ -74,7 +75,8 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   const libraryButton=page.getByRole('button',{name:/MIDI library/});
   await expect(libraryButton.locator('svg.lucide')).toHaveCount(1);
   await expect(libraryButton.locator('.library-count')).toHaveText('13');
-  await expect(page.locator('.score-meta #midi-library-trigger')).toHaveCount(0);
+  await expect(page.locator('.score-meta #midi-library-trigger')).toHaveCount(1);
+  await expect(page.locator('.topbar #midi-library-trigger')).toHaveCount(0);
   const topbarButtons=await page.locator('.stats-trigger').evaluateAll(elements=>elements.map(element=>{
     const bounds=element.getBoundingClientRect(),style=getComputedStyle(element);
     return {width:bounds.width,height:bounds.height,background:style.backgroundColor,border:style.border,borderRadius:style.borderRadius};
@@ -121,9 +123,10 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   await expect(page.getByRole('button', { name: /Resume/ })).toBeVisible();
   await page.getByRole('button', { name: /Resume/ }).click();
   await page.getByRole('button', { name: /Restart/ }).click();
-  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Start practice/ })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('first-use timing defaults use the stricter practice profile', async ({ page }) => {
@@ -137,21 +140,30 @@ test('first-use timing defaults use the stricter practice profile', async ({ pag
   await expect(timingSliders.nth(1)).toHaveValue('60');
 });
 
-test('restarting while audio loads cannot revive the practice transport', async ({ page }) => {
+test('restarting while audio loads starts one new run without reviving the replaced one', async ({ page }) => {
   await page.route('**/audio/snare-*.wav', async route => {
     await new Promise(resolve => setTimeout(resolve, 350));
     await route.continue();
   });
   await page.goto('/');
+  await page.evaluate(() => {
+    const app = (window as any).rudiment;
+    const original = app.startAudio;
+    (window as any).__audioStarts = 0;
+    app.startAudio = (...args: unknown[]) => {
+      (window as any).__audioStarts += 1;
+      return original(...args);
+    };
+  });
   await page.getByRole('button', { name: /Start practice/ }).click();
   await page.getByRole('button', { name: /Restart/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun), { timeout: 10_000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportTicks), { timeout: 5_000 }).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as any).__audioStarts)).toBe(2);
   await expect(page.locator('.feedback-strip')).toHaveCount(0);
-  await page.waitForTimeout(700);
-  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
-  const diagnostics = await page.evaluate(() => (window as any).rudiment.audioDiagnostics());
-  expect(diagnostics.activeRun).toBe(false);
-  expect(diagnostics.transportTicks).toBe(0);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect(page.getByRole('button', { name: /Resume/ })).toBeVisible();
 });
 
 test('Restart clears painted note feedback', async ({ page }) => {
@@ -160,20 +172,24 @@ test('Restart clears painted note feedback', async ({ page }) => {
   // window; this test is about clearing feedback, not 60 BPM boundary timing.
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('2');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect(page.locator('#playhead')).toHaveClass(/visible/);
+  await expect(page.locator('#playhead')).toHaveClass(/visible/, { timeout: 6_000 });
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.04);
   await page.keyboard.press('j');
   // The run keeps painting missed notes as the playhead passes them, so an
   // exact painted count here races the transport; assert feedback appeared.
   await expect(page.locator('.score-note[data-judgement]').first()).toBeVisible();
   await page.getByRole('button', { name: /Restart/ }).click();
+  // Restart immediately begins a fresh count-in: old feedback is cleared and
+  // the replaced run does not keep painting.
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(0);
   await expect(page.locator('.live-assessment')).toHaveCount(0);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await expect(page.locator('#playhead')).toHaveClass(/visible/, { timeout: 6_000 });
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('percussion engraving aligns the snare, places sticking below without accent displacement, and gives every bar its own system', async ({ page }) => {
@@ -479,10 +495,12 @@ test('navigation and configuration controls pause an active practice without res
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(.1);
   await page.keyboard.press('j');
+  const feedback=page.locator('.score-note[data-judgement], .unmatched-hit-marker').first();
+  await expect(feedback).toBeVisible();
   await page.getByRole('button', { name: 'Open settings' }).click();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
   const paused=await page.evaluate(()=>(window as any).rudiment.audioDiagnostics().currentBeat);
-  await expect(page.locator('.score-note[data-judgement], .unmatched-hit-marker').first()).toBeVisible();
+  await expect(feedback).toBeVisible();
   await page.waitForTimeout(200);
   expect(await page.evaluate(()=>(window as any).rudiment.audioDiagnostics().currentBeat)).toBe(paused);
   await page.getByRole('button', { name: 'Close settings' }).first().click();
@@ -592,12 +610,12 @@ test('historical progress includes every earlier session of the same exercise',a
 test('top controls remain interactive in browser fullscreen', async ({page}) => {
   await page.goto('/');
   await page.evaluate(()=>{
-    document.querySelector('.brand')!.addEventListener('click',event=>{
+    document.querySelector('.score-card')!.addEventListener('click',event=>{
       event.preventDefault();
       void document.documentElement.requestFullscreen().catch(error=>{(window as any).__fullscreenError=String(error);});
     },{once:true});
   });
-  await page.locator('.brand').click();
+  await page.locator('.score-card').click();
   const fullscreenError=await page.evaluate(()=>(window as any).__fullscreenError);
   test.skip(fullscreenError==='TypeError: not granted',`Fullscreen API was rejected by the browser: ${fullscreenError}`);
   expect(fullscreenError).toBeUndefined();
@@ -624,16 +642,16 @@ test('top navigation controls provide 44px touch targets with unobstructed hit a
 // (backdrop-filter / position:fixed) after a viewport resize, which made
 // top navigation and dialog close buttons need 5-10 taps in full-screen.
 // These layers must never rely on backdrop-filter again.
-test('top bar and dialog overlays do not use backdrop-filter', async ({page}) => {
+test('dialog overlays do not use backdrop-filter', async ({page}) => {
   await page.goto('/');
-  const results = await page.evaluate(() => ['.topbar', '.drawer-backdrop', '.stats-backdrop', '.result-backdrop', '.delete-confirm-backdrop'].map(selector => {
+  const results = await page.evaluate(() => ['.drawer-backdrop', '.stats-backdrop', '.result-backdrop', '.delete-confirm-backdrop'].map(selector => {
     const element = document.querySelector(selector);
     return { selector, present: Boolean(element), backdropFilter: element ? getComputedStyle(element).backdropFilter : 'none' };
   }));
   for (const result of results) {
     expect(result.backdropFilter, `${result.selector} backdrop-filter`).toBe('none');
   }
-  expect(results.filter(result => result.present).map(result => result.selector)).toEqual(['.topbar', '.drawer-backdrop', '.stats-backdrop', '.result-backdrop']);
+  expect(results.filter(result => result.present).map(result => result.selector)).toEqual(['.drawer-backdrop', '.stats-backdrop', '.result-backdrop']);
 });
 
 test.describe('iPad landscape touch navigation', () => {
@@ -656,12 +674,12 @@ test.describe('iPad landscape touch navigation', () => {
   test('touch targets stay aligned with visible controls in browser fullscreen', async ({page}) => {
     await page.goto('/');
     await page.evaluate(()=>{
-      document.querySelector('.brand')!.addEventListener('click',event=>{
+      document.querySelector('.score-card')!.addEventListener('click',event=>{
         event.preventDefault();
         void document.documentElement.requestFullscreen().catch(error=>{(window as any).__fullscreenError=String(error);});
       },{once:true});
     });
-    await page.locator('.brand').tap();
+    await page.locator('.score-card').tap();
     const fullscreenError=await page.evaluate(()=>(window as any).__fullscreenError);
     test.skip(fullscreenError==='TypeError: not granted',`Fullscreen API was rejected by the browser: ${fullscreenError}`);
     expect(fullscreenError).toBeUndefined();
@@ -1123,9 +1141,10 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
   await expect(page.locator('.workspace')).toBeVisible();
   expect(page.url()).toBe(pageUrl);
   await page.getByRole('button',{name:/Restart/}).click();
-  await expect(page.getByRole('button',{name:/Start performance/})).toBeVisible();
-  await expect(page.getByRole('button',{name:/Pause/})).toHaveCount(0);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Start performance/})).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await page.getByRole('button',{name:/Pause/}).click();
   await page.reload();
   await page.evaluate(() => window.scrollTo(0, 0));
 
@@ -1375,12 +1394,12 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(page.locator('#notation')).toContainText('L');
   await expect(page.locator('.warning-row')).toHaveCount(0);
   await expect(page.locator('.score-meta .file-details')).toHaveCount(0);
-  await page.locator('.score-file-info summary').click();
-  await expect(page.locator('.score-file-info-popover')).toContainText('1 playable drum track');
-  await expect(page.getByLabel('Drum track')).toBeHidden();
-  await page.locator('.score-file-info summary').click();
+  await expect(page.locator('.score-file-info')).toHaveCount(0);
   await libraryTrigger.click();
-  await expect(libraryDialog.getByRole('button',{name:/File information/})).toHaveCount(0);
+  const currentFile=libraryDialog.getByLabel('Current file information');
+  await expect(currentFile).toContainText('Single Paradiddle');
+  await expect(currentFile).toContainText('1 playable drum track');
+  await expect(currentFile.getByLabel('Drum track')).toBeHidden();
   await libraryDialog.getByRole('button',{name:'Close MIDI library'}).click();
 
   const quarterChooser=page.waitForEvent('filechooser');
@@ -1394,11 +1413,11 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(page.locator('.score-note[data-written-duration="q"]')).toHaveCount(8);
   await expect(page.locator('.warning-row')).toHaveCount(0);
   await expect(page.locator('.score-meta .file-details')).toHaveCount(0);
-  await page.locator('.score-file-info summary').click();
-  await expect(page.locator('.score-file-info-popover')).toContainText('1 playable drum track');
-  await expect(page.getByLabel('Drum track')).toBeHidden();
-  await page.locator('.score-file-info summary').click();
   await libraryTrigger.click();
+  const importedFile=libraryDialog.getByLabel('Current file information');
+  await expect(importedFile).toContainText('quarter-note-reference');
+  await expect(importedFile).toContainText('1 playable drum track');
+  await expect(importedFile.getByLabel('Drum track')).toBeHidden();
   await libraryDialog.getByRole('tab',{name:/Your imports/}).click();
   await expect(libraryDialog.getByRole('button',{name:/File information/})).toHaveCount(0);
   await libraryDialog.getByRole('button',{name:'Close MIDI library'}).click();
@@ -1510,13 +1529,14 @@ test('score popovers stay inside the viewport and footer controls remain compact
     await page.setViewportSize(viewport);
     await page.goto('/');
 
-    await page.locator('.score-file-info summary').click();
-    await expect(page.locator('.score-file-info-popover')).toBeVisible();
-    expect(await page.locator('.score-file-info-popover').evaluate(element => {
+    await page.getByRole('button',{name:/MIDI library/}).click();
+    const currentFile=page.getByLabel('Current file information');
+    await expect(currentFile).toBeVisible();
+    expect(await currentFile.evaluate(element => {
       const rect = element.getBoundingClientRect();
       return rect.left >= 0 && rect.right <= window.innerWidth && rect.top >= 0 && rect.bottom <= window.innerHeight;
     })).toBe(true);
-    await page.locator('.score-file-info summary').click();
+    await page.getByRole('button',{name:'Close MIDI library'}).click();
 
     await page.getByLabel('Select bars').click();
     await expect(page.locator('#bar-selection-popover')).toBeVisible();
@@ -1617,15 +1637,11 @@ test('metronome and bar popovers share dismissal and persisted settings', async 
     await expect(popup.getByLabel('Click timbre')).toHaveValue('crisp');
     await page.getByLabel('Close metronome settings').click();
     await expect(trigger).toBeFocused();
-    await page.locator('.score-file-info summary').click();
-    await expect(page.locator('.score-file-info-popover')).toBeVisible();
-    await trigger.click();
-    await expect(page.locator('.score-file-info-popover')).toBeHidden();
-    await page.locator('.score-file-info summary').click();
+    await page.getByRole('button', { name: /MIDI library/ }).click();
+    await expect(page.getByRole('dialog', { name: 'MIDI library' })).toBeVisible();
     await expect(popup).toBeHidden();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.score-file-info-popover')).toBeHidden();
-    await expect(page.locator('.score-file-info summary')).toBeFocused();
+    await page.getByRole('button', { name: 'Close MIDI library' }).click();
+    await expect(page.getByRole('button', { name: /MIDI library/ })).toBeFocused();
     await expect.poll(() => page.evaluate(() => new Promise<number | undefined>((resolve, reject) => {
       const request = indexedDB.open('rudiment');
       request.onerror = () => reject(request.error);
@@ -1884,13 +1900,8 @@ test('multiple MIDI inputs remain silent until one device is selected', async ({
     Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
     Object.assign(window, { __rudimentMidiInputs: { first, second } });
   });
-  await page.clock.install();
   await page.goto('/');
   await expect(page.locator('#settings-dialog .midi-state')).toContainText('Choose a MIDI input');
-  await page.clock.fastForward(3_100);
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toBeVisible();
-  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toHaveCount(0);
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByText('MIDI diagnostics').click();
   await page.evaluate(() => {
@@ -1932,12 +1943,8 @@ test('last selected MIDI input reconnects automatically when several inputs are 
     Object.defineProperty(navigator,'requestMIDIAccess',{configurable:true,value:async()=>access});
     Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
   });
-  await page.clock.install();
   await page.goto('/');
   await expect(page.locator('#settings-dialog .midi-state')).toContainText('Choose a MIDI input');
-  await page.clock.fastForward(3_100);
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toBeVisible();
-  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.locator('#settings-dialog').getByLabel('Input device').selectOption('kit-b');
   await expect(page.locator('#settings-dialog .midi-state')).toContainText('Kit B · connected');
@@ -2038,12 +2045,7 @@ test('MIDI hotplug selects the remaining input and pauses only when the selected
     Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
     Object.assign(window,{__hotplug:{first,second,access}});
   });
-  await page.clock.install();
   await page.goto('/');
-  await page.clock.fastForward(3_100);
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toBeVisible();
-  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toHaveCount(0);
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.locator('#settings-dialog').getByLabel('Input device').selectOption('kit-b');
   await page.getByRole('button',{name:'Close settings'}).first().click();
@@ -2128,8 +2130,11 @@ test('opt-in playhead diagnostic compares wall-clock motion and follows pause, r
   expect(csv).toContain('frame_interval_ms,green_x,blue_x,green_increment,blue_increment');
 
   await page.getByRole('button',{name:/Restart/}).click();
-  await expect(reference).not.toHaveClass(/visible/);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  await expect(page.locator('#playhead')).toHaveClass(/visible/);
+  await expect(reference).toHaveClass(/visible/);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat())).toBeLessThan(2);
+  await page.getByRole('button',{name:/Pause/}).click();
 });
 
 test('settings diagnostics toggle the reference overlay at runtime and reset restores defaults',async({page})=>{
@@ -2650,13 +2655,23 @@ test('notation theme defaults to dark from the first render and respects a saved
   };
   const dark=await notationColors();
   expect(dark.measureNumber).toBe('rgb(158, 169, 163)');
-  await page.getByRole('button',{name:'Notation theme: Dark. Switch to Light'}).click();
+  await expect(page.locator('.score-view-controls')).toHaveCount(0);
+  await page.getByRole('button',{name:'Open settings'}).click();
+  const darkToggle=page.locator('#settings-dialog').getByLabel('Dark notation');
+  await expect(darkToggle).toBeChecked();
+  await darkToggle.uncheck();
+  await page.getByRole('button',{name:'Close settings'}).first().click();
   expect(await notationColors()).toEqual({measureNumber:'rgb(102, 109, 104)'});
   await expect(page.locator('#score-card')).not.toHaveClass(/notation-dark/);
   await page.reload();
   await expect(page.locator('#notation svg')).toHaveCount(1);
   await expect(page.locator('#score-card')).not.toHaveClass(/notation-dark/);
   expect(await notationColors()).toEqual({measureNumber:'rgb(102, 109, 104)'});
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await expect(page.locator('#settings-dialog').getByLabel('Dark notation')).not.toBeChecked();
+  await page.locator('#settings-dialog').getByLabel('Dark notation').check();
+  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await expect(page.locator('#score-card')).toHaveClass(/notation-dark/);
 });
 
 test('notehead feedback and unmatched strike markers stay at their own timestamps',async({page})=>{
@@ -2730,6 +2745,134 @@ test('adding live feedback preserves existing notehead feedback nodes',async({pa
   });
   expect(preserved).toBe(true);
   await expect(page.locator('.judgement-halo')).toHaveCount(2);
+});
+
+test('confirmed judgements reuse visually unchanged notation feedback',async({page})=>{
+  await page.addInitScript(()=>{(window as any).__RUDIMENT_PERF__=true;});
+  await page.goto('/');
+  const result=await page.evaluate(async()=>{
+    type Judgement={expected_id?:string|null,expected_beat:number|null,actual_beat:number|null,instrument?:string,judgement:string,error_ms:number,excellent:boolean,note_score?:number,event_id:string|null,confirmed?:boolean};
+    const app=(window as unknown as {rudiment:{updateScore(beat:number,items:Judgement[]):void,resetPerformanceDiagnostics():void,performanceDiagnostics():Record<string,number[]>}}).rudiment;
+    const note=()=>document.querySelector<SVGGElement>('.score-note[data-beat="1"]')!;
+    const head=()=>note().querySelector<SVGGElement>('.vf-notehead')!;
+    const halo=()=>note().querySelector<SVGCircleElement>('.judgement-halo');
+    const until=(condition:()=>boolean)=>new Promise<void>(resolve=>{
+      const step=()=>{if(condition())resolve();else requestAnimationFrame(step);};
+      requestAnimationFrame(step);
+    });
+    // Feedback paints as a macrotask after the fence frame's rendering steps.
+    const settle=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    const provisional:Judgement={expected_id:'issue-39-note',expected_beat:1,actual_beat:1.01,instrument:'snare',judgement:'perfect',error_ms:4,excellent:true,note_score:100,event_id:'issue-39-event',confirmed:false};
+    app.updateScore(1,[provisional]);
+    await until(()=>Boolean(halo()));
+    app.resetPerformanceDiagnostics();
+    const originalHalo=halo();
+    const records:MutationRecord[]=[];
+    const observer=new MutationObserver(list=>records.push(...list));
+    observer.observe(note(),{subtree:true,childList:true,attributes:true});
+    // Confirmation changes identity and final score but not the halo, colour
+    // or text alternative, so the projection must not touch the DOM.
+    app.updateScore(1.1,[{...provisional,confirmed:true}]);
+    await settle();
+    const confirmation={records:records.length,haloReused:halo()===originalHalo,label:head().getAttribute('aria-label')};
+    const confirmationDiagnostics=app.performanceDiagnostics();
+    // A repeated confirmation is also visually identical.
+    records.length=0;
+    app.updateScore(1.2,[{...provisional,confirmed:true}]);
+    await settle();
+    const repeated={records:records.length,haloReused:halo()===originalHalo};
+    // A real timing correction rewrites the text alternative in place.
+    records.length=0;
+    app.updateScore(1.3,[{...provisional,confirmed:true,error_ms:30}]);
+    await settle();
+    const correction={records:records.length,haloReused:halo()===originalHalo,label:head().getAttribute('aria-label')};
+    const correctionDiagnostics=app.performanceDiagnostics();
+    // A different timing classification updates colour and text on the same
+    // halo node rather than replacing it.
+    records.length=0;
+    app.updateScore(1.35,[{...provisional,confirmed:true,judgement:'early',error_ms:-60,excellent:false}]);
+    await settle();
+    const reclassified={records:records.length,haloReused:halo()===originalHalo,judgement:head().getAttribute('data-judgement'),label:head().getAttribute('aria-label')};
+    observer.disconnect();
+    app.updateScore(1.4,[{...provisional,actual_beat:null,judgement:'missed',error_ms:0,excellent:false,event_id:null,confirmed:true}]);
+    await until(()=>!halo());
+    const missed={halo:Boolean(halo()),judgement:note().getAttribute('data-judgement'),headJudgement:head().getAttribute('data-judgement'),role:head().getAttribute('role'),label:head().getAttribute('aria-label')};
+    return {confirmation,repeated,correction,reclassified,missed,confirmationDiagnostics,correctionDiagnostics};
+  });
+  expect(result.confirmation).toEqual({records:0,haloReused:true,label:'perfect +4 milliseconds'});
+  expect(result.repeated).toEqual({records:0,haloReused:true});
+  expect(result.correction.haloReused).toBe(true);
+  expect(result.correction.label).toBe('perfect +30 milliseconds');
+  expect(result.correction.records).toBeGreaterThan(0);
+  expect(result.reclassified.haloReused).toBe(true);
+  expect(result.reclassified.judgement).toBe('early');
+  expect(result.reclassified.label).toBe('early -60 milliseconds');
+  expect(result.missed).toEqual({halo:false,judgement:'missed',headJudgement:'missed',role:'img',label:'missed'});
+  expect(result.confirmationDiagnostics.feedback_visible_mutations).toEqual([0]);
+  expect(result.confirmationDiagnostics.feedback_geometry_fallbacks).toEqual([0]);
+  expect(result.confirmationDiagnostics.feedback_reused_judgements).toEqual([1]);
+  expect(result.correctionDiagnostics.feedback_visible_mutations?.at(-1)).toBe(1);
+  expect(result.correctionDiagnostics.feedback_geometry_fallbacks?.at(-1)).toBe(0);
+  expect(result.correctionDiagnostics.feedback_reused_judgements?.at(-1)).toBe(0);
+});
+
+test('chord feedback keeps each notehead halo across confirmation, correction and resize',async({page})=>{
+  await page.addInitScript(()=>{(window as any).__RUDIMENT_PERF__=true;});
+  await page.goto('/');
+  const result=await page.evaluate(async()=>{
+    type Judgement={expected_beat:number,actual_beat:number|null,instrument:string,judgement:string,error_ms:number,excellent:boolean,note_score?:number,event_id:string|null,confirmed?:boolean};
+    const app=(window as unknown as {rudiment:{renderScore(exercise:unknown):void,updateScore(beat:number,items:Judgement[]):void}}).rudiment;
+    app.renderScore({title:'Chord feedback',meter_numerator:4,meter_denominator:4,hits:[
+      {beat:0,notation_beat:0,notation_duration_beats:1,instrument:'kick',note:36,hand:'R'},
+      {beat:0,notation_beat:0,notation_duration_beats:1,instrument:'snare',note:38,hand:'L'},
+      {beat:0,notation_beat:0,notation_duration_beats:1,instrument:'closed_hat',note:42,hand:'R'}
+    ]});
+    const note=()=>document.querySelector<SVGGElement>('.score-note[data-beat="0"]')!;
+    const heads=()=>[...note().querySelectorAll<SVGGElement>('.vf-notehead')];
+    const halos=()=>[...note().querySelectorAll<SVGCircleElement>('.judgement-halo')];
+    const until=(condition:()=>boolean)=>new Promise<void>(resolve=>{
+      const step=()=>{if(condition())resolve();else requestAnimationFrame(step);};
+      requestAnimationFrame(step);
+    });
+    const settle=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    await until(()=>heads().length===3);
+    const kick:Judgement={expected_beat:0,actual_beat:0,instrument:'kick',judgement:'perfect',error_ms:0,excellent:true,note_score:100,event_id:'chord-kick',confirmed:false};
+    const snare:Judgement={expected_beat:0,actual_beat:0,instrument:'snare',judgement:'good',error_ms:30,excellent:false,note_score:90,event_id:'chord-snare',confirmed:false};
+    const hat:Judgement={expected_beat:0,actual_beat:0,instrument:'closed_hat',judgement:'early',error_ms:-60,excellent:false,note_score:53.7,event_id:'chord-hat',confirmed:false};
+    app.updateScore(0,[kick,snare,hat]);
+    await until(()=>halos().length===3);
+    const originals=halos();
+    const originalLabels=heads().map(head=>head.getAttribute('aria-label')).sort();
+    const records:MutationRecord[]=[];
+    const observer=new MutationObserver(list=>records.push(...list));
+    observer.observe(note(),{subtree:true,childList:true,attributes:true});
+    app.updateScore(0.1,[{...kick,confirmed:true},{...snare,confirmed:true},{...hat,confirmed:true}]);
+    await settle();
+    const confirmation={records:records.length,halosReused:originals.every(circle=>halos().includes(circle)),labels:heads().map(head=>head.getAttribute('aria-label')).sort()};
+    records.length=0;
+    app.updateScore(0.2,[{...kick,confirmed:true},{...snare,confirmed:true,error_ms:40},{...hat,confirmed:true}]);
+    await settle();
+    const correction={records:records.length,halosReused:originals.every(circle=>halos().includes(circle)),labels:heads().map(head=>head.getAttribute('aria-label')).sort()};
+    records.length=0;
+    app.updateScore(0.3,[{...kick,confirmed:true,actual_beat:null,judgement:'missed',error_ms:0,excellent:false,event_id:null},{...snare,confirmed:true,error_ms:40},{...hat,confirmed:true}]);
+    await until(()=>halos().length===2);
+    const missed={records:records.length,halos:halos().length,labels:heads().map(head=>head.getAttribute('aria-label')).sort(),groupJudgement:note().getAttribute('data-judgement')};
+    observer.disconnect();
+    return {originalLabels,confirmation,correction,missed};
+  });
+  expect(result.originalLabels).toEqual(['early -60 milliseconds','good +30 milliseconds','perfect +0 milliseconds']);
+  expect(result.confirmation).toEqual({records:0,halosReused:true,labels:result.originalLabels});
+  expect(result.correction.halosReused).toBe(true);
+  expect(result.correction.labels).toEqual(['early -60 milliseconds','good +40 milliseconds','perfect +0 milliseconds']);
+  expect(result.correction.records).toBeGreaterThan(0);
+  expect(result.missed).toMatchObject({halos:2,labels:['early -60 milliseconds','good +40 milliseconds','missed'],groupJudgement:null});
+  // Re-engraving after a viewport resize restores the projection from the
+  // latest judgements without leaving stale halos or labels behind.
+  await page.setViewportSize({width:1000,height:800});
+  await expect(page.locator('.score-note[data-beat="0"] .judgement-halo')).toHaveCount(2);
+  await expect(page.locator('.score-note[data-beat="0"] .vf-notehead[aria-label="good +40 milliseconds"]')).toHaveCount(1);
+  await expect(page.locator('.score-note[data-beat="0"] .vf-notehead[aria-label="missed"]')).toHaveCount(1);
+  await expect(page.locator('.score-note[data-beat="0"] .vf-notehead[aria-label="early -60 milliseconds"]')).toHaveCount(1);
 });
 
 test('unmatched marker positions preserve millisecond offsets without rhythmic snapping',async({page})=>{
@@ -2859,8 +3002,8 @@ test('restarting practice clears the previous session note colours',async({page}
   expect(await hit.locator(':scope > .vf-notehead > text').first().evaluate(element=>getComputedStyle(element).fill)).toBe('rgb(36, 147, 87)');
 
   await page.getByRole('button',{name:/Restart/}).click();
-  await expect(page.getByRole('button',{name:/Start practice/})).toBeVisible();
-  await expect(page.getByText(/Count-in ·/)).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  await page.getByRole('button',{name:/Pause/}).click();
   await expect(page.locator('.feedback-strip')).toHaveCount(0);
   await expect(hit).not.toHaveAttribute('data-judgement','good');
   await expect(hit.locator('.judgement-halo')).toHaveCount(0);
@@ -2979,7 +3122,7 @@ test('reference drums can follow written notes instead of physical hits', async 
   await expect(page.getByLabel('Reference drum timing')).toHaveValue('notes');
 });
 
-test('loop and restart leave practice stopped until started again', async ({ page }) => {
+test('loop and restart restart practice with the same loop settings', async ({ page }) => {
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
@@ -3012,8 +3155,11 @@ test('loop and restart leave practice stopped until started again', async ({ pag
   await page.evaluate(() => (window as any).__loopFeedbackObserver.disconnect());
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(0);
   await page.getByRole('button', { name: /Restart/ }).click();
-  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(page.getByLabel('Loops')).toHaveValue('2');
+  await expect(page.locator('#loop-progress')).toHaveText('LOOP 1 / 2');
   await expect(page.locator('.feedback-strip')).toHaveCount(0);
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('repeat-until-good setting persists and retries a failed bar', async ({ page }) => {
@@ -3155,7 +3301,9 @@ test('bar retries stay on tempo and pause/resume preserves position without scor
   await expect.poll(() => diagnostics().then(value => value.currentBeat)).toBeGreaterThanOrEqual(pausedBeat - 0.03);
   await expect.poll(() => diagnostics().then(value => value.currentBeat)).toBeGreaterThan(pausedBeat + 0.15);
   await page.getByRole('button', { name: /Restart/ }).click();
-  expect((await diagnostics()).scheduledVoices).toBe(0);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('the loop indicator counts passes through a repeated two-bar selection', async ({ page }) => {
@@ -3195,48 +3343,50 @@ test('the loop indicator counts passes through a repeated two-bar selection', as
   // The final configured pass reads 4 / 4.
   await expect(loopProgress).toHaveText('LOOP 4 / 4', { timeout: 15_000 });
   await expect.poll(() => page.evaluate(() => !(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
-  // Restart clears the run and a fresh session starts again at 1 / 4.
+  // Restart immediately starts a fresh run at 1 / 4 with the same loop count.
   await page.getByRole('button', { name: /Restart/ }).click();
   await expect(loopProgress).toHaveText('LOOP 1 / 4');
-  await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect(loopProgress).toHaveText('LOOP 1 / 4');
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
-test('top toolbar fits and preserves control order at mobile and desktop widths', async ({ page }) => {
+test('score header actions fit and preserve control order at mobile and desktop widths', async ({ page }) => {
   const widths=[320,360,375,390,430,520,1440];
   await page.goto('/');
+  await expect(page.locator('.topbar #midi-library-trigger, .topbar #stats-trigger, .topbar .settings-trigger')).toHaveCount(0);
 
   for(const width of widths){
     await page.setViewportSize({width,height:900});
-    const layout=await page.locator('.topbar').evaluate((topbar,width)=>{
+    const layout=await page.locator('.score-meta').evaluate((meta,width)=>{
       const controls=[
-        topbar.querySelector<HTMLElement>('#midi-library-trigger')!,
-        topbar.querySelector<HTMLElement>('#stats-trigger')!,
-        topbar.querySelector<HTMLElement>('.brand')!,
-        topbar.querySelector<HTMLElement>('.settings-trigger')!,
+        meta.querySelector<HTMLElement>('#midi-library-trigger')!,
+        meta.querySelector<HTMLElement>('#stats-trigger')!,
+        meta.querySelector<HTMLElement>('.settings-trigger')!,
       ].map(element=>element.getBoundingClientRect());
-      const toolbar=topbar.getBoundingClientRect();
+      const metronome=meta.querySelector<HTMLElement>('#visual-metronome')!.getBoundingClientRect();
+      const metaBox=meta.getBoundingClientRect();
       const overlaps=(a:DOMRect,b:DOMRect)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
       return {
         horizontalOverflow:document.documentElement.scrollWidth>width||document.body.scrollWidth>width,
-        controlsFit:controls.every(box=>box.left>=toolbar.left&&box.right<=toolbar.right&&box.top>=toolbar.top&&box.bottom<=toolbar.bottom),
+        controlsFit:controls.every(box=>box.left>=metaBox.left&&box.right<=metaBox.right&&box.top>=metaBox.top&&box.bottom<=metaBox.bottom),
         controlsOverlap:controls.some((box,index)=>controls.slice(index+1).some(other=>overlaps(box,other))),
-        order:controls.map(box=>({left:box.left,top:box.top,centerY:(box.top+box.bottom)/2})),
-        sourceOrder:[...topbar.children]
-          .filter(element=>element.matches('#midi-library-trigger,#stats-trigger,.settings-trigger,.brand'))
+        order:controls.map(box=>box.left),
+        centerYs:controls.map(box=>(box.top+box.bottom)/2),
+        sizes:controls.map(box=>[box.width,box.height]),
+        sourceOrder:[...meta.querySelectorAll('#midi-library-trigger,#stats-trigger,.settings-trigger')]
           .map(element=>element.getAttribute('aria-label')),
+        separatedFromMetronome:Math.max(...controls.map(box=>box.right))<=metronome.left||metronome.right<=Math.min(...controls.map(box=>box.left)),
       };
     },width);
 
     expect(layout.horizontalOverflow,`${width}px has horizontal overflow`).toBe(false);
-    expect(layout.controlsFit,`${width}px clips a toolbar control`).toBe(true);
-    expect(layout.controlsOverlap,`${width}px overlaps toolbar controls`).toBe(false);
-    expect(layout.sourceOrder).toEqual(['MIDI library · 13 exercises','Stats','Rudiment','Open settings']);
-
-    if(width<=700){
-      expect(layout.order.map(control=>control.left),`${width}px changes toolbar control order`).toEqual([...layout.order.map(control=>control.left)].sort((a,b)=>a-b));
-      expect(Math.max(...layout.order.map(control=>control.centerY))-Math.min(...layout.order.map(control=>control.centerY)),`${width}px unnecessarily wraps toolbar controls`).toBeLessThanOrEqual(1);
-    }
+    expect(layout.controlsFit,`${width}px clips a score header control`).toBe(true);
+    expect(layout.controlsOverlap,`${width}px overlaps score header controls`).toBe(false);
+    expect(layout.separatedFromMetronome,`${width}px overlaps the metronome`).toBe(true);
+    expect(layout.sourceOrder).toEqual(['MIDI library · 13 exercises','Stats','Open settings']);
+    expect(layout.order,`${width}px changes score header control order`).toEqual([...layout.order].sort((a,b)=>a-b));
+    expect(Math.max(...layout.centerYs)-Math.min(...layout.centerYs),`${width}px unnecessarily wraps score header controls`).toBeLessThanOrEqual(1);
+    expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44]]);
   }
 });
 
@@ -3269,7 +3419,7 @@ test('Pixel 8 Pro keeps practice controls on-screen in both orientations without
   await expect(page.locator('.topbar .status-pill')).toHaveCount(0);
   const portraitFits=await page.evaluate(()=>({
     pageFits:document.documentElement.scrollHeight<=innerHeight&&document.body.scrollHeight<=innerHeight,
-    controls:[...document.querySelectorAll('.topbar,.welcome,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
+    controls:[...document.querySelectorAll('.welcome,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
     horizontalFits:document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth,
   }));
   expect(portraitFits).toEqual({pageFits:true,controls:true,horizontalFits:true});
@@ -3278,7 +3428,7 @@ test('Pixel 8 Pro keeps practice controls on-screen in both orientations without
   await expect.poll(()=>page.locator('#notation svg').getAttribute('data-bars-per-line')).toBe('1');
   const layout=await page.evaluate(()=>({
     pageFits:document.documentElement.scrollHeight<=innerHeight&&document.body.scrollHeight<=innerHeight,
-    controls:[...document.querySelectorAll('.topbar,.welcome,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
+    controls:[...document.querySelectorAll('.welcome,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
     horizontalFits:document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth,
   }));
   expect(layout).toEqual({pageFits:true,controls:true,horizontalFits:true});
@@ -3295,7 +3445,7 @@ test('long scores scroll inside their panel while all practice controls remain o
   });
   const layout=await page.evaluate(()=>({
     pageFits:document.documentElement.scrollHeight<=innerHeight&&document.body.scrollHeight<=innerHeight,
-    controls:[...document.querySelectorAll('.topbar,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
+    controls:[...document.querySelectorAll('.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
     scoreScrollsInternally:(document.querySelector('#notation') as HTMLElement).scrollHeight>(document.querySelector('#notation') as HTMLElement).clientHeight,
   }));
   expect(layout).toEqual({pageFits:true,controls:true,scoreScrollsInternally:true});

@@ -1,40 +1,45 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, selectDisplayMode } from './fixtures';
 
 test('Highway replaces notation, persists and keeps the transport running', async ({ page }, testInfo) => {
   await page.goto('/');
+  // The display selector lives in the Settings drawer (#34); opening the
+  // drawer during a run pauses practice like any other control interaction.
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await page.locator('#settings-dialog').getByRole('button', { name: 'Highway', exact: true }).click();
+  await expect(page.locator('#settings-dialog').getByRole('button', { name: 'Highway', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
-  await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(0.1);
-  const before = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat);
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Highway', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#highway svg')).toBeVisible();
   expect((await page.locator('#highway-timeline').boundingBox())!.height).toBeGreaterThan(100);
   await expect(page.locator('#notation')).toBeHidden();
   await expect(page.locator('#score-card')).toHaveCSS('background-color', 'rgb(23, 28, 25)');
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(0.1);
+  const before = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat);
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(before);
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('highway-desktop.png') });
   await page.setViewportSize({ width: 1180, height: 820 });
   await expect.poll(async () => (await page.locator('#highway-timeline').boundingBox())!.width).toBeLessThan(1150);
   await page.screenshot({ path: testInfo.outputPath('highway-ipad-landscape.png') });
-  await page.getByRole('button', { name: 'Notation', exact: true }).click();
+  await selectDisplayMode(page, 'Notation');
   await expect(page.locator('#notation svg')).toBeVisible();
   await expect(page.locator('#highway')).toBeHidden();
+  // Opening the drawer to switch modes paused the run; resuming keeps it.
+  await page.getByRole('button', { name: /Resume/ }).click();
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   for (let index = 0; index < 3; index++) {
-    await page.getByRole('button', { name: 'Highway', exact: true }).click();
+    await selectDisplayMode(page, 'Highway');
     await expect(page.locator('#highway svg')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Notation', exact: true }).click();
+    await selectDisplayMode(page, 'Notation');
     await expect(page.locator('#highway svg')).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).rudiment.presentationActive())).toBe(false);
   }
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await page.reload();
   await expect(page.locator('#highway svg')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Highway', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await expect(page.locator('#settings-dialog').getByRole('button', { name: 'Highway', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Highway uses the transport position beneath a fixed centre playhead', async ({ page }) => {
@@ -42,7 +47,7 @@ test('Highway uses the transport position beneath a fixed centre playhead', asyn
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.highway-note').first()).toBeVisible();
   await page.getByRole('button', { name: /Start practice/ }).click();
   const measure = () => page.evaluate(() => {
@@ -78,7 +83,7 @@ test('Highway uses the transport position beneath a fixed centre playhead', asyn
 
 test('Highway rests at the count-in position without jumping on start', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   const position = () => page.evaluate(() => {
     const svg = document.querySelector<SVGSVGElement>('.highway-svg')!;
     const moving = svg.querySelector<SVGGElement>('.highway-moving')!;
@@ -123,12 +128,14 @@ test('Highway rests at the count-in position without jumping on start', async ({
   expect(Math.min(...observed)).toBeGreaterThan(3.9);
   expect(Math.max(...observed)).toBeLessThan(5);
   await page.getByRole('button', { name: /Restart/ }).click();
-  await expect.poll(position).toBeCloseTo(4, 3);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await expect.poll(position).toBeGreaterThanOrEqual(3.9);
 });
 
 test('Highway colours the expected note directly without secondary hit markers', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   const note = page.locator('.highway-note[data-note-id="p-0-0"][data-iteration="0"]');
   await expect(note).toBeAttached();
   const rect = note.locator('rect');
@@ -176,7 +183,7 @@ test('authoritative misses remain neutral in Highway while Notation receives the
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 1', { exact: true }).check();
   await page.getByLabel('Close bar selection').click();
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
 
   const first = page.locator('.highway-note[data-note-id="p-0-0"][data-iteration="0"]');
@@ -188,8 +195,10 @@ test('authoritative misses remain neutral in Highway while Notation receives the
     return { fill: style.fill, stroke: style.stroke };
   })).toEqual({ fill: 'rgba(0, 0, 0, 0)', stroke: 'rgb(244, 240, 231)' });
 
-  await page.getByRole('button', { name: 'Notation', exact: true }).click();
+  await selectDisplayMode(page, 'Notation');
   await expect(page.locator('.vf-notehead[data-judgement="missed"]').first()).toBeAttached();
+  // Switching modes through the drawer paused the run; resuming keeps it.
+  await page.getByRole('button', { name: /Resume/ }).click();
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
 });
 
@@ -198,7 +207,7 @@ test('unmatched live strikes render as lane-aligned red dots and clear on restar
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
   await page.evaluate(async () => {
     const app = (window as any).rudiment;
@@ -221,13 +230,15 @@ test('unmatched live strikes render as lane-aligned red dots and clear on restar
   const marker = (await dot.first().boundingBox())!;
   expect(marker.y + marker.height / 2).toBeCloseTo(lane.y + lane.height / 2, 0);
 
-  await page.getByRole('button', { name: 'Notation', exact: true }).click();
+  await selectDisplayMode(page, 'Notation');
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await expect(dot).toHaveCount(2);
   await page.getByRole('button', { name: /Restart/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect(dot).toHaveCount(0);
   await expect(page.locator('.highway-note[data-judgement="expected"]')).not.toHaveCount(0);
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('Highway colours only the scored repetition and disposes when switched away', async ({ page }) => {
@@ -242,7 +253,7 @@ test('Highway colours only the scored repetition and disposes when switched away
   await page.getByLabel('Bar 1', { exact: true }).check();
   await page.getByLabel('Close bar selection').click();
   await page.getByLabel('Loops').selectOption('2');
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
   const hit = async (target: number) => page.evaluate(async (beat) => {
     const app = (window as any).rudiment;
@@ -260,12 +271,56 @@ test('Highway colours only the scored repetition and disposes when switched away
   await hit(5);
   await expect(second).toHaveAttribute('data-judgement', /perfect|good|early|late/);
   const assessment = await second.getAttribute('data-judgement');
-  await page.getByRole('button', { name: 'Notation', exact: true }).click();
+  await selectDisplayMode(page, 'Notation');
   expect(await page.evaluate(() => (window as any).rudiment.presentationActive())).toBe(false);
   await expect(page.locator('#highway svg')).toHaveCount(0);
+  // Switching modes through the drawer paused the run; resuming keeps it.
+  await page.getByRole('button', { name: /Resume/ }).click();
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await expect(second).toHaveAttribute('data-judgement', assessment!);
+});
+
+test('a confirmed judgement survives pause and resume with the scorer preserved', async ({ page }) => {
+  await page.goto('/');
+  // Throttle the page so a transport frame can plausibly land after the
+  // pause stops the transport, like on a loaded CI runner.
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await page.getByLabel('Loops').selectOption('2');
+  await selectDisplayMode(page, 'Highway');
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  const hit = async (target: number) => page.evaluate(async (beat) => {
+    const app = (window as any).rudiment;
+    while (app.audioDiagnostics().currentBeat < beat - 0.03) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+  }, target);
+  await hit(1);
+  const first = page.locator('.highway-note[data-note-id="p-0-2"][data-iteration="0"]');
+  await expect(first).toHaveAttribute('data-judgement', /perfect|good|early|late/);
+  const assessment = await first.getAttribute('data-judgement');
+  // Repeated pause/resume cycles inside the first loop. If a straggler
+  // transport frame ever consumes the resume marker, the next resume would
+  // launch as a fresh run, discard the preserved scorer and re-score the
+  // already-decided hit over the confirmed feedback.
+  const beat = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat);
+  for (const pauseAt of [1.4, 2, 2.6]) {
+    await expect.poll(beat).toBeGreaterThan(pauseAt);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+    await expect(first).toHaveAttribute('data-judgement', assessment!);
+  }
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
 });
 
 test('unsupported instruments are announced and a later snare exercise remounts', async ({ page }) => {
@@ -273,7 +328,7 @@ test('unsupported instruments are announced and a later snare exercise remounts'
   const midi = Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
   await page.route('**/unsupported-highway.mid', route => route.fulfill({ status: 200, body: midi, contentType: 'audio/midi' }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await expect(page.locator('#highway svg')).toBeVisible();
   await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('unsupported-highway.mid', 'Unsupported drums'));
   await expect(page.locator('#highway-error')).toContainText('ride');
@@ -286,7 +341,7 @@ test('unsupported instruments are announced and a later snare exercise remounts'
 
 test('a ride strike against snare notes appears in OTHER, not the kick lane', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await page.evaluate(() => (window as any).rudiment.presentationJudgements([
     { expected_id: null, event_id: 'ride-hit', actual_beat: 0.5, iteration: 0, instrument: 'ride', judgement: 'wrong_instrument' },
   ]));
@@ -334,7 +389,7 @@ test('Highway renders simultaneous kit notes in kick, snare and hi-hat lanes', a
   const midi = Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
   await page.route('**/kit-highway.mid', route => route.fulfill({ status: 200, body: midi, contentType: 'audio/midi' }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('kit-highway.mid', 'Kit Highway'));
   await expect(page.locator('#highway-error')).toBeHidden();
   await expect(page.locator('.highway-note[data-instrument="kick"]')).toHaveCount(1);
@@ -349,17 +404,24 @@ test('Highway renders simultaneous kit notes in kick, snare and hi-hat lanes', a
   expect(laneY.snare).not.toBe(laneY.closed_hat);
 });
 
-test('Highway header and timing legend remain usable at narrow widths', async ({ page }) => {
+test('Highway shares the notation timing legend behaviour across widths', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
-  const selector = (await page.locator('.visualisation-selector').boundingBox())!;
-  const metronome = (await page.locator('#visual-metronome').boundingBox())!;
-  expect(metronome.x + metronome.width).toBeLessThanOrEqual(selector.x);
+  await selectDisplayMode(page, 'Highway');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  // The display selector moved into the drawer (#34); its touch target still
+  // meets the 44 px minimum at narrow widths.
+  const selector = (await page.locator('#settings-dialog .visualisation-selector').boundingBox())!;
+  expect(selector.height).toBeGreaterThanOrEqual(44);
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  // Both views hide the legend at narrow widths rather than shrinking it into
+  // an unreadable strip.
+  await expect(page.getByLabel('Timing feedback key')).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+  await page.setViewportSize({ width: 1024, height: 812 });
   await expect(page.getByLabel('Timing feedback key')).toBeVisible();
   await expect(page.getByLabel('Timing feedback key')).toBeInViewport();
-  expect((await page.getByRole('button', { name: 'Highway', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
 test('Highway repositions stable note IDs when a noncontiguous selection changes', async ({ page }) => {
@@ -368,7 +430,7 @@ test('Highway repositions stable note IDs when a noncontiguous selection changes
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 1', { exact: true }).check();
   await page.getByLabel('Bar 3', { exact: true }).check();
@@ -383,7 +445,7 @@ test('grace strokes remain distinct without changing their onset positions', asy
   await page.goto('/');
   await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/05_hard_flams.mid', 'Hard Flams'));
   await expect(page.locator('.exercise-heading strong')).toHaveText('Hard Flams');
-  await page.getByRole('button', { name: 'Highway', exact: true }).click();
+  await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.highway-note[data-grace="true"]').first()).toBeVisible();
   const pairs = await page.evaluate(() => {
     const notes = [...document.querySelectorAll('.highway-note')];
@@ -575,8 +637,10 @@ test('paused selection seeks through the normal app flow and restart resets the 
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.position)).toBeGreaterThanOrEqual(8);
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.timeline.bars)).toEqual([2]);
   await page.getByRole('button', { name: /Restart/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.playback.phase)).toBe('idle');
-  expect(await page.evaluate(() => (window as any).__presentation.model.position)).toBe(8);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.playback.phase)).toBe('paused');
+  expect(await page.evaluate(() => (window as any).__presentation.model.position)).toBeGreaterThanOrEqual(8);
   expect(await page.evaluate(() => (window as any).__presentation.model.notes.some((note: any) => note.judgement))).toBe(false);
 });
 

@@ -152,7 +152,129 @@ speaker latency, real-device display frame rates, or physical MIDI timing.
 
 See `PERFORMANCE_REPORT.md` for the measured comparison. Large score import still causes an isolated main-thread task, especially at 10,000 notes. It occurs before practice, not recurrently during musical playback; renderer virtualisation should only be considered with further evidence and correctness coverage.
 
-## Regression policy
+## Visual metronome interference investigation (issue 40, F16)
+
+An iPad Air report describes jerky notation playhead movement that is reportedly
+worse with the visual metronome and MIDI hits on; the highway view does not
+appear to show the same symptom. The physical device and kit were **not**
+available to the investigation, so no claim is made that the metronome is the
+sole cause, or that the device symptom is resolved. The audit's limited desktop
+callback samples (isolated >25 ms intervals with and without MIDI, the longest
+interval occurring with visuals off) are consistent with ordinary scheduling
+noise and do not establish a root cause.
+
+Source reconciliation against current `main` confirmed the audit's
+characterisation of `web/js/bridge.js`: pre-armed reusable WAAPI effects still
+required, per beat or per frame, a `document.getElementById('visual-metronome')`
+root query in `render` (every animation frame), `armNeedle` (every scheduled
+even beat), `armPulse`, `pulse`, `armLights` and the teardown paths; a
+`effect.getTiming()` read on every even beat before the needle's cheap
+phase/duration early return; and an `effect.updateTiming({direction})` write on
+every beat-light change even when the direction had not flipped. All of this
+ran inside the same transport rAF callback batch as the notation playhead
+commit. The needle re-anchor remains correctly gated (phase difference < 2 ms
+with unchanged duration returns without touching the animation), so no
+re-anchor change was made: the reconciliation found no evidence that reanchors
+fire in steady state, and altering the 2 ms threshold would risk audible-phase
+drift for no measured benefit.
+
+Applied remediation is strictly bookkeeping removal on unchanged paths:
+
+- the metronome root is cached with the same `isConnected` staleness policy as
+  the beat dots, removing per-frame and per-beat root queries;
+- the needle effect duration is cached from the last create/`updateTiming`
+  write, so the steady-state even beat performs no effect-timing read (a stale
+  value only skips the early return and falls through to the same
+  `updateTiming` the uncached path ran);
+- the light direction is tracked per dot, so `updateTiming` runs only when the
+  direction actually flips; the audible-timeline `startTime` seek still runs
+  every beat;
+- opt-in `performanceProfile` metrics (`metronome_pulse_arm_ms`,
+  `metronome_lights_arm_ms`, `metronome_needle_arm_ms`) record the three
+  arming channels independently, so a future device session can correlate
+  scheduling/arming with `metronome_visual_jitter_ms`, the audible click and
+  `animation_frame_interval_ms` without touching production behaviour.
+
+Residual uncertainty and required follow-up: the randomized all-off,
+lights/labels-only, pulses-only, needle-only and all-on comparisons with and
+without MIDI and click state (F16 acceptance) still need a physical iPad
+session; desktop observations cannot measure presented-frame smoothness.
+Behavioral phase guarantees (subdivision, tempo changes, resize,
+start/stop/restart) are covered by the existing `metronome-visuals` browser
+suite plus a new resize-invalidation regression test; the resize test verifies
+the sweep re-arms without holding its centre after the cached needle is
+dropped, not device smoothness.
+
+## Steady-playback frame pacing and presentation metrics (issue 42)
+
+The 2022 iPad Air notation-playhead jitter report could not be reproduced or
+refuted from desktop observations; the existing gates measured callback and
+mutation latency, not presented frames. Issue 42 adds measurement
+infrastructure, deliberately split by latency kind:
+
+- **Event-to-DOM-mutation** (`midi_event_to_mutation_ms`,
+  `keyboard_event_to_mutation_ms`): MutationObserver resolution, which fires
+  _before_ paint. The legacy `midi_event_to_paint_ms` /
+  `keyboard_event_to_paint_ms` keys keep the historical mutation-or-250 ms
+  timeout measurement so existing budgets stay comparable; each interaction
+  scenario now also reports `mutationLatency.{midi,keyboard}` with the number
+  of samples resolved by mutation versus by the 250 ms cap, so timeout-inflated
+  samples can no longer masquerade as mutation latency.
+- **Callback pacing** (`animation_frame_interval_ms`, and the steady-playback
+  `pacing` channels below), always expressed relative to the _measured_
+  refresh median (`refreshMs`), never a hardcoded 16.7 ms.
+- **Missed-frame clusters**: intervals beyond 1.5× the measured refresh are
+  counted as missed callback opportunities and grouped into consecutive
+  clusters, so ordinary fractional 60 Hz jitter (roughly ±1 ms around the
+  refresh) is not misclassified the way the old ">16.7 ms" estimate did.
+  `estimated_dropped_frames` now uses the same refresh-relative threshold and
+  records its `estimatedRefreshMs`.
+- **Position/trajectory residuals**: steady-playback channels pair every
+  animation-frame sample with the playhead position the presentation actually
+  rendered (`#playhead[data-beat]`, recorded while performance counters are on)
+  and the authoritative Tone.Transport position at the audio output time
+  (`rudiment.currentAudioBeat()`). The per-frame change of
+  `audioBeat − beat` removes the constant clock skew; a frozen playhead shows
+  as a sustained residual drift (stall), a seek or late position update as a
+  single large step (jump). See `scripts/performance/frame-metrics.mjs`, whose
+  fault detection is unit-tested against injected missed frames, position
+  discontinuities, repeated late updates and normal jitter
+  (`tests/unit/frame-metrics.test.mjs`).
+
+Steady channels run during undisturbed playback only (no scrolling, dialogs or
+transitions): `notation_metronome` (the reported symptom configuration),
+`notation_midi` (synthetic hits at 200 ms intervals), and `highway_midi` as the
+comparison renderer. Each entry records the click state and instrumentation
+state so the matrix is interpretable. Results appear per scenario (`steady`)
+and summarised under `report.steadyPlayback` in the JSON output.
+
+**What is deliberately not measured:** headless Chromium exposes no compositor
+presented-pixel or GPU frame telemetry, so paint/presentation latency and
+input-to-visible latency are reported as `unsupported` in every report rather
+than estimated from callback regularity. Playwright tracing remains
+interaction tracing, not a browser CPU/GPU trace. Callback regularity,
+trajectory continuity and mutation latency are necessary diagnostics for the
+iPad report, but none of them establishes presented-frame smoothness.
+
+**Instrumentation overhead:** the fast tier runs one extra steady window per
+instrumentation state (`instrumented` versus `uninstrumented` context, same
+fixture and scenario) and reports `pacingP95DeltaMs` under
+`report.instrumentationOverhead`. The uninstrumented context disables
+`__RUDIMENT_PERF__`, all `performanceProfile` recording, the `data-beat`
+writes and the harness frame sampler, so the comparison bounds callback pacing
+only (positions are unobservable there by design).
+
+**Physical iPad validation steps (still outstanding):** on the device, record
+Chrome/WebKit or Safari version, iOS version, `devicePixelRatio`,
+`hardwareConcurrency` and screen size (now emitted as per-scenario
+`deviceIdentity` in every report), then use Safari Web Inspector or the
+`?playhead-debug=1` overlay while a steady channel runs, capture a
+Performance recording of steady playback with visual metronome and MIDI hits,
+and compare missed-frame clusters and residual behaviour against the desktop
+report. Desktop Chrome/WebKit QA — including any pass of this suite — does
+not establish iPad presented-frame smoothness; the report's
+`unsupported` block and `methodology.latencySemantics` state this so no
+desktop result can be read as device validation.
 
 `tests/performance/budgets.json` combines absolute interaction targets with a relative threshold, an absolute change floor, and minimum sample count. Relative comparisons are only enforced on matching OS/architecture. A single noisy sample is not authoritative. Chrome version, fixture manifest, commit, environment, sample counts and methodology are stored in every JSON report.
 

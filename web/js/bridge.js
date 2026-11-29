@@ -155,6 +155,11 @@ function highwayExerciseChanged(){
 function savedHighwayMode(){try{return localStorage.getItem('rudiment-visualisation')==='highway';}catch{return false;}}
 function saveHighwayMode(selected){try{localStorage.setItem('rudiment-visualisation',selected?'highway':'notation');}catch{/* Storage is optional. */}}
 function savedNotationTheme(){try{return localStorage.getItem('rudiment-notation-theme')!=='light';}catch{return true;}}
+// First-run onboarding opt-out. Only a checked "Don't show me this again" is
+// persisted; an unchecked dismissal stays session-only, so the flag's absence
+// means onboarding should be offered again next session.
+function savedOnboardingSkip(){try{return localStorage.getItem('rudiment-onboarding-skipped')==='true';}catch{return false;}}
+function saveOnboardingSkip(skip){try{localStorage.setItem('rudiment-onboarding-skipped',skip?'true':'false');}catch{/* Storage is optional. */}}
 function saveNotationTheme(dark){try{localStorage.setItem('rudiment-notation-theme',dark?'dark':'light');}catch{/* Storage is optional. */}}
 function tempoAtBeat(beat,map,initialBpm){let bpm=initialBpm;for(const change of map){if(change.beat>beat)break;bpm=change.bpm;}return bpm;}
 function transportPositionAtBeat(beat,meter){const bars=Math.floor(beat/meter),within=beat-bars*meter;return `${bars}:${within}:0`;}
@@ -163,9 +168,16 @@ function positionMetronomePopover(){
   const popup=document.getElementById('metronome-popover');
   if(!popup||popup.classList.contains('hidden'))return;
   popup.style.setProperty('--metronome-offset-y','0px');
+  popup.style.setProperty('--metronome-offset-x','0px');
   const bounds=popup.getBoundingClientRect(),scale=bounds.width/popup.offsetWidth;
   const offset=Math.max(8-bounds.top,Math.min(0,window.innerHeight-8-bounds.bottom));
   popup.style.setProperty('--metronome-offset-y',`${offset/scale}px`);
+  // The popover also anchors to fractional auto-column edges (the narrow
+  // layouts right-align it to the metronome trigger), so its right edge can
+  // land sub-pixel outside the viewport. Clamp horizontally with the same
+  // 8px gutter the vertical clamp keeps.
+  const xOffset=Math.max(8-bounds.left,Math.min(0,window.innerWidth-8-bounds.right));
+  popup.style.setProperty('--metronome-offset-x',`${xOffset/scale}px`);
 }
 let metronomePopoverObserver;
 document.addEventListener('click',event=>{
@@ -204,6 +216,21 @@ document.addEventListener('keydown',event=>{
 // only records the data-pulse timing attributes the metronome e2e observes.
 const visualMetronome = {
   pending: [], lastStep: null, lastArmedStep: null, lastDisplayBeat: null,
+  // Cached root handle. The F16 audit found the metronome ran a
+  // document.getElementById query inside every animation frame (render), every
+  // scheduled even beat (armNeedle) and every pulse observation (pulse) - all
+  // inside the same callback batch as the notation playhead commit. The root
+  // is a static practice-control node, so it is cached with an isConnected
+  // guard (same staleness policy as the beat dots) and re-queried only if the
+  // node was ever replaced. The duration and light-direction caches below
+  // likewise avoid a per-beat effect.getTiming()/updateTiming round trip on
+  // the animation timeline. None of this changes when anything is armed or
+  // anchored: all timing decisions still use the authoritative schedule time.
+  root: null, needleDuration: 0,
+  metronomeRoot(){
+    if(!this.root||!this.root.isConnected)this.root=document.getElementById('visual-metronome');
+    return this.root;
+  },
   schedule(performanceTime,beat,meter,subdivision,beatMs){
     // The three metronome switches are INDEPENDENT enables: the master
     // 'beat lights' controls labels and the current-dot highlight, while the
@@ -223,19 +250,34 @@ const visualMetronome = {
       // the pulse fired up to three quarters of a beat late and was
       // restarted mid-flight two to four times per beat.
       const onBeat=Number.isInteger(beat);
-      if(diagnostics.metronomePulses&&onBeat)this.armPulse(event);
-      if(diagnostics.metronomeVisual&&onBeat)this.armLights(event);
+      // Optional per-channel arming-cost instrumentation, recorded only while
+      // profiling is enabled: the F16 comparisons need labels/lights, pulses
+      // and needle scheduling separated from the audible beat and from
+      // per-frame work, so each arming call is measured individually and can
+      // be correlated with metronome_visual_jitter_ms and the audible click.
+      if(diagnostics.metronomePulses&&onBeat){
+        const pulseStart=performanceProfile.enabled?performance.now():0;
+        this.armPulse(event);
+        if(pulseStart)performanceProfile.record('metronome_pulse_arm_ms',performance.now()-pulseStart);
+      }
+      if(diagnostics.metronomeVisual&&onBeat){
+        const lightStart=performanceProfile.enabled?performance.now():0;
+        this.armLights(event);
+        if(lightStart)performanceProfile.record('metronome_lights_arm_ms',performance.now()-lightStart);
+      }
       // Even integer beats begin a needle sweep. Re-arming from the
       // authoritative schedule time keeps the compositor animation
       // phase-locked to the audible clock (drift corrected every two beats)
       // and absorbs tempo changes within one cycle.
       if(diagnostics.metronomeNeedle&&onBeat&&Math.abs(beat)%2===0){
+        const needleStart=performanceProfile.enabled?performance.now():0;
         this.armNeedle(performanceTime,beatMs);
+        if(needleStart)performanceProfile.record('metronome_needle_arm_ms',performance.now()-needleStart);
       }
     }
   },
   armNeedle(performanceTime,beatMs){
-    const root=document.getElementById('visual-metronome');if(!root)return;
+    const root=this.metronomeRoot();if(!root)return;
     // Needle-only bisection mode still highlights the needle colour.
     root.classList.add('active');
     if(!this.needle||!this.needle.isConnected||!this.needleAnimation){
@@ -247,18 +289,23 @@ const visualMetronome = {
         {transform:`translate3d(${-this.needleTravel}px,0,0)`},
         {transform:`translate3d(${this.needleTravel}px,0,0)`}
       ],{duration:beatMs,iterations:Infinity,direction:'alternate',easing:'ease-in-out',fill:'backwards'});
-      if(this.needleAnimation)this.needleAnimation.startTime=performanceTime;
+      if(this.needleAnimation){this.needleAnimation.startTime=performanceTime;this.needleDuration=beatMs;}
       return;
     }
     // Correct a running sweep only when the tempo or its audible phase changes.
+    // The duration is cached from the last create/updateTiming write, so the
+    // steady-state even beat performs no effect timing read at all; a stale
+    // value only skips the cheap early return and falls through to the same
+    // updateTiming the uncached path would run.
     const cycle=2*beatMs,animation=this.needleAnimation;
     const phase=Math.abs((performanceTime-animation.startTime)%cycle);
-    if(animation.effect.getTiming().duration===beatMs&&Math.min(phase,cycle-phase)<2)return;
+    if(this.needleDuration===beatMs&&Math.min(phase,cycle-phase)<2)return;
     animation.effect.updateTiming({duration:beatMs});
+    this.needleDuration=beatMs;
     animation.startTime=performanceTime-cycle;
   },
   armPulse(event){
-    const root=document.getElementById('visual-metronome');if(!root)return;
+    const root=this.metronomeRoot();if(!root)return;
     const dots=this.beatDots(root);
     const index=((Math.floor(event.beat)%event.meter)+event.meter)%event.meter;
     const dot=dots[index];if(!dot)return;
@@ -290,7 +337,7 @@ const visualMetronome = {
     return this.dots;
   },
   armLights(event){
-    const root=document.getElementById('visual-metronome');if(!root)return;
+    const root=this.metronomeRoot();if(!root)return;
     const dots=this.beatDots(root);
     const index=((event.beat%event.meter)+event.meter)%event.meter;
     if(!dots[index]||index===this.lastLitIndex)return;
@@ -305,12 +352,21 @@ const visualMetronome = {
     if(!dot.lightAnimation){
       dot.lightAnimation=dot.lastElementChild.animate([{opacity:0},{opacity:1}],
         {duration:90,fill:'backwards'});
+      dot.lightDirection=null;
     }
-    dot.lightAnimation.effect.updateTiming({direction:lit?'normal':'reverse'});
+    // updateTiming allocates and revalidates the effect's timing on every
+    // call; the direction only ever flips with the lit state, so skip the
+    // write when it already matches. The startTime seek below is what puts
+    // the animation on the audible timeline and always runs.
+    const direction=lit?'normal':'reverse';
+    if(dot.lightDirection!==direction){
+      dot.lightAnimation.effect.updateTiming({direction});
+      dot.lightDirection=direction;
+    }
     dot.lightAnimation.startTime=startTime;
   },
   pulse(event){
-    const root=document.getElementById('visual-metronome');if(!root)return;
+    const root=this.metronomeRoot();if(!root)return;
     performanceProfile.record('metronome_visual_jitter_ms',performance.now()-event.performanceTime);
     // Observation channel only: the visual pulse was pre-armed at schedule
     // time and runs on the compositor, so the beat moment carries no style
@@ -320,7 +376,7 @@ const visualMetronome = {
   },
   render(beat,meter,subdivision,now){
     if(!(diagnostics.metronomeVisual||diagnostics.metronomeNeedle||diagnostics.metronomePulses))return;
-    const root=document.getElementById('visual-metronome');if(!root)return;
+    const root=this.metronomeRoot();if(!root)return;
     meter=Math.max(1,Math.round(meter));subdivision=Math.max(1,subdivision);
     const whole=Math.floor(beat);
     const beatInBar=((whole%meter)+meter)%meter;
@@ -351,21 +407,21 @@ const visualMetronome = {
   // sweep needle's highlighted colour rides the same 'active' class, so it
   // stays while the needle switch is on.
   clearLabels(){
-    const root=document.getElementById('visual-metronome');if(!root)return;
+    const root=this.metronomeRoot();if(!root)return;
     root.classList.remove('count-in');
     if(!diagnostics.metronomeNeedle)root.classList.remove('active');
     this.lastDisplayBeat=null;
     delete root.dataset.beat;delete root.dataset.step;
     if(this.dots)this.dots.forEach(dot=>{
       dot.classList.remove('current');
-      dot.lightAnimation?.cancel();dot.lightAnimation=null;
+      dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
     });
     this.lastLitIndex=null;
     root.setAttribute('aria-label','Metronome settings');
   },
   stop(){
-    this.pending.length=0;this.lastStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;this.needle=null;
-    const root=document.getElementById('visual-metronome');if(!root)return;
+    this.pending.length=0;this.lastStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;this.needle=null;this.needleDuration=0;
+    const root=this.metronomeRoot();if(!root)return;
     root.classList.remove('active','count-in');
     // The needle animation is compositor-driven; cancel it so the needle
     // returns to its centred CSS position.
@@ -374,7 +430,7 @@ const visualMetronome = {
     root.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
       dot.classList.remove('current');
       dot.pulseAnimation?.cancel();dot.pulseAnimation=null;
-      dot.lightAnimation?.cancel();dot.lightAnimation=null;
+      dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
       const glow=dot.firstElementChild;
       glow?.glowAnimation?.cancel();if(glow)glow.glowAnimation=null;
     });
@@ -1513,7 +1569,7 @@ function setDiagnostic(name,value){
   // pulse sub-toggles cancel their own compositor animations.
   if(name==='metronomeVisual'&&!diagnostics.metronomeVisual)visualMetronome.clearLabels();
   if(name==='metronomeNeedle'&&!diagnostics.metronomeNeedle){
-    visualMetronome.needleAnimation?.cancel();visualMetronome.needleAnimation=null;
+    visualMetronome.needleAnimation?.cancel();visualMetronome.needleAnimation=null;visualMetronome.needleDuration=0;
   }
   if(name==='metronomePulses'&&!diagnostics.metronomePulses){
     const root=document.getElementById('visual-metronome');
@@ -1563,23 +1619,44 @@ function scrollScoreToBeat(beat) {
   scoreData.preserveViewportOnRewind=false;
 }
 function expectedJudgementKey(result){return result.expected_id?`id:${result.expected_id}`:`beat:${Number(result.expected_beat).toFixed(6)}|${result.instrument??''}`;}
+// Feedback diagnostics for one projection. Counting only happens when
+// performance counters are enabled, so production painting stays allocation
+// free.
+let feedbackWrites=0,feedbackGeometryFallbacks=0,feedbackReused=0;
+function countFeedbackWrite(){if(performanceProfile.enabled)feedbackWrites++;}
+function setFeedbackAttribute(element,name,value){
+  if(element.getAttribute(name)===value)return;
+  element.setAttribute(name,value);countFeedbackWrite();
+}
+function setFeedbackDataset(element,name,value){
+  if(element.dataset[name]===value)return;
+  element.dataset[name]=value;countFeedbackWrite();
+}
+function removeFeedbackDataset(element,name){
+  if(element.dataset[name]===undefined)return;
+  delete element.dataset[name];countFeedbackWrite();
+}
+// Derive only what the notation feedback actually renders. A provisional
+// judgement can gain confirmation, event identity and a final score without
+// changing the halo, its colour or the text alternative; comparing those
+// visible fields avoids replacing nodes for a visually identical update.
+function visibleJudgement(result){
+  const judgement=result.judgement==='on_time'?(result.excellent?'perfect':'good'):(result.excellent?'perfect':result.judgement);
+  const hasOffset=judgement!=='missed'&&Number.isFinite(result.error_ms);
+  return {
+    judgement,
+    halo:['perfect','good','early','late'].includes(judgement),
+    label:`${judgement.replace('_',' ')}${hasOffset?` ${Number(result.error_ms)>=0?'+':''}${Number(result.error_ms).toFixed(0)} milliseconds`:''}`
+  };
+}
 // Compare the fields that affect notation feedback without serialising the
 // whole projection. Long sessions accumulate confirmed judgements, so avoiding
 // JSON.stringify here keeps each new hit O(fields) instead of O(JSON bytes).
-function sameJudgement(left,right){
+function sameVisibleJudgement(left,right){
   if(left===right)return true;
   if(!left||!right)return false;
-  return left.expected_id===right.expected_id
-    &&left.iteration===right.iteration
-    &&left.expected_beat===right.expected_beat
-    &&left.actual_beat===right.actual_beat
-    &&left.instrument===right.instrument
-    &&left.judgement===right.judgement
-    &&left.error_ms===right.error_ms
-    &&left.excellent===right.excellent
-    &&left.note_score===right.note_score
-    &&left.event_id===right.event_id
-    &&left.confirmed===right.confirmed;
+  const leftVisible=visibleJudgement(left),rightVisible=visibleJudgement(right);
+  return leftVisible.judgement===rightVisible.judgement&&leftVisible.label===rightVisible.label;
 }
 function noteForJudgement(result){
   return (result.expected_id&&scoreData.noteByExpectedId?.get(result.expected_id))
@@ -1589,28 +1666,48 @@ function noteForJudgement(result){
 function clearExpectedJudgement(result,touchedGroups){
   const meta=noteForJudgement(result),group=meta?.group??meta?.note.getSVGElement?.();if(!group)return;
   const noteheads=meta?.noteheads??group.querySelectorAll('.vf-notehead'),notehead=meta?.notehead??noteheads[meta?.headIndex??0]??noteheads[0];
-  if(noteheads.length<=1)delete group.dataset.judgement;
-  if(notehead){delete notehead.dataset.judgement;notehead.removeAttribute('role');notehead.removeAttribute('aria-label');notehead.querySelector('.judgement-halo')?.remove();}
+  if(noteheads.length<=1)removeFeedbackDataset(group,'judgement');
+  if(notehead){
+    removeFeedbackDataset(notehead,'judgement');
+    if(notehead.hasAttribute('role')){notehead.removeAttribute('role');countFeedbackWrite();}
+    if(notehead.hasAttribute('aria-label')){notehead.removeAttribute('aria-label');countFeedbackWrite();}
+    const halo=notehead.querySelector('.judgement-halo');
+    if(halo){halo.remove();countFeedbackWrite();}
+  }
   touchedGroups.add(group);
 }
 function paintExpectedJudgement(result,touchedGroups){
   const meta=noteForJudgement(result),group=meta?.group??meta?.note.getSVGElement?.();if(!group)return;
-  const judgement=result.judgement==='on_time'?(result.excellent?'perfect':'good'):(result.excellent?'perfect':result.judgement);
+  const visible=visibleJudgement(result);
   const noteheads=meta?.noteheads??group.querySelectorAll('.vf-notehead'),notehead=meta?.notehead??noteheads[meta?.headIndex??0]??noteheads[0];
-  if(noteheads.length<=1)group.dataset.judgement=judgement;
-  if(notehead){const hasOffset=judgement!=='missed'&&Number.isFinite(result.error_ms);notehead.dataset.judgement=judgement;notehead.setAttribute('role','img');notehead.setAttribute('aria-label',`${judgement.replace('_',' ')}${hasOffset?` ${Number(result.error_ms)>=0?'+':''}${Number(result.error_ms).toFixed(0)} milliseconds`:''}`);}
-  if(['perfect','good','early','late'].includes(judgement)){
-    const bounds=meta?.headBounds;
-    const head=meta?.headText??notehead?.querySelector(':scope > text');
-    if(notehead&&(bounds||head)){
-      const cx=bounds?bounds.cx:(()=>{const b=head.getBBox();return b.x+b.width/2;})();
-      const cy=bounds?bounds.cy:(()=>{const b=head.getBBox();return b.y+b.height/2;})();
-      const r=bounds?bounds.r:(()=>{const b=head.getBBox();return Math.max(6,b.width*.84);})();
-      const halo=document.createElementNS('http://www.w3.org/2000/svg','circle');
-      halo.setAttribute('class','judgement-halo');halo.setAttribute('cx',String(cx));halo.setAttribute('cy',String(cy));halo.setAttribute('r',String(r));
-      notehead.insertBefore(halo,head);
-    }
+  if(noteheads.length<=1)setFeedbackDataset(group,'judgement',visible.judgement);
+  if(notehead){
+    setFeedbackDataset(notehead,'judgement',visible.judgement);
+    setFeedbackAttribute(notehead,'role','img');
+    setFeedbackAttribute(notehead,'aria-label',visible.label);
   }
+  // A correction rewrites the existing halo's presentation through the
+  // notehead dataset. Reuse the circle itself; only add or remove it when the
+  // new judgement does or does not call for one.
+  const halo=notehead?.querySelector(':scope > .judgement-halo');
+  if(visible.halo&&notehead){
+    if(!halo){
+      const bounds=meta?.headBounds;
+      const head=meta?.headText??notehead.querySelector(':scope > text');
+      if(bounds||head){
+        let cx,cy,r;
+        if(bounds){cx=bounds.cx;cy=bounds.cy;r=bounds.r;}
+        else{
+          if(performanceProfile.enabled)feedbackGeometryFallbacks++;
+          const box=head.getBBox();cx=box.x+box.width/2;cy=box.y+box.height/2;r=Math.max(6,box.width*.84);
+        }
+        const circle=document.createElementNS('http://www.w3.org/2000/svg','circle');
+        circle.setAttribute('class','judgement-halo');circle.setAttribute('cx',String(cx));circle.setAttribute('cy',String(cy));circle.setAttribute('r',String(r));
+        notehead.insertBefore(circle,head);
+        countFeedbackWrite();
+      }
+    }
+  }else if(halo){halo.remove();countFeedbackWrite();}
   scoreData.paintedGroups?.add(group);
   touchedGroups.add(group);
 }
@@ -1626,6 +1723,7 @@ function noteHeadY(meta,fallback){
   const head=meta?.headText??meta?.note.getSVGElement?.()?.querySelectorAll('.vf-notehead > text')[meta?.headIndex??0];
   if(!head)return fallback;
   const cached=scoreData.headYCache?.get(head);if(Number.isFinite(cached))return cached;
+  if(performanceProfile.enabled)feedbackGeometryFallbacks++;
   const bounds=head.getBBox(),matrix=head.getCTM(),value=matrix?matrix.b*(bounds.x+bounds.width/2)+matrix.d*(bounds.y+bounds.height/2)+matrix.f:fallback;
   scoreData.headYCache?.set(head,value);return value;
 }
@@ -1696,14 +1794,26 @@ function applyJudgements(judgements) {
   if(!diagnostics.visualFeedback)return;
   if(judgements===scoreData.lastJudgements)return;
   const profileStart=performanceProfile.enabled?performance.now():0;
+  feedbackWrites=0;feedbackGeometryFallbacks=0;feedbackReused=0;
   scoreData.lastJudgements=judgements;
   const previous=scoreData.appliedExpectedJudgements??new Map(),next=new Map(),touchedGroups=new Set();
   for(const result of judgements)if(Number.isFinite(result.expected_beat))next.set(expectedJudgementKey(result),result);
-  for(const [key,result] of previous)if(!next.has(key)||!sameJudgement(next.get(key),result))clearExpectedJudgement(result,touchedGroups);
-  for(const [key,result] of next)if(!previous.has(key)||!sameJudgement(previous.get(key),result))paintExpectedJudgement(result,touchedGroups);
+  for(const [key,result] of previous){
+    const current=next.get(key);
+    if(!current){clearExpectedJudgement(result,touchedGroups);continue;}
+    // Confirmation and final scores can change without changing the visible
+    // halo or text alternative. Skip those projections entirely; a real
+    // correction repaints in place so its halo node is reused.
+    if(sameVisibleJudgement(current,result)){if(performanceProfile.enabled)feedbackReused++;continue;}
+    paintExpectedJudgement(current,touchedGroups);
+  }
+  for(const [key,result] of next)if(!previous.has(key))paintExpectedJudgement(result,touchedGroups);
   scoreData.appliedExpectedJudgements=next;
   applyUnmatchedMarkers(judgements);
   performanceProfile.record('feedback_paint_work_ms',performance.now()-profileStart);
+  performanceProfile.record('feedback_visible_mutations',feedbackWrites);
+  performanceProfile.record('feedback_geometry_fallbacks',feedbackGeometryFallbacks);
+  performanceProfile.record('feedback_reused_judgements',feedbackReused);
 }
 function updateScore(beat, judgements, loopAware=false, leadInBeat=null) {
   const profileStart=performanceProfile.enabled?performance.now():0;
@@ -1864,6 +1974,9 @@ function clearScoreFeedback(preserveViewport=false) {
 function clearScoreFeedbackPreserveViewport(){clearScoreFeedback(true);}
 
 const MIDI_INPUT_ID_KEY='rudiment-midi-input',MIDI_INPUT_IDENTITY_KEY='rudiment-midi-input-identity';
+// Captured before auto-connect rewrites the preference, so onboarding can tell
+// whether the input available now is the one the user configured previously.
+const initiallyConfiguredMidiInputId=(()=>{try{return localStorage.getItem(MIDI_INPUT_ID_KEY);}catch{return null;}})();
 let selectedInput = null, midiCallback = null, midiBound = false;
 const portInfo = input => ({id:input.id,name:input.name||'Unnamed MIDI input',manufacturer:input.manufacturer||'Unknown manufacturer',state:input.state,connection:input.connection});
 const connectedMidiInputs = () => WebMidi.inputs.filter(input=>input.state==='connected'&&input.connection==='open');
@@ -1876,17 +1989,22 @@ function rememberedMidiIdentity(){
   try{return JSON.parse(localStorage.getItem(MIDI_INPUT_IDENTITY_KEY)||'null');}
   catch{return null;}
 }
-function sendMidiState(extra={}) { midiCallback?.({kind:'state',ports:WebMidi.enabled?WebMidi.inputs.map(portInfo):[],selectedId:selectedInput?.id||null,...extra}); }
+function sendMidiState(extra={}) { midiCallback?.({kind:'state',ports:WebMidi.enabled?WebMidi.inputs.map(portInfo):[],selectedId:selectedInput?.id||null,wrapperVersion:typeof WebMidi.version==='string'?WebMidi.version:null,...extra}); }
 function bindMidiInputs() {
   if(!WebMidi.enabled)return;
   for(const input of WebMidi.inputs){input.removeListener('midimessage');input.addListener('midimessage',event=>{
+    // Receipt time is taken before any wrapper or envelope work so the app can
+    // compare the wrapper's own event.timestamp against the performance clock
+    // it arrived on. This is diagnostics only: scoring still consumes
+    // event.timestamp unchanged.
+    const receiptMs=performance.now();
     const profileStart=performanceProfile.enabled?performance.now():0;
     // Never merge multiple kits implicitly. With no selected port, input is
     // deliberately silent until the user chooses one.
     if(!selectedInput||selectedInput.id!==input.id)return;
     const raw=Array.from(event.rawData||[]),status=raw[0]||0,data1=raw[1]||0,data2=raw[2]||0,command=status&0xf0,channel=(status&0x0f)+1;
     const type=command===0x90?(data2===0?'note_off':'note_on'):command===0x80?'note_off':command===0xb0?'cc':'other';
-    midiCallback?.({kind:'message',type,note:data1,velocity:data2,channel,timestamp:event.timestamp,rawBytes:raw,inputId:input.id,inputName:input.name||'MIDI input'});
+    midiCallback?.({kind:'message',type,note:data1,velocity:data2,channel,timestamp:event.timestamp,receiptMs,rawBytes:raw,inputId:input.id,inputName:input.name||'MIDI input'});
     performanceProfile.record('midi_callback_ms',performance.now()-profileStart);
   });}
 }
@@ -1942,10 +2060,10 @@ function downloadText(value,name,type){const anchor=document.createElement('a');
 function downloadJson(value,name){downloadText(value,name,'application/json');}
 
 window.rudiment={
-  bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,
+  bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
   ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?Math.min(audio.activeRun.totalBeats,transportBeat(audio.activeRun)):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(Boolean).length,drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
   setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done)=>audio.start(options,frame,done),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:()=>audio.activeRun?Math.min(audio.activeRun.totalBeats,transportBeat(audio.activeRun)):Number.NaN,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),startCalibration:()=>audio.calibration(),
   renderScore,setSelectedBars,bindScoreSelection,scrollScoreToBeat,updateScore,nextDownbeatScoreBeat,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
-  saveSession:record=>put('sessions',record),loadSessions:()=>all('sessions'),clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),loadPracticeTime:()=>practiceTime.read(),saveSettings:value=>put('settings',{key:'app',value}),loadSettings:async()=>(await (await dbPromise).get('settings','app'))?.value||{},saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await (await dbPromise).delete('settings','app');await clear('profiles');localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);},
+  saveSession:record=>put('sessions',record),loadSessions:()=>all('sessions'),clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),loadPracticeTime:()=>practiceTime.read(),saveSettings:value=>put('settings',{key:'app',value}),loadSettings:async()=>(await (await dbPromise).get('settings','app'))?.value||{},saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await (await dbPromise).delete('settings','app');await clear('profiles');localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},
   saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>(async()=>{const db=await dbPromise;return db.get('imports',hash);})(),loadSavedImport,deleteImport:hash=>(async()=>{const db=await dbPromise;return db.delete('imports',hash);})(),saveLastImport,exportHistory:async()=>downloadJson(JSON.stringify(await all('sessions'),null,2),'rudiment-history.json')
 };

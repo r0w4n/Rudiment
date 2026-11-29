@@ -1,8 +1,7 @@
 name: OpenCode AI task
 
-# Immutable pin to the reviewed Central AI remediation and plain-comment
-# feedback capability (central-ai-workflow f6d7844). Update the SHA only after
-# that implementation has been reviewed and merged; see docs/ai-pr-previews.md.
+# Follow the central workflow's protected main branch so approved updates
+# are picked up by new runs without changing this caller.
 
 on:
   issues:
@@ -74,9 +73,8 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && github.event.label.name == 'ai-task') ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request)
-    # Immutable pin to the reviewed Central AI remediation and plain-comment
-    # feedback capability (central-ai-workflow f6d7844).
-    uses: r0w4n/central-ai-workflow/.github/workflows/opencode-ai-task.yml@2f240ee57b0a955e0354a36c4db8d6af7323e4c0
+    # Follow reviewed changes merged to central-ai-workflow main.
+    uses: r0w4n/central-ai-workflow/.github/workflows/opencode-ai-task.yml@main
     with:
       task_mode: ${{ github.event_name == 'issue_comment' && 'revision' || inputs.task_mode || 'implementation' }}
       issue_number: ${{ format('{0}', github.event_name == 'issues' && github.event.issue.number || inputs.issue_number) }}
@@ -98,6 +96,8 @@ jobs:
       draft: false
     secrets:
       OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+      # Optional: only used when the source issue has ai-model:codex.
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       # GitHub App publication credentials. Pull requests created with the
       # resulting App token start this repository's PR workflows
       # automatically instead of being held for approval. The App must be
