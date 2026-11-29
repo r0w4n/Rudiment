@@ -767,6 +767,49 @@ test('loop popover trigger has no persistent pointer outline and keeps keyboard 
   expect(await trigger.evaluate(element=>element.matches(':focus-visible')&&getComputedStyle(element).outlineStyle!=='none')).toBe(true);
 });
 
+// Regression for #79: the loop control sits at the right edge of the score, so
+// its popover must anchor to the trigger's right edge and stay inside the
+// viewport (with all options clickable) on desktop and narrow screens.
+const loopPopoverViewports=[{width:1280,height:900},{width:390,height:844}];
+
+test('loop popover stays inside the viewport at desktop and narrow widths',async({page})=>{
+  await page.goto('/');
+  await expect(page.locator('#loop-control-trigger')).toBeVisible();
+  const popover=page.locator('#loop-selection-popover');
+  for(const viewport of loopPopoverViewports){
+    await page.setViewportSize(viewport);
+    await page.locator('#loop-control-trigger').click();
+    await expect(popover).toBeVisible();
+    const inside=await popover.evaluate(element=>{
+      const rect=element.getBoundingClientRect();
+      return rect.left>=0&&rect.right<=window.innerWidth&&rect.top>=0&&rect.bottom<=window.innerHeight;
+    });
+    expect(inside,`popover rect within viewport at ${viewport.width}x${viewport.height}`).toBe(true);
+    for(const option of await popover.locator('.loop-option').all()){
+      const optionInside=await option.evaluate(element=>{
+        const rect=element.getBoundingClientRect();
+        return rect.left>=0&&rect.right<=window.innerWidth&&rect.top>=0&&rect.bottom<=window.innerHeight;
+      });
+      expect(optionInside,`loop option within viewport at ${viewport.width}x${viewport.height}`).toBe(true);
+    }
+    await popover.getByRole('button',{name:'2 LOOPS',exact:true}).click();
+    await expect(popover).toBeHidden();
+    await expect(page.locator('#loop-control-trigger')).toHaveText('1/2 LOOPS');
+  }
+  // Resizing or rotating while open must not push the popover off-screen.
+  await page.setViewportSize({width:1440,height:900});
+  await page.locator('#loop-control-trigger').click();
+  await expect(popover).toBeVisible();
+  await page.setViewportSize({width:412,height:915});
+  const stillInside=await popover.evaluate(element=>{
+    const rect=element.getBoundingClientRect();
+    return rect.left>=0&&rect.right<=window.innerWidth&&rect.top>=0&&rect.bottom<=window.innerHeight;
+  });
+  expect(stillInside,'popover rect within viewport after resizing while open').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden();
+});
+
 test('practice time persists active playback but excludes pauses and settings', async ({page}) => {
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
