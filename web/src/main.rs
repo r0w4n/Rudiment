@@ -754,10 +754,10 @@ fn nonmonotonic_stamp_count(samples: &[DiagnosticSample]) -> usize {
             previous = None;
             continue;
         }
-        if let Some(previous_stamp) = previous {
-            if stamp + 0.001 < previous_stamp {
-                violations += 1;
-            }
+        if let Some(previous_stamp) = previous
+            && stamp + 0.001 < previous_stamp
+        {
+            violations += 1;
         }
         previous = Some(stamp);
     }
@@ -767,10 +767,7 @@ fn nonmonotonic_stamp_count(samples: &[DiagnosticSample]) -> usize {
 /// Delivery bursts as (run count, largest run): a maximal run of consecutive
 /// samples whose receipt times are at most `max_gap_ms` apart. A missing
 /// receipt ends the current run.
-fn delivery_burst_runs(
-    samples: &[DiagnosticSample],
-    max_gap_ms: f64,
-) -> (usize, usize) {
+fn delivery_burst_runs(samples: &[DiagnosticSample], max_gap_ms: f64) -> (usize, usize) {
     let mut runs = 0;
     let mut largest = 0;
     let mut run_length = 1usize;
@@ -6147,7 +6144,11 @@ mod tests {
             receipt_ms: Some(1234.25),
             ..sample.clone()
         };
-        assert!(epoch_sample.line().contains("Δreceipt -1764999998765.750 ms"));
+        assert!(
+            epoch_sample
+                .line()
+                .contains("Δreceipt -1764999998765.750 ms")
+        );
         assert!(epoch_sample.line().contains("⚠ stamp-domain"));
         // A missing wrapper stamp is surfaced instead of masquerading as 0 ms.
         let missing = DiagnosticSample {

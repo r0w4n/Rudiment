@@ -122,3 +122,40 @@ test('visible diagnostics stay bounded, show hidden traffic and republish while 
   await page.locator('#settings-dialog').getByText('MIDI diagnostics').click();
   await expect(page.locator('#settings-dialog .diagnostics code').first()).toContainText('velocity 55');
 });
+
+// Forensic support for the physical-MIDI timestamp audit (issue 41): the
+// diagnostics surface must record the wrapper's own stamp next to the
+// performance-clock receipt time, flag stamps from a foreign time domain,
+// and summarise monotonicity, bursts and the largest receipt delay. The
+// fake input travels through the same WebMidi.js wrapper forwarding as a
+// physical device, but this cannot verify a physical wrapper or device.
+test('diagnostics surface wrapper stamp domain, receipt delay and burst audit', async ({ page }) => {
+  await page.addInitScript(MIDI_ENVIRONMENT);
+  await page.goto('/');
+  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Acceptance Kit · connected');
+
+  // A burst of three messages in the same tick, one stamp deliberately
+  // epoch-like (foreign domain), one note-off and one CC, so the audit covers
+  // non-attack messages too.
+  await page.evaluate(async () => {
+    const input = (window as unknown as { __rudimentFakeInput: { dispatch(data: number[], timestamp?: number): void } }).__rudimentFakeInput;
+    input.dispatch([0x99, 38, 100]);
+    input.dispatch([0x89, 38, 0]);
+    input.dispatch([0xb9, 4, 90], performance.now() + 1_765_000_000_000);
+    await new Promise(resolve => setTimeout(resolve, 150));
+  });
+  await openDiagnostics(page);
+
+  const audit = page.locator('#settings-dialog .diagnostics .midi-stamp-audit');
+  await expect(audit).toContainText('WebMidi.js');
+  await expect(audit).toContainText('foreign-domain 1');
+  await expect(audit).toContainText('bursts 1');
+  await expect(audit).toContainText('max Δreceipt');
+
+  const rows = page.locator('#settings-dialog .diagnostics code');
+  await expect(rows).toHaveCount(3);
+  // Every row carries the receipt skew beside the wrapper stamp.
+  await expect(rows.first()).toContainText('Δreceipt');
+  // The epoch-like stamp is flagged as a foreign time domain per message.
+  await expect(rows.first()).toContainText('⚠ stamp-domain');
+});
