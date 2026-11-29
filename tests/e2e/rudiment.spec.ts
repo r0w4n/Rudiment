@@ -2721,6 +2721,134 @@ test('adding live feedback preserves existing notehead feedback nodes',async({pa
   await expect(page.locator('.judgement-halo')).toHaveCount(2);
 });
 
+test('confirmed judgements reuse visually unchanged notation feedback',async({page})=>{
+  await page.addInitScript(()=>{(window as any).__RUDIMENT_PERF__=true;});
+  await page.goto('/');
+  const result=await page.evaluate(async()=>{
+    type Judgement={expected_id?:string|null,expected_beat:number|null,actual_beat:number|null,instrument?:string,judgement:string,error_ms:number,excellent:boolean,note_score?:number,event_id:string|null,confirmed?:boolean};
+    const app=(window as unknown as {rudiment:{updateScore(beat:number,items:Judgement[]):void,resetPerformanceDiagnostics():void,performanceDiagnostics():Record<string,number[]>}}).rudiment;
+    const note=()=>document.querySelector<SVGGElement>('.score-note[data-beat="1"]')!;
+    const head=()=>note().querySelector<SVGGElement>('.vf-notehead')!;
+    const halo=()=>note().querySelector<SVGCircleElement>('.judgement-halo');
+    const until=(condition:()=>boolean)=>new Promise<void>(resolve=>{
+      const step=()=>{if(condition())resolve();else requestAnimationFrame(step);};
+      requestAnimationFrame(step);
+    });
+    // Feedback paints as a macrotask after the fence frame's rendering steps.
+    const settle=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    const provisional:Judgement={expected_id:'issue-39-note',expected_beat:1,actual_beat:1.01,instrument:'snare',judgement:'perfect',error_ms:4,excellent:true,note_score:100,event_id:'issue-39-event',confirmed:false};
+    app.updateScore(1,[provisional]);
+    await until(()=>Boolean(halo()));
+    app.resetPerformanceDiagnostics();
+    const originalHalo=halo();
+    const records:MutationRecord[]=[];
+    const observer=new MutationObserver(list=>records.push(...list));
+    observer.observe(note(),{subtree:true,childList:true,attributes:true});
+    // Confirmation changes identity and final score but not the halo, colour
+    // or text alternative, so the projection must not touch the DOM.
+    app.updateScore(1.1,[{...provisional,confirmed:true}]);
+    await settle();
+    const confirmation={records:records.length,haloReused:halo()===originalHalo,label:head().getAttribute('aria-label')};
+    const confirmationDiagnostics=app.performanceDiagnostics();
+    // A repeated confirmation is also visually identical.
+    records.length=0;
+    app.updateScore(1.2,[{...provisional,confirmed:true}]);
+    await settle();
+    const repeated={records:records.length,haloReused:halo()===originalHalo};
+    // A real timing correction rewrites the text alternative in place.
+    records.length=0;
+    app.updateScore(1.3,[{...provisional,confirmed:true,error_ms:30}]);
+    await settle();
+    const correction={records:records.length,haloReused:halo()===originalHalo,label:head().getAttribute('aria-label')};
+    const correctionDiagnostics=app.performanceDiagnostics();
+    // A different timing classification updates colour and text on the same
+    // halo node rather than replacing it.
+    records.length=0;
+    app.updateScore(1.35,[{...provisional,confirmed:true,judgement:'early',error_ms:-60,excellent:false}]);
+    await settle();
+    const reclassified={records:records.length,haloReused:halo()===originalHalo,judgement:head().getAttribute('data-judgement'),label:head().getAttribute('aria-label')};
+    observer.disconnect();
+    app.updateScore(1.4,[{...provisional,actual_beat:null,judgement:'missed',error_ms:0,excellent:false,event_id:null,confirmed:true}]);
+    await until(()=>!halo());
+    const missed={halo:Boolean(halo()),judgement:note().getAttribute('data-judgement'),headJudgement:head().getAttribute('data-judgement'),role:head().getAttribute('role'),label:head().getAttribute('aria-label')};
+    return {confirmation,repeated,correction,reclassified,missed,confirmationDiagnostics,correctionDiagnostics};
+  });
+  expect(result.confirmation).toEqual({records:0,haloReused:true,label:'perfect +4 milliseconds'});
+  expect(result.repeated).toEqual({records:0,haloReused:true});
+  expect(result.correction.haloReused).toBe(true);
+  expect(result.correction.label).toBe('perfect +30 milliseconds');
+  expect(result.correction.records).toBeGreaterThan(0);
+  expect(result.reclassified.haloReused).toBe(true);
+  expect(result.reclassified.judgement).toBe('early');
+  expect(result.reclassified.label).toBe('early -60 milliseconds');
+  expect(result.missed).toEqual({halo:false,judgement:'missed',headJudgement:'missed',role:'img',label:'missed'});
+  expect(result.confirmationDiagnostics.feedback_visible_mutations).toEqual([0]);
+  expect(result.confirmationDiagnostics.feedback_geometry_fallbacks).toEqual([0]);
+  expect(result.confirmationDiagnostics.feedback_reused_judgements).toEqual([1]);
+  expect(result.correctionDiagnostics.feedback_visible_mutations?.at(-1)).toBe(1);
+  expect(result.correctionDiagnostics.feedback_geometry_fallbacks?.at(-1)).toBe(0);
+  expect(result.correctionDiagnostics.feedback_reused_judgements?.at(-1)).toBe(0);
+});
+
+test('chord feedback keeps each notehead halo across confirmation, correction and resize',async({page})=>{
+  await page.addInitScript(()=>{(window as any).__RUDIMENT_PERF__=true;});
+  await page.goto('/');
+  const result=await page.evaluate(async()=>{
+    type Judgement={expected_beat:number,actual_beat:number|null,instrument:string,judgement:string,error_ms:number,excellent:boolean,note_score?:number,event_id:string|null,confirmed?:boolean};
+    const app=(window as unknown as {rudiment:{renderScore(exercise:unknown):void,updateScore(beat:number,items:Judgement[]):void}}).rudiment;
+    app.renderScore({title:'Chord feedback',meter_numerator:4,meter_denominator:4,hits:[
+      {beat:0,notation_beat:0,notation_duration_beats:1,instrument:'kick',note:36,hand:'R'},
+      {beat:0,notation_beat:0,notation_duration_beats:1,instrument:'snare',note:38,hand:'L'},
+      {beat:0,notation_beat:0,notation_duration_beats:1,instrument:'closed_hat',note:42,hand:'R'}
+    ]});
+    const note=()=>document.querySelector<SVGGElement>('.score-note[data-beat="0"]')!;
+    const heads=()=>[...note().querySelectorAll<SVGGElement>('.vf-notehead')];
+    const halos=()=>[...note().querySelectorAll<SVGCircleElement>('.judgement-halo')];
+    const until=(condition:()=>boolean)=>new Promise<void>(resolve=>{
+      const step=()=>{if(condition())resolve();else requestAnimationFrame(step);};
+      requestAnimationFrame(step);
+    });
+    const settle=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    await until(()=>heads().length===3);
+    const kick:Judgement={expected_beat:0,actual_beat:0,instrument:'kick',judgement:'perfect',error_ms:0,excellent:true,note_score:100,event_id:'chord-kick',confirmed:false};
+    const snare:Judgement={expected_beat:0,actual_beat:0,instrument:'snare',judgement:'good',error_ms:30,excellent:false,note_score:90,event_id:'chord-snare',confirmed:false};
+    const hat:Judgement={expected_beat:0,actual_beat:0,instrument:'closed_hat',judgement:'early',error_ms:-60,excellent:false,note_score:53.7,event_id:'chord-hat',confirmed:false};
+    app.updateScore(0,[kick,snare,hat]);
+    await until(()=>halos().length===3);
+    const originals=halos();
+    const originalLabels=heads().map(head=>head.getAttribute('aria-label')).sort();
+    const records:MutationRecord[]=[];
+    const observer=new MutationObserver(list=>records.push(...list));
+    observer.observe(note(),{subtree:true,childList:true,attributes:true});
+    app.updateScore(0.1,[{...kick,confirmed:true},{...snare,confirmed:true},{...hat,confirmed:true}]);
+    await settle();
+    const confirmation={records:records.length,halosReused:originals.every(circle=>halos().includes(circle)),labels:heads().map(head=>head.getAttribute('aria-label')).sort()};
+    records.length=0;
+    app.updateScore(0.2,[{...kick,confirmed:true},{...snare,confirmed:true,error_ms:40},{...hat,confirmed:true}]);
+    await settle();
+    const correction={records:records.length,halosReused:originals.every(circle=>halos().includes(circle)),labels:heads().map(head=>head.getAttribute('aria-label')).sort()};
+    records.length=0;
+    app.updateScore(0.3,[{...kick,confirmed:true,actual_beat:null,judgement:'missed',error_ms:0,excellent:false,event_id:null},{...snare,confirmed:true,error_ms:40},{...hat,confirmed:true}]);
+    await until(()=>halos().length===2);
+    const missed={records:records.length,halos:halos().length,labels:heads().map(head=>head.getAttribute('aria-label')).sort(),groupJudgement:note().getAttribute('data-judgement')};
+    observer.disconnect();
+    return {originalLabels,confirmation,correction,missed};
+  });
+  expect(result.originalLabels).toEqual(['early -60 milliseconds','good +30 milliseconds','perfect +0 milliseconds']);
+  expect(result.confirmation).toEqual({records:0,halosReused:true,labels:result.originalLabels});
+  expect(result.correction.halosReused).toBe(true);
+  expect(result.correction.labels).toEqual(['early -60 milliseconds','good +40 milliseconds','perfect +0 milliseconds']);
+  expect(result.correction.records).toBeGreaterThan(0);
+  expect(result.missed).toMatchObject({halos:2,labels:['early -60 milliseconds','good +40 milliseconds','missed'],groupJudgement:null});
+  // Re-engraving after a viewport resize restores the projection from the
+  // latest judgements without leaving stale halos or labels behind.
+  await page.setViewportSize({width:1000,height:800});
+  await expect(page.locator('.score-note[data-beat="0"] .judgement-halo')).toHaveCount(2);
+  await expect(page.locator('.score-note[data-beat="0"] .vf-notehead[aria-label="good +40 milliseconds"]')).toHaveCount(1);
+  await expect(page.locator('.score-note[data-beat="0"] .vf-notehead[aria-label="missed"]')).toHaveCount(1);
+  await expect(page.locator('.score-note[data-beat="0"] .vf-notehead[aria-label="early -60 milliseconds"]')).toHaveCount(1);
+});
+
 test('unmatched marker positions preserve millisecond offsets without rhythmic snapping',async({page})=>{
   await page.goto('/');
   const offsets=[0,7,20,43,80,-35,-91];
