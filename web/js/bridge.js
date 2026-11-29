@@ -1376,7 +1376,8 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   // score: mutating the SVG line's geometry every frame invalidated and
   // repainted the whole notation SVG. The hidden line above mirrors the
   // historical #playhead attributes/classes for tests and diagnostics, but
-  // only while the opt-in perfCounters channel is enabled (see updateScore);
+  // only while an opt-in diagnostic channel is enabled (see updateScore:
+  // perfCounters, or the playhead-debug reference-overlay comparison);
   // normal playback leaves it untouched.
   const overlay=document.createElement('div'); overlay.className='playhead-overlay'; overlay.setAttribute('aria-hidden','true'); element.appendChild(overlay);
   // Subtle lead-in marker: during the final beat of a system it previews where
@@ -1547,7 +1548,11 @@ function setDiagnostic(name,value){
     if(diagnostics.referenceOverlay)document.documentElement.dataset.playheadDebug='1';
     else delete document.documentElement.dataset.playheadDebug;
     if(diagnostics.referenceOverlay){
-      // Enabled mid-run: resume the reference sampling loop.
+      // Enabled mid-run: resume the reference sampling loop. The reference's
+      // green side reads the hidden playhead line's mirror, which is not
+      // written while its channels are disabled; force the geometry to
+      // re-mirror on the next updateScore so the trace starts consistent.
+      if(scoreData.playhead)scoreData.lastPlayheadRow=-1;
       if(playheadDebug.run&&!playheadDebug.raf){
         playheadDebug.lastFrame=null;
         playheadDebug.raf=requestAnimationFrame(now=>playheadDebug.frame(now));
@@ -1839,11 +1844,13 @@ function updateScore(beat, judgements, loopAware=false, leadInBeat=null) {
     // frame, so the compositor moves it without repainting the score SVG.
     // The hidden SVG line is a diagnostic mirror only: the browser
     // performance-correctness suite samples data-beat per frame as the
-    // notation view's timeline readout, and tests observe x1/x2, data-x,
-    // data-row and data-bar. It paints nothing (CSS visibility), so its
-    // attributes are written only while the opt-in perfCounters channel is
-    // enabled; normal playback performs no hidden SVG mutations at all.
-    const mirror=performanceProfile.enabled;
+    // notation view's timeline readout, tests observe x1/x2, data-x,
+    // data-row and data-bar, and the playhead-debug comparison channel reads
+    // it as the production "green" side of its wall-clock trace. It paints
+    // nothing (CSS visibility), so its attributes are written only while one
+    // of the opt-in diagnostic channels is enabled; normal playback performs
+    // no hidden SVG mutations at all.
+    const mirror=performanceProfile.enabled||diagnostics.referenceOverlay;
     if(mirror){
       playhead.setAttribute('x1',String(position.x));
       playhead.setAttribute('x2',String(position.x));
