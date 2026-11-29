@@ -77,6 +77,9 @@ const measure = async (page: Page, exercise: { title: string; meter_numerator: n
     }
     const probes: Probe[] = [];
     for (const beat of beats) {
+      // The hidden #playhead line mirrors attributes only while the opt-in
+      // perfCounters channel is enabled; normal playback writes nothing.
+      (window as unknown as { rudiment: { setDiagnostic(name: string, value: boolean): void } }).rudiment.setDiagnostic('perfCounters', true);
       rudiment.updateScore(beat, [], true);
       const x = Number(document.querySelector('#playhead')?.getAttribute('data-x'));
       probes.push({ beat, x });

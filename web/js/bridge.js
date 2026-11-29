@@ -1374,8 +1374,10 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   const line = document.createElementNS('http://www.w3.org/2000/svg','line'); line.id='playhead'; line.setAttribute('x1','0');line.setAttribute('x2','0');line.setAttribute('class','playhead-line'); svg?.appendChild(line);
   // The visible playhead is a composited HTML overlay above the engraved
   // score: mutating the SVG line's geometry every frame invalidated and
-  // repainted the whole notation SVG. The hidden line above keeps the
-  // historical #playhead attributes/classes for tests and diagnostics.
+  // repainted the whole notation SVG. The hidden line above mirrors the
+  // historical #playhead attributes/classes for tests and diagnostics, but
+  // only while the opt-in perfCounters channel is enabled (see updateScore);
+  // normal playback leaves it untouched.
   const overlay=document.createElement('div'); overlay.className='playhead-overlay'; overlay.setAttribute('aria-hidden','true'); element.appendChild(overlay);
   // Subtle lead-in marker: during the final beat of a system it previews where
   // the playhead will appear in the next system, so the system transition is
@@ -1572,7 +1574,13 @@ function setDiagnostic(name,value){
     if(root){delete root.dataset.pulse;delete root.dataset.scheduledAt;}
     visualMetronome.pending.length=0;
   }
-  if(name==='perfCounters')performanceProfile.enabled=diagnostics.perfCounters;
+  if(name==='perfCounters'){
+    performanceProfile.enabled=diagnostics.perfCounters;
+    // The hidden playhead line is not written while its mirror is disabled;
+    // force its geometry to re-mirror on the next updateScore when the
+    // channel is re-enabled mid-session.
+    if(performanceProfile.enabled&&scoreData.playhead)scoreData.lastPlayheadRow=-1;
+  }
   // The HUD shows whenever any measurement mode is active, so production
   // pacing can be measured with the reference overlay's visual overhead off.
   if(name==='referenceOverlay'||name==='perfCounters')playheadHud.syncVisibility();
@@ -1829,33 +1837,38 @@ function updateScore(beat, judgements, loopAware=false, leadInBeat=null) {
   if(playhead){
     // The overlay is the visible playhead: only its transform changes per
     // frame, so the compositor moves it without repainting the score SVG.
-    // The SVG line stays hidden (CSS visibility) and only mirrors the
-    // attributes and classes tests and the diagnostic harness observe; a
-    // WebKit bug in composited SVG 3D transforms froze the old CSS-transform
-    // line at system boundaries, so geometry stays in SVG coordinates. The
-    // mirror keeps full frame rate: the browser performance-correctness
-    // suite samples data-beat per frame as the notation view's timeline
-    // readout, and measured WebKit pacing shows no per-frame stall to trade
-    // against that contract.
-    playhead.setAttribute('x1',String(position.x));
-    playhead.setAttribute('x2',String(position.x));
-    playhead.dataset.x=String(position.x);
-    if(performanceProfile.enabled)playhead.dataset.beat=String(beat);
+    // The hidden SVG line is a diagnostic mirror only: the browser
+    // performance-correctness suite samples data-beat per frame as the
+    // notation view's timeline readout, and tests observe x1/x2, data-x,
+    // data-row and data-bar. It paints nothing (CSS visibility), so its
+    // attributes are written only while the opt-in perfCounters channel is
+    // enabled; normal playback performs no hidden SVG mutations at all.
+    const mirror=performanceProfile.enabled;
+    if(mirror){
+      playhead.setAttribute('x1',String(position.x));
+      playhead.setAttribute('x2',String(position.x));
+      playhead.dataset.x=String(position.x);
+      playhead.dataset.beat=String(beat);
+    }
     const overlay=scoreData.playheadOverlay;
     if(position.row!==scoreData.lastPlayheadRow){
-      playhead.setAttribute('y1',String(position.y1));playhead.setAttribute('y2',String(position.y2));playhead.dataset.row=String(position.row);
       // WebKit freezes composited layers whose geometry mutates every frame;
       // write overlay geometry only at row boundaries and transform per frame.
+      if(mirror){playhead.setAttribute('y1',String(position.y1));playhead.setAttribute('y2',String(position.y2));playhead.dataset.row=String(position.row);}
       if(overlay){overlay.style.top=`${position.y1}px`;overlay.style.height=`${Math.max(1,position.y2-position.y1)}px`;}
       scoreData.lastPlayheadRow=position.row;
     }
-    if(playhead.dataset.bar!==String(position.bar))playhead.dataset.bar=String(position.bar);
+    if(mirror&&playhead.dataset.bar!==String(position.bar))playhead.dataset.bar=String(position.bar);
     if(overlay)overlay.style.transform=`translate3d(${position.x}px,0,0)`;
     const visible=beat>=0&&beat<=scoreData.totalBeats;
     if(visible!==scoreData.lastPlayheadVisible){
-      playhead.classList.toggle('visible',visible);
+      if(mirror)playhead.classList.toggle('visible',visible);
       overlay?.classList.toggle('visible',visible);
       scoreData.lastPlayheadVisible=visible;
+    }else if(mirror&&playhead.classList.contains('visible')!==visible){
+      // The channel was re-enabled mid-session: heal the mirror's class
+      // without disturbing the overlay's own toggle bookkeeping.
+      playhead.classList.toggle('visible',visible);
     }
     // Lead-in preview: during the final beat of the current system, show where
     // the playhead will appear at the next downbeat. The transport frame passes
