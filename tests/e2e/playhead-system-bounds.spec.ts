@@ -18,8 +18,14 @@ const renderRestTrailExercise = (page: Page) =>
 
 const app = (page: Page) => page.evaluateHandle(() => (window as unknown as { rudiment: Rudiment }).rudiment);
 
+// The hidden #playhead line mirrors its geometry attributes only while the
+// opt-in perfCounters channel is enabled; normal playback writes nothing.
+const enablePlayheadMirror = (page: Page) =>
+  page.evaluate(() => (window as unknown as { rudiment: { setDiagnostic(name: string, value: boolean): void } }).rudiment.setDiagnostic('perfCounters', true));
+
 test('playhead stays inside each system and ends at its barline', async ({ page }) => {
   await page.goto('/');
+  await enablePlayheadMirror(page);
   await renderRestTrailExercise(page);
   const bounds = await page.evaluate(async (handle) => {
     const rudiment = handle as unknown as Rudiment;
@@ -52,6 +58,7 @@ test('playhead stays inside each system and ends at its barline', async ({ page 
 
 test('lead-in preview marks the next downbeat without moving the playhead', async ({ page }) => {
   await page.goto('/');
+  await enablePlayheadMirror(page);
   await renderRestTrailExercise(page);
   const preview = page.locator('.playhead-preview');
   // Mid-bar: no preview.
@@ -93,6 +100,7 @@ test('lead-in preview marks the next downbeat without moving the playhead', asyn
 
 test('lead-in preview follows the played bar sequence across selections and loop wraps', async ({ page }) => {
   await page.goto('/');
+  await enablePlayheadMirror(page);
   await renderRestTrailExercise(page);
   // The final system without a following downbeat shows no preview...
   await page.evaluate((handle) => (handle as unknown as Rudiment).updateScore(11.2, [], true, null), await app(page));

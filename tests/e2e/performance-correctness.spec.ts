@@ -122,6 +122,9 @@ test('feedback SVG paint runs as a task after the coalescing frame renders, not 
 
 test('live hit feedback never rewinds the playhead within a bar',async({page})=>{
   await page.goto('/');
+  // The x1 mirror this test observes on the hidden #playhead line is written
+  // only while the opt-in perfCounters channel is enabled.
+  await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('120');
   await page.getByLabel('Close metronome settings').click();

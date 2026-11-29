@@ -183,7 +183,7 @@ test('Restart clears painted note feedback', async ({ page }) => {
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('2');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect(page.locator('#playhead')).toHaveClass(/visible/, { timeout: 6_000 });
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/, { timeout: 6_000 });
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.04);
   await page.keyboard.press('j');
   // The run keeps painting missed notes as the playhead passes them, so an
@@ -196,7 +196,7 @@ test('Restart clears painted note feedback', async ({ page }) => {
   await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(0);
   await expect(page.locator('.live-assessment')).toHaveCount(0);
-  await expect(page.locator('#playhead')).toHaveClass(/visible/, { timeout: 6_000 });
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/, { timeout: 6_000 });
   await page.getByRole('button', { name: /Pause/ }).click();
 });
 
@@ -872,6 +872,9 @@ test('non-contiguous selected bars play in score order and accept the first hit 
   });
   await page.goto('/');
   await expect(page.locator('#settings-dialog .midi-state')).toContainText('Sequence Kit · connected');
+  // The in-page recorder samples the hidden #playhead line's data-bar, which
+  // mirrors only while the opt-in perfCounters channel is enabled.
+  await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   await page.evaluate(()=>(window as any).rudiment.loadBundledFromLibrary('public/exercises/performance/medium.mid','Performance Medium'));
   await expect(page.locator('.score-note')).toHaveCount(480);
   await setTempo(page,'240');
@@ -2072,6 +2075,10 @@ test('past unplayed notes become missed while future notes stay neutral and the 
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
+  // The hidden #playhead line's data-x/x1 mirror only while the opt-in
+  // perfCounters channel is enabled; normal playback writes nothing to it.
+  // Enable before starting so the visibility class toggle is not skipped.
+  await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   await page.getByRole('button',{name:/Start practice/}).click();
   // SVG lines have a zero-width bounding box, so Playwright correctly reports
   // no box even while the stroked playhead is visibly rendered. The visible
@@ -2108,7 +2115,7 @@ test('opt-in playhead diagnostic compares wall-clock motion and follows pause, r
   await page.getByRole('button',{name:/Start practice/}).click();
 
   const reference=page.locator('.playhead-reference-overlay');
-  await expect(page.locator('#playhead')).toHaveClass(/visible/);
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/);
   await expect(reference).toHaveClass(/visible/);
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.playheadDebugSnapshot().frames.length)).toBeGreaterThan(8);
   const samples=await page.evaluate(()=>(window as any).rudiment.playheadDebugSnapshot().frames.filter((frame:any)=>Number.isFinite(frame.green_x)&&Number.isFinite(frame.blue_x)));
@@ -2130,7 +2137,7 @@ test('opt-in playhead diagnostic compares wall-clock motion and follows pause, r
 
   await page.getByRole('button',{name:/Restart/}).click();
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
-  await expect(page.locator('#playhead')).toHaveClass(/visible/);
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/);
   await expect(reference).toHaveClass(/visible/);
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat())).toBeLessThan(2);
   await page.getByRole('button',{name:/Pause/}).click();
@@ -2147,7 +2154,7 @@ test('settings diagnostics toggle the reference overlay at runtime and reset res
   await page.getByRole('button',{name:'Close settings'}).first().click();
 
   await page.getByRole('button',{name:/Start practice/}).click();
-  await expect(page.locator('#playhead')).toHaveClass(/visible/);
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/);
   await expect(page.locator('.playhead-reference-overlay')).toHaveClass(/visible/);
   await expect(page.locator('.playhead-debug-hud')).toContainText(/rAF p95 .*p99 .* ms.*>18\.5 ms: \d+.*tick p95 .* ms/);
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.playheadDebugSnapshot().frames.length)).toBeGreaterThan(8);
@@ -2215,14 +2222,14 @@ test('minimal playhead-only diagnostic keeps the transport moving, completes and
 
   const sessionsBefore=await page.evaluate(async()=>(await (window as any).rudiment.loadSessions()).length);
   await page.getByRole('button',{name:/Start practice/}).click();
-  await expect(page.locator('#playhead')).toHaveClass(/visible/);
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/);
   const first=await page.evaluate(()=>(window as any).rudiment.audioDiagnostics().currentBeat);
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(first+1);
 
   // The scoring/UI tick is disabled, but the transport still completes on its
   // own schedule and the run must not be saved as a performance result.
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().activeRun),{timeout:30000}).toBe(false);
-  await expect(page.locator('#playhead')).not.toHaveClass(/visible/);
+  await expect(page.locator('.playhead-overlay')).not.toHaveClass(/visible/);
   await expect(page.locator('.error-row')).toHaveClass(/hidden/);
   expect(await page.evaluate(async()=>(await (window as any).rudiment.loadSessions()).length)).toBe(sessionsBefore);
 
@@ -2241,6 +2248,7 @@ test('playhead continues moving after entering bar two', async ({ page }) => {
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   await page.evaluate(() => {
     (window as any).__barTwoMotion = new Promise(resolve => {
       let sawBarTwo = false;
@@ -2283,6 +2291,9 @@ test('composited overlay is the visible playhead and reserves geometry writes fo
   await expect(page.locator('#playhead')).toHaveCSS('visibility','hidden');
   await expect(overlay).toHaveCSS('visibility','visible');
   await expect(overlay).toHaveCSS('will-change','transform');
+  // The hidden #playhead line's data-x mirror only while the opt-in
+  // perfCounters channel is enabled; normal playback writes nothing to it.
+  await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   const result=await page.evaluate(()=>{
     const app=(window as unknown as {rudiment:{updateScore(beat:number,items:unknown[]):void}}).rudiment;
     const overlayElement=document.querySelector<HTMLElement>('.playhead-overlay')!;
@@ -2318,6 +2329,7 @@ test('count-in for a selected bar never traverses the preceding bar', async ({ p
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await expect(page.getByLabel('Select bars')).toContainText('BAR 4 / 4');
 
+  await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   await page.getByRole('button', { name: /Start practice/ }).click();
   // The count-in camera must present the selected bar before the first
   // playable beat. An engraved score that overflows the notation viewport
@@ -2389,6 +2401,9 @@ test('early first downbeat and later loop hits stay on the selected bar', async 
 
 test('score keeps one bar per system and follows playback vertically without horizontal scrolling',async({page})=>{
   await page.goto('/');
+  // The hidden #playhead line mirrors its geometry attributes only while the
+  // opt-in perfCounters channel is enabled; normal playback writes nothing.
+  await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   await page.evaluate(()=>{
     const hits=Array.from({length:64},(_,index)=>({beat:index*.5,notation_beat:index*.5,notation_duration_beats:.5,instrument:'snare',articulation:'center',note:38,hand:index%2===0?'R':'L',accent:false}));
     (window as unknown as {rudiment:{renderScore(exercise:unknown):void}}).rudiment.renderScore({title:'Multi-line Test',meter_numerator:4,meter_denominator:4,hits});
@@ -2559,6 +2574,9 @@ test('triplet onsets render as grouped triplet notation',async({page})=>{
 
 test('playhead interpolates between noteheads and aligns with each note beat',async({page})=>{
   await page.goto('/');
+  // The hidden #playhead line's data-x mirror only while the opt-in
+  // perfCounters channel is enabled; normal playback writes nothing to it.
+  await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   const hit=page.locator('.score-note[data-beat="1"]');
   const headX=await hit.locator('.vf-notehead > text').evaluate(head=>{
     const bounds=(head as SVGGraphicsElement).getBBox();return bounds.x+bounds.width/2;
@@ -2589,6 +2607,7 @@ test('playhead keeps an even beat spacing across measures with different rhythms
     (window as unknown as {rudiment:{renderScore(exercise:unknown):void}}).rudiment.renderScore({title:'Different rhythms',meter_numerator:4,meter_denominator:4,hits});
   });
   await expect(page.locator('#notation svg')).toHaveAttribute('data-bars-per-line','1');
+  await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   const beatSpacing=await page.evaluate(()=>{
     const app=(window as unknown as {rudiment:{updateScore(beat:number,items:unknown[]):void}}).rudiment;
     return Array.from({length:3},(_,bar)=>Array.from({length:7},(_,step)=>{
@@ -2603,6 +2622,9 @@ test('playhead keeps an even beat spacing across measures with different rhythms
 
 test('playhead keeps a constant visual speed through the end of the final bar',async({page})=>{
   await page.goto('/');
+  // The hidden #playhead line's data-x mirror only while the opt-in
+  // perfCounters channel is enabled; normal playback writes nothing to it.
+  await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   const measureDistances=()=>page.evaluate(()=>{
     const app=(window as unknown as {rudiment:{updateScore(beat:number,items:unknown[]):void}}).rudiment;
     const positions=[14.5,15,15.5,16].map(beat=>{
@@ -3134,7 +3156,7 @@ test('loop and restart restart practice with the same loop settings', async ({ p
   await selectLoops(page, '2');
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect(page.locator('#loop-control-trigger')).toHaveText('1/2 LOOPS');
-  await expect(page.locator('#playhead')).toHaveClass(/visible/);
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/);
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.04);
   await page.keyboard.press('j');
   await expect(page.locator('.score-note[data-judgement]').first()).toBeAttached();
