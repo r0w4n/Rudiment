@@ -15,7 +15,7 @@ import { test, expect } from './fixtures';
 // the cached needle so the sweep re-measures; this must not stall or hold
 // the pendulum afterwards.
 
-async function startPractice(page: any, options: { subdivision?: string; bpm?: string } = {}) {
+export async function startPractice(page: any, options: { subdivision?: string; bpm?: string } = {}) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
