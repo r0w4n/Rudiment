@@ -1,4 +1,13 @@
 import { expect, test, selectDisplayMode } from './fixtures';
+import type { Page } from '@playwright/test';
+
+// The combined loop progress/count control opens its own popover; pick a
+// configured loop count from it (`'0'` selects the infinite option).
+async function selectLoops(page: Page, count: '1' | '2' | '3' | '4' | '5' | '6' | '0') {
+  await page.locator('#loop-control-trigger').click();
+  const name = count === '0' ? '∞ LOOPS' : count === '1' ? '1 LOOP' : `${count} LOOPS`;
+  await page.getByRole('button', { name, exact: true }).click();
+}
 
 test('Highway replaces notation, persists and keeps the transport running', async ({ page }, testInfo) => {
   await page.goto('/');
@@ -252,7 +261,7 @@ test('Highway colours only the scored repetition and disposes when switched away
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 1', { exact: true }).check();
   await page.getByLabel('Close bar selection').click();
-  await page.getByLabel('Loops').selectOption('2');
+  await selectLoops(page, '2');
   await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
   const hit = async (target: number) => page.evaluate(async (beat) => {
@@ -296,7 +305,7 @@ test('a confirmed judgement survives pause and resume with the scorer preserved'
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 1', { exact: true }).check();
   await page.getByLabel('Close bar selection').click();
-  await page.getByLabel('Loops').selectOption('2');
+  await selectLoops(page, '2');
   await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
   const hit = async (target: number) => page.evaluate(async (beat) => {
@@ -520,7 +529,7 @@ test('real transport, noncontiguous selection and Rust feedback reach a mounted 
   await page.getByLabel('Bar 1', { exact: true }).check();
   await page.getByLabel('Bar 3', { exact: true }).check();
   await page.getByLabel('Close bar selection').click();
-  await page.getByLabel('Loops').selectOption('2');
+  await selectLoops(page, '2');
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.timeline.bars)).toEqual([0, 2]);
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.playback.tempoBpm)).toBe(60);
   const mapped = await page.evaluate(() => (window as any).__presentation.model.notes.find((note: any) => note.id === 'p-2-0'));
