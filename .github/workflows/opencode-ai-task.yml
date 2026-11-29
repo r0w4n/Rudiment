@@ -96,6 +96,8 @@ jobs:
       draft: false
     secrets:
       OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+      # Optional: only used when the source issue has ai-model:codex.
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       # GitHub App publication credentials. Pull requests created with the
       # resulting App token start this repository's PR workflows
       # automatically instead of being held for approval. The App must be
