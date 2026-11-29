@@ -21,7 +21,12 @@ const checks = {
   'js-unit': {
     label: 'JavaScript unit tests',
     command: 'node',
-    args: ['--test', 'tests/unit/highway-controller.test.mjs', 'tests/unit/build-provenance.test.mjs', 'tests/unit/frame-metrics.test.mjs'],
+    args: [
+      '--test',
+      'tests/unit/highway-controller.test.mjs',
+      'tests/unit/build-provenance.test.mjs',
+      'tests/unit/frame-metrics.test.mjs',
+    ],
   },
   build: { label: 'Production WASM/browser build', command: 'npm', args: ['run', 'build'] },
   'npm-audit': {

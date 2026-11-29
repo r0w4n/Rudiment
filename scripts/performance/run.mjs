@@ -293,9 +293,14 @@ try{
       const identity=await page.evaluate(()=>({userAgent:navigator.userAgent,devicePixelRatio:window.devicePixelRatio||null,hardwareConcurrency:navigator.hardwareConcurrency??null,screen:{width:screen?.width??null,height:screen?.height??null},bridgeBuild:window.rudiment?.bridgeBuild?.()??null,diagnosticFlags:window.rudiment?.diagnosticsSnapshot?.()??null}));
       const loaded=await loadFixture(page,fixtureId);loaded.repeat=repeat+1;loaded.deviceIdentity=identity;results.push(loaded);
       if((tier==='fast'&&fixtureId==='medium'&&repeat===0)||(tier==='full'&&['large','extreme','dense'].includes(fixtureId))){
-        const interactions=await runInteractions(page,fixtureId);interactions.deviceIdentity=identity;results.push(interactions);
+        const interactions=await runInteractions(page,fixtureId);interactions.deviceIdentity=identity;
+        // The overhead comparison rides on the interactions scenario instead of
+        // being its own top-level scenario: compare.mjs enforces that the
+        // scenario list matches the baseline workload signature, and an extra
+        // scenario would fail every enforced run (#42).
+        if(tier==='fast'&&fixtureId==='medium'&&repeat===0)interactions.overhead=(await measureInstrumentationOverhead(fixtureId)).overhead;
+        results.push(interactions);
       }
-      if(tier==='fast'&&fixtureId==='medium'&&repeat===0){const overhead=await measureInstrumentationOverhead(fixtureId);overhead.deviceIdentity=identity;results.push(overhead);}
       if(tier==='endurance'){results.push({fixtureId,endurance:await runEndurance(page)});}
       if(trace){await mkdir(path.dirname(output),{recursive:true});await context.tracing.stop({path:path.join(path.dirname(output),`${tier}-${fixtureId}-${repeat+1}.zip`)});}
       await context.close();
