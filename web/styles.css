@@ -376,6 +376,18 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-tempo-value input::selection{background:var(--teal);color:#09241d}
 .metronome-tempo-value input::-webkit-inner-spin-button{display:none}
 .metronome-tempo-value span{font-size:10px;font-weight:700;color:var(--muted-light)}
+/* Short viewports (phone portrait and landscape) need the taller tempo
+   section to stay inside the popover without covering the transport/footer
+   controls beneath it or scrolling internally. Compact spacing keeps the
+   full-width slider and its 36px-class touch targets intact. */
+@media(max-height:600px){
+  .metronome-popover{padding:8px;gap:3px}
+  .metronome-popover .metronome-count-in,.metronome-popover .metronome-subdivision,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{gap:3px}
+  .metronome-popover select{height:30px}
+  .metronome-popover .metronome-tempo{padding-top:4px;gap:3px}
+  .metronome-popover .metronome-tempo-step{height:34px}
+  .metronome-popover .metronome-tempo-value input{min-height:34px}
+}
 .metronome-scheduling-help{display:block;color:inherit;font-size:10px;line-height:1.4;margin-top:8px}
 .tempo-field{display:grid;gap:7px;font-size:11px;font-weight:600;color:#aab5af}
 .drawer-scroll .tempo-field{margin-top:13px}

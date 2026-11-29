@@ -13,7 +13,7 @@ const bridgeUrl = document.currentScript?.src || document.querySelector('script[
 const publicAsset = path => new URL(path, bridgeUrl).toString();
 // Build identity for the diagnostic drawer and HUD. Bump together with the
 // bridge cache-busting query in web/index.html.
-const BRIDGE_BUILD='20261128-2';
+const BRIDGE_BUILD='20261129-1';
 // Session-only diagnostic switches for the playhead-smoothness investigation.
 // URL parameters seed them so existing links and browser tests keep working;
 // the Settings drawer toggles them at runtime so iPad experiments do not
@@ -794,7 +794,7 @@ const audio = {
     this.activeRun=null;visualMetronome.stop();
   },
   setTempo(bpm) {
-    const requested=Math.max(30,Math.min(240,Number(bpm)||60)),run=this.activeRun;
+    const requested=Math.max(30,Math.min(250,Number(bpm)||60)),run=this.activeRun;
     if(!run)return false;
     run.tempoScale=requested/run.sourceBpm;
     const transport=Tone.getTransport(),elapsed=elapsedTransportBeats(run,performance.now());
