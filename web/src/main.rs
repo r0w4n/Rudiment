@@ -578,7 +578,15 @@ struct MidiEnvelope {
     note: Option<u8>,
     velocity: Option<u8>,
     channel: Option<u8>,
+    #[serde(default)]
     timestamp: Option<f64>,
+    /// performance.now() taken by the bridge the moment the wrapper delivered
+    /// the message; absent when an older bridge does not send it.
+    #[serde(default)]
+    receipt_ms: Option<f64>,
+    /// WebMidi.js wrapper version reported by the bridge's state message.
+    #[serde(default)]
+    wrapper_version: Option<String>,
     #[serde(default)]
     raw_bytes: Vec<u8>,
     input_id: Option<String>,
@@ -609,7 +617,11 @@ const DIAGNOSTICS_MIN_PUBLISH_INTERVAL_MS: f64 = 100.0;
 #[derive(Clone)]
 struct DiagnosticSample {
     id: u64,
-    timestamp: f64,
+    /// The wrapper's own event timestamp, as delivered; `None` when the
+    /// wrapper provided no timestamp at all.
+    timestamp: Option<f64>,
+    /// performance.now() taken by the bridge when the message arrived.
+    receipt_ms: Option<f64>,
     message_type: String,
     channel: u8,
     note: u8,
@@ -617,12 +629,204 @@ struct DiagnosticSample {
     raw: Vec<u8>,
 }
 
+/// A wrapper timestamp at least this far from the receipt performance clock
+/// cannot be a performance-origin stamp for a live drum hit; it points at a
+/// different time domain (for example an epoch-based native stamp) and must
+/// be surfaced, not silently trusted by forensics.
+const FOREIGN_STAMP_DOMAIN_MS: f64 = 60_000.0;
+/// Receipt intervals at or below this mark one delivery burst: the wrapper
+/// handed several buffered messages to the callback inside the same wake-up.
+const DELIVERY_BURST_GAP_MS: f64 = 1.0;
+
+/// Classification of a wrapper timestamp against the performance-clock
+/// receipt time, used by the diagnostics audit only. Scoring keeps consuming
+/// the wrapper stamp unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StampDomain {
+    /// Stamp sits on the performance clock near its receipt time.
+    InDomain,
+    /// Stamp is far from the receipt clock: likely a foreign time domain.
+    Foreign,
+    /// Stamp was delivered but is not a finite number.
+    NonFinite,
+    /// The wrapper delivered no timestamp at all.
+    Missing,
+    /// No receipt time is available (bridge without `receiptMs`).
+    Unknown,
+}
+
+fn wrapper_stamp_domain(stamp: Option<f64>, receipt: Option<f64>) -> StampDomain {
+    let Some(stamp) = stamp else {
+        return StampDomain::Missing;
+    };
+    if !stamp.is_finite() {
+        return StampDomain::NonFinite;
+    }
+    let Some(receipt) = receipt else {
+        return StampDomain::Unknown;
+    };
+    if (receipt - stamp).abs() > FOREIGN_STAMP_DOMAIN_MS {
+        StampDomain::Foreign
+    } else {
+        StampDomain::InDomain
+    }
+}
+
+/// Delivery delay implied by the wrapper stamp: receipt clock minus the
+/// wrapper's own event time. `None` when either side is missing or the stamp
+/// is not finite.
+fn receipt_delay_ms(sample: &DiagnosticSample) -> Option<f64> {
+    let stamp = sample.timestamp?;
+    if !stamp.is_finite() {
+        return None;
+    }
+    Some(sample.receipt_ms? - stamp)
+}
+
 impl DiagnosticSample {
     fn line(&self) -> String {
-        format!(
-            "{:.3} ms · {} ch{} · note {} · velocity {} · raw {:?}",
-            self.timestamp, self.message_type, self.channel, self.note, self.velocity, self.raw
-        )
+        let stamp = match self.timestamp {
+            Some(stamp) => format!("{stamp:.3} ms"),
+            None => "stamp missing".to_string(),
+        };
+        let mut line = format!(
+            "{} · {} ch{} · note {} · velocity {} · raw {:?}",
+            stamp, self.message_type, self.channel, self.note, self.velocity, self.raw
+        );
+        if let Some(delay) = receipt_delay_ms(self) {
+            line.push_str(&format!(" · Δreceipt {delay:+.3} ms"));
+            if wrapper_stamp_domain(self.timestamp, self.receipt_ms) == StampDomain::Foreign {
+                line.push_str(" · ⚠ stamp-domain");
+            }
+        }
+        line
+    }
+}
+
+/// Ring-level audit of the recent wrapper stamps: monotonicity violations,
+/// delivery bursts and the largest observed receipt delay. The audit only
+/// describes the bounded recent window; it never changes scoring.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct StampAuditSummary {
+    samples: usize,
+    missing_stamps: usize,
+    non_finite_stamps: usize,
+    foreign_domain_stamps: usize,
+    nonmonotonic_stamps: usize,
+    burst_runs: usize,
+    largest_burst: usize,
+    max_receipt_delay_ms: Option<f64>,
+}
+
+impl StampAuditSummary {
+    fn line(&self) -> String {
+        let mut line = format!(
+            "{} stamps · missing {} · non-finite {} · foreign-domain {} · nonmonotonic {} · bursts {}",
+            self.samples,
+            self.missing_stamps,
+            self.non_finite_stamps,
+            self.foreign_domain_stamps,
+            self.nonmonotonic_stamps,
+            self.burst_runs,
+        );
+        if self.burst_runs > 0 {
+            line.push_str(&format!(" (max {})", self.largest_burst));
+        }
+        line.push_str(&match self.max_receipt_delay_ms {
+            Some(delay) => format!(" · max Δreceipt {delay:+.3} ms"),
+            None => " · max Δreceipt n/a".to_string(),
+        });
+        line
+    }
+}
+
+/// Count stamps that go backwards in arrival order. Equal stamps are allowed;
+/// only a strictly earlier finite stamp than the previous finite one counts,
+/// so missing and non-finite stamps do not create phantom violations.
+fn nonmonotonic_stamp_count(samples: &[DiagnosticSample]) -> usize {
+    let mut previous: Option<f64> = None;
+    let mut violations = 0;
+    for sample in samples {
+        let Some(stamp) = sample.timestamp else {
+            continue;
+        };
+        if !stamp.is_finite() {
+            previous = None;
+            continue;
+        }
+        if let Some(previous_stamp) = previous
+            && stamp + 0.001 < previous_stamp
+        {
+            violations += 1;
+        }
+        previous = Some(stamp);
+    }
+    violations
+}
+
+/// Delivery bursts as (run count, largest run): a maximal run of consecutive
+/// samples whose receipt times are at most `max_gap_ms` apart. A missing
+/// receipt ends the current run.
+fn delivery_burst_runs(samples: &[DiagnosticSample], max_gap_ms: f64) -> (usize, usize) {
+    let mut runs = 0;
+    let mut largest = 0;
+    let mut run_length = 1usize;
+    let mut run_open = false;
+    for pair in samples.windows(2) {
+        let (Some(previous), Some(current)) = (pair[0].receipt_ms, pair[1].receipt_ms) else {
+            if run_open {
+                largest = largest.max(run_length);
+                run_open = false;
+            }
+            run_length = 1;
+            continue;
+        };
+        if current - previous <= max_gap_ms && current >= previous {
+            run_length += 1;
+            if !run_open {
+                runs += 1;
+                run_open = true;
+            }
+        } else {
+            if run_open {
+                largest = largest.max(run_length);
+                run_open = false;
+            }
+            run_length = 1;
+        }
+    }
+    if run_open {
+        largest = largest.max(run_length);
+    }
+    (runs, largest)
+}
+
+fn stamp_audit_summary(samples: &[DiagnosticSample]) -> StampAuditSummary {
+    let mut missing = 0;
+    let mut non_finite = 0;
+    let mut foreign = 0;
+    let mut max_delay: Option<f64> = None;
+    for sample in samples {
+        match wrapper_stamp_domain(sample.timestamp, sample.receipt_ms) {
+            StampDomain::Missing => missing += 1,
+            StampDomain::NonFinite => non_finite += 1,
+            StampDomain::Foreign => foreign += 1,
+            StampDomain::InDomain | StampDomain::Unknown => {}
+        }
+        if let Some(delay) = receipt_delay_ms(sample) {
+            max_delay = Some(max_delay.map_or(delay, |previous| previous.max(delay)));
+        }
+    }
+    let (burst_runs, largest_burst) = delivery_burst_runs(samples, DELIVERY_BURST_GAP_MS);
+    StampAuditSummary {
+        samples: samples.len(),
+        missing_stamps: missing,
+        non_finite_stamps: non_finite,
+        foreign_domain_stamps: foreign,
+        nonmonotonic_stamps: nonmonotonic_stamp_count(samples),
+        burst_runs,
+        largest_burst,
+        max_receipt_delay_ms: max_delay,
     }
 }
 
@@ -667,6 +871,7 @@ fn diagnostics_entries_from_ring(ring: &VecDeque<DiagnosticSample>) -> Vec<Diagn
 /// happens for hidden views.
 fn publish_diagnostics(
     diagnostics: &RwSignal<Vec<DiagnosticEntry>>,
+    stamp_audit: &RwSignal<Option<StampAuditSummary>>,
     ring: &RefCell<VecDeque<DiagnosticSample>>,
     last_publish_ms: &Cell<f64>,
     flush_pending: &Cell<bool>,
@@ -675,7 +880,7 @@ fn publish_diagnostics(
     let now = performance_now_ms();
     if now - last_publish_ms.get() >= DIAGNOSTICS_MIN_PUBLISH_INTERVAL_MS {
         last_publish_ms.set(now);
-        diagnostics.set(diagnostics_entries_from_ring(&ring.borrow()));
+        publish_ring_snapshot(diagnostics, stamp_audit, &mut ring.borrow_mut());
         return;
     }
     if flush_pending.get() {
@@ -692,8 +897,37 @@ fn publish_diagnostics(
         // No window available: publish synchronously rather than losing the
         // burst. This path never runs in a browser.
         flush_pending.set(false);
-        diagnostics.set(diagnostics_entries_from_ring(&ring.borrow()));
+        publish_ring_snapshot(diagnostics, stamp_audit, &mut ring.borrow_mut());
     }
+}
+
+/// Publish one ring snapshot: the keyed visible list and the stamp audit
+/// summary derived from exactly the same samples, so the rendered audit line
+/// can never describe a different window than the visible rows.
+fn publish_ring_snapshot(
+    diagnostics: &RwSignal<Vec<DiagnosticEntry>>,
+    stamp_audit: &RwSignal<Option<StampAuditSummary>>,
+    ring: &mut VecDeque<DiagnosticSample>,
+) {
+    diagnostics.set(diagnostics_entries_from_ring(&*ring));
+    stamp_audit.set(Some(stamp_audit_summary(ring.make_contiguous())));
+}
+
+/// Diagnostics line combining the wrapper version recorded from the bridge's
+/// state message with the recent stamp audit summary.
+fn format_stamp_audit_line(
+    wrapper_version: Option<&str>,
+    summary: Option<StampAuditSummary>,
+) -> String {
+    let mut line = match wrapper_version {
+        Some(version) => format!("WebMidi.js {version}"),
+        None => "wrapper version unknown".to_string(),
+    };
+    line.push_str(&match summary {
+        Some(summary) => format!(" · {}", summary.line()),
+        None => " · stamp audit unavailable".to_string(),
+    });
+    line
 }
 
 fn performance_now_ms() -> f64 {
@@ -1849,6 +2083,8 @@ fn MidiConfigSection(
     midi_learn: RwSignal<Option<Instrument>>,
     midi_bindings: RwSignal<Vec<MidiBinding>>,
     diagnostics: RwSignal<Vec<DiagnosticEntry>>,
+    stamp_audit: RwSignal<Option<StampAuditSummary>>,
+    midi_wrapper_version: RwSignal<Option<String>>,
     diagnostics_ring: Rc<RefCell<VecDeque<DiagnosticSample>>>,
     diagnostics_observers: RwSignal<usize>,
     surface_open: RwSignal<bool>,
@@ -1880,7 +2116,11 @@ fn MidiConfigSection(
                     }
                 });
                 if shown {
-                    diagnostics.set(diagnostics_entries_from_ring(&diagnostics_ring.borrow()));
+                    publish_ring_snapshot(
+                        &diagnostics,
+                        &stamp_audit,
+                        &mut diagnostics_ring.borrow_mut(),
+                    );
                 }
             }
         }
@@ -1920,7 +2160,7 @@ fn MidiConfigSection(
             }
           />
         </div>
-        <details class="midi-diagnostics" on:toggle=move |event|{let open=event.target().and_then(|target|target.dyn_into::<web_sys::HtmlDetailsElement>().ok()).map(|details|details.open()).unwrap_or(false);details_open.set(open);}><summary>"MIDI diagnostics"</summary><div class="diagnostics">{move || if !observing_view.get()||diagnostics.get().is_empty(){view!{<p>"No MIDI messages received yet."</p>}.into_any()}else{view!{<For each=move || diagnostics.get() key=|entry|entry.id children=move |entry|view!{<code>{entry.line.clone()}</code>}/>}.into_any()}}</div></details>
+        <details class="midi-diagnostics" on:toggle=move |event|{let open=event.target().and_then(|target|target.dyn_into::<web_sys::HtmlDetailsElement>().ok()).map(|details|details.open()).unwrap_or(false);details_open.set(open);}><summary>"MIDI diagnostics"</summary><div class="diagnostics">{move || if !observing_view.get()||diagnostics.get().is_empty(){view!{<p>"No MIDI messages received yet."</p>}.into_any()}else{view!{<p class="midi-stamp-audit">{move || format_stamp_audit_line(midi_wrapper_version.get().as_deref(), stamp_audit.get())}</p><For each=move || diagnostics.get() key=|entry|entry.id children=move |entry|view!{<code>{entry.line.clone()}</code>}/>}.into_any()}}</div></details>
       </div>
     }
 }
@@ -2165,6 +2405,9 @@ fn App() -> impl IntoView {
     // A visible list is republished at a bounded rate with stable keys.
     let diagnostics = RwSignal::new(Vec::<DiagnosticEntry>::new());
     let diagnostics_ring = Rc::new(RefCell::new(VecDeque::<DiagnosticSample>::new()));
+    // Recent wrapper-stamp audit summary, always derived from exactly the
+    // samples currently published to the diagnostics list.
+    let stamp_audit = RwSignal::new(None::<StampAuditSummary>);
     let diagnostics_next_id = Rc::new(Cell::new(0u64));
     let diagnostics_observers = RwSignal::new(0usize);
     let diagnostics_last_publish_ms = Rc::new(Cell::new(0.0f64));
@@ -2179,6 +2422,9 @@ fn App() -> impl IntoView {
     // page.
     let midi_modal_open = RwSignal::new(false);
     let midi_permission = RwSignal::new(None::<String>);
+    // Wrapper version reported by the bridge so diagnostics can record exactly
+    // which MIDI wrapper produced the audited timestamps.
+    let midi_wrapper_version = RwSignal::new(None::<String>);
     let settings_loaded = RwSignal::new(false);
     let snare_note = RwSignal::new(38u8);
     let snare_channel = RwSignal::new(10u8);
@@ -3500,7 +3746,7 @@ fn App() -> impl IntoView {
             if diagnostics_observers.get_untracked() == 0 {
                 return;
             }
-            diagnostics.set(diagnostics_entries_from_ring(&ring.borrow()));
+            publish_ring_snapshot(&diagnostics, &stamp_audit, &mut ring.borrow_mut());
         }
     }) as Box<dyn Fn()>));
     // The move closure below consumes the diagnostic publication state; the
@@ -3519,6 +3765,7 @@ fn App() -> impl IntoView {
                 midi_ports.set(event.ports.clone());
                 selected_midi.set(event.selected_id.clone());
                 midi_permission.set(event.permission.clone());
+                midi_wrapper_version.set(event.wrapper_version.clone());
                 // Returning users who previously configured a kit should go
                 // straight to practice once that exact input is available.
                 // Fresh profiles (no stored input id) still see onboarding.
@@ -3569,7 +3816,8 @@ fn App() -> impl IntoView {
                 &callback_diagnostics_next_id,
                 DiagnosticSample {
                     id: 0,
-                    timestamp: event.timestamp.unwrap_or(0.0),
+                    timestamp: event.timestamp,
+                    receipt_ms: event.receipt_ms,
                     message_type: event.message_type.clone().unwrap_or_default(),
                     channel: event.channel.unwrap_or(0),
                     note: event.note.unwrap_or(0),
@@ -3580,6 +3828,7 @@ fn App() -> impl IntoView {
             if diagnostics_observers.get_untracked() > 0 {
                 publish_diagnostics(
                     &diagnostics,
+                    &stamp_audit,
                     &callback_diagnostics_ring,
                     &callback_diagnostics_last_publish_ms,
                     &callback_diagnostics_flush_pending,
@@ -4238,7 +4487,7 @@ fn App() -> impl IntoView {
           <section class="onboarding-midi">
             <h2>"MIDI drums"</h2>
             <p class="help">"Optional. Connect your kit now, or continue without MIDI and use keyboard or demo input. If your browser asks to use MIDI, allow it so Rudiment can see your drums."</p>
-            <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=onboarding_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
+            <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=onboarding_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
           </section>
           <label class="toggle-row onboarding-skip"><input type="checkbox" prop:checked=move || onboarding_skip.get() on:change=move |event|onboarding_skip.set(event_target_checked(&event))/><span>"Don't show me this again"</span></label>
           <div class="onboarding-actions">
@@ -4602,7 +4851,7 @@ fn App() -> impl IntoView {
               <label>"Required accuracy"<select aria-label="Repeat tolerance" prop:value=move || match repeat_tolerance.get(){RepeatTolerance::Relaxed=>"relaxed",RepeatTolerance::Standard=>"standard",RepeatTolerance::Strict=>"strict"} on:change=move |event|{repeat_tolerance.set(match event_target_value(&event).as_str(){"relaxed"=>RepeatTolerance::Relaxed,"strict"=>RepeatTolerance::Strict,_=>RepeatTolerance::Standard});save_repeat_tolerance();}><option value="relaxed">"Relaxed · no misses"</option><option value="standard">"Standard · Good or Perfect"</option><option value="strict">"Strict · Perfect only"</option></select><small class="help">"Extra hits and wrong drums always fail the current attempt. This setting does not change the timing windows."</small></label>
             </section>
             <section><h3>"MIDI drums"</h3><p class="help">"Rudiment connects automatically to your last-used kit. Rudiment never uploads your events."</p>
-              <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=settings_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
+              <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=settings_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
               <div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{midi_modal_open.set(true);focus_midi_modal_close();}>"MIDI connection setup…"</button></div>
             </section>
             <section><h3>"Latency calibration"</h3><p class="help">"Tap your snare or J with each of eight clicks. This estimates input offset; it cannot remove all external hardware latency."</p><strong class="cal-value">{move || format!("{:+.0} ms",latency_ms.get())}</strong><div class="button-row"><button on:click=move |_|{calibration_errors.set(vec![]);let promise=start_calibration();spawn_local(async move{if let Ok(value)=JsFuture::from(promise).await{let array=Array::from(&value);calibration_targets.set(array.iter().filter_map(|item|item.as_f64()).collect());}});}>"Start 8-tap calibration"</button><button on:click=move |_|{latency_ms.set(0.0);calibration_targets.set(vec![]);save_cal_reset();}>"Reset"</button></div><label>"Manual offset"<input type="range" min="-200" max="200" step="1" prop:value=move || latency_ms.get() on:input=move |event|{latency_ms.set(event_target_value(&event).parse().unwrap_or(0.0));save_cal_manual();}/></label></section>
@@ -4683,7 +4932,7 @@ fn App() -> impl IntoView {
                         <button id="midi-modal-close" aria-label="Close MIDI connection setup" on:click=move |_|{midi_modal_open.set(false);}><X size=22/></button>
                       </div>
                       <p class="midi-modal-instructions">"Connect your drum module with a USB MIDI cable, or pair it over Bluetooth MIDI in your system settings, then choose it below. If your browser asks to use MIDI, allow it so Rudiment can see your kit."</p>
-                      <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=midi_modal_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
+                      <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=midi_modal_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
                       <div class="midi-modal-actions">
                         <button id="midi-modal-continue" on:click=move |_|{midi_modal_open.set(false);}>"Continue without MIDI"</button>
                       </div>
@@ -5844,7 +6093,8 @@ mod tests {
     fn diagnostic_sample(velocity: u8) -> DiagnosticSample {
         DiagnosticSample {
             id: 0,
-            timestamp: velocity as f64,
+            timestamp: Some(velocity as f64),
+            receipt_ms: None,
             message_type: "note_on".into(),
             channel: 10,
             note: 38,
@@ -5857,7 +6107,8 @@ mod tests {
     fn diagnostic_sample_line_preserves_message_details() {
         let sample = DiagnosticSample {
             id: 0,
-            timestamp: 1234.567,
+            timestamp: Some(1234.567),
+            receipt_ms: None,
             message_type: "cc".into(),
             channel: 10,
             note: 4,
@@ -5868,6 +6119,185 @@ mod tests {
             sample.line(),
             "1234.567 ms · cc ch10 · note 4 · velocity 90 · raw [153, 38, 100]"
         );
+    }
+
+    #[test]
+    fn diagnostic_sample_line_reports_receipt_delay_and_foreign_domain() {
+        // A wrapper stamp near its receipt time stays unflagged.
+        let sample = DiagnosticSample {
+            id: 0,
+            timestamp: Some(1234.0),
+            receipt_ms: Some(1234.25),
+            message_type: "note_off".into(),
+            channel: 10,
+            note: 38,
+            velocity: 0,
+            raw: vec![137, 38, 0],
+        };
+        assert_eq!(
+            sample.line(),
+            "1234.000 ms · note_off ch10 · note 38 · velocity 0 · raw [137, 38, 0] · Δreceipt +0.250 ms"
+        );
+        // An epoch-like stamp sits in a foreign time domain and is flagged.
+        let epoch_sample = DiagnosticSample {
+            timestamp: Some(1_765_000_000_000.0),
+            receipt_ms: Some(1234.25),
+            ..sample.clone()
+        };
+        assert!(
+            epoch_sample
+                .line()
+                .contains("Δreceipt -1764999998765.750 ms")
+        );
+        assert!(epoch_sample.line().contains("⚠ stamp-domain"));
+        // A missing wrapper stamp is surfaced instead of masquerading as 0 ms.
+        let missing = DiagnosticSample {
+            timestamp: None,
+            receipt_ms: Some(1234.25),
+            ..sample
+        };
+        assert!(missing.line().starts_with("stamp missing · note_off"));
+    }
+
+    #[test]
+    fn wrapper_stamp_domain_classification_matches_the_wrapper_contract() {
+        assert_eq!(
+            wrapper_stamp_domain(Some(1200.0), Some(1200.5)),
+            StampDomain::InDomain
+        );
+        // Epoch-like native stamp, far ahead of the performance clock.
+        assert_eq!(
+            wrapper_stamp_domain(Some(1_765_000_000_000.0), Some(1200.5)),
+            StampDomain::Foreign
+        );
+        // A stamp far behind the receipt clock is also a foreign domain, and
+        // scoring must not silently re-time such events.
+        assert_eq!(
+            wrapper_stamp_domain(Some(-120_001.0), Some(0.0)),
+            StampDomain::Foreign
+        );
+        assert_eq!(
+            wrapper_stamp_domain(Some(f64::NAN), Some(1200.5)),
+            StampDomain::NonFinite
+        );
+        assert_eq!(
+            wrapper_stamp_domain(None, Some(1200.5)),
+            StampDomain::Missing
+        );
+        assert_eq!(
+            wrapper_stamp_domain(Some(1200.0), None),
+            StampDomain::Unknown
+        );
+    }
+
+    #[test]
+    fn stamp_audit_summary_detects_nonmonotonic_stamps_bursts_and_max_delay() {
+        let samples = vec![
+            // In-order stamp, no delay.
+            DiagnosticSample {
+                id: 0,
+                timestamp: Some(100.0),
+                receipt_ms: Some(100.2),
+                message_type: "note_on".into(),
+                channel: 10,
+                note: 38,
+                velocity: 90,
+                raw: vec![],
+            },
+            // Burst member: delivered within 1 ms of the previous receipt.
+            DiagnosticSample {
+                id: 1,
+                timestamp: Some(100.1),
+                receipt_ms: Some(100.3),
+                message_type: "note_off".into(),
+                channel: 10,
+                note: 38,
+                velocity: 0,
+                raw: vec![],
+            },
+            // Burst member with a backwards wrapper stamp.
+            DiagnosticSample {
+                id: 2,
+                timestamp: Some(99.0),
+                receipt_ms: Some(100.4),
+                message_type: "cc".into(),
+                channel: 10,
+                note: 4,
+                velocity: 90,
+                raw: vec![],
+            },
+            // Separate delivery, foreign epoch-like domain.
+            DiagnosticSample {
+                id: 3,
+                timestamp: Some(1_765_000_000_000.0),
+                receipt_ms: Some(101.6),
+                message_type: "cc".into(),
+                channel: 10,
+                note: 7,
+                velocity: 90,
+                raw: vec![],
+            },
+            // Missing wrapper stamp.
+            DiagnosticSample {
+                id: 4,
+                timestamp: None,
+                receipt_ms: Some(102.0),
+                message_type: "cc".into(),
+                channel: 10,
+                note: 9,
+                velocity: 90,
+                raw: vec![],
+            },
+        ];
+        let summary = stamp_audit_summary(&samples);
+        assert_eq!(summary.samples, 5);
+        assert_eq!(summary.missing_stamps, 1);
+        assert_eq!(summary.non_finite_stamps, 0);
+        assert_eq!(summary.foreign_domain_stamps, 1);
+        assert_eq!(summary.nonmonotonic_stamps, 1);
+        assert_eq!(summary.burst_runs, 2);
+        assert_eq!(summary.largest_burst, 3);
+        assert_eq!(summary.max_receipt_delay_ms, Some(100.4 - 99.0));
+    }
+
+    #[test]
+    fn format_stamp_audit_line_records_wrapper_version_and_metrics() {
+        let line = format_stamp_audit_line(
+            Some("3.3.1"),
+            Some(StampAuditSummary {
+                samples: 12,
+                missing_stamps: 1,
+                non_finite_stamps: 0,
+                foreign_domain_stamps: 2,
+                nonmonotonic_stamps: 1,
+                burst_runs: 3,
+                largest_burst: 5,
+                max_receipt_delay_ms: Some(4.213),
+            }),
+        );
+        assert_eq!(
+            line,
+            "WebMidi.js 3.3.1 · 12 stamps · missing 1 · non-finite 0 · foreign-domain 2 · nonmonotonic 1 · bursts 3 (max 5) · max Δreceipt +4.213 ms"
+        );
+        assert_eq!(
+            format_stamp_audit_line(None, None),
+            "wrapper version unknown · stamp audit unavailable"
+        );
+    }
+
+    #[test]
+    fn publish_ring_snapshot_sets_the_list_and_its_audit_from_the_same_window() {
+        let diagnostics = RwSignal::new(Vec::<DiagnosticEntry>::new());
+        let stamp_audit = RwSignal::new(None::<StampAuditSummary>);
+        let mut ring = VecDeque::new();
+        ring.push_back(diagnostic_sample(90));
+        publish_ring_snapshot(&diagnostics, &stamp_audit, &mut ring);
+        let entries = diagnostics.get_untracked();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].line, ring.front().expect("sample").line());
+        let summary = stamp_audit.get_untracked().expect("audit summary");
+        assert_eq!(summary.samples, 1);
+        assert_eq!(summary.max_receipt_delay_ms, None);
     }
 
     #[test]
