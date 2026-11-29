@@ -168,9 +168,16 @@ function positionMetronomePopover(){
   const popup=document.getElementById('metronome-popover');
   if(!popup||popup.classList.contains('hidden'))return;
   popup.style.setProperty('--metronome-offset-y','0px');
+  popup.style.setProperty('--metronome-offset-x','0px');
   const bounds=popup.getBoundingClientRect(),scale=bounds.width/popup.offsetWidth;
   const offset=Math.max(8-bounds.top,Math.min(0,window.innerHeight-8-bounds.bottom));
   popup.style.setProperty('--metronome-offset-y',`${offset/scale}px`);
+  // The popover also anchors to fractional auto-column edges (the narrow
+  // layouts right-align it to the metronome trigger), so its right edge can
+  // land sub-pixel outside the viewport. Clamp horizontally with the same
+  // 8px gutter the vertical clamp keeps.
+  const xOffset=Math.max(8-bounds.left,Math.min(0,window.innerWidth-8-bounds.right));
+  popup.style.setProperty('--metronome-offset-x',`${xOffset/scale}px`);
 }
 let metronomePopoverObserver;
 document.addEventListener('click',event=>{
