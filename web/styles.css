@@ -557,9 +557,9 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    notation and highway without renderer-specific overrides. */
 .score-card{grid-template-rows:50px minmax(0,1fr) auto auto 42px}
 .score-meta{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;height:50px;min-height:50px;padding:0 16px 0 20px}
-.score-actions{grid-column:1;justify-self:start;display:flex;align-items:center;gap:6px;min-width:0;overflow:visible;white-space:normal}
+.score-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:6px;min-width:0;overflow:visible;white-space:normal}
 .score-actions .stats-trigger{width:44px;height:44px;flex:none}
-.score-meta>div.metronome-context{grid-column:2;justify-self:center;display:block;position:relative;z-index:20;overflow:visible;white-space:normal}
+.score-meta>div.metronome-context{grid-column:2;grid-row:1;justify-self:center;display:block;position:relative;z-index:20;overflow:visible;white-space:normal}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger{border-color:#d0cabd;background:#efe9dd;color:#48534d}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger:hover{border-color:#b7ad9c;background:#e7e0d2}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .library-count{border-color:#efe9dd}
