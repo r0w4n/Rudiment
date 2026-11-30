@@ -2,7 +2,7 @@ use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
     ArrowLeft, ArrowRight, ChartNoAxesCombined, FolderOpen, Pause, Play, RotateCcw,
-    Settings as SettingsIcon, Star, X,
+    Settings as SettingsIcon, Star, TrendingUp, X,
 };
 use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
@@ -369,7 +369,6 @@ struct Settings {
     welcome_dismissed: Option<bool>,
     last_import_hash: Option<String>,
     auto_show_statistics: Option<bool>,
-    adaptive_enabled: Option<bool>,
     adaptive: Option<AdaptiveSettings>,
     library_difficulty: Option<String>,
     selected_track: Option<usize>,
@@ -2472,7 +2471,10 @@ fn App() -> impl IntoView {
     let repeat_tolerance = RwSignal::new(RepeatTolerance::Standard);
     let selected_bars = RwSignal::new(Vec::<usize>::new());
     let pending_legacy_selection = RwSignal::new(None::<(String, usize, usize)>);
-    let adaptive_enabled = RwSignal::new(false);
+    // Session mode: true while the current session came from "Start adaptive
+    // training". Deliberately not persisted; a legacy saved toggle value is
+    // ignored when settings load.
+    let adaptive_mode = RwSignal::new(false);
     let adaptive_settings = RwSignal::new(AdaptiveSettings::default());
     let adaptive_session_active = RwSignal::new(false);
     let adaptive_bars = RwSignal::new(None::<Vec<usize>>);
@@ -2740,7 +2742,6 @@ fn App() -> impl IntoView {
         welcome_dismissed: Some(!welcome.get()),
         last_import_hash: selected_import.get(),
         auto_show_statistics: Some(auto_show_statistics.get()),
-        adaptive_enabled: Some(adaptive_enabled.get()),
         adaptive: Some(adaptive_settings.get()),
         library_difficulty: library_difficulty
             .get()
@@ -3473,7 +3474,7 @@ fn App() -> impl IntoView {
         if adaptive_session_active.get_untracked() {
             return;
         }
-        if adaptive_enabled.get_untracked() {
+        if adaptive_mode.get_untracked() {
             adaptive_original_bpm.set(value.clamp(TEMPO_MIN, TEMPO_MAX));
         }
         let value = value.clamp(TEMPO_MIN, TEMPO_MAX);
@@ -3514,7 +3515,7 @@ fn App() -> impl IntoView {
         Rc::new(move |count_bars| {
             result_modal_open.set(false);
             selection_changed.set(false);
-            if adaptive_enabled.get_untracked() {
+            if adaptive_mode.get_untracked() {
                 let current_phase = adaptive_controller_for_start
                     .borrow()
                     .as_ref()
@@ -3559,7 +3560,7 @@ fn App() -> impl IntoView {
                 if sequence.bars.len() == sequence.total_bars
                     && loops.get_untracked() == 1
                     && !repeat_bar_until_good.get_untracked()
-                    && !adaptive_enabled.get_untracked()
+                    && !adaptive_mode.get_untracked()
                 {
                     AppMode::Performance
                 } else {
@@ -3600,6 +3601,19 @@ fn App() -> impl IntoView {
         })
     };
     *start_holder.borrow_mut() = Some(start_new_run.clone());
+
+    // "Start Performance" always launches a plain, non-adaptive session: leave
+    // any running adaptive attempt and clear the session mode first.
+    let prepare_performance_start: Rc<dyn Fn()> = Rc::new(move || {
+        if adaptive_session_active.get_untracked() {
+            adaptive_session_active.set(false);
+            adaptive_bars.set(None);
+            adaptive_status.set(None);
+            bpm.set(adaptive_original_bpm.get_untracked());
+            loops.set(adaptive_original_loops.get_untracked());
+        }
+        adaptive_mode.set(false);
+    });
 
     let adaptive_advance = {
         let start = start_new_run.clone();
@@ -4306,9 +4320,8 @@ fn App() -> impl IntoView {
                     if let Some(v) = saved.repeat_tolerance {
                         repeat_tolerance.set(v);
                     }
-                    if let Some(v) = saved.adaptive_enabled {
-                        adaptive_enabled.set(v);
-                    }
+                    // A legacy saved "adaptiveEnabled" toggle is intentionally
+                    // ignored: session mode is chosen at start, not restored.
                     if let Some(v) = saved.adaptive {
                         adaptive_settings.set(v);
                     }
@@ -4392,6 +4405,7 @@ fn App() -> impl IntoView {
 
     let key_reset_run = reset_run.clone();
     let key_start_new_run = start_new_run.clone();
+    let key_prepare_performance = prepare_performance_start.clone();
     let key_hit = hit_input.clone();
     let _key_pause_run = pause_run.clone();
     let _key_resume_run = resume_run.clone();
@@ -4416,7 +4430,7 @@ fn App() -> impl IntoView {
             });
         if let Some(control) = control
             && control
-                .closest(".start-button, .restart-button")
+                .closest(".start-button, .adaptive-button, .restart-button")
                 .ok()
                 .flatten()
                 .is_none()
@@ -4586,6 +4600,7 @@ fn App() -> impl IntoView {
                 event.prevent_default();
                 match phase.get_untracked().as_str() {
                     "idle" | "complete" => {
+                        key_prepare_performance();
                         observed.set(vec![]);
                         presenter_for_keys.replace(vec![]);
                         result.set(None);
@@ -4826,7 +4841,8 @@ fn App() -> impl IntoView {
             <section class="practice-controls">
               <div class="transport">
                 <button class="restart-button" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><span>"Restart"</span></span><small>"Restart practice"</small></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum or press J to start Start practice")}else{String::from("Start practice Hit your drum or press J to start Start performance")}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum or press J to start"</small></button>
+                <button class="adaptive-button" type="button" aria-label="Start adaptive training" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();repeat_bar_until_good.set(false);adaptive_mode.set(true);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span><small>"Start adaptive training"</small></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum or press J to start Start practice")}else{String::from("Start practice Hit your drum or press J to start Start performance")}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();let prepare_performance=prepare_performance_start.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{prepare_performance();observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum or press J to start"</small></button>
                 <aside class="timing-key" aria-label="Timing feedback key">
                   <span class="perfect"><i aria-hidden="true"></i>"Perfect"</span>
                   <span class="good"><i aria-hidden="true"></i>"Good"</span>
@@ -5047,24 +5063,7 @@ fn App() -> impl IntoView {
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
             <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label></section>
             <section><h3>"Adaptive learning"</h3>
-              <label class="toggle-row"><span>"Enable adaptive learning"<small>"When enabled, practice starts at the original tempo and adapts automatically. Disables repeat-bar mode."</small></span><input type="checkbox" aria-label="Enable adaptive learning" prop:checked=move || adaptive_enabled.get() on:change=move |event|{
-                let enabled = event_target_checked(&event);
-                if enabled {
-                  repeat_bar_until_good.set(false);
-                  adaptive_enabled.set(true);
-                  adaptive_original_bpm.set(bpm.get_untracked());
-                  adaptive_original_bars.set(selected_bars.get_untracked());
-                  adaptive_original_loops.set(loops.get_untracked());
-                } else {
-                  if adaptive_session_active.get_untracked() {
-                    set_practice_active(false); stop_audio(); phase.set("idle".into());
-                    adaptive_session_active.set(false); adaptive_bars.set(None); adaptive_status.set(None);
-                    bpm.set(adaptive_original_bpm.get_untracked()); loops.set(adaptive_original_loops.get_untracked());
-                  }
-                  adaptive_enabled.set(false);
-                }
-                save_current_settings();
-              }/></label>
+              <p class="help">"Choose adaptive training from the transport controls with “Start adaptive training”. “Start Performance” always runs a plain, non-adaptive session."</p>
               <label>{move || format!("Initial recovery tempo · {:.0}%", adaptive_settings.get().initial_recovery_percent)}<input type="range" min="30" max="90" step="1" prop:value=move || adaptive_settings.get().initial_recovery_percent on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(50.0); adaptive_settings.update(|s| s.initial_recovery_percent=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Minimum BPM · {:.0}", adaptive_settings.get().min_bpm)}<input type="range" min="30" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(50.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Tempo increase · {:.0} BPM", adaptive_settings.get().tempo_increase_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().tempo_increase_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(5.0); adaptive_settings.update(|s| s.tempo_increase_bpm=v); save_adaptive_settings();}/></label>
@@ -5077,7 +5076,7 @@ fn App() -> impl IntoView {
               <button on:click=move |_|{adaptive_settings.set(AdaptiveSettings::default()); save_adaptive_settings();}>"Restore defaults"</button>
             </section>
             <section><h3>"Practice repeats"</h3>
-              <label class="toggle-row"><span>"Repeat until successful"<small>"A failed bar is tried again; every failed attempt still reduces the final performance score."</small></span><input aria-label="Repeat bar until Good" type="checkbox" disabled=move || adaptive_enabled.get() prop:checked=move || repeat_bar_until_good.get() on:change={let save=save_repeat_bar.clone();move |event|{repeat_bar_until_good.set(event_target_checked(&event));save();}}/></label>
+              <label class="toggle-row"><span>"Repeat until successful"<small>"A failed bar is tried again; every failed attempt still reduces the final performance score."</small></span><input aria-label="Repeat bar until Good" type="checkbox" disabled=move || adaptive_mode.get() || adaptive_session_active.get() prop:checked=move || repeat_bar_until_good.get() on:change={let save=save_repeat_bar.clone();move |event|{repeat_bar_until_good.set(event_target_checked(&event));save();}}/></label>
               <label>"Required accuracy"<select aria-label="Repeat tolerance" prop:value=move || match repeat_tolerance.get(){RepeatTolerance::Relaxed=>"relaxed",RepeatTolerance::Standard=>"standard",RepeatTolerance::Strict=>"strict"} on:change=move |event|{repeat_tolerance.set(match event_target_value(&event).as_str(){"relaxed"=>RepeatTolerance::Relaxed,"strict"=>RepeatTolerance::Strict,_=>RepeatTolerance::Standard});save_repeat_tolerance();}><option value="relaxed">"Relaxed · no misses"</option><option value="standard">"Standard · Good or Perfect"</option><option value="strict">"Strict · Perfect only"</option></select><small class="help">"Extra hits and wrong drums always fail the current attempt. This setting does not change the timing windows."</small></label>
             </section>
             <section><h3>"MIDI drums"</h3><p class="help">"Rudiment connects automatically to your last-used kit. Rudiment never uploads your events."</p>
@@ -5133,7 +5132,7 @@ fn App() -> impl IntoView {
                            pending_reset_settings.set(false);
                            let promise=reset_local_setup();
                            app_mode.set(AppMode::Practice);
-                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_enabled.set(false);adaptive_settings.set(AdaptiveSettings::default());selected_import.set(None);library_page.set(0);library_difficulty.set(None);
+                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());selected_import.set(None);library_page.set(0);library_difficulty.set(None);
                            spawn_local(async move{let _=JsFuture::from(promise).await;});
                          }>"Reset"</button>
                        </div>

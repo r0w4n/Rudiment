@@ -68,7 +68,6 @@ test('adaptive restart after a mid-bar failure scrolls the score up to the focus
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
-  await page.getByLabel('Enable adaptive learning').check();
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
   await page.evaluate(() => {
@@ -153,7 +152,7 @@ test('adaptive restart after a mid-bar failure scrolls the score up to the focus
     })();
   });
 
-  await page.getByRole('button', { name: /Start practice/ }).click();
+  await page.getByRole('button', { name: 'Start adaptive training' }).click();
   await expect
     .poll(() => page.evaluate(() => (window as any).__adaptiveScroll.boundaries), { timeout: 120_000 })
     .toBeGreaterThanOrEqual(1);
