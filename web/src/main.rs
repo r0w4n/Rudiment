@@ -2487,8 +2487,9 @@ fn App() -> impl IntoView {
     // every transport frame even when the displayed bar had not changed.
     // `displayed_bar` memoises the label's one-based bar index (its closure
     // re-evaluates per frame but only notifies the view when the bar changes);
-    // `timeline_beat` samples the same beat at ~10 Hz for the thin progress
-    // bar. Scoring, pause/resume and the transport keep using `progress`.
+    // `timeline_beat` samples the same beat on every ~30 Hz transport tick
+    // for the thin progress bar. Scoring, pause/resume and the transport
+    // keep using `progress`.
     let displayed_bar = Memo::new(move |_| {
         let sequence = bar_sequence.get();
         let beat: f64 = progress.get();
@@ -2987,7 +2988,6 @@ fn App() -> impl IntoView {
             let scoring_for_frame = scoring_for_launch.clone();
             let frame_sequence = sequence.clone();
             let last_scoring_revision = Cell::new(u64::MAX);
-            let timeline_last_ms = Cell::new(f64::NEG_INFINITY);
             // One presenter clone per run: the frame and done closures own it
             // for the lifetime of the run.
             let presenter_frame = presenter_frame.clone();
@@ -3046,12 +3046,11 @@ fn App() -> impl IntoView {
                 }
                 let visible_beat = beat.min(segment_end - 0.000_001);
                 progress.set(visible_beat);
-                // ~10 Hz is plenty for the 3 px timeline; the final frame of a
-                // run still lands the bar exactly at its end position.
-                if beat >= segment_end - 0.000_001 || now - timeline_last_ms.get() >= 100.0 {
-                    timeline_last_ms.set(now);
-                    timeline_beat.set(visible_beat);
-                }
+                // Every ~30 Hz transport tick updates the timeline so the
+                // progress line advances continuously with the musical clock
+                // instead of stepping at the former 10 Hz throttle boundaries;
+                // the per-tick write costs one composited transform update.
+                timeline_beat.set(visible_beat);
                 if repeat_enabled
                     && !origin_set.replace(true)
                     && accepted_observed.get_untracked().is_empty()
