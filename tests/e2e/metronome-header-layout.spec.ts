@@ -1,0 +1,127 @@
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures';
+
+type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number };
+
+// Geometry of the score header: the metronome trigger, the library/stats/
+// settings group and the alignment the streamlined header gives each of them.
+const headerGeometry = (page: Page) =>
+  page.evaluate(() => {
+    const box = (element: Element): Box => {
+      const rect = element.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const meta = document.querySelector<HTMLElement>('.score-meta')!;
+    const metronome = document.querySelector<HTMLElement>('#visual-metronome')!;
+    const context = metronome.closest<HTMLElement>('.metronome-context')!;
+    const controls = [
+      ...document.querySelectorAll<HTMLElement>('#midi-library-trigger,#stats-trigger,.settings-trigger'),
+    ].map(box);
+    return {
+      meta: box(meta),
+      metronome: box(metronome),
+      controls,
+      metronomeJustify: getComputedStyle(context).justifySelf,
+      horizontalOverflow:
+        document.documentElement.scrollWidth > window.innerWidth || document.body.scrollWidth > window.innerWidth,
+    };
+  });
+
+const srgbLuminance = (channel: number) => {
+  const value = channel / 255;
+  return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+};
+
+const wcagContrast = (foreground: [number, number, number], background: [number, number, number]) => {
+  const luminance = (rgb: [number, number, number]) =>
+    0.2126 * srgbLuminance(rgb[0]) + 0.7152 * srgbLuminance(rgb[1]) + 0.0722 * srgbLuminance(rgb[2]);
+  const lighter = Math.max(luminance(foreground), luminance(background));
+  const darker = Math.min(luminance(foreground), luminance(background));
+  return (lighter + 0.05) / (darker + 0.05);
+};
+
+test('mobile portrait left-aligns the metronome with the action group on the right', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const layout = await headerGeometry(page);
+
+  expect(layout.metronomeJustify, 'mobile metronome alignment').toBe('start');
+  expect(layout.horizontalOverflow, 'mobile horizontal overflow').toBe(false);
+  // The metronome starts at the header's left content edge (padding only).
+  expect(layout.metronome.left - layout.meta.left, 'metronome gap to header left edge').toBeLessThanOrEqual(20);
+  // Library, stats and settings stay grouped on the right, settings furthest.
+  const rightmost = Math.max(...layout.controls.map((control) => control.right));
+  expect(rightmost, 'settings group hugs the header right edge').toBeGreaterThan(layout.meta.right - 60);
+  expect(
+    layout.controls.every((control) => control.left > layout.metronome.right),
+    'metronome clear of the action group',
+  ).toBe(true);
+  // 44px touch targets survive the realignment.
+  expect(
+    layout.controls.every((control) => control.height >= 40),
+    'action touch target height',
+  ).toBe(true);
+});
+
+test('narrow tablet keeps the left alignment while desktop stays centred', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 900 });
+  await page.goto('/');
+  expect((await headerGeometry(page)).metronomeJustify, 'narrow viewport metronome alignment').toBe('start');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const desktop = await headerGeometry(page);
+  expect(desktop.metronomeJustify, 'desktop metronome alignment').toBe('center');
+  expect(desktop.horizontalOverflow, 'desktop horizontal overflow').toBe(false);
+});
+
+test('dark score mode gives the metronome sweep a 3:1 border contrast', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.locator('#score-card')).toHaveClass(/notation-dark/);
+
+  const { border, background } = await page.evaluate(() => ({
+    border: getComputedStyle(document.querySelector<HTMLElement>('#visual-metronome .visual-metronome-sweep')!)
+      .borderTopColor,
+    background: getComputedStyle(document.querySelector<HTMLElement>('#score-card')!).backgroundColor,
+  }));
+  const channels = (value: string): [number, number, number] =>
+    value.match(/\d+/g)!.slice(0, 3).map(Number) as [number, number, number];
+  const contrast = wcagContrast(channels(border), channels(background));
+  expect(contrast, `dark border ${border} on ${background}`).toBeGreaterThanOrEqual(3);
+});
+
+test('light score mode keeps the original faint sweep border', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Dark notation').uncheck();
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await expect(page.locator('#score-card')).not.toHaveClass(/notation-dark/);
+
+  const border = await page.evaluate(
+    () =>
+      getComputedStyle(document.querySelector<HTMLElement>('#visual-metronome .visual-metronome-sweep')!)
+        .borderTopColor,
+  );
+  expect(border).toBe('rgba(38, 53, 46, 0.14)');
+});
+
+test('the metronome popover stays on-screen when the trigger is left-aligned', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  await expect(popover).toBeVisible();
+  const fits = await popover.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return box.left >= 0 && box.right <= window.innerWidth && box.top >= 0 && box.bottom <= window.innerHeight;
+  });
+  expect(fits, 'metronome popover clipped by the viewport').toBe(true);
+});

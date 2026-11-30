@@ -579,6 +579,9 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger:hover{border-color:#b7ad9c;background:#e7e0d2}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .library-count{border-color:#efe9dd}
 .notation-dark .score-actions .stats-trigger,.highway-active .score-actions .stats-trigger{border-color:var(--line);background:#1a211e;color:#cbd3cf}
+/* Dark score surfaces swallow the metronome's default faint outline, so the
+   sweep border uses the dark-theme barline tone (~3.5:1 on the panel). */
+.notation-dark .visual-metronome-sweep,.highway-active .visual-metronome-sweep{border-color:var(--notation-barline,#5c776b)}
 .library-current-file{flex:none;display:grid;gap:8px;margin-bottom:12px;padding:11px 13px;border:1px solid #35443c;border-radius:12px;background:#1a211e;color:#cbd4cf}
 .library-current-file-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .library-current-file-heading>div{display:grid;gap:3px;min-width:0}
@@ -592,8 +595,8 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-meta{height:52px;min-height:52px;padding:4px 8px;gap:6px}
   .score-actions{gap:4px}
   .score-actions .stats-trigger{width:44px;height:44px}
-  .score-meta>div.metronome-context{grid-column:2;justify-self:end}
-  .metronome-context .metronome-popover{left:auto;right:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
+  .score-meta>div.metronome-context{grid-column:2;justify-self:start}
+  .metronome-context .metronome-popover{left:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
   .library-current-file-heading{flex-wrap:wrap;gap:4px 10px}
 }
 @media(max-height:600px){
