@@ -13,7 +13,7 @@ const bridgeUrl = document.currentScript?.src || document.querySelector('script[
 const publicAsset = path => new URL(path, bridgeUrl).toString();
 // Build identity for the diagnostic drawer and HUD. Bump together with the
 // bridge cache-busting query in web/index.html.
-const BRIDGE_BUILD='20261129-1';
+const BRIDGE_BUILD='20261130-1';
 // Session-only diagnostic switches for the playhead-smoothness investigation.
 // URL parameters seed them so existing links and browser tests keep working;
 // the Settings drawer toggles them at runtime so iPad experiments do not
@@ -30,6 +30,9 @@ const diagnosticsDefault = {
   metronomePulses: true,
   stateTick: true,
   autoScroll: true,
+  // Disables the highway view entirely (renderer disposed, no updates) to
+  // isolate its rendering overhead from the notation baseline.
+  highwayDisabled: diagnosticsParams.get('highway-disable') === '1',
   perfCounters: globalThis.__RUDIMENT_PERF__===true,
 };
 const diagnostics = { ...diagnosticsDefault };
@@ -135,7 +138,7 @@ function highwayError(error){
 }
 function mountHighway(){
   const viewport=document.getElementById('highway-timeline'),message=document.getElementById('highway-error');
-  if(!viewport||highwayHandle)return;
+  if(!viewport||highwayHandle||diagnostics.highwayDisabled)return;
   if(message){message.textContent='';message.classList.add('hidden');}
   try{
     highwayHandle=presentation.mount(createHighwaySvg(viewport,performanceProfile.enabled?value=>performanceProfile.record('highway_render_ms',value):null));
@@ -1629,6 +1632,11 @@ function setDiagnostic(name,value){
   // The HUD shows whenever any measurement mode is active, so production
   // pacing can be measured with the reference overlay's visual overhead off.
   if(name==='referenceOverlay'||name==='perfCounters')playheadHud.syncVisibility();
+  // Disposing the highway renderer stops its transport-frame updates, resize
+  // observation and drawing; re-enabling restores the persisted display
+  // preference. setHighwayMode is idempotent, so this is safe to run alongside
+  // the UI's own mode effect.
+  if(name==='highwayDisabled')setHighwayMode(!diagnostics.highwayDisabled&&savedHighwayMode());
   return true;
 }
 function resetDiagnostics(){for(const name of Object.keys(diagnosticsDefault))setDiagnostic(name,diagnosticsDefault[name]);}
