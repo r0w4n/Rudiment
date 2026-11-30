@@ -53,13 +53,14 @@ selection, crossing beat windows (including seek and repeat), and exercise
 changes invalidate the controller's projection; resize invalidates the
 renderer layout. This does not add another animation loop or alter notation.
 
-The default configuration has kick, snare and hi-hat lanes. Closed, pedal and
-open hi-hat events share the hi-hat lane while retaining their articulation.
-Unsupported live strikes use a transient OTHER lane rather than appearing in
-the kick lane. Mounting against other unsupported instruments still fails
-explicitly. If a later exercise is unsupported, the optional renderer is
-detached. Additional lanes require configuration and rendering support, not
-another MIDI parser or clock.
+The default configuration has one lane per physical kit instrument — kick,
+snare, toms 1–3, hi-hat, ride and crash — ordered bottom-to-top like the
+notation pitch ladder. Closed, pedal and open hi-hat events share the hi-hat
+lane while retaining their articulation. Unsupported live strikes use a
+transient OTHER lane rather than appearing in the kick lane. Mounting against
+other unsupported instruments still fails explicitly. If a later exercise is
+unsupported, the optional renderer is detached. Additional lanes require
+configuration and rendering support, not another MIDI parser or clock.
 
 The built-in SVG Highway mounts only when selected and uses the existing host.
 It draws bounded, keyed note and grid elements under a fixed centred playhead;
