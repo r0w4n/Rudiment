@@ -87,7 +87,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Download preview bundle
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: ai-pr-preview
           path: dist
