@@ -24,16 +24,24 @@ const layout = (page: Page): Promise<Layout> =>
       const element = document.querySelector(selector);
       if (!element) return null;
       const rect = element.getBoundingClientRect();
-      return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, width: rect.width, height: rect.height };
+      return {
+        top: rect.top,
+        bottom: rect.bottom,
+        left: rect.left,
+        right: rect.right,
+        width: rect.width,
+        height: rect.height,
+      };
     };
     const badge = document.querySelector('.library-count');
     const badgeBox = badge?.getBoundingClientRect() ?? null;
-    const badgeTopEdgeHittable = badgeBox
-      ? (() => {
-          const hit = document.elementFromPoint(badgeBox.left + badgeBox.width / 2, badgeBox.top + 1);
-          return hit !== null && (hit === badge || badge.contains(hit) || hit.contains(badge));
-        })()
-      : null;
+    const badgeTopEdgeHittable =
+      badge && badgeBox
+        ? (() => {
+            const hit = document.elementFromPoint(badgeBox.left + badgeBox.width / 2, badgeBox.top + 1);
+            return hit !== null && (hit === badge || badge.contains(hit) || hit.contains(badge));
+          })()
+        : null;
     return {
       viewport: { width: window.innerWidth, height: window.innerHeight },
       scrollHeight: document.documentElement.scrollHeight,
@@ -80,7 +88,9 @@ test('score header sits near the top of short phone landscape viewports', async 
       // flexible middle row instead of a fixed slice.
       expect(state.notation!.height, 'notation keeps the recovered vertical space').toBeGreaterThan(220);
       // Controls stay usable without page overflow or overlap.
-      expect(state.transport!.top, 'transport starts below the score card').toBeGreaterThanOrEqual(state.card!.bottom - 1);
+      expect(state.transport!.top, 'transport starts below the score card').toBeGreaterThanOrEqual(
+        state.card!.bottom - 1,
+      );
       expect(state.transport!.bottom, 'transport fully on screen').toBeLessThanOrEqual(state.viewport.height);
       expect(state.scrollHeight, 'no vertical page overflow').toBeLessThanOrEqual(state.viewport.height);
     });
@@ -100,8 +110,12 @@ test('library count badge stays fully visible across viewports', async ({ page }
       expect(state.badgeCount, 'badge shows the exercise count').not.toBe('');
       expect(state.badgeTopEdgeHittable, `badge top edge is hit-testable at ${size.name}`).toBe(true);
       expect(state.badge!.top, `badge top edge on screen at ${size.name}`).toBeGreaterThanOrEqual(0);
-      expect(state.badge!.top, `badge top edge not above the score card at ${size.name}`).toBeGreaterThanOrEqual(state.card!.top - 1);
-      expect(state.badge!.right, `badge inside the card horizontally at ${size.name}`).toBeLessThanOrEqual(state.card!.right + 1);
+      expect(state.badge!.top, `badge top edge not above the score card at ${size.name}`).toBeGreaterThanOrEqual(
+        state.card!.top - 1,
+      );
+      expect(state.badge!.right, `badge inside the card horizontally at ${size.name}`).toBeLessThanOrEqual(
+        state.card!.right + 1,
+      );
     });
   }
 });
