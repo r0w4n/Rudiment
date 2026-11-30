@@ -57,7 +57,7 @@ test('a legacy saved adaptive toggle is ignored and Start Performance stays stan
   await expect(page.locator('.visual-metronome-label')).toHaveText('96 BPM');
 
   await disableCountIn(page);
-  await expect(page.locator('#settings-dialog')).toHaveCount(0);
+  await expect(page.locator('.settings-drawer.open, #settings-drawer.open')).toHaveCount(0);
   await page.getByRole('button', { name: /Start performance/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 5_000 }).toBe(false);
@@ -67,10 +67,12 @@ test('a legacy saved adaptive toggle is ignored and Start Performance stays stan
   await expect(page.locator('.bar-checkboxes input').first()).toBeEnabled();
 });
 
-test('Start Adaptive Training engages the adaptive engine and Restart, Pause and Resume keep the mode', async ({ page }) => {
+test('Start Adaptive Training engages the adaptive engine and Restart, Pause and Resume keep the mode', async ({
+  page,
+}) => {
   await page.goto('/');
   await disableCountIn(page);
-  await expect(page.locator('#settings-dialog')).toHaveCount(0);
+  await expect(page.locator('.settings-drawer.open, #settings-drawer.open')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Start adaptive training' }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
@@ -102,7 +104,10 @@ function eightBarMidi(): Buffer {
     if (value < 128) return [value];
     const bytes = [value & 0x7f];
     let rest = value >> 7;
-    while (rest > 0) { bytes.unshift((rest & 0x7f) | 0x80); rest >>= 7; }
+    while (rest > 0) {
+      bytes.unshift((rest & 0x7f) | 0x80);
+      rest >>= 7;
+    }
     return bytes;
   };
   const track: number[] = [];
@@ -125,10 +130,12 @@ function eightBarMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-test('leaving an adaptive session via the library keeps Start Performance standard until adaptive is chosen again', async ({ page }) => {
+test('leaving an adaptive session via the library keeps Start Performance standard until adaptive is chosen again', async ({
+  page,
+}) => {
   await page.goto('/');
   await disableCountIn(page);
-  await expect(page.locator('#settings-dialog')).toHaveCount(0);
+  await expect(page.locator('.settings-drawer.open, #settings-drawer.open')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Start adaptive training' }).click();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
@@ -164,6 +171,8 @@ test('leaving an adaptive session via the library keeps Start Performance standa
 });
 
 test('transport stays reachable and unclipped across viewports and notation themes', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Start adaptive training' })).toBeVisible();
   const viewports = [
     { name: 'desktop', width: 1440, height: 900 },
     { name: 'tablet-landscape', width: 915, height: 412 },
@@ -185,12 +194,20 @@ test('transport stays reachable and unclipped across viewports and notation them
           innerWidth: window.innerWidth,
         };
       });
-      expect(layout.transportBottom, `${theme} ${size.name}: transport fully on screen`).toBeLessThanOrEqual(size.height);
-      expect(layout.transportRight, `${theme} ${size.name}: no horizontal overflow`).toBeLessThanOrEqual(size.width + 1);
-      expect(layout.scrollWidth, `${theme} ${size.name}: document does not overflow`).toBeLessThanOrEqual(size.width + 1);
+      expect(layout.transportBottom, `${theme} ${size.name}: transport fully on screen`).toBeLessThanOrEqual(
+        size.height,
+      );
+      expect(layout.transportRight, `${theme} ${size.name}: no horizontal overflow`).toBeLessThanOrEqual(
+        size.width + 1,
+      );
+      expect(layout.scrollWidth, `${theme} ${size.name}: document does not overflow`).toBeLessThanOrEqual(
+        size.width + 1,
+      );
       expect(layout.adaptive.width, `${theme} ${size.name}: adaptive button has width`).toBeGreaterThan(50);
       expect(layout.adaptive.height, `${theme} ${size.name}: adaptive button has height`).toBeGreaterThan(30);
-      expect(layout.adaptive.right, `${theme} ${size.name}: adaptive button visible`).toBeLessThanOrEqual(size.width + 1);
+      expect(layout.adaptive.right, `${theme} ${size.name}: adaptive button visible`).toBeLessThanOrEqual(
+        size.width + 1,
+      );
       await expect(page.getByRole('button', { name: 'Start adaptive training' })).toBeVisible();
       if (size.name === 'desktop') {
         if (theme === 'light') {
