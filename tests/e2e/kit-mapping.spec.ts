@@ -147,35 +147,39 @@ test('unmapped MIDI notes keep an unknown identity instead of rendering as snare
   expect(glyphDiffers).toBe(true);
 });
 
-test('kit audio plays existing samples and documented gaps stay silent, not snare', async ({ page }) => {
+test('kit audio plays a distinct sample for every supported instrument, never snare', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.ensureAudio());
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumSampleCount))
-    .toBe(3);
+    .toBe(8);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('kick', 'center', 110))).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('snare', 'center', 110))).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('closed_hat', 'closed', 100))).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('open_hat', 'open', 100))).toBe(true);
-  // Toms, crash and ride have no samples in the existing library yet:
-  // playDrum must not start any voice for them (they stay silent) rather
-  // than substitute a snare sound.
+  // Toms, crash and ride must trigger their own generated samples — never a
+  // snare voice and never silence standing in for a mapped instrument.
   const snareStartsBefore = (await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().snareStarts)) as number;
   for (const instrument of ['tom1', 'tom2', 'tom3', 'crash', 'ride']) {
-    await page.evaluate((name) => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum(name, 'unspecified', 100), instrument);
+    expect(
+      await page.evaluate((name) => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum(name, 'unspecified', 100), instrument),
+    ).toBe(true);
   }
-  const starts = (await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumStarts)) as Record<string, number>;
-  for (const instrument of ['tom1', 'tom2', 'tom3', 'crash', 'ride']) {
-    expect(starts[instrument], `${instrument} must not start a voice without a sample`).toBeUndefined();
-  }
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumStarts))
+    .toEqual({
+      kick: 1,
+      closed_hat: 1,
+      open_hat: 1,
+      tom1: 1,
+      tom2: 1,
+      tom3: 1,
+      crash: 1,
+      ride: 1,
+    });
   expect((await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().snareStarts)) as number).toBe(snareStartsBefore);
-  expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().missingDrumSamples)).toEqual([
-    'tom1',
-    'tom2',
-    'tom3',
-    'crash',
-    'ride',
-  ]);
+  // No supported kit instrument is left without a sample.
+  expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().missingDrumSamples)).toEqual([]);
 });
 
 const vlq = (n: number): number[] => { const out = [n & 127]; while ((n >>= 7)) out.unshift((n & 127) | 128); return out; };
@@ -219,6 +223,9 @@ test('imported kit MIDI engraves each instrument off the snare line', async ({ p
     mimeType: 'audio/midi',
     buffer: kitMidi(),
   });
+  // Importing replaces the score asynchronously, so wait for the first
+  // imported hit to render before reading the engraved groups.
+  await expect(page.locator('.score-note[data-midi-notes="36"]')).toHaveCount(1);
   const groups = await page.evaluate(() =>
     Array.from(document.querySelectorAll('#notation svg .score-note')).map((group) => ({
       row: Number((group as HTMLElement).dataset.systemRow ?? 0),
