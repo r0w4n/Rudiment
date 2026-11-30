@@ -10,12 +10,10 @@ import { startPractice } from './metronome-visuals.spec';
 // - The prototype beat indicator must run as the ONLY beat visual: a single
 //   stationary dot whose animation touches opacity alone, pre-armed on the
 //   animation timeline at the click's output timestamp, with the same
-//   scheduled-vs-observed timing channel the pulse e2e observes. The default
-//   four-bar run at 120 BPM (~8 s) comfortably covers the observation window,
-//   so no loop extension is needed here.
+//   scheduled-vs-observed timing channel the pulse e2e observes.
 //
-// Both runs must tolerate a completed run tearing the metronome down, which
-// would otherwise race the assertions.
+// Both tests configure while idle and run against an endless loop, so no
+// assertion can race a completed run tearing the metronome down.
 
 type RudimentBridge = { rudiment: { setDiagnostic(name: string, value: boolean): void; currentAudioBeat(): number } };
 
@@ -92,4 +90,77 @@ test('aggregate visual-off stops visual metronome work but the transport keeps b
   expect(frozen).toBe(true);
   const stillRunning = await page.evaluate(() => (window as unknown as RudimentBridge).rudiment.currentAudioBeat());
   expect(stillRunning).toBeGreaterThan(beatAtStop);
+});
+
+test('prototype indicator runs alone as a stationary opacity-only beat visual', async ({ page }) => {
+  // Prototype-only configuration while idle, before the transport starts:
+  // every shipped visual channel off, prototype on. This is the
+  // device-comparison setup, driven through the same setDiagnostic calls the
+  // Settings drawer wires up.
+  await page.goto('/');
+  await page.evaluate(() => {
+    const rudiment = (window as unknown as RudimentBridge).rudiment;
+    rudiment.setDiagnostic('metronomeVisual', false);
+    rudiment.setDiagnostic('metronomeNeedle', false);
+    rudiment.setDiagnostic('metronomePulses', false);
+    rudiment.setDiagnostic('visualFeedback', false);
+    rudiment.setDiagnostic('metronomePrototype', true);
+  });
+  await startLoopedPractice(page, { bpm: '120' });
+  await expect(page.locator('#visual-metronome .visual-metronome-proto')).toHaveCount(1);
+  // The dot is pre-armed at schedule time and the observation channel
+  // timestamps the scheduled-vs-observed onset exactly like the pulses.
+  await expect
+    .poll(() => page.evaluate(() => document.querySelector('#visual-metronome')!.getAttribute('data-protoBeat') ?? ''))
+    .not.toBe('');
+  const firstScheduled = await page.evaluate(() =>
+    document.querySelector('#visual-metronome')!.getAttribute('data-protoScheduledAt'),
+  );
+  const observations = await page.evaluate(
+    () =>
+      new Promise<{ steps: string[]; scheduled: number[] }>((resolve) => {
+        const root = document.querySelector('#visual-metronome') as HTMLElement;
+        const steps: string[] = [],
+          scheduled: number[] = [];
+        const startedAt = performance.now();
+        const tick = () => {
+          if (performance.now() - startedAt >= 1500) {
+            resolve({ steps, scheduled });
+            return;
+          }
+          const step = root.getAttribute('data-protoBeat');
+          const at = Number(root.getAttribute('data-protoScheduledAt'));
+          if (step !== null && steps[steps.length - 1] !== step) {
+            steps.push(step);
+            if (at) scheduled.push(at);
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+  expect(observations.steps.length).toBeGreaterThan(1);
+  expect(observations.scheduled.every((at) => at > Number(firstScheduled))).toBe(true);
+  // Isolation: opacity is the only animated property, no shipped channel
+  // writes anything while the prototype runs.
+  const animation = await page.evaluate(() => {
+    const root = document.querySelector('#visual-metronome') as HTMLElement;
+    const dot = document.querySelector('.visual-metronome-proto')!;
+    const effects = dot.getAnimations().map((a) => a.effect as KeyframeEffect);
+    const properties = effects.flatMap((effect) => effect.getKeyframes().flatMap((frame) => Object.keys(frame)));
+    return {
+      properties: [...new Set(properties)],
+      count: effects.length,
+      needleAnimations: (root.querySelector('.visual-metronome-sweep i') as HTMLElement).getAnimations().length,
+      beatLabel: root.getAttribute('data-beat'),
+      pulseLabel: root.getAttribute('data-pulse'),
+    };
+  });
+  expect(animation.count).toBe(1);
+  for (const property of animation.properties) {
+    expect(['offset', 'composite', 'easing', 'opacity'].includes(property)).toBe(true);
+  }
+  expect(animation.needleAnimations).toBe(0);
+  expect(animation.beatLabel).toBeNull();
+  expect(animation.pulseLabel).toBeNull();
 });
