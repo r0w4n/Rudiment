@@ -1075,10 +1075,10 @@ function tupletsFor(slots) {
 function pitchForHit(hit) {
   const note=Number(hit.note),byNote={
     35:'f/4',36:'f/4',37:'c/5/x',38:'c/5',39:'a/5/x',40:'c/5',
-    41:'g/4',42:'g/5/x',43:'a/4',44:'g/5/x',45:'b/4',46:'g/5/x',
-    47:'d/5',48:'e/5',49:'a/5/x',50:'f/5',51:'d/5/x',52:'a/5/x',
+    41:'a/4',42:'g/5/x',43:'a/4',44:'g/5/x',45:'d/5',46:'g/5/x',
+    47:'d/5',48:'e/5',49:'a/5/x',50:'e/5',51:'f/5/x',52:'a/5/x',
     53:'f/5/D2',54:'g/5/x',55:'a/5/x',56:'c/5',57:'a/5/x',
-    58:'c/5/x',59:'d/5/x',60:'d/5',61:'b/4',62:'c/5/x',63:'c/5',
+    58:'c/5/x',59:'f/5/x',60:'d/5',61:'b/4',62:'c/5/x',63:'c/5',
     64:'g/4',65:'d/5',66:'a/4',67:'f/5',68:'c/5',69:'g/5/x',
     70:'g/5/x',71:'a/5/x',72:'f/5/x',73:'c/5/x',74:'e/5/x',
     75:'d/5',76:'f/5',77:'b/4',78:'g/4/x',79:'c/5/x',
@@ -1087,12 +1087,14 @@ function pitchForHit(hit) {
   if(Number.isInteger(note)&&byNote[note])return byNote[note];
   // Instrument fallback for hits without a usable GM note number (for
   // example live kit strikes classified through device-specific bindings).
-  // Positions must match the byNote engraving for the representative GM
-  // notes above: tom 1 high (GM 48/50), tom 2 mid (GM 45/47), tom 3
-  // floor (GM 41/43), cymbals with cross noteheads. Unknown instruments
-  // must not be misrepresented as snare, so they use the "other"
-  // cross-notehead slot rather than the plain snare notehead.
-  return ({kick:'f/4',snare:'c/5',closed_hat:'g/5/x',open_hat:'g/5/x',pedal_hat:'g/5/x',ride:'d/5/x',crash:'a/5/x',tom:'b/4',tom1:'e/5',tom2:'b/4',tom3:'g/4',other_percussion:'c/5/x',unknown:'c/5/x'})[hit.instrument]??'c/5/x';
+  // Each instrument engraves at one conventional percussion position, shared
+  // by every GM note of that instrument above, so the kit reads as the
+  // standard descending ladder — bass f/4, floor tom a/4, snare c/5, mid tom
+  // d/5, high tom e/5, then cymbals above (ride f/5/x, hi-hat g/5/x, crash
+  // a/5/x). No non-snare instrument may share the snare's c/5 slot, and
+  // unknown instruments must not be misrepresented as snare, so they use the
+  // "other" cross-notehead glyph rather than the plain snare notehead.
+  return ({kick:'f/4',snare:'c/5',closed_hat:'g/5/x',open_hat:'g/5/x',pedal_hat:'g/5/x',ride:'f/5/x',crash:'a/5/x',tom:'d/5',tom1:'e/5',tom2:'d/5',tom3:'a/4',other_percussion:'c/5/x',unknown:'c/5/x'})[hit.instrument]??'c/5/x';
 }
 function instrumentForHit(hit) {
   // Rust classifies MIDI notes; engraving must not silently reinterpret them.
