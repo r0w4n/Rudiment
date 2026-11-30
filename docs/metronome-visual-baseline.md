@@ -43,8 +43,8 @@ instrumentation and phase-safe optimisations are reused as-is.
   counters are enabled (`window.rudiment.performanceDiagnostics()`).
 - Scheduled-vs-observed onset: `metronome_visual_jitter_ms` for the pulses
   and `metronome_prototype_jitter_ms` for the prototype, plus the
-  `data-pulse`/`data-scheduledAt` and, for the prototype,
-  `data-protoBeat`/`data-protoScheduledAt` attributes the metronome e2e
+  `data-pulse`/`data-scheduled-at` and, for the prototype,
+  `data-proto-beat`/`data-proto-scheduled-at` attributes the metronome e2e
   suites already observe.
 - Frame pacing: the existing playhead HUD (shown whenever any measurement
   mode is active) and `playheadDebugSnapshot()` if the overlay is used.

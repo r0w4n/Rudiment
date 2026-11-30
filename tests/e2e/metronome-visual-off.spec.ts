@@ -19,9 +19,12 @@ type RudimentBridge = { rudiment: { setDiagnostic(name: string, value: boolean):
 
 async function startLoopedPractice(
   page: import('@playwright/test').Page,
-  options: { bpm?: string; aggregateOff?: boolean } = {},
+  options: { bpm?: string; aggregateOff?: boolean; beforeStart?: () => Promise<void> } = {},
 ) {
   await page.goto('/');
+  // Optional pre-start configuration runs after the reload above so
+  // session-only diagnostics survive to the first playback.
+  if (options.beforeStart) await options.beforeStart();
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
   if (options.aggregateOff) {
@@ -93,28 +96,32 @@ test('aggregate visual-off stops visual metronome work but the transport keeps b
 });
 
 test('prototype indicator runs alone as a stationary opacity-only beat visual', async ({ page }) => {
-  // Prototype-only configuration while idle, before the transport starts:
-  // every shipped visual channel off, prototype on. This is the
-  // device-comparison setup, driven through the same setDiagnostic calls the
-  // Settings drawer wires up.
-  await page.goto('/');
-  await page.evaluate(() => {
-    const rudiment = (window as unknown as RudimentBridge).rudiment;
-    rudiment.setDiagnostic('metronomeVisual', false);
-    rudiment.setDiagnostic('metronomeNeedle', false);
-    rudiment.setDiagnostic('metronomePulses', false);
-    rudiment.setDiagnostic('visualFeedback', false);
-    rudiment.setDiagnostic('metronomePrototype', true);
+  // Prototype-only configuration while idle, after the helper's reload and
+  // before the transport starts: every shipped visual channel off, prototype
+  // on. This is the device-comparison setup, driven through the same
+  // setDiagnostic calls the Settings drawer wires up.
+  await startLoopedPractice(page, {
+    bpm: '120',
+    beforeStart: async () => {
+      await page.evaluate(() => {
+        const rudiment = (window as unknown as RudimentBridge).rudiment;
+        rudiment.setDiagnostic('metronomeVisual', false);
+        rudiment.setDiagnostic('metronomeNeedle', false);
+        rudiment.setDiagnostic('metronomePulses', false);
+        rudiment.setDiagnostic('visualFeedback', false);
+        rudiment.setDiagnostic('metronomePrototype', true);
+      });
+    },
   });
-  await startLoopedPractice(page, { bpm: '120' });
   await expect(page.locator('#visual-metronome .visual-metronome-proto')).toHaveCount(1);
   // The dot is pre-armed at schedule time and the observation channel
-  // timestamps the scheduled-vs-observed onset exactly like the pulses.
+  // timestamps the scheduled-vs-observed onset exactly like the pulses
+  // (dataset names render as dash-case attributes).
   await expect
-    .poll(() => page.evaluate(() => document.querySelector('#visual-metronome')!.getAttribute('data-protoBeat') ?? ''))
+    .poll(() => page.evaluate(() => document.querySelector('#visual-metronome')!.getAttribute('data-proto-beat') ?? ''))
     .not.toBe('');
   const firstScheduled = await page.evaluate(() =>
-    document.querySelector('#visual-metronome')!.getAttribute('data-protoScheduledAt'),
+    document.querySelector('#visual-metronome')!.getAttribute('data-proto-scheduled-at'),
   );
   const observations = await page.evaluate(
     () =>
@@ -128,8 +135,8 @@ test('prototype indicator runs alone as a stationary opacity-only beat visual', 
             resolve({ steps, scheduled });
             return;
           }
-          const step = root.getAttribute('data-protoBeat');
-          const at = Number(root.getAttribute('data-protoScheduledAt'));
+          const step = root.getAttribute('data-proto-beat');
+          const at = Number(root.getAttribute('data-proto-scheduled-at'));
           if (step !== null && steps[steps.length - 1] !== step) {
             steps.push(step);
             if (at) scheduled.push(at);
@@ -140,7 +147,15 @@ test('prototype indicator runs alone as a stationary opacity-only beat visual', 
       }),
   );
   expect(observations.steps.length).toBeGreaterThan(1);
-  expect(observations.scheduled.every((at) => at > Number(firstScheduled))).toBe(true);
+  // Every observed change is timestamped with its scheduled output time and
+  // those times never move backwards across the window: the first collected
+  // sample may be the step already visible when the snapshot above was read
+  // (same timestamp), and each later change must be a freshly armed,
+  // later-scheduled beat.
+  for (let i = 1; i < observations.scheduled.length; i++) {
+    expect(observations.scheduled[i]).toBeGreaterThanOrEqual(observations.scheduled[i - 1]);
+  }
+  expect(observations.scheduled[observations.scheduled.length - 1]).toBeGreaterThan(Number(firstScheduled));
   // Isolation: opacity is the only animated property, no shipped channel
   // writes anything while the prototype runs.
   const animation = await page.evaluate(() => {
@@ -158,7 +173,9 @@ test('prototype indicator runs alone as a stationary opacity-only beat visual', 
   });
   expect(animation.count).toBe(1);
   for (const property of animation.properties) {
-    expect(['offset', 'composite', 'easing', 'opacity'].includes(property)).toBe(true);
+    // computedOffset is returned alongside offset by every computed
+    // keyframe from Element.animate; opacity is the only animated property.
+    expect(['offset', 'computedOffset', 'composite', 'easing', 'opacity'].includes(property)).toBe(true);
   }
   expect(animation.needleAnimations).toBe(0);
   expect(animation.beatLabel).toBeNull();
