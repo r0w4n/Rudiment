@@ -415,8 +415,8 @@ test('Highway renders simultaneous kit notes in kick, snare and hi-hat lanes', a
   await expect(page.locator('.highway-note[data-instrument="tom3"][data-lane="tom3"]')).toHaveCount(1);
   await expect(page.locator('.highway-note[data-instrument="crash"][data-lane="crash"]')).toHaveCount(1);
   await expect(page.locator('.highway-note[data-instrument="ride"][data-lane="ride"]')).toHaveCount(1);
-  await expect(page.locator('.highway-lane[data-lane="ride"] .highway-lane-name')).toHaveText('RIDE');
-  await expect(page.locator('.highway-lane[data-lane="crash"] .highway-lane-name')).toHaveText('CRASH');
+  // Left-hand lane labels appear once per lane in the pitch-ladder order.
+  await expect(page.locator('.highway-lane-name')).toHaveText(['KICK', 'TOM 3', 'SNARE', 'TOM 2', 'TOM 1', 'HI-HAT', 'RIDE', 'CRASH']);
   const laneY = await page.locator('.highway-note').evaluateAll(notes => Object.fromEntries(notes.map(note => {
     const transform = note.getAttribute('transform') ?? '';
     return [note.getAttribute('data-instrument'), Number(transform.match(/ ([\d.]+)\)$/)?.[1])];
