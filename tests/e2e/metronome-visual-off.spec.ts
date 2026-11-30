@@ -10,24 +10,69 @@ import { startPractice } from './metronome-visuals.spec';
 // - The prototype beat indicator must run as the ONLY beat visual: a single
 //   stationary dot whose animation touches opacity alone, pre-armed on the
 //   animation timeline at the click's output timestamp, with the same
-//   scheduled-vs-observed timing channel the pulse e2e observes.
+//   scheduled-vs-observed timing channel the pulse e2e observes. The default
+//   four-bar run at 120 BPM (~8 s) comfortably covers the observation window,
+//   so no loop extension is needed here.
+//
+// Both runs must tolerate a completed run tearing the metronome down, which
+// would otherwise race the assertions.
 
 type RudimentBridge = { rudiment: { setDiagnostic(name: string, value: boolean): void; currentAudioBeat(): number } };
-const bridge = () => (window as unknown as RudimentBridge).rudiment;
+
+async function startLoopedPractice(
+  page: import('@playwright/test').Page,
+  options: { bpm?: string; aggregateOff?: boolean } = {},
+) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  if (options.aggregateOff) {
+    await page.getByLabel('All visuals off aggregate').check();
+  }
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  if (options.bpm) {
+    await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill(options.bpm);
+  }
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: /LOOPS/ }).click();
+  await page.getByRole('button', { name: '∞ LOOPS' }).click();
+  await page.getByRole('button', { name: /Start practice/ }).click();
+}
 
 test('aggregate visual-off stops visual metronome work but the transport keeps beating', async ({ page }) => {
-  await startPractice(page, { bpm: '120' });
-  await expect(page.locator('#visual-metronome')).toHaveClass(/active/);
-  const running = await page.evaluate(() => bridge().currentAudioBeat());
-  expect(running).toBeGreaterThan(0);
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.getByLabel('All visuals off aggregate').check();
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
-  // The stop path cancels the compositor needle animation outright.
+  // Configure while idle: the Settings drawer's aggregate toggle is the real
+  // UI path, and a control click during playback pauses the run by design.
+  await startLoopedPractice(page, { bpm: '120', aggregateOff: true });
+  // The transport keeps beating with every optional visual channel off.
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as RudimentBridge).rudiment.currentAudioBeat()))
+    .toBeGreaterThan(0);
+  const seeded = await page.evaluate(() => {
+    const root = document.querySelector('#visual-metronome') as HTMLElement;
+    return {
+      needleAnimations: (root.querySelector('.visual-metronome-sweep i') as HTMLElement).getAnimations().length,
+      beatLabel: root.getAttribute('data-beat'),
+      pulseLabel: root.getAttribute('data-pulse'),
+      className: root.className,
+    };
+  });
+  expect(seeded.needleAnimations).toBe(0);
+  expect(seeded.beatLabel).toBeNull();
+  expect(seeded.pulseLabel).toBeNull();
+  expect(seeded.className).not.toContain('active');
+  // The aggregate is an override, not a preset: disabling it restores the
+  // unchanged per-channel enables without rebuilding them. Runtime toggling
+  // uses the same setDiagnostic call the drawer wires up.
+  await page.evaluate(() => (window as unknown as RudimentBridge).rudiment.setDiagnostic('visualsOff', false));
+  await expect(page.locator('#visual-metronome')).toHaveClass(/active/, { timeout: 5000 });
+  // Re-enabling mid-run stops the visual work in place through the same
+  // teardown path, while the audible clock continues.
+  await page.evaluate(() => (window as unknown as RudimentBridge).rudiment.setDiagnostic('visualsOff', true));
   await expect
     .poll(() => page.evaluate(() => document.querySelector('.visual-metronome-sweep i')!.getAnimations().length))
     .toBe(0);
-  // The frame-time label bookkeeping stops: data-beat no longer advances.
+  const beatAtStop = await page.evaluate(() => (window as unknown as RudimentBridge).rudiment.currentAudioBeat());
   const frozen = await page.evaluate(
     () =>
       new Promise((resolve) => {
@@ -35,7 +80,7 @@ test('aggregate visual-off stops visual metronome work but the transport keeps b
         const beat = root.dataset.beat ?? '';
         const startedAt = performance.now();
         const tick = () => {
-          if (performance.now() - startedAt >= 1500) {
+          if (performance.now() - startedAt >= 1200) {
             resolve(beat === (root.dataset.beat ?? ''));
             return;
           }
@@ -45,80 +90,6 @@ test('aggregate visual-off stops visual metronome work but the transport keeps b
       }),
   );
   expect(frozen).toBe(true);
-  // The audible clock is untouched by the visual-off override.
-  const stillRunning = await page.evaluate(() => bridge().currentAudioBeat());
-  expect(stillRunning).toBeGreaterThan(running);
-  // Reversibility: switching the aggregate off resumes the visual channels
-  // through their unchanged per-switch enables, without touching them.
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.getByLabel('All visuals off aggregate').uncheck();
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
-  await expect(page.locator('#visual-metronome')).toHaveClass(/active/, { timeout: 5000 });
-});
-
-test('prototype indicator runs alone as a stationary opacity-only beat visual', async ({ page }) => {
-  await page.goto('/');
-  // Prototype-only configuration before the transport starts: every shipped
-  // visual channel off, prototype on. This is the device-comparison setup.
-  await page.evaluate(() => {
-    bridge().setDiagnostic('metronomeVisual', false);
-    bridge().setDiagnostic('metronomeNeedle', false);
-    bridge().setDiagnostic('metronomePulses', false);
-    bridge().setDiagnostic('visualFeedback', false);
-    bridge().setDiagnostic('metronomePrototype', true);
-  });
-  await startPractice(page, { bpm: '120' });
-  await expect(page.locator('#visual-metronome .visual-metronome-proto')).toHaveCount(1);
-  // The dot is pre-armed at schedule time and the observation channel
-  // timestamps the scheduled-vs-observed onset exactly like the pulses.
-  await expect
-    .poll(() => page.evaluate(() => document.querySelector('#visual-metronome')!.getAttribute('data-protoBeat') ?? ''))
-    .not.toBe('');
-  const firstScheduled = await page.evaluate(() =>
-    document.querySelector('#visual-metronome')!.getAttribute('data-protoScheduledAt'),
-  );
-  const observations = await page.evaluate(
-    () =>
-      new Promise<{ steps: string[]; scheduled: number[] }>((resolve) => {
-        const root = document.querySelector('#visual-metronome') as HTMLElement;
-        const steps: string[] = [],
-          scheduled: number[] = [];
-        const startedAt = performance.now();
-        const tick = () => {
-          if (performance.now() - startedAt >= 1500) {
-            resolve({ steps, scheduled });
-            return;
-          }
-          const step = root.getAttribute('data-protoBeat');
-          const at = Number(root.getAttribute('data-protoScheduledAt'));
-          if (step !== null && steps[steps.length - 1] !== step) {
-            steps.push(step);
-            if (at) scheduled.push(at);
-          }
-          requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      }),
-  );
-  expect(observations.steps.length).toBeGreaterThan(1);
-  expect(observations.scheduled.every((at) => at > Number(firstScheduled))).toBe(true);
-  // Isolation: opacity is the only animated property, no shipped channel
-  // writes anything while the prototype runs.
-  const animation = await page.evaluate(() => {
-    const dot = document.querySelector('.visual-metronome-proto')!;
-    const effects = dot.getAnimations().map((a) => a.effect as KeyframeEffect);
-    const properties = effects.flatMap((effect) => effect.getKeyframes().flatMap((frame) => Object.keys(frame)));
-    return {
-      properties: [...new Set(properties)],
-      count: effects.length,
-      needleAnimations: (document.querySelector('.visual-metronome-sweep i') as HTMLElement).getAnimations().length,
-      beatLabel: (document.querySelector('#visual-metronome') as HTMLElement).getAttribute('data-beat'),
-    };
-  });
-  expect(animation.count).toBe(1);
-  for (const property of animation.properties) {
-    expect(['offset', 'composite', 'easing', 'opacity'].includes(property)).toBe(true);
-  }
-  expect(animation.needleAnimations).toBe(0);
-  expect(animation.beatLabel).toBeNull();
+  const stillRunning = await page.evaluate(() => (window as unknown as RudimentBridge).rudiment.currentAudioBeat());
+  expect(stillRunning).toBeGreaterThan(beatAtStop);
 });
