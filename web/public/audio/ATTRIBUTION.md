@@ -29,6 +29,17 @@ third-party recordings: the kick combines a decaying swept sine with a short
 generated-noise attack, while the hi-hats use seeded generated noise and
 inharmonic oscillators with different decay envelopes.
 
+## Generated tom, crash and ride samples
+
+`tom1.wav`, `tom2.wav`, `tom3.wav`, `crash.wav` and `ride.wav` are produced by
+the same `scripts/generate-drum-samples.mjs` generator as the kick and hi-hats
+and likewise contain no third-party recordings. The three toms reuse the
+kick's pitch-glide model at descending base pitches (tom 1 ≈ 196 Hz, tom 2
+≈ 147 Hz, floor tom ≈ 98 Hz) with shorter decay for the higher toms. The
+cymbals reuse the hi-hats' differentiated-noise wash with a much longer decay:
+the crash adds a fast noise burst over shimmering inharmonic partials, while
+the ride leads with a sustained bell "ping" above a quieter wash.
+
 ## Sampled metronome
 
 These six percussion recordings are from the Versilian Community Sample

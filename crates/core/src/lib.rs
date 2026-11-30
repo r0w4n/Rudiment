@@ -24,7 +24,13 @@ pub enum Instrument {
     PedalHat,
     Ride,
     Crash,
+    /// Legacy single "tom" identity from stored exercises and saved profiles.
+    /// GM toms now classify into Tom1/Tom2/Tom3; this variant only remains so
+    /// existing saved data still deserialises.
     Tom,
+    Tom1,
+    Tom2,
+    Tom3,
     OtherPercussion,
     Unknown,
 }
@@ -59,7 +65,13 @@ impl Instrument {
             44 => (Self::ClosedHat, Articulation::Pedal),
             46 => (Self::OpenHat, Articulation::Open),
             51 | 53 | 59 => (Self::Ride, Articulation::Unspecified),
-            41 | 43 | 45 | 47 | 48 | 50 => (Self::Tom, Articulation::Unspecified),
+            // Tom 1 (high): 50 High Tom, 48 Hi-Mid Tom. Tom 2 (mid): 47
+            // Low-Mid Tom, 45 Low Tom. Tom 3 (low/floor): 43 High Floor Tom,
+            // 41 Low Floor Tom. Each group must engrave at its own distinct,
+            // descending pitch, never at the snare line.
+            50 | 48 => (Self::Tom1, Articulation::Unspecified),
+            47 | 45 => (Self::Tom2, Articulation::Unspecified),
+            43 | 41 => (Self::Tom3, Articulation::Unspecified),
             49 | 52 | 55 | 57 => (Self::Crash, Articulation::Unspecified),
             39 | 54 | 56 | 58 | 60..=81 => (Self::OtherPercussion, Articulation::Unspecified),
             _ => (Self::Unknown, Articulation::Unspecified),
@@ -2775,6 +2787,31 @@ mod tests {
         assert_eq!(Instrument::from_gm(54), Instrument::OtherPercussion);
         assert_eq!(Instrument::from_gm(80), Instrument::OtherPercussion);
         assert_eq!(Instrument::from_gm(82), Instrument::Unknown);
+        // Toms must classify into three distinct identities so each can
+        // engrave at its own descending staff pitch instead of collapsing
+        // onto the snare line.
+        for note in [50, 48] {
+            assert_eq!(
+                Instrument::classify_gm(note),
+                (Instrument::Tom1, Articulation::Unspecified)
+            );
+        }
+        for note in [47, 45] {
+            assert_eq!(
+                Instrument::classify_gm(note),
+                (Instrument::Tom2, Articulation::Unspecified)
+            );
+        }
+        for note in [43, 41] {
+            assert_eq!(
+                Instrument::classify_gm(note),
+                (Instrument::Tom3, Articulation::Unspecified)
+            );
+        }
+        assert_eq!(Instrument::from_gm(49), Instrument::Crash);
+        assert_eq!(Instrument::from_gm(57), Instrument::Crash);
+        assert_eq!(Instrument::from_gm(51), Instrument::Ride);
+        assert_eq!(Instrument::from_gm(59), Instrument::Ride);
         assert_eq!(measure_beats(6, 8), 3.0);
         assert_eq!(nearest_written_value(0.75), 0.75);
         assert_eq!(nearest_written_value(1.5), 1.5);

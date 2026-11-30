@@ -8,6 +8,9 @@ export type Instrument =
   | 'ride'
   | 'crash'
   | 'tom'
+  | 'tom1'
+  | 'tom2'
+  | 'tom3'
   | 'other_percussion'
   | 'unknown';
 

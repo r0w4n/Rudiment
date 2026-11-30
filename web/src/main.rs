@@ -498,6 +498,11 @@ fn instrument_label(instrument: Instrument) -> &'static str {
         Instrument::Snare => "snare",
         Instrument::ClosedHat | Instrument::PedalHat => "closed hi-hat",
         Instrument::OpenHat => "open hi-hat",
+        Instrument::Tom1 => "tom 1",
+        Instrument::Tom2 => "tom 2",
+        Instrument::Tom3 => "floor tom",
+        Instrument::Ride => "ride",
+        Instrument::Crash => "crash",
         _ => "drum",
     }
 }
@@ -512,6 +517,9 @@ fn instrument_key(instrument: Instrument) -> &'static str {
         Instrument::Ride => "ride",
         Instrument::Crash => "crash",
         Instrument::Tom => "tom",
+        Instrument::Tom1 => "tom1",
+        Instrument::Tom2 => "tom2",
+        Instrument::Tom3 => "tom3",
         Instrument::OtherPercussion => "other_percussion",
         Instrument::Unknown => "unknown",
     }
@@ -2154,7 +2162,7 @@ fn MidiConfigSection(
           <strong>{move || midi_learn.get().map(|instrument|format!("Hit your {} now…",instrument_label(instrument))).unwrap_or_else(||"Quick MIDI Learn".into())}</strong>
           <p class="help">"Map each pad independently. Unchanged General MIDI notes remain available as fallbacks."</p>
           <For
-            each=move || vec![Instrument::Kick,Instrument::Snare,Instrument::ClosedHat,Instrument::OpenHat]
+            each=move || vec![Instrument::Kick,Instrument::Snare,Instrument::ClosedHat,Instrument::OpenHat,Instrument::Tom1,Instrument::Tom2,Instrument::Tom3,Instrument::Crash,Instrument::Ride]
             key=|instrument|*instrument as u8
             children=move |instrument|{
               view!{
