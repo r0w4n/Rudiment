@@ -3622,7 +3622,6 @@ fn App() -> impl IntoView {
         let adaptive_bars_signal = adaptive_bars;
         let adaptive_status_signal = adaptive_status;
         let adaptive_session_signal = adaptive_session_active;
-        let count_in_signal = count_in;
         Rc::new(move |summary: SessionSummary| {
             let mut controller_ref = controller.borrow_mut();
             let Some(controller) = controller_ref.as_mut() else {
@@ -3666,9 +3665,11 @@ fn App() -> impl IntoView {
             adaptive_bars_signal.set(Some(decision.bars.clone()));
             drop(controller_ref);
             let start = start.clone();
-            let count = count_in_signal.get_untracked();
+            // Automatic transitions (bar repeats, bar progression, mode
+            // switches and tempo changes) continue without a count-in; the
+            // configured count-in applies only when a session is started.
             spawn_local(async move {
-                start(count);
+                start(0);
             });
         })
     };
@@ -5062,8 +5063,7 @@ fn App() -> impl IntoView {
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
             <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label></section>
             <section><h3>"Adaptive training"</h3>
-              <p class="help">"Adaptive training assesses the whole exercise at its original tempo, then corrects failed bars one at a time and raises the tempo after every clean whole-piece pass. Choose it from the transport controls with “Start adaptive training”. “Start Performance” always runs a plain, non-adaptive session."</p>
-              <label>{move || format!("Fallback tempo · {} BPM", adaptive_settings.get().fallback_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().fallback_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.fallback_bpm=v); save_adaptive_settings();}/></label>
+              <p class="help">"Adaptive training assesses the whole exercise uninterrupted: accuracy above 80% repeats the assessment, exactly 100% raises the tempo and lower accuracy starts guided bar practice with a proportional tempo reduction. Three failed bar attempts lower the tempo by five BPM. Choose it from the transport controls with “Start adaptive training”. “Start Performance” always runs a plain, non-adaptive session."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Maximum BPM · {}", adaptive_settings.get().max_bpm)}<input type="range" min="100" max="250" step="1" prop:value=move || adaptive_settings.get().max_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(250.0); adaptive_settings.update(|s| s.max_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Tempo increase after a clean pass · {} BPM", adaptive_settings.get().tempo_increase_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().tempo_increase_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(10.0); adaptive_settings.update(|s| s.tempo_increase_bpm=v); save_adaptive_settings();}/></label>
