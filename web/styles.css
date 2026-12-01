@@ -604,6 +604,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .metronome-context .metronome-popover{left:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
   .library-current-file-heading{flex-wrap:wrap;gap:4px 10px}
 }
+@media(max-width:340px){
+  /* Four 44px workspace buttons plus the metronome only separate without
+     overlap below ~345px if the header spends its padding and gaps more
+     sparingly; touch targets keep their 44px minimum. The `.score-meta>`
+     prefix outranks the shared `.score-meta>div` 9px gap token. */
+  .score-meta{padding:4px 6px;gap:4px}
+  .score-meta .score-actions{gap:2px}
+}
 @media(max-height:600px){
   .score-card{grid-template-rows:50px minmax(0,1fr) auto 28px}
 }
