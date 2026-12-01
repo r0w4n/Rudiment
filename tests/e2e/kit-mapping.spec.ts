@@ -193,20 +193,29 @@ test('kick velocity layers interpolate timbre and gain across the acoustic recor
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumLayerCount))
     .toBe(33);
-  // Gain values are assigned before connect(), so patching connect on the
-  // buffer sources records each voice's layer identity and delivered gain.
+  // Gain values are assigned before connect(), and Tone's standardized
+  // wrapper can reach the native connect twice per voice, so capture the
+  // delivered gain at connect and record one entry per voice at start().
   await page.evaluate(() => {
-    const prototype = AudioBufferSourceNode.prototype as any;
-    const original = prototype.connect;
+    const connectPrototype = AudioBufferSourceNode.prototype as any;
+    const originalConnect = connectPrototype.connect;
     const ids = new Map();
     (window as any).__drumVoices = [];
-    prototype.connect = function (destination: any, ...args: unknown[]) {
-      const gainValue = destination?.gain?.value;
-      if (typeof gainValue === 'number') {
+    connectPrototype.connect = function (destination: any, ...args: unknown[]) {
+      if (this.buffer) {
+        this.__voiceGain = destination?.gain?.value;
         if (!ids.has(this.buffer)) ids.set(this.buffer, ids.size);
-        (window as any).__drumVoices.push({ id: ids.get(this.buffer), gain: gainValue });
+        this.__voiceId = ids.get(this.buffer);
       }
-      return original.apply(this, [destination, ...args]);
+      return originalConnect.apply(this, [destination, ...args]);
+    };
+    const startPrototype = AudioBufferSourceNode.prototype as any;
+    const originalStart = startPrototype.start;
+    startPrototype.start = function (...args: unknown[]) {
+      if (this.buffer && typeof this.__voiceGain === 'number') {
+        (window as any).__drumVoices.push({ id: this.__voiceId, gain: this.__voiceGain });
+      }
+      return originalStart.apply(this, args as [number?]);
     };
   });
   const play = (velocity: number) =>

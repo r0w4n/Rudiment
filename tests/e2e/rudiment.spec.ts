@@ -3149,9 +3149,11 @@ test('kick and hi-hat samples play independently and closed hi-hat chokes only o
   await page.evaluate(() => (window as any).rudiment.ensureAudio());
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().drumSampleCount)).toBe(9);
   expect(await page.evaluate(() => (window as any).rudiment.playDrum('open_hat', 'open', 100))).toBe(true);
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().openHatVoices)).toBe(1);
+  // Velocity 100 blends the two hardest open-hat recordings, so two voices
+  // of the same instrument ring together until the choke cuts them.
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().openHatVoices)).toBe(2);
   expect(await page.evaluate(() => (window as any).rudiment.playDrum('kick', 'center', 110))).toBe(true);
-  expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().openHatVoices)).toBe(1);
+  expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().openHatVoices)).toBe(2);
   expect(await page.evaluate(() => (window as any).rudiment.playDrum('closed_hat', 'closed', 90))).toBe(true);
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().openHatVoices)).toBe(0);
   const starts = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().drumStarts);
