@@ -1,5 +1,12 @@
 # Adaptive Learning — implementation progress
 
+> **Superseded (2026-12-01, issue #106):** the star-based recovery/focus algorithm
+> described below has been replaced by mastery-based training in
+> `crates/core/src/adaptive.rs` — an initial assessment at the original tempo,
+> immediate bar-by-bar correction with consecutive-failure slowdowns, and
+> whole-piece consolidation passes that raise the tempo progressively. This
+> document is retained for history only.
+
 **Feature branch:** `feat/adaptive-learning`
 **Worktree:** `/Users/rowan/Documents/github/Rudiment-worktrees/adaptive-learning`
 **Base:** `origin/main` (`27c0285`) — local `main` has unrelated unpublished playhead commits and is intentionally not absorbed.
