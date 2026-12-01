@@ -152,12 +152,16 @@ test('kit audio plays a distinct sample for every supported instrument, never sn
   await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.ensureAudio());
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumSampleCount))
-    .toBe(8);
+    .toBe(9);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumLayerCount))
+    .toBe(33);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('kick', 'center', 110))).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('snare', 'center', 110))).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('closed_hat', 'closed', 100))).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('open_hat', 'open', 100))).toBe(true);
-  // Toms, crash and ride must trigger their own generated samples — never a
+  expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('pedal_hat', 'pedal', 100))).toBe(true);
+  // Toms, crash and ride must trigger their own acoustic recordings — never a
   // snare voice and never silence standing in for a mapped instrument.
   const snareStartsBefore = (await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().snareStarts)) as number;
   for (const instrument of ['tom1', 'tom2', 'tom3', 'crash', 'ride']) {
@@ -170,6 +174,7 @@ test('kit audio plays a distinct sample for every supported instrument, never sn
     .toEqual({
       kick: 1,
       closed_hat: 1,
+      pedal_hat: 1,
       open_hat: 1,
       tom1: 1,
       tom2: 1,
@@ -180,6 +185,50 @@ test('kit audio plays a distinct sample for every supported instrument, never sn
   expect((await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().snareStarts)) as number).toBe(snareStartsBefore);
   // No supported kit instrument is left without a sample.
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().missingDrumSamples)).toEqual([]);
+});
+
+test('kick velocity layers interpolate timbre and gain across the acoustic recordings', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.ensureAudio());
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumLayerCount))
+    .toBe(33);
+  // Gain values are assigned before connect(), so patching connect on the
+  // buffer sources records each voice's layer identity and delivered gain.
+  await page.evaluate(() => {
+    const prototype = AudioBufferSourceNode.prototype as any;
+    const original = prototype.connect;
+    const ids = new Map();
+    (window as any).__drumVoices = [];
+    prototype.connect = function (destination: any, ...args: unknown[]) {
+      const gainValue = destination?.gain?.value;
+      if (typeof gainValue === 'number') {
+        if (!ids.has(this.buffer)) ids.set(this.buffer, ids.size);
+        (window as any).__drumVoices.push({ id: ids.get(this.buffer), gain: gainValue });
+      }
+      return original.apply(this, [destination, ...args]);
+    };
+  });
+  const play = (velocity: number) =>
+    page.evaluate((v) => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('kick', 'center', v), velocity);
+  const voices = async () => page.evaluate(() => (window as any).__drumVoices as Array<{ id: number; gain: number }>);
+  await play(1);
+  const soft = (await voices()).slice(-1);
+  expect(soft).toHaveLength(1);
+  // A mid velocity blends two adjacent recordings; a hard strike is a single
+  // louder layer. Every layer of the kick is a distinct decoded recording.
+  await play(64);
+  const mid = (await voices()).slice(-2);
+  expect(mid).toHaveLength(2);
+  expect(mid[0].id).not.toBe(mid[1].id);
+  await play(127);
+  const hard = (await voices()).slice(-1);
+  expect(hard).toHaveLength(1);
+  // Velocity must scale delivered loudness across the full MIDI range.
+  const totalGain = (voices: Array<{ id: number; gain: number }>) => voices.reduce((sum, voice) => sum + voice.gain, 0);
+  expect(totalGain(hard)).toBeGreaterThan(totalGain(soft));
+  expect(totalGain(mid)).toBeGreaterThan(totalGain(soft));
+  expect(totalGain(hard)).toBeGreaterThan(totalGain(mid));
 });
 
 const vlq = (n: number): number[] => { const out = [n & 127]; while ((n >>= 7)) out.unshift((n & 127) | 128); return out; };

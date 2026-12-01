@@ -3147,7 +3147,7 @@ test('rapid repeated monitored strikes allocate an audio voice for every hit', a
 test('kick and hi-hat samples play independently and closed hi-hat chokes only open hi-hat', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => (window as any).rudiment.ensureAudio());
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().drumSampleCount)).toBe(8);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().drumSampleCount)).toBe(9);
   expect(await page.evaluate(() => (window as any).rudiment.playDrum('open_hat', 'open', 100))).toBe(true);
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().openHatVoices)).toBe(1);
   expect(await page.evaluate(() => (window as any).rudiment.playDrum('kick', 'center', 110))).toBe(true);
