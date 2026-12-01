@@ -124,6 +124,15 @@ const PERFORMANCE_SAMPLE_CAP=4096;
 // late (catch-up) frame whose vsync slot was missed exceeds this. See the
 // transport frame comment in audio.start for the anchor trade-off.
 const FRAME_DISPATCH_TOLERANCE_MS=10;
+// Backward output-clock jitter a presented beat may absorb. getOutputTimestamp()
+// updates its context/performance correlation at audio-callback cadence, so a
+// callback whose performanceTime advanced marginally more than its contextTime
+// correlates to a beat one or two milliseconds EARLIER than the previous
+// frame's. Musical time never runs backwards within a run, so the presented
+// projection clamps such jitter-sized steps to the last presented beat; a
+// genuine reposition (loop restart, seek, restart) is far larger and passes
+// through untouched.
+const PRESENTED_JITTER_BEATS=.05;
 const performanceProfile={
   enabled:globalThis.__RUDIMENT_PERF__===true,
   samples:new Map(),
@@ -941,6 +950,7 @@ const audio = {
     transport.start(transportStart);
     const initialBeat=offset-countBeats;
     this.lastBeat=initialBeat;
+    this.activeRun.presentedBeat=initialBeat;
     // Position the notation mirror at the run's opening beat before the first
     // animation frame. The synchronous initial Rust tick used to do this via
     // update_score; periodic ticks now deliver feedback only because they run
@@ -981,7 +991,13 @@ const audio = {
       // normal playback and usable with the overlay disabled.
       if(playheadHud.active()){playheadHud.sample(frameInterval);playheadHud.render(now);}
       const beat = offset + elapsedBeats-countBeats;
-      const projectedBeat = offset + projectedBeats-countBeats;
+      let projectedBeat = offset + projectedBeats-countBeats;
+      // Clamp jitter-sized backward steps of the presented projection (see
+      // PRESENTED_JITTER_BEATS). The callback-time beat is untouched: scoring
+      // keeps its own monotonic watermarking against real hit timestamps.
+      const run=this.activeRun;
+      if(run&&Number.isFinite(run.presentedBeat)&&projectedBeat<run.presentedBeat&&run.presentedBeat-projectedBeat<=PRESENTED_JITTER_BEATS)projectedBeat=run.presentedBeat;
+      if(run)run.presentedBeat=Math.min(projectedBeat,options.totalBeats-.000001);
       const musicalBeat=Math.min(projectedBeat,options.totalBeats-.000001);
       this.lastBeat=Math.min(beat,options.totalBeats);
       const scoreBeat=scoreBeatForDisplay(musicalBeat,offset,options);

@@ -364,9 +364,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 #stats-trigger{grid-area:stats}
 
 /* Contextual metronome uses the same compact surface as bar selection. */
-.score-meta>div.metronome-context{position:relative;z-index:20;display:block;justify-self:center;overflow:visible;white-space:normal}
-.metronome-context>.visual-metronome{width:126px;height:38px;display:grid;grid-template-columns:58px 1fr auto;grid-template-rows:20px;column-gap:9px;align-content:center;align-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#65706a}
-.metronome-context>.visual-metronome:hover,.metronome-context>.visual-metronome[aria-expanded=true]{background:#26352e0d}
+.score-meta>div.metronome-context{position:relative;z-index:20;display:flex;align-items:center;gap:6px;justify-content:center;overflow:visible;white-space:normal}
+.metronome-anchor{position:relative}
+.metronome-anchor>.visual-metronome{width:max-content;height:38px;display:grid;grid-template-columns:58px 1fr auto;grid-template-rows:20px;column-gap:9px;align-content:center;align-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#65706a}
+.metronome-anchor>.visual-metronome:hover,.metronome-anchor>.visual-metronome[aria-expanded=true]{background:#26352e0d}
+/* The beat dots and BPM label are aria-hidden decorations; the trigger button
+   itself owns the click. Keep their boxes from intercepting hits that land on
+   neighbours when a wide meter's content exceeds the compact widget width. */
+.metronome-anchor>.visual-metronome :is(.visual-metronome-sweep,.visual-metronome-beats,.visual-metronome-label){pointer-events:none}
 .metronome-popover{top:calc(100% + 5px);bottom:auto;left:50%;transform:translate(calc(-50% + var(--metronome-offset-x,0px)),var(--metronome-offset-y,0px));width:min(420px,calc(100vw - 32px));display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-fields);max-height:none;overflow:visible}
 .metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help{grid-column:1/-1}
 .metronome-popover .bar-selection-popover-head{margin:0}
@@ -466,22 +471,19 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .library-page{flex:none;overflow:visible}
 }
 @media(max-width:700px){
-  .metronome-context>.visual-metronome{width:76px;grid-template-columns:34px 1fr;column-gap:5px}
+  .metronome-anchor>.visual-metronome{width:76px;grid-template-columns:34px 1fr;column-gap:5px}
 }
 
 /* A single shared workspace, with mutually exclusive musical surfaces. */
 .score-meta{position:relative}
 .notation{grid-row:2;grid-column:1}
 .score-meta>.score-view-controls{position:absolute;right:48px;top:50%;transform:translateY(-50%);z-index:10;display:flex;align-items:center;gap:6px}
-.visualisation-selector{display:flex;align-items:center;gap:0;padding:2px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
-.visualisation-selector button,.notation-theme-toggle{min-height:44px;padding:0 12px;border-radius:6px;background:transparent;color:var(--muted);font:700 11px var(--font-ui)}
-.visualisation-selector button.active{background:var(--panel-2);color:var(--ink)}
-.visualisation-selector button:hover,.notation-theme-toggle:hover{color:var(--ink)}
+.notation-theme-toggle{min-height:44px;padding:0 12px;border-radius:6px;background:transparent;color:var(--muted);font:700 11px var(--font-ui)}
+.notation-theme-toggle:hover{color:var(--ink)}
 .notation-theme-toggle{width:44px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
 .notation-theme-toggle[aria-pressed=true]{background:var(--panel-2);color:var(--ink)}
-.score-card:not(.notation-dark):not(.highway-active) .visualisation-selector{background:var(--paper);border-color:#c9c4b7}
-.score-card:not(.notation-dark):not(.highway-active) .visualisation-selector button,.score-card:not(.notation-dark):not(.highway-active) .notation-theme-toggle{background:var(--paper);color:var(--paper-ink);border-color:#c9c4b7}
-.score-card:not(.notation-dark):not(.highway-active) .visualisation-selector button.active,.score-card:not(.notation-dark):not(.highway-active) .notation-theme-toggle[aria-pressed=true]{background:#e6e1d6;color:var(--paper-ink)}
+.score-card:not(.notation-dark):not(.highway-active) .notation-theme-toggle{background:var(--paper);color:var(--paper-ink);border-color:#c9c4b7}
+.score-card:not(.notation-dark):not(.highway-active) .notation-theme-toggle[aria-pressed=true]{background:#e6e1d6;color:var(--paper-ink)}
 .score-card.notation-dark{background:var(--panel);border-color:var(--line);color:var(--ink);box-shadow:none;color-scheme:dark;--notation-staff:#466058;--notation-barline:#5c776b}
 .notation-dark .score-meta,.notation-dark .position-row{border-color:var(--line);color:var(--muted)}
 .notation-dark .notation svg{fill:var(--ink);stroke:var(--ink)}
@@ -504,14 +506,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .notation-dark .score-measure-number.selected-bar-number{fill:var(--teal)!important}
 .notation-dark .score-bar-highlight.selected{fill:var(--teal);fill-opacity:.13}
 .notation-dark .score-bar-highlight:focus-visible{stroke:var(--teal)}
-.notation-dark .score-file-info summary,.notation-dark .metronome-context>.visual-metronome,.notation-dark .visual-metronome-label,.notation-dark .bar-selection-trigger,.notation-dark .loop-control-trigger{color:var(--muted)}
+.notation-dark .score-file-info summary,.notation-dark .metronome-anchor>.visual-metronome,.notation-dark .visual-metronome-label,.notation-dark .bar-selection-trigger,.notation-dark .loop-control-trigger{color:var(--muted)}
 .notation-dark .timeline{background:var(--line)}
 .notation-dark .timeline i{background:var(--teal)}
 .notation-dark .bar-selection-trigger:focus-visible,.notation-dark .loop-control-trigger:focus-visible,.notation-dark .visual-metronome:focus-visible{outline-color:var(--teal)}
 .score-card.highway-active{background:var(--panel);border-color:var(--line);color:var(--ink);box-shadow:none}
 .highway-active .score-meta,.highway-active .position-row{border-color:var(--line)}
 .highway-active .notation{visibility:hidden;pointer-events:none}
-.highway-active .score-file-info summary,.highway-active .metronome-context>.visual-metronome,.highway-active .visual-metronome-label,.highway-active .bar-selection-trigger,.highway-active .loop-control-trigger{color:var(--muted)}
+.highway-active .score-file-info summary,.highway-active .metronome-anchor>.visual-metronome,.highway-active .visual-metronome-label,.highway-active .bar-selection-trigger,.highway-active .loop-control-trigger{color:var(--muted)}
 .highway-active .timeline{background:var(--line)}
 .highway-active .timeline i{background:var(--teal)}
 .highway-active .bar-selection-trigger:focus-visible,.highway-active .loop-control-trigger:focus-visible,.highway-active .visual-metronome:focus-visible{outline-color:var(--teal)}
@@ -545,7 +547,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-meta>div.metronome-context{justify-self:start}
   .metronome-context .metronome-popover{left:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
   .score-meta>.score-view-controls{gap:3px}
-  .visualisation-selector button,.notation-theme-toggle{padding-inline:5px;font-size:10px}
+  .notation-theme-toggle{padding-inline:5px;font-size:10px}
   .highway-lane-name{font-size:8px}
 }
 @media(orientation:landscape) and (max-height:600px){
@@ -574,10 +576,13 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-meta{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;height:50px;min-height:50px;padding:0 16px 0 20px}
 .score-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:6px;min-width:0;overflow:visible;white-space:normal}
 .score-actions .stats-trigger{width:44px;height:44px;flex:none}
-.score-meta>div.metronome-context{grid-column:2;grid-row:1;justify-self:center;display:block;position:relative;z-index:20;overflow:visible;white-space:normal}
+.score-meta>div.metronome-context{grid-column:2;grid-row:1;justify-self:center;display:flex;align-items:center;gap:6px;position:relative;z-index:20;overflow:visible;white-space:normal}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger{border-color:#d0cabd;background:#efe9dd;color:#48534d}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger:hover{border-color:#b7ad9c;background:#e7e0d2}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .library-count{border-color:#efe9dd}
+/* The musical view toggle lives in the workspace action group with the
+   library, stats and settings triggers, so it shares the `.score-actions`
+   button tokens (8px radius and both score themes) with its neighbours. */
 .notation-dark .score-actions .stats-trigger,.highway-active .score-actions .stats-trigger{border-color:var(--line);background:#1a211e;color:#cbd3cf}
 /* Dark score surfaces swallow the metronome's default faint outline, so the
    sweep border uses the dark-theme barline tone (~3.5:1 on the panel). */
@@ -598,6 +603,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-meta>div.metronome-context{grid-column:2;justify-self:start}
   .metronome-context .metronome-popover{left:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
   .library-current-file-heading{flex-wrap:wrap;gap:4px 10px}
+}
+@media(max-width:340px){
+  /* Four 44px workspace buttons plus the metronome only separate without
+     overlap below ~345px if the header spends its padding and gaps more
+     sparingly; touch targets keep their 44px minimum. The `.score-meta>`
+     prefix outranks the shared `.score-meta>div` 9px gap token. */
+  .score-meta{padding:4px 6px;gap:4px}
+  .score-meta .score-actions{gap:2px}
 }
 @media(max-height:600px){
   .score-card{grid-template-rows:50px minmax(0,1fr) auto 28px}

@@ -89,9 +89,11 @@ test('first-use workspace renders real notation and lifecycle controls', async (
     const bounds=element.getBoundingClientRect(),style=getComputedStyle(element);
     return {width:bounds.width,height:bounds.height,background:style.backgroundColor,border:style.border,borderRadius:style.borderRadius};
   }));
-  expect(topbarButtons).toHaveLength(3);
+  expect(topbarButtons).toHaveLength(4);
   expect(topbarButtons[1]).toEqual(topbarButtons[0]);
   expect(topbarButtons[2]).toEqual(topbarButtons[0]);
+  // The musical view toggle (#100) shares the workspace icon-button tokens too.
+  expect(topbarButtons[3]).toEqual(topbarButtons[0]);
   await expect(page.getByRole('button',{name:'Play snare hit'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:/Preview Acoustic snare/})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Connect MIDI drums'})).toHaveCount(0);
@@ -3444,6 +3446,9 @@ test('the combined loop control counts endless passes with an infinite total', a
   await expect(page.locator('#loop-selection-popover')).toBeHidden();
 });
 
+// The score header holds the workspace action group (library, stats, settings)
+// plus the musical view toggle (#100), and the metronome must never overlap any
+// of them from the smallest phone width up to desktop.
 test('score header actions fit and preserve control order at mobile and desktop widths', async ({ page }) => {
   const widths=[320,360,375,390,430,520,1440];
   await page.goto('/');
@@ -3456,6 +3461,7 @@ test('score header actions fit and preserve control order at mobile and desktop 
         meta.querySelector<HTMLElement>('#midi-library-trigger')!,
         meta.querySelector<HTMLElement>('#stats-trigger')!,
         meta.querySelector<HTMLElement>('.settings-trigger')!,
+        meta.querySelector<HTMLElement>('#view-toggle')!,
       ].map(element=>element.getBoundingClientRect());
       const metronome=meta.querySelector<HTMLElement>('#visual-metronome')!.getBoundingClientRect();
       const metaBox=meta.getBoundingClientRect();
@@ -3467,7 +3473,7 @@ test('score header actions fit and preserve control order at mobile and desktop 
         order:controls.map(box=>box.left),
         centerYs:controls.map(box=>(box.top+box.bottom)/2),
         sizes:controls.map(box=>[box.width,box.height]),
-        sourceOrder:[...meta.querySelectorAll('#midi-library-trigger,#stats-trigger,.settings-trigger')]
+        sourceOrder:[...meta.querySelectorAll('#midi-library-trigger,#stats-trigger,.settings-trigger,#view-toggle')]
           .map(element=>element.getAttribute('aria-label')),
         separatedFromMetronome:Math.max(...controls.map(box=>box.right))<=metronome.left||metronome.right<=Math.min(...controls.map(box=>box.left)),
       };
@@ -3477,10 +3483,10 @@ test('score header actions fit and preserve control order at mobile and desktop 
     expect(layout.controlsFit,`${width}px clips a score header control`).toBe(true);
     expect(layout.controlsOverlap,`${width}px overlaps score header controls`).toBe(false);
     expect(layout.separatedFromMetronome,`${width}px overlaps the metronome`).toBe(true);
-    expect(layout.sourceOrder).toEqual(['MIDI library · 13 exercises','Stats','Open settings']);
+    expect(layout.sourceOrder).toEqual(['MIDI library · 13 exercises','Stats','Open settings','Switch to Highway']);
     expect(layout.order,`${width}px changes score header control order`).toEqual([...layout.order].sort((a,b)=>a-b));
     expect(Math.max(...layout.centerYs)-Math.min(...layout.centerYs),`${width}px unnecessarily wraps score header controls`).toBeLessThanOrEqual(1);
-    expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44]]);
+    expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44],[44,44]]);
   }
 });
 
