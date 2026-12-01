@@ -193,6 +193,9 @@ test('authoritative misses remain neutral in Highway while Notation receives the
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 1', { exact: true }).check();
   await page.getByLabel('Close bar selection').click();
+  // Four loops keep the run active well past the post-switch assertions
+  // below; the transport toggle no longer pauses it (#100).
+  await selectLoops(page, '4');
   await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
 
@@ -207,8 +210,7 @@ test('authoritative misses remain neutral in Highway while Notation receives the
 
   await selectDisplayMode(page, 'Notation');
   await expect(page.locator('.vf-notehead[data-judgement="missed"]').first()).toBeAttached();
-  // Switching modes through the drawer paused the run; resuming keeps it.
-  await page.getByRole('button', { name: /Resume/ }).click();
+  // Switching views via the transport toggle (#100) never pauses the run.
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
 });
 
@@ -262,7 +264,9 @@ test('Highway colours only the scored repetition and disposes when switched away
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 1', { exact: true }).check();
   await page.getByLabel('Close bar selection').click();
-  await selectLoops(page, '2');
+  // Four loops keep the run active well past the post-switch assertions
+  // below; the transport toggle no longer pauses it (#100).
+  await selectLoops(page, '4');
   await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
   const hit = async (target: number) => page.evaluate(async (beat) => {
@@ -284,8 +288,7 @@ test('Highway colours only the scored repetition and disposes when switched away
   await selectDisplayMode(page, 'Notation');
   expect(await page.evaluate(() => (window as any).rudiment.presentationActive())).toBe(false);
   await expect(page.locator('#highway svg')).toHaveCount(0);
-  // Switching modes through the drawer paused the run; resuming keeps it.
-  await page.getByRole('button', { name: /Resume/ }).click();
+  // Switching views via the transport toggle (#100) never pauses the run.
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   await selectDisplayMode(page, 'Highway');
   await expect(second).toHaveAttribute('data-judgement', assessment!);
