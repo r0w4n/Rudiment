@@ -82,7 +82,7 @@ fn parse_difficulty_label(label: &str) -> Option<Difficulty> {
     }
 }
 
-const BUILTIN_RUDIMENTS: [BuiltinRudiment; 13] = [
+const BUILTIN_RUDIMENTS: [BuiltinRudiment; 30] = [
     BuiltinRudiment {
         id: "01_roll",
         title: "Roll",
@@ -160,6 +160,108 @@ const BUILTIN_RUDIMENTS: [BuiltinRudiment; 13] = [
         title: "Single Paradiddle — Beginner",
         description: "Two short bars of RLRR / LRLL in eighth notes.",
         difficulty: Difficulty::Beginner,
+    },
+    BuiltinRudiment {
+        id: "f01_singles_quarters",
+        title: "Singles — Quarters",
+        description: "Four bars of alternating RLRL quarter notes at 60 BPM.",
+        difficulty: Difficulty::Beginner,
+    },
+    BuiltinRudiment {
+        id: "f02_singles_eighths",
+        title: "Singles — Eighths",
+        description: "Four bars of continuous RLRL eighth notes.",
+        difficulty: Difficulty::Beginner,
+    },
+    BuiltinRudiment {
+        id: "f03_singles_triplets",
+        title: "Singles — Triplets",
+        description: "Four bars of equally spaced RLRL triplets.",
+        difficulty: Difficulty::Intermediate,
+    },
+    BuiltinRudiment {
+        id: "f04_singles_sixteenths",
+        title: "Singles — Sixteenths",
+        description: "Four bars of continuous RLRL sixteenth notes.",
+        difficulty: Difficulty::Beginner,
+    },
+    BuiltinRudiment {
+        id: "f05_doubles_eighths",
+        title: "Doubles — Eighths",
+        description: "Four bars of RRLL double strokes in eighth notes.",
+        difficulty: Difficulty::Beginner,
+    },
+    BuiltinRudiment {
+        id: "f06_doubles_sixteenths",
+        title: "Doubles — Sixteenths",
+        description: "Four bars of RRLL double strokes in sixteenth notes.",
+        difficulty: Difficulty::Intermediate,
+    },
+    BuiltinRudiment {
+        id: "f07_singles_kick_quarters",
+        title: "Singles with Kick — Quarters",
+        description: "Eight bars of alternating snare quarters with a kick on every beat.",
+        difficulty: Difficulty::Beginner,
+    },
+    BuiltinRudiment {
+        id: "f08_singles_kick_eighths",
+        title: "Singles with Kick — Eighths",
+        description: "Reference snare-and-kick pattern: 64 snare and 32 kick notes, all at velocity 90.",
+        difficulty: Difficulty::Beginner,
+    },
+    BuiltinRudiment {
+        id: "f09_singles_kick_triplets",
+        title: "Singles with Kick — Triplets",
+        description: "Eight bars of snare triplets with the kick on every beat.",
+        difficulty: Difficulty::Intermediate,
+    },
+    BuiltinRudiment {
+        id: "f10_singles_kick_sixteenths",
+        title: "Singles with Kick — Sixteenths",
+        description: "Eight bars of snare sixteenths with the kick on every beat.",
+        difficulty: Difficulty::Intermediate,
+    },
+    BuiltinRudiment {
+        id: "f11_accent_displacement_eighths",
+        title: "Accent Displacement — Eighths",
+        description: "Two bars accenting downbeats, then two bars accenting offbeats.",
+        difficulty: Difficulty::Beginner,
+    },
+    BuiltinRudiment {
+        id: "f12_accent_displacement_sixteenths",
+        title: "Accent Displacement — Sixteenths",
+        description: "The accented subdivision moves through 1, 2, 3 and 4 in successive bars.",
+        difficulty: Difficulty::Intermediate,
+    },
+    BuiltinRudiment {
+        id: "f13_accent_ghost_control",
+        title: "Accent and Ghost Control",
+        description: "Accents on each beat with ghosted fillers; the lead hand alternates by bar.",
+        difficulty: Difficulty::Intermediate,
+    },
+    BuiltinRudiment {
+        id: "f14_basic_groove_quarters",
+        title: "Basic Groove — Quarters",
+        description: "Right-hand hi-hat quarters, left-hand snare on 2 and 4, kick on 1 and 3.",
+        difficulty: Difficulty::Beginner,
+    },
+    BuiltinRudiment {
+        id: "f15_basic_groove_eighths",
+        title: "Basic Groove — Eighths",
+        description: "Eighth-note hi-hat groove with backbeat snare and 1-and-3 kick.",
+        difficulty: Difficulty::Beginner,
+    },
+    BuiltinRudiment {
+        id: "f16_basic_groove_moving_kick",
+        title: "Basic Groove — Moving Kick",
+        description: "Eighth-note hi-hat groove with the kick on 1, the and-of-2, 3 and the and-of-4.",
+        difficulty: Difficulty::Intermediate,
+    },
+    BuiltinRudiment {
+        id: "f17_groove_and_fill",
+        title: "Groove and Fill",
+        description: "Two passes of three bars of eighth groove into an alternating tom fill.",
+        difficulty: Difficulty::Intermediate,
     },
 ];
 
@@ -6014,8 +6116,9 @@ mod tests {
 
     #[test]
     fn builtin_library_levels_have_valid_midi_and_simple_beginner_patterns() {
-        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 2);
-        assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 7);
+        // Catalogue counts after the issue 113 fundamentals expansion.
+        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 11);
+        assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 15);
         assert_eq!(builtin_count(Some(Difficulty::Advanced)), 4);
         for item in BUILTIN_RUDIMENTS {
             let path = format!(
@@ -6026,27 +6129,53 @@ mod tests {
             let data = std::fs::read(path).expect("built-in MIDI is present");
             let exercise = parse_midi(&data, item.title, None).expect("built-in MIDI parses");
             assert!(!exercise.hits.is_empty(), "{}", item.title);
+            // Historical rudiments keep their original arrangements; the
+            // fundamentals catalogue is specified at 60 BPM.
+            if item.id.starts_with('f')
+                || item.id == "12_beginner_single_strokes"
+                || item.id == "13_beginner_paradiddle"
+            {
+                assert!((exercise.tempo_bpm - 60.0).abs() < 0.01, "{}", item.title);
+            }
+            assert_eq!(
+                (exercise.meter_numerator, exercise.meter_denominator),
+                (4, 4),
+                "{}",
+                item.title
+            );
             if item.difficulty == Difficulty::Beginner {
                 assert!(
-                    exercise
-                        .hits
-                        .iter()
-                        .all(|hit| !hit.grace && hit.hand != rudiment_core::Hand::Unknown)
+                    exercise.hits.iter().all(|hit| !hit.grace
+                        && (hit.hand != rudiment_core::Hand::Unknown
+                            || hit.instrument == rudiment_core::Instrument::Kick)),
+                    "{}",
+                    item.title
                 );
-                assert!(exercise.hits.last().unwrap().beat < 8.0);
-                let expected_spacing = if item.id == "12_beginner_single_strokes" {
-                    1.0
-                } else {
-                    0.5
-                };
-                assert!(
-                    exercise
-                        .hits
-                        .windows(2)
-                        .all(
-                            |pair| ((pair[1].beat - pair[0].beat) - expected_spacing).abs() < 0.001
-                        )
-                );
+                assert!(exercise.hits.last().unwrap().beat < 32.0);
+                // Snare-only beginner patterns keep one uniform subdivision;
+                // groove patterns mix instruments at shared ticks.
+                let mono = exercise
+                    .hits
+                    .iter()
+                    .all(|hit| hit.instrument == rudiment_core::Instrument::Snare);
+                if mono {
+                    let expected_spacing = match item.id {
+                        "12_beginner_single_strokes" | "f01_singles_quarters" => 1.0,
+                        "f04_singles_sixteenths" => 0.25,
+                        _ => 0.5,
+                    };
+                    assert!(
+                        exercise
+                            .hits
+                            .windows(2)
+                            .all(
+                                |pair| ((pair[1].beat - pair[0].beat) - expected_spacing).abs()
+                                    < 0.001
+                            ),
+                        "{}",
+                        item.title
+                    );
+                }
             }
         }
     }

@@ -2537,6 +2537,380 @@ mod tests {
         }
     }
     #[test]
+    fn fundamental_catalogue_matches_specification() {
+        type FundamentalFixture = (
+            &'static str,
+            &'static [u8],
+            usize,
+            usize,
+            usize,
+            usize,
+            usize,
+            usize,
+        );
+        // (name, bytes, bars, total notes, snare, kick, hats, toms)
+        let fixtures: [FundamentalFixture; 17] = [
+            (
+                "Singles — Quarters.mid",
+                include_bytes!("../../../web/public/exercises/rudiments/f01_singles_quarters.mid"),
+                4,
+                16,
+                16,
+                0,
+                0,
+                0,
+            ),
+            (
+                "Singles — Eighths.mid",
+                include_bytes!("../../../web/public/exercises/rudiments/f02_singles_eighths.mid"),
+                4,
+                32,
+                32,
+                0,
+                0,
+                0,
+            ),
+            (
+                "Singles — Triplets.mid",
+                include_bytes!("../../../web/public/exercises/rudiments/f03_singles_triplets.mid"),
+                4,
+                48,
+                48,
+                0,
+                0,
+                0,
+            ),
+            (
+                "Singles — Sixteenths.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f04_singles_sixteenths.mid"
+                ),
+                4,
+                64,
+                64,
+                0,
+                0,
+                0,
+            ),
+            (
+                "Doubles — Eighths.mid",
+                include_bytes!("../../../web/public/exercises/rudiments/f05_doubles_eighths.mid"),
+                4,
+                32,
+                32,
+                0,
+                0,
+                0,
+            ),
+            (
+                "Doubles — Sixteenths.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f06_doubles_sixteenths.mid"
+                ),
+                4,
+                64,
+                64,
+                0,
+                0,
+                0,
+            ),
+            (
+                "Singles with Kick — Quarters.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f07_singles_kick_quarters.mid"
+                ),
+                8,
+                64,
+                32,
+                32,
+                0,
+                0,
+            ),
+            (
+                "Singles with Kick — Eighths.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f08_singles_kick_eighths.mid"
+                ),
+                8,
+                96,
+                64,
+                32,
+                0,
+                0,
+            ),
+            (
+                "Singles with Kick — Triplets.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f09_singles_kick_triplets.mid"
+                ),
+                8,
+                128,
+                96,
+                32,
+                0,
+                0,
+            ),
+            (
+                "Singles with Kick — Sixteenths.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f10_singles_kick_sixteenths.mid"
+                ),
+                8,
+                160,
+                128,
+                32,
+                0,
+                0,
+            ),
+            (
+                "Accent Displacement — Eighths.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f11_accent_displacement_eighths.mid"
+                ),
+                4,
+                32,
+                32,
+                0,
+                0,
+                0,
+            ),
+            (
+                "Accent Displacement — Sixteenths.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f12_accent_displacement_sixteenths.mid"
+                ),
+                4,
+                64,
+                64,
+                0,
+                0,
+                0,
+            ),
+            (
+                "Accent and Ghost Control.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f13_accent_ghost_control.mid"
+                ),
+                4,
+                64,
+                64,
+                0,
+                0,
+                0,
+            ),
+            (
+                "Basic Groove — Quarters.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f14_basic_groove_quarters.mid"
+                ),
+                8,
+                64,
+                16,
+                16,
+                32,
+                0,
+            ),
+            (
+                "Basic Groove — Eighths.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f15_basic_groove_eighths.mid"
+                ),
+                8,
+                96,
+                16,
+                16,
+                64,
+                0,
+            ),
+            (
+                "Basic Groove — Moving Kick.mid",
+                include_bytes!(
+                    "../../../web/public/exercises/rudiments/f16_basic_groove_moving_kick.mid"
+                ),
+                8,
+                112,
+                16,
+                32,
+                64,
+                0,
+            ),
+            (
+                "Groove and Fill.mid",
+                include_bytes!("../../../web/public/exercises/rudiments/f17_groove_and_fill.mid"),
+                8,
+                88,
+                16,
+                12,
+                48,
+                12,
+            ),
+        ];
+
+        for (name, bytes, bars, total, snare, kick, hats, toms) in fixtures {
+            let e = parse_midi(bytes, name, None).unwrap();
+            assert_eq!(e.hits.len(), total, "{name}");
+            assert_eq!(
+                e.hits.iter().filter(|h| h.note == 38).count(),
+                snare,
+                "{name}"
+            );
+            assert_eq!(
+                e.hits.iter().filter(|h| h.note == 36).count(),
+                kick,
+                "{name}"
+            );
+            assert_eq!(
+                e.hits.iter().filter(|h| h.note == 42).count(),
+                hats,
+                "{name}"
+            );
+            assert_eq!(
+                e.hits
+                    .iter()
+                    .filter(|h| matches!(h.note, 50 | 47 | 43))
+                    .count(),
+                toms,
+                "{name}"
+            );
+            // 60 BPM, 4/4, PPQ 480; content stays inside the documented bars.
+            assert!((e.tempo_bpm - 60.0).abs() < 0.01, "{name}");
+            assert_eq!(e.ticks_per_beat, 480, "{name}");
+            assert_eq!((e.meter_numerator, e.meter_denominator), (4, 4), "{name}");
+            assert!(
+                e.hits.last().unwrap().beat >= (bars - 1) as f64 * 4.0,
+                "{name}"
+            );
+            assert!(e.hits.last().unwrap().beat < bars as f64 * 4.0, "{name}");
+            // Hand strokes carry explicit R/L metadata; kick strokes stay
+            // unlabelled and must not receive a hand.
+            for hit in &e.hits {
+                let hand_instrument = hit.note != 36;
+                if hand_instrument {
+                    assert_ne!(hit.hand, Hand::Unknown, "{name} hit {}", hit.id);
+                } else {
+                    assert_eq!(hit.hand, Hand::Unknown, "{name} hit {}", hit.id);
+                }
+            }
+            assert!(e.warnings.is_empty(), "{name}: {:?}", e.warnings);
+        }
+    }
+    #[test]
+    fn fundamental_reference_snare_kick_pattern_matches_specification() {
+        let e = parse_midi(
+            include_bytes!("../../../web/public/exercises/rudiments/f08_singles_kick_eighths.mid"),
+            "Singles with Kick — Eighths.mid",
+            None,
+        )
+        .unwrap();
+        let snare: Vec<_> = e.hits.iter().filter(|h| h.note == 38).collect();
+        let kick: Vec<_> = e.hits.iter().filter(|h| h.note == 36).collect();
+        assert_eq!(snare.len(), 64);
+        assert_eq!(kick.len(), 32);
+        // Reference exercise: every stroke at velocity 90, no accents or ghosts.
+        assert!(snare.iter().all(|h| h.velocity == 90 && !h.accent));
+        assert!(kick.iter().all(|h| h.velocity == 90 && !h.accent));
+        // Missing R/L sticking restored on the snare: continuous alternation.
+        for (index, hit) in snare.iter().enumerate() {
+            assert_eq!(
+                hit.hand,
+                if index % 2 == 0 { Hand::R } else { Hand::L },
+                "snare {index}"
+            );
+        }
+        // The kick lands on every beat and always coincides with an R snare.
+        for (index, hit) in kick.iter().enumerate() {
+            assert_eq!(hit.tick, index as u64 * 480, "kick {index}");
+            let mate = snare.iter().find(|h| h.tick == hit.tick).unwrap();
+            assert_eq!(mate.hand, Hand::R, "kick {index}");
+            assert!(!mate.accent);
+        }
+        // Two snare strokes per beat, evenly spaced.
+        for pair in snare.windows(2) {
+            assert_eq!(pair[1].tick - pair[0].tick, 240);
+        }
+    }
+    #[test]
+    fn fundamental_sticking_and_dynamic_patterns_match_specification() {
+        // Doubles: RRLL groups.
+        let e = parse_midi(
+            include_bytes!("../../../web/public/exercises/rudiments/f06_doubles_sixteenths.mid"),
+            "Doubles — Sixteenths.mid",
+            None,
+        )
+        .unwrap();
+        let hands: Vec<_> = e.hits.iter().map(|h| h.hand).collect();
+        for group in hands.chunks(4) {
+            assert_eq!(
+                group,
+                &[Hand::R, Hand::R, Hand::L, Hand::L][..],
+                "doubles group"
+            );
+        }
+        assert!(e.hits.iter().all(|h| h.velocity == 80 && !h.accent));
+
+        // Accent and ghost control: accents on beat starts, ghosts elsewhere,
+        // lead hand alternating by bar.
+        let e = parse_midi(
+            include_bytes!("../../../web/public/exercises/rudiments/f13_accent_ghost_control.mid"),
+            "Accent and Ghost Control.mid",
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            e.hits.iter().filter(|h| h.accent).count(),
+            16,
+            "accent count"
+        );
+        assert_eq!(
+            e.hits.iter().filter(|h| h.velocity == 45).count(),
+            48,
+            "ghost count"
+        );
+        for (index, hit) in e.hits.iter().enumerate() {
+            let bar = index / 16;
+            let lead_r = bar % 2 == 0;
+            let expected = if (index % 2 == 0) == lead_r {
+                Hand::R
+            } else {
+                Hand::L
+            };
+            assert_eq!(hit.hand, expected, "accent/ghost {index}");
+        }
+
+        // Groove and fill: the fill bars contain only snare and toms, with the
+        // alternating tom order snare, high, mid, floor.
+        let e = parse_midi(
+            include_bytes!("../../../web/public/exercises/rudiments/f17_groove_and_fill.mid"),
+            "Groove and Fill.mid",
+            None,
+        )
+        .unwrap();
+        for bar in [3usize, 7] {
+            let fill: Vec<_> = e
+                .hits
+                .iter()
+                .filter(|h| h.tick >= (bar * 1920) as u64 && h.tick < ((bar + 1) * 1920) as u64)
+                .collect();
+            assert_eq!(fill.len(), 8, "fill bar {bar}");
+            assert!(
+                fill.iter().all(|h| matches!(h.note, 38 | 50 | 47 | 43)),
+                "fill bar {bar} must only use snare and toms"
+            );
+            let order: Vec<u8> = fill.iter().map(|h| h.note).collect();
+            assert_eq!(order, [38, 38, 50, 50, 47, 47, 43, 43], "fill bar {bar}");
+        }
+        // No other hits during the fill: kick and hats only in groove bars.
+        for bar in [3usize, 7] {
+            assert!(
+                e.hits
+                    .iter()
+                    .filter(|h| h.tick >= (bar * 1920) as u64 && h.tick < ((bar + 1) * 1920) as u64)
+                    .all(|h| h.note != 36 && h.note != 42),
+                "fill bar {bar}"
+            );
+        }
+    }
+    #[test]
     fn smf1_multitrack_uses_absolute_deltas_and_metadata() {
         let bytes = parallel_fixture((3, 2));
         let e = parse_midi(&bytes, "parallel.mid", None).unwrap();
