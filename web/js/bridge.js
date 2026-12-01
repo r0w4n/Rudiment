@@ -119,6 +119,11 @@ const drumSampleFiles = {
 const unsupportedDrumSamples=[];
 const metronomeSampleName = path => path.slice('audio/'.length,-'.wav'.length);
 const PERFORMANCE_SAMPLE_CAP=4096;
+// Presented-playhead projection: dispatch lateness tolerance. At 60 Hz a
+// frame's callbacks are dispatched within a few ms of its timestamp; only a
+// late (catch-up) frame whose vsync slot was missed exceeds this. See the
+// transport frame comment in audio.start for the anchor trade-off.
+const FRAME_DISPATCH_TOLERANCE_MS=10;
 const performanceProfile={
   enabled:globalThis.__RUDIMENT_PERF__===true,
   samples:new Map(),
@@ -957,8 +962,16 @@ const audio = {
       // elapsed time, matching hit timestamps), while the presented playhead
       // projects the same transport at the animation frame's own timestamp so
       // callback-delay jitter cannot bend the within-bar displacement.
+      // A frame whose callbacks are dispatched late - a long task blocked the
+      // main thread and the compositor delivered the pending frame still
+      // carrying the earlier frame's timestamp - would otherwise keep
+      // projecting at that stale anchor, leaving the presented playhead a
+      // frame or more behind the audible beat until a later frame. On-time
+      // dispatch (within one shorter-than-vsync interval) keeps the frame's
+      // own timestamp; a late frame anchors at the actual callback time so
+      // both views recover to the audio timeline in that same frame.
       const elapsedBeats=elapsedTransportBeats(this.activeRun,now);
-      const projectedMs=Number.isFinite(frameTimestamp)?frameTimestamp:now;
+      const projectedMs=Number.isFinite(frameTimestamp)&&now-frameTimestamp<=FRAME_DISPATCH_TOLERANCE_MS?frameTimestamp:now;
       const projectedBeats=elapsedTransportBeats(this.activeRun,projectedMs);
       const frameInterval=now-lastAnimationFrame;
       performanceProfile.record('animation_frame_interval_ms',frameInterval);lastAnimationFrame=now;
