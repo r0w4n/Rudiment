@@ -440,7 +440,7 @@ pub fn parse_midi(
                 | TrackEventKind::Meta(MetaMessage::Marker(raw))
                 | TrackEventKind::Meta(MetaMessage::CuePoint(raw)) => {
                     let text = String::from_utf8_lossy(raw).trim().to_uppercase();
-                    if text == "R" || text == "L" {
+                    if text == "R" || text == "L" || text == "F" {
                         lyrics.entry(tick).or_default().push(text);
                     }
                 }
@@ -589,6 +589,9 @@ pub fn parse_midi(
     for note in &raw_notes {
         *tick_counts.entry(note.tick).or_default() += 1;
     }
+    // Positional rank of each note within its onset tick, used to pair
+    // per-note sticking labels on simultaneous strokes (issue 113).
+    let mut tick_ranks: HashMap<u64, usize> = HashMap::new();
     let mut hits = vec![];
     let mut missing = 0usize;
     let mut ambiguous = 0usize;
@@ -600,12 +603,26 @@ pub fn parse_midi(
             velocity,
             duration_ticks,
         } = raw;
-        let hand = match (
-            lyrics.get(&tick),
-            tick_counts.get(&tick).copied().unwrap_or(1),
-        ) {
-            (Some(v), 1) if v.len() == 1 && v[0] == "R" => Hand::R,
-            (Some(v), 1) if v.len() == 1 && v[0] == "L" => Hand::L,
+        let count = tick_counts.get(&tick).copied().unwrap_or(1);
+        let rank = {
+            let slot = tick_ranks.entry(tick).or_default();
+            let value = *slot;
+            *slot += 1;
+            value
+        };
+        let hand = match (lyrics.get(&tick), count) {
+            // Fully labelled onset: one lyric per simultaneous note, in file
+            // order. "R"/"L" stick hands; "F" marks an explicit foot stroke,
+            // which must never receive a hand label.
+            (Some(v), n) if n > 0 && v.len() == n => match v[rank].as_str() {
+                "R" => Hand::R,
+                "L" => Hand::L,
+                "F" => Hand::Unknown,
+                _ => {
+                    ambiguous += 1;
+                    Hand::Unknown
+                }
+            },
             (Some(_), _) => {
                 ambiguous += 1;
                 Hand::Unknown
@@ -2269,6 +2286,70 @@ mod tests {
         let e = parse_midi(&fixture(true), "ambiguous.mid", None).unwrap();
         assert!(e.hits.iter().all(|h| h.hand == Hand::Unknown));
         assert!(e.warnings.iter().any(|w| w.contains("ambiguous")));
+    }
+    #[test]
+    fn simultaneous_notes_pair_positional_sticking_and_foot_labels() {
+        use midly::{
+            Format, Header, Smf, TrackEvent, TrackEventKind,
+            num::{u4, u7, u24, u28},
+        };
+        let note = |key: u8, delta: u28| TrackEvent {
+            delta,
+            kind: TrackEventKind::Midi {
+                channel: u4::new(9),
+                message: MidiMessage::NoteOn {
+                    key: u7::new(key),
+                    vel: u7::new(90),
+                },
+            },
+        };
+        let lyric = |text: &'static [u8], delta: u28| TrackEvent {
+            delta,
+            kind: TrackEventKind::Meta(MetaMessage::Lyric(text)),
+        };
+        let note_off = |key: u8, delta: u28| TrackEvent {
+            delta,
+            kind: TrackEventKind::Midi {
+                channel: u4::new(9),
+                message: MidiMessage::NoteOff {
+                    key: u7::new(key),
+                    vel: u7::new(0),
+                },
+            },
+        };
+        // Hi-hat (R) and snare (L) on the same tick, then a labelled foot
+        // stroke on its own tick.
+        let track = vec![
+            TrackEvent {
+                delta: u28::new(0),
+                kind: TrackEventKind::Meta(MetaMessage::Tempo(u24::new(500_000))),
+            },
+            lyric(b"R", u28::new(0)),
+            note(42, u28::new(0)),
+            lyric(b"L", u28::new(0)),
+            note(38, u28::new(0)),
+            note_off(42, u28::new(120)),
+            note_off(38, u28::new(0)),
+            lyric(b"F", u28::new(360)),
+            note(36, u28::new(0)),
+            note_off(36, u28::new(120)),
+        ];
+        let smf = Smf {
+            header: Header::new(Format::SingleTrack, Timing::Metrical(480.into())),
+            tracks: vec![track],
+        };
+        let mut bytes = Vec::new();
+        smf.write_std(&mut bytes).unwrap();
+        let e = parse_midi(&bytes, "simultaneous.mid", None).unwrap();
+        assert_eq!(
+            e.hits.iter().map(|h| (h.note, h.hand)).collect::<Vec<_>>(),
+            vec![(42, Hand::R), (38, Hand::L), (36, Hand::Unknown)]
+        );
+        assert!(
+            e.warnings.is_empty(),
+            "unexpected warnings: {:?}",
+            e.warnings
+        );
     }
     #[test]
     fn bundled_paradiddle_model_has_expected_grid_and_sticking() {
