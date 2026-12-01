@@ -10,10 +10,19 @@
 /** @typedef {import('./presentation-types.mjs').Judgement} Judgement */
 const EPSILON = 1e-9;
 /** @type {readonly Lane[]} */
+// One lane per physical kit instrument, ordered bottom-to-top like the
+// notation pitch ladder (kick f/4 → crash a/5): kick, floor tom, snare, mid
+// tom, high tom, then the cymbals. Open and closed hi-hats share the hi-hat
+// lane; renderers distinguish them by articulation.
 export const DEFAULT_HIGHWAY_LANES = Object.freeze([
   Object.freeze({ instrument: 'kick', label: 'KICK', instruments: Object.freeze(['kick']) }),
+  Object.freeze({ instrument: 'tom3', label: 'TOM 3', instruments: Object.freeze(['tom3']) }),
   Object.freeze({ instrument: 'snare', label: 'SNARE', instruments: Object.freeze(['snare']) }),
+  Object.freeze({ instrument: 'tom2', label: 'TOM 2', instruments: Object.freeze(['tom2']) }),
+  Object.freeze({ instrument: 'tom1', label: 'TOM 1', instruments: Object.freeze(['tom1']) }),
   Object.freeze({ instrument: 'hi_hat', label: 'HI-HAT', instruments: Object.freeze(['closed_hat', 'open_hat', 'pedal_hat']) }),
+  Object.freeze({ instrument: 'ride', label: 'RIDE', instruments: Object.freeze(['ride']) }),
+  Object.freeze({ instrument: 'crash', label: 'CRASH', instruments: Object.freeze(['crash']) }),
 ]);
 const OTHER_LANE = Object.freeze({ instrument: 'other', label: 'OTHER', instruments: Object.freeze([]) });
 

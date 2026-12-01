@@ -333,14 +333,16 @@ test('a confirmed judgement survives pause and resume with the scorer preserved'
 });
 
 test('unsupported instruments are announced and a later snare exercise remounts', async ({ page }) => {
-  const track = [0, 0x99, 51, 100, 0x83, 0x60, 0x99, 38, 100, 0x83, 0x60, 0xff, 0x2f, 0];
+  // GM 39 is a hand clap: classified as other_percussion, which has no
+  // dedicated highway lane, so it must still be rejected and announced.
+  const track = [0, 0x99, 39, 100, 0x83, 0x60, 0x99, 38, 100, 0x83, 0x60, 0xff, 0x2f, 0];
   const midi = Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
   await page.route('**/unsupported-highway.mid', route => route.fulfill({ status: 200, body: midi, contentType: 'audio/midi' }));
   await page.goto('/');
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('#highway svg')).toBeVisible();
   await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('unsupported-highway.mid', 'Unsupported drums'));
-  await expect(page.locator('#highway-error')).toContainText('ride');
+  await expect(page.locator('#highway-error')).toContainText('other_percussion');
   await expect(page.locator('#highway-error')).toBeVisible();
   await expect(page.locator('#highway svg')).toHaveCount(0);
   await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/06_single_paradiddle.mid', 'Single Paradiddle'));
@@ -348,14 +350,14 @@ test('unsupported instruments are announced and a later snare exercise remounts'
   await expect(page.locator('#highway svg')).toBeVisible();
 });
 
-test('a ride strike against snare notes appears in OTHER, not the kick lane', async ({ page }) => {
+test('an unsupported strike appears in OTHER, not a supported lane', async ({ page }) => {
   await page.goto('/');
   await selectDisplayMode(page, 'Highway');
   await page.evaluate(() => (window as any).rudiment.presentationJudgements([
-    { expected_id: null, event_id: 'ride-hit', actual_beat: 0.5, iteration: 0, instrument: 'ride', judgement: 'wrong_instrument' },
+    { expected_id: null, event_id: 'clap-hit', actual_beat: 0.5, iteration: 0, instrument: 'other_percussion', judgement: 'wrong_instrument' },
   ]));
   await expect(page.locator('.highway-lane[data-lane="other"]')).toBeVisible();
-  const marker = page.locator('.highway-unmatched-hit[data-event-id="ride-hit"]');
+  const marker = page.locator('.highway-unmatched-hit[data-event-id="clap-hit"]');
   await expect(marker).toBeVisible();
   const other = await page.locator('.highway-lane[data-lane="other"]').boundingBox();
   const kick = await page.locator('.highway-lane[data-lane="kick"]').boundingBox();
@@ -392,6 +394,10 @@ test('Highway renders simultaneous kit notes in kick, snare and hi-hat lanes', a
     0, 0x99, 36, 100,
     0, 0x99, 38, 100,
     0, 0x99, 42, 100,
+    0, 0x99, 50, 100,
+    0, 0x99, 43, 100,
+    0, 0x99, 49, 100,
+    0, 0x99, 51, 100,
     0x81, 0x70, 0x99, 46, 100,
     0, 0xff, 0x2f, 0,
   ];
@@ -405,12 +411,21 @@ test('Highway renders simultaneous kit notes in kick, snare and hi-hat lanes', a
   await expect(page.locator('.highway-note[data-instrument="snare"]')).toHaveCount(1);
   await expect(page.locator('.highway-note[data-instrument="closed_hat"][data-lane="hi_hat"]')).toHaveCount(1);
   await expect(page.locator('.highway-note[data-instrument="open_hat"][data-articulation="open"]')).toHaveCount(1);
+  await expect(page.locator('.highway-note[data-instrument="tom1"][data-lane="tom1"]')).toHaveCount(1);
+  await expect(page.locator('.highway-note[data-instrument="tom3"][data-lane="tom3"]')).toHaveCount(1);
+  await expect(page.locator('.highway-note[data-instrument="crash"][data-lane="crash"]')).toHaveCount(1);
+  await expect(page.locator('.highway-note[data-instrument="ride"][data-lane="ride"]')).toHaveCount(1);
+  // Left-hand lane labels appear once per lane in the pitch-ladder order.
+  await expect(page.locator('.highway-lane-name')).toHaveText(['KICK', 'TOM 3', 'SNARE', 'TOM 2', 'TOM 1', 'HI-HAT', 'RIDE', 'CRASH']);
   const laneY = await page.locator('.highway-note').evaluateAll(notes => Object.fromEntries(notes.map(note => {
     const transform = note.getAttribute('transform') ?? '';
     return [note.getAttribute('data-instrument'), Number(transform.match(/ ([\d.]+)\)$/)?.[1])];
   })));
   expect(laneY.kick).not.toBe(laneY.snare);
   expect(laneY.snare).not.toBe(laneY.closed_hat);
+  // Every lane hosts at most one note except the shared hi-hat lane, so the
+  // eight notes occupy exactly seven distinct vertical centres.
+  expect(new Set(Object.values(laneY)).size).toBe(7);
 });
 
 test('Highway shares the notation timing legend behaviour across widths', async ({ page }) => {

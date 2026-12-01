@@ -98,18 +98,55 @@ test('maps kick, snare and both hi-hat articulations onto configured lanes', () 
   assert.equal(latest().notes.find(note => note.id === 'kick').lane, 'kick');
   assert.equal(latest().notes.find(note => note.id === 'closed').lane, 'hi_hat');
   assert.equal(latest().notes.find(note => note.id === 'open').lane, 'hi_hat');
-  assert.deepEqual(latest().lanes.map(lane => lane.label), ['KICK', 'SNARE', 'HI-HAT']);
+  assert.deepEqual(latest().lanes.map(lane => lane.label), ['KICK', 'TOM 3', 'SNARE', 'TOM 2', 'TOM 1', 'HI-HAT', 'RIDE', 'CRASH']);
+});
+
+test('maps every supported kit instrument onto its dedicated lane', () => {
+  const { controller, latest } = setup();
+  const source = exercise();
+  source.hits.push(
+    { id: 'tom3', beat: 0.5, source_bar: 0, instrument: 'tom3' },
+    { id: 'tom2', beat: 1, source_bar: 0, instrument: 'tom2' },
+    { id: 'tom1', beat: 1.5, source_bar: 0, instrument: 'tom1' },
+    { id: 'ride', beat: 2, source_bar: 0, instrument: 'ride' },
+    { id: 'crash', beat: 2.5, source_bar: 0, instrument: 'crash' },
+  );
+  controller.setExercise(source);
+  const laneById = Object.fromEntries(latest().notes.map(note => [note.id, note.lane]));
+  assert.equal(laneById.tom3, 'tom3');
+  assert.equal(laneById.tom2, 'tom2');
+  assert.equal(laneById.tom1, 'tom1');
+  assert.equal(laneById.ride, 'ride');
+  assert.equal(laneById.crash, 'crash');
+  // Lanes follow the notation pitch ladder bottom-to-top.
+  assert.deepEqual(latest().lanes.map(lane => lane.instrument), ['kick', 'tom3', 'snare', 'tom2', 'tom1', 'hi_hat', 'ride', 'crash']);
+});
+
+test('open and closed hi-hats share the hi-hat lane but keep distinct articulations', () => {
+  const { controller, latest } = setup();
+  const source = exercise();
+  source.hits.push(
+    { id: 'closed', beat: 1, source_bar: 0, instrument: 'closed_hat', articulation: 'closed' },
+    { id: 'pedal', beat: 1.25, source_bar: 0, instrument: 'pedal_hat', articulation: 'pedal' },
+    { id: 'open', beat: 1.5, source_bar: 0, instrument: 'open_hat', articulation: 'open' },
+  );
+  controller.setExercise(source);
+  const notes = latest().notes;
+  assert.ok(notes.filter(note => ['closed', 'pedal', 'open'].includes(note.id)).every(note => note.lane === 'hi_hat'));
+  assert.equal(notes.find(note => note.id === 'closed').articulation, 'closed');
+  assert.equal(notes.find(note => note.id === 'pedal').articulation, 'pedal');
+  assert.equal(notes.find(note => note.id === 'open').articulation, 'open');
 });
 
 test('shows unsupported live strikes in a separate lane without accepting unsupported exercises', () => {
   const { controller, latest } = setup();
   controller.setExercise(exercise());
-  controller.setJudgements([{ expected_id: null, event_id: 'ride-hit', actual_beat: 0.5, iteration: 0, instrument: 'ride', judgement: 'wrong_instrument' }]);
+  controller.setJudgements([{ expected_id: null, event_id: 'clap-hit', actual_beat: 0.5, iteration: 0, instrument: 'other_percussion', judgement: 'wrong_instrument' }]);
   assert.equal(latest().unmatched[0].lane, 'other');
-  assert.deepEqual(latest().lanes.map(lane => lane.instrument), ['kick', 'snare', 'hi_hat', 'other']);
+  assert.deepEqual(latest().lanes.map(lane => lane.instrument), ['kick', 'tom3', 'snare', 'tom2', 'tom1', 'hi_hat', 'ride', 'crash', 'other']);
   controller.setJudgements([]);
-  assert.deepEqual(latest().lanes.map(lane => lane.instrument), ['kick', 'snare', 'hi_hat']);
-  assert.throws(() => controller.setExercise({ ...exercise(), hits: [{ id: 'ride', beat: 0, instrument: 'ride' }] }), /ride/);
+  assert.deepEqual(latest().lanes.map(lane => lane.instrument), ['kick', 'tom3', 'snare', 'tom2', 'tom1', 'hi_hat', 'ride', 'crash']);
+  assert.throws(() => controller.setExercise({ ...exercise(), hits: [{ id: 'clap', beat: 0, instrument: 'other_percussion' }] }), /other_percussion/);
 });
 
 test('rejects unsupported instruments without replacing the active model', () => {
@@ -117,8 +154,8 @@ test('rejects unsupported instruments without replacing the active model', () =>
   controller.setExercise(exercise());
   const original = latest();
   const unsupported = exercise();
-  unsupported.hits.push({ id: 'ride', beat: 1, instrument: 'ride' });
-  assert.throws(() => controller.setExercise(unsupported), /ride/);
+  unsupported.hits.push({ id: 'clap', beat: 1, instrument: 'other_percussion' });
+  assert.throws(() => controller.setExercise(unsupported), /other_percussion/);
   controller.setPosition(1);
   assert.equal(latest().notes[0].id, original.notes[0].id);
 });
