@@ -28,7 +28,7 @@ test('transport exposes both start actions and settings keeps configuration with
   const dialog = page.locator('#settings-dialog');
   await expect(dialog.getByLabel('Enable adaptive learning')).toHaveCount(0);
   // Adaptive configuration parameters remain available.
-  await expect(dialog.getByText(/Successful repetitions required/)).toBeVisible();
+  await expect(dialog.getByText(/Failures before slowing/)).toBeVisible();
   await expect(dialog.getByText(/Minimum BPM/)).toBeVisible();
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 });
