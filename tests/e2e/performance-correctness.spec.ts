@@ -191,7 +191,9 @@ test('dense MIDI traffic and a delayed frame recover both views to the audio tim
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.05);
   await page.waitForFunction(()=>typeof (window as any).__rudimentPerfInput?.onmidimessage==='function',null,{timeout:15_000});
   for(const view of ['notation','highway'] as const){
-    if(view==='highway'){await selectDisplayMode(page,'Highway');await page.getByRole('button',{name:/Resume/}).click();}
+    // Switching views via the transport toggle (#100) no longer pauses the run,
+    // so there is no Resume step before sampling.
+    if(view==='highway'){await selectDisplayMode(page,'Highway');}
     const result=await page.evaluate(async currentView=>{
       const app=(window as any).rudiment;
       const samples:{error:number;interval:number}[]=[];

@@ -1,8 +1,8 @@
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
-    ArrowLeft, ArrowRight, ChartNoAxesCombined, FolderOpen, Pause, Play, RotateCcw,
-    Settings as SettingsIcon, Star, TrendingUp, X,
+    ArrowLeft, ArrowRight, ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Play,
+    RotateCcw, Settings as SettingsIcon, Star, TrendingUp, X,
 };
 use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
@@ -4430,7 +4430,7 @@ fn App() -> impl IntoView {
             });
         if let Some(control) = control
             && control
-                .closest(".start-button, .adaptive-button, .restart-button")
+                .closest(".start-button, .adaptive-button, .restart-button, .view-toggle")
                 .ok()
                 .flatten()
                 .is_none()
@@ -4843,6 +4843,7 @@ fn App() -> impl IntoView {
                 <button class="restart-button" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><span>"Restart"</span></span><small>"Restart practice"</small></button>
                 <button class="adaptive-button" type="button" aria-label="Adaptive, start adaptive training" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();repeat_bar_until_good.set(false);adaptive_mode.set(true);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span>{" "}<small>"Start adaptive training"</small></button>
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum or press J to start Start practice")}else{String::from("Start practice Hit your drum or press J to start Start performance")}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();let prepare_performance=prepare_performance_start.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{prepare_performance();observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum or press J to start"</small></button>
+                <button id="view-toggle" class="view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}><span class="transport-icon" aria-hidden="true">{move || if highway.get(){view!{<ListMusic size=21/>}.into_any()}else{view!{<ChartGantt size=21/>}.into_any()}}</span></button>
                 <aside class="timing-key" aria-label="Timing feedback key">
                   <span class="perfect"><i aria-hidden="true"></i>"Perfect"</span>
                   <span class="good"><i aria-hidden="true"></i>"Good"</span>
@@ -5050,11 +5051,6 @@ fn App() -> impl IntoView {
           <div class="drawer-head"><div><span class="eyebrow">"RUDIMENT SETUP"</span><h2 id="settings-title">"Sound & drums"</h2></div><button id="settings-close" aria-label="Close settings" on:click=move |_|{settings_open.set(false);restore_settings_focus();}><X size=22/></button></div>
           <div class="drawer-scroll">
             <section><h3>"Practice display"</h3>
-              <p class="help">"Choose how the exercise is shown: the written drum notation or a scrolling drum highway."</p>
-              <div class="visualisation-selector" role="group" aria-label="Musical visualisation">
-                <button type="button" class=move || if !highway.get(){"active"}else{""} aria-pressed=move || (!highway.get()).to_string() on:click=move |_|{highway.set(false);save_highway_mode(false);}>"Notation"</button>
-                <button type="button" class=move || if highway.get(){"active"}else{""} aria-pressed=move || highway.get().to_string() on:click=move |_|{highway.set(true);save_highway_mode(true);}>"Highway"</button>
-              </div>
               <label class="toggle-row"><span>"Dark notation"<small>"Use the dark score theme for written notation."</small></span><input type="checkbox" aria-label="Dark notation" prop:checked=move || notation_dark.get() on:change=move |event|{let dark=event_target_checked(&event);notation_dark.set(dark);save_notation_theme(dark);}/></label>
             </section>
             <section><h3>"Metronome"</h3>

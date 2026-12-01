@@ -11,13 +11,15 @@ async function selectLoops(page: Page, count: '1' | '2' | '3' | '4' | '5' | '6' 
 
 test('Highway replaces notation, persists and keeps the transport running', async ({ page }, testInfo) => {
   await page.goto('/');
-  // The display selector lives in the Settings drawer (#34); opening the
-  // drawer during a run pauses practice like any other control interaction.
+  // The display toggle lives in the bottom transport bar (#100); switching
+  // views must not pause or restart a running practice session.
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
-  await page.locator('#settings-dialog').getByRole('button', { name: 'Highway', exact: true }).click();
-  await expect(page.locator('#settings-dialog').getByRole('button', { name: 'Highway', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
+  const viewToggle = page.locator('#view-toggle');
+  await expect(viewToggle).toHaveAttribute('aria-label', 'Switch to Highway');
+  await viewToggle.click();
+  await expect(viewToggle).toHaveAttribute('aria-label', 'Switch to Notation');
   await expect(page.locator('#highway svg')).toBeVisible();
   expect((await page.locator('#highway-timeline').boundingBox())!.height).toBeGreaterThan(100);
   await expect(page.locator('#notation')).toBeHidden();
@@ -34,8 +36,8 @@ test('Highway replaces notation, persists and keeps the transport running', asyn
   await selectDisplayMode(page, 'Notation');
   await expect(page.locator('#notation svg')).toBeVisible();
   await expect(page.locator('#highway')).toBeHidden();
-  // Opening the drawer to switch modes paused the run; resuming keeps it.
-  await page.getByRole('button', { name: /Resume/ }).click();
+  // Switching views keeps the run active; the transport never restarts.
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(before);
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   for (let index = 0; index < 3; index++) {
     await selectDisplayMode(page, 'Highway');
@@ -47,8 +49,7 @@ test('Highway replaces notation, persists and keeps the transport running', asyn
   await selectDisplayMode(page, 'Highway');
   await page.reload();
   await expect(page.locator('#highway svg')).toBeVisible();
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  await expect(page.locator('#settings-dialog').getByRole('button', { name: 'Highway', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#view-toggle')).toHaveAttribute('aria-label', 'Switch to Notation');
 });
 
 test('Highway uses the transport position beneath a fixed centre playhead', async ({ page }) => {
@@ -432,12 +433,14 @@ test('Highway shares the notation timing legend behaviour across widths', async 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   await selectDisplayMode(page, 'Highway');
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  // The display selector moved into the drawer (#34); its touch target still
-  // meets the 44 px minimum at narrow widths.
-  const selector = (await page.locator('#settings-dialog .visualisation-selector').boundingBox())!;
-  expect(selector.height).toBeGreaterThanOrEqual(44);
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  // The display toggle lives in the transport bar (#100); its touch target
+  // still meets the 44 px minimum at narrow widths.
+  const toggle = (await page.locator('#view-toggle').boundingBox())!;
+  expect(toggle.height).toBeGreaterThanOrEqual(44);
+  // The icon-only toggle must fit without growing the transport bar.
+  const transportBefore = (await page.locator('.transport').boundingBox())!.height;
+  await selectDisplayMode(page, 'Notation');
+  expect((await page.locator('.transport').boundingBox())!.height).toBe(transportBefore);
   // Both views hide the legend at narrow widths rather than shrinking it into
   // an unreadable strip.
   await expect(page.getByLabel('Timing feedback key')).toBeHidden();

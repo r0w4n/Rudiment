@@ -38,12 +38,13 @@ async function expectNoWcagViolations(page: Page, context: string, disabledRules
 
 test('Highway selector and musical feedback are accessible', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  const highway = page.locator('#settings-dialog').getByRole('button', { name: 'Highway', exact: true });
-  await highway.focus();
+  // The display toggle lives in the transport bar (#100); keyboard operation
+  // switches the view and updates its accessible name immediately.
+  const viewToggle = page.locator('#view-toggle');
+  await expect(viewToggle).toHaveAccessibleName('Switch to Highway');
+  await viewToggle.focus();
   await page.keyboard.press('Enter');
-  await expect(highway).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await expect(viewToggle).toHaveAccessibleName('Switch to Notation');
   await expect(page.locator('.highway-note').first()).toHaveAttribute('aria-label', /snare.*expected/);
   await expectNoWcagViolations(page, 'Highway');
 });

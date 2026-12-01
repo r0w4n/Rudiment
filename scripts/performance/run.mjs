@@ -202,11 +202,9 @@ async function runInteractions(page,fixtureId){
   await page.getByRole('button',{name:/Restart/}).click();
   await page.getByRole('button',{name:/Pause/}).click();
   // Measure the actual SVG renderer separately from notation and controller.
-  // The display selector lives in the Settings drawer (#34); switching views
-  // mid-run pauses practice, so resume before measuring the renderer.
-  await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByRole('button',{name:'Highway',exact:true}).click();
-  await page.getByRole('button',{name:'Close settings'}).first().click();
+  // The display toggle lives in the transport bar (#100); switching views no
+  // longer pauses practice, so the explicit Pause above keeps holding.
+  await page.locator('#view-toggle').click();
   await page.locator('#highway svg, #highway-error:not(.hidden)').first().waitFor();
   let highway;
   if(await page.locator('#highway-error').isVisible()){
@@ -219,10 +217,8 @@ async function runInteractions(page,fixtureId){
     highway={renderer_update_ms:summary(samples)};
     await page.getByRole('button',{name:/Restart/}).click();
     if(!highway.unsupported)steady.push(await sampleSteadyWindow(page,'highway_midi',{midi:true}));
-    // The display selector persists; restore notation for later scenarios.
-    await page.getByRole('button',{name:'Open settings'}).click();
-    await page.locator('#settings-dialog').getByRole('button',{name:'Notation',exact:true}).click();
-    await page.getByRole('button',{name:'Close settings'}).first().click();
+    // The display toggle persists; restore notation for later scenarios.
+    await page.locator('#view-toggle').click();
   }
   return {fixtureId,noncontiguous,highway,steady,mutationLatency:{
     midi:{mutations:midiMutation.length,timeouts:midiMutationTimeouts},

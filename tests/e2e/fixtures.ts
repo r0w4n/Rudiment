@@ -1,11 +1,16 @@
 import { expect as baseExpect, test as baseTest, type Page } from '@playwright/test';
 
-// Since issue #34 the Highway/Notation selector lives in the Settings drawer,
-// so selecting a display mode opens the drawer, clicks the mode and closes it.
+// Since issue #100 the Highway/Notation selector is an icon-only toggle in the
+// bottom transport bar. The toggle's accessible name is always "Switch to
+// <other view>", so only click it when it currently offers the wanted mode.
 export async function selectDisplayMode(page: Page, mode: 'Highway' | 'Notation') {
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByRole('button', { name: mode, exact: true }).click();
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  const toggle = page.locator('#view-toggle');
+  if ((await toggle.getAttribute('aria-label')) !== `Switch to ${mode}`) {
+    // Already showing the requested view; the toggle always offers the other one.
+    return;
+  }
+  await toggle.click();
+  await baseExpect(toggle).toHaveAttribute('aria-label', `Switch to ${mode === 'Highway' ? 'Notation' : 'Highway'}`);
 }
 
 // Most specs exercise practice flows on an opted-out profile so the first-run
