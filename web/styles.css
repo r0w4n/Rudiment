@@ -581,7 +581,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger:hover{border-color:#b7ad9c;background:#e7e0d2}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .library-count{border-color:#efe9dd}
 /* The musical view toggle sits beside the metronome trigger in the header and
-   shares the workspace icon-button tokens in both score themes. */
+   shares the workspace icon-button tokens in both score themes. The header's
+   `.score-actions button` rule rounds those neighbours to 8px, so the toggle
+   matches it instead of the 9px base `.stats-trigger` token. */
+.metronome-context .stats-trigger{border-radius:8px}
 .score-card:not(.notation-dark):not(.highway-active) .metronome-context .stats-trigger{border-color:#d0cabd;background:#efe9dd;color:#48534d}
 .score-card:not(.notation-dark):not(.highway-active) .metronome-context .stats-trigger:hover{border-color:#b7ad9c;background:#e7e0d2}
 .notation-dark .score-actions .stats-trigger,.highway-active .score-actions .stats-trigger{border-color:var(--line);background:#1a211e;color:#cbd3cf}

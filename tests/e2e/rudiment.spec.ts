@@ -89,9 +89,11 @@ test('first-use workspace renders real notation and lifecycle controls', async (
     const bounds=element.getBoundingClientRect(),style=getComputedStyle(element);
     return {width:bounds.width,height:bounds.height,background:style.backgroundColor,border:style.border,borderRadius:style.borderRadius};
   }));
-  expect(topbarButtons).toHaveLength(3);
+  expect(topbarButtons).toHaveLength(4);
   expect(topbarButtons[1]).toEqual(topbarButtons[0]);
   expect(topbarButtons[2]).toEqual(topbarButtons[0]);
+  // The musical view toggle (#100) shares the workspace icon-button tokens too.
+  expect(topbarButtons[3]).toEqual(topbarButtons[0]);
   await expect(page.getByRole('button',{name:'Play snare hit'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:/Preview Acoustic snare/})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Connect MIDI drums'})).toHaveCount(0);
