@@ -82,7 +82,7 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   await expect(settingsButton).toHaveText('');
   const libraryButton=page.getByRole('button',{name:/MIDI library/});
   await expect(libraryButton.locator('svg.lucide')).toHaveCount(1);
-  await expect(libraryButton.locator('.library-count')).toHaveText('13');
+  await expect(libraryButton.locator('.library-count')).toHaveText('30');
   await expect(page.locator('.score-meta #midi-library-trigger')).toHaveCount(1);
   await expect(page.locator('.topbar #midi-library-trigger')).toHaveCount(0);
   const topbarButtons=await page.locator('.stats-trigger').evaluateAll(elements=>elements.map(element=>{
@@ -705,7 +705,9 @@ test('built-in difficulty filter finds playable beginner, intermediate and advan
   const library=page.getByRole('dialog',{name:'MIDI library'});
   const difficulty=library.getByLabel('Exercise difficulty');
   await difficulty.selectOption('Beginner');
-  await expect(library.locator('.bundled-entry')).toHaveCount(2);
+  // 11 beginner built-ins paginate across two pages; page one shows six.
+  await expect(library.getByText('Page 1 of 2')).toBeVisible();
+  await expect(library.locator('.bundled-entry')).toHaveCount(6);
   await expect(library.locator('.bundled-entry')).toContainText(['Single Strokes — Beginner','Single Paradiddle — Beginner']);
   await difficulty.selectOption('Intermediate');
   await expect(library.locator('.bundled-entry').first()).toContainText('Intermediate');
@@ -1341,10 +1343,10 @@ test('all built-in rudiments match the supplied timing and engraving reference',
   await expect(dialog.locator('a')).toHaveCount(0);
   await page.keyboard.press('Tab');
   await expect.poll(() => page.evaluate(() => document.querySelector('#midi-library-dialog')?.contains(document.activeElement) ?? false)).toBe(true);
-  await expect(dialog.getByText('Page 1 of 3')).toBeVisible();
+  await expect(dialog.getByText('Page 1 of 5')).toBeVisible();
   await dialog.getByRole('button', { name: 'Next library page' }).click();
   await expect(dialog.locator('.bundled-entry')).toHaveCount(6);
-  await expect(dialog.getByText('Page 2 of 3')).toBeVisible();
+  await expect(dialog.getByText('Page 2 of 5')).toBeVisible();
   await dialog.getByRole('button', { name: 'Close MIDI library' }).click();
 
   for (const [index, piece] of manifest.pieces.entries()) {
@@ -1526,7 +1528,7 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(deleteDialog).toBeVisible();
   await deleteDialog.getByRole('button',{name:'Delete file'}).click();
   await expect(libraryDialog.getByText('No personal imports yet')).toBeVisible();
-  await expect(libraryTrigger).toContainText('13');
+  await expect(libraryTrigger).toContainText('30');
   await libraryDialog.getByRole('button', { name: 'Close MIDI library' }).click();
 
   const chooserPromise = page.waitForEvent('filechooser');
@@ -3483,7 +3485,7 @@ test('score header actions fit and preserve control order at mobile and desktop 
     expect(layout.controlsFit,`${width}px clips a score header control`).toBe(true);
     expect(layout.controlsOverlap,`${width}px overlaps score header controls`).toBe(false);
     expect(layout.separatedFromMetronome,`${width}px overlaps the metronome`).toBe(true);
-    expect(layout.sourceOrder).toEqual(['Switch to Highway','MIDI library · 13 exercises','Stats','Open settings']);
+    expect(layout.sourceOrder).toEqual(['Switch to Highway','MIDI library · 30 exercises','Stats','Open settings']);
     expect(layout.order,`${width}px changes score header control order`).toEqual([...layout.order].sort((a,b)=>a-b));
     expect(Math.max(...layout.centerYs)-Math.min(...layout.centerYs),`${width}px unnecessarily wraps score header controls`).toBeLessThanOrEqual(1);
     expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44],[44,44]]);
