@@ -66,8 +66,8 @@ The fast suite enforces required metrics, sample minima, matching scenario workl
 
 ## GitHub Actions and reports
 
-- `quality.yml`: pull-request and nightly code, unit, build, browser, and accessibility gates.
-- `security.yml`: lockfile-triggered and weekly dependency audits.
+- `quality.yml`: pull-request and nightly dependency security, code, unit, build, browser, and accessibility gates. The required code-and-unit check includes both npm and RustSec audits, even when lockfiles are unchanged.
+- `security.yml`: lockfile-triggered and daily dependency audits, independent of pull-request activity.
 - `codeql.yml`: hosted JavaScript/TypeScript and Rust SAST.
 - `performance.yml`: pull-request fast gates and scheduled/on-demand full plus endurance profiling.
 - `pages.yml`: repeats release gates, builds the Pages-relative asset graph once, and deploys only from its successful build job.

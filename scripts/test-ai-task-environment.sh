@@ -83,6 +83,19 @@ grep -q 'PREVIEW_PATH: pr-\${{ github.event.pull_request.number }}' "$preview"
 grep -q 'pull_request:' "$root/.github/workflows/quality.yml"
 grep -q 'pull_request:' "$root/.github/workflows/performance.yml"
 grep -q 'pull_request:' "$root/.github/workflows/codeql.yml"
-grep -q 'pull_request:' "$root/.github/workflows/security.yml"
+# Dependency audits run on every PR inside the existing required quality job.
+# The standalone security workflow covers scheduled and dependency-change audits.
+quality="$root/.github/workflows/quality.yml"
+security="$root/.github/workflows/security.yml"
+quality_triggers="$(sed -n '/^on:$/,/^permissions:$/p' "$quality")"
+code_and_unit="$(sed -n '/^  code-and-unit:$/,/^  browser-and-accessibility:$/p' "$quality")"
+grep -q '^  pull_request:$' <<<"$quality_triggers"
+! grep -Eq '^[[:space:]]+paths(-ignore)?:' <<<"$quality_triggers"
+grep -q 'name: Code quality, unit tests, and build' <<<"$code_and_unit"
+grep -q "cargo-audit: 'true'" <<<"$code_and_unit"
+grep -q 'run: npm run qa:security$' <<<"$code_and_unit"
+grep -q "cron: '17 6 \* \* \*'" "$security"
+grep -q 'run: npm run qa:security$' "$security"
+grep -q 'run: npm run qa:security$' "$root/.github/workflows/pages.yml"
 
 echo 'PASS: generic AI implementation, revision, remediation routing and feedback use trusted Central orchestration; Rudiment owns setup, checks and preview regeneration'
