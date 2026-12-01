@@ -38,7 +38,7 @@ async function expectNoWcagViolations(page: Page, context: string, disabledRules
 
 test('Highway selector and musical feedback are accessible', async ({ page }) => {
   await page.goto('/');
-  // The display toggle lives in the transport bar (#100); keyboard operation
+  // The display toggle lives in the score header (#100); keyboard operation
   // switches the view and updates its accessible name immediately.
   const viewToggle = page.locator('#view-toggle');
   await expect(viewToggle).toHaveAccessibleName('Switch to Highway');

@@ -1,8 +1,9 @@
 import { expect as baseExpect, test as baseTest, type Page } from '@playwright/test';
 
 // Since issue #100 the Highway/Notation selector is an icon-only toggle in the
-// bottom transport bar. The toggle's accessible name is always "Switch to
-// <other view>", so only click it when it currently offers the wanted mode.
+// score header, next to the metronome trigger. The toggle's accessible name is
+// always "Switch to <other view>", so only click it when it currently offers
+// the wanted mode.
 export async function selectDisplayMode(page: Page, mode: 'Highway' | 'Notation') {
   const toggle = page.locator('#view-toggle');
   if ((await toggle.getAttribute('aria-label')) !== `Switch to ${mode}`) {

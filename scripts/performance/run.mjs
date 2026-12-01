@@ -202,7 +202,7 @@ async function runInteractions(page,fixtureId){
   await page.getByRole('button',{name:/Restart/}).click();
   await page.getByRole('button',{name:/Pause/}).click();
   // Measure the actual SVG renderer separately from notation and controller.
-  // The display toggle lives in the transport bar (#100); switching views no
+  // The display toggle lives in the score header (#100); switching views no
   // longer pauses practice, so the explicit Pause above keeps holding.
   await page.locator('#view-toggle').click();
   await page.locator('#highway svg, #highway-error:not(.hidden)').first().waitFor();

@@ -22,7 +22,7 @@ const headerGeometry = (page: Page) =>
     const metronome = document.querySelector<HTMLElement>('#visual-metronome')!;
     const context = metronome.closest<HTMLElement>('.metronome-context')!;
     const controls = [
-      ...document.querySelectorAll<HTMLElement>('#midi-library-trigger,#stats-trigger,.settings-trigger'),
+      ...document.querySelectorAll<HTMLElement>('#midi-library-trigger,#stats-trigger,.settings-trigger,#view-toggle'),
     ].map(box);
     return {
       meta: box(meta),

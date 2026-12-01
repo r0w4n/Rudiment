@@ -11,8 +11,9 @@ async function selectLoops(page: Page, count: '1' | '2' | '3' | '4' | '5' | '6' 
 
 test('Highway replaces notation, persists and keeps the transport running', async ({ page }, testInfo) => {
   await page.goto('/');
-  // The display toggle lives in the bottom transport bar (#100); switching
-  // views must not pause or restart a running practice session.
+  // The display toggle lives in the score header, beside the metronome
+  // trigger (#100); switching views must not pause or restart a running
+  // practice session.
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
@@ -210,7 +211,7 @@ test('authoritative misses remain neutral in Highway while Notation receives the
 
   await selectDisplayMode(page, 'Notation');
   await expect(page.locator('.vf-notehead[data-judgement="missed"]').first()).toBeAttached();
-  // Switching views via the transport toggle (#100) never pauses the run.
+  // Switching views via the header toggle (#100) never pauses the run.
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
 });
 
@@ -288,7 +289,7 @@ test('Highway colours only the scored repetition and disposes when switched away
   await selectDisplayMode(page, 'Notation');
   expect(await page.evaluate(() => (window as any).rudiment.presentationActive())).toBe(false);
   await expect(page.locator('#highway svg')).toHaveCount(0);
-  // Switching views via the transport toggle (#100) never pauses the run.
+  // Switching views via the header toggle (#100) never pauses the run.
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   await selectDisplayMode(page, 'Highway');
   await expect(second).toHaveAttribute('data-judgement', assessment!);
@@ -436,14 +437,15 @@ test('Highway shares the notation timing legend behaviour across widths', async 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   await selectDisplayMode(page, 'Highway');
-  // The display toggle lives in the transport bar (#100); its touch target
-  // still meets the 44 px minimum at narrow widths.
+  // The display toggle lives in the score header, beside the metronome
+  // trigger (#100); its touch target still meets the 44 px minimum at narrow
+  // widths.
   const toggle = (await page.locator('#view-toggle').boundingBox())!;
   expect(toggle.height).toBeGreaterThanOrEqual(44);
-  // The icon-only toggle must fit without growing the transport bar.
-  const transportBefore = (await page.locator('.transport').boundingBox())!.height;
+  // The icon-only toggle must fit without growing the score header.
+  const headerBefore = (await page.locator('.score-meta').boundingBox())!.height;
   await selectDisplayMode(page, 'Notation');
-  expect((await page.locator('.transport').boundingBox())!.height).toBe(transportBefore);
+  expect((await page.locator('.score-meta').boundingBox())!.height).toBe(headerBefore);
   // Both views hide the legend at narrow widths rather than shrinking it into
   // an unreadable strip.
   await expect(page.getByLabel('Timing feedback key')).toBeHidden();
