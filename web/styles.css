@@ -580,15 +580,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger{border-color:#d0cabd;background:#efe9dd;color:#48534d}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger:hover{border-color:#b7ad9c;background:#e7e0d2}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .library-count{border-color:#efe9dd}
-/* The musical view toggle sits beside the metronome trigger in the header and
-   shares the workspace icon-button tokens in both score themes. The header's
-   `.score-actions button` rule rounds those neighbours to 8px, so the toggle
-   matches it instead of the 9px base `.stats-trigger` token. */
-.metronome-context .stats-trigger{border-radius:8px}
-.score-card:not(.notation-dark):not(.highway-active) .metronome-context .stats-trigger{border-color:#d0cabd;background:#efe9dd;color:#48534d}
-.score-card:not(.notation-dark):not(.highway-active) .metronome-context .stats-trigger:hover{border-color:#b7ad9c;background:#e7e0d2}
+/* The musical view toggle lives in the workspace action group with the
+   library, stats and settings triggers, so it shares the `.score-actions`
+   button tokens (8px radius and both score themes) with its neighbours. */
 .notation-dark .score-actions .stats-trigger,.highway-active .score-actions .stats-trigger{border-color:var(--line);background:#1a211e;color:#cbd3cf}
-.notation-dark .metronome-context .stats-trigger,.highway-active .metronome-context .stats-trigger{border-color:var(--line);background:#1a211e;color:#cbd3cf}
 /* Dark score surfaces swallow the metronome's default faint outline, so the
    sweep border uses the dark-theme barline tone (~3.5:1 on the panel). */
 .notation-dark .visual-metronome-sweep,.highway-active .visual-metronome-sweep{border-color:var(--notation-barline,#5c776b)}
@@ -605,7 +600,6 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-meta{height:52px;min-height:52px;padding:4px 8px;gap:6px}
   .score-actions{gap:4px}
   .score-actions .stats-trigger{width:44px;height:44px}
-  .metronome-context .stats-trigger{width:44px;height:44px;flex:none}
   .score-meta>div.metronome-context{grid-column:2;justify-self:start}
   .metronome-context .metronome-popover{left:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
   .library-current-file-heading{flex-wrap:wrap;gap:4px 10px}
