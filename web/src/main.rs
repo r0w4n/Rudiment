@@ -4746,6 +4746,7 @@ fn App() -> impl IntoView {
             <section id="score-card" class=move || if highway.get() && !diagnostic_highway_disabled.get(){"score-card highway-active"}else if notation_dark.get(){"score-card notation-dark"}else{"score-card"}>
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">
+                  <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
                   <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+BUILTIN_RUDIMENTS.len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+BUILTIN_RUDIMENTS.len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
                     pending_import_delete.set(None);
                     library_personal.set(false);
@@ -4755,7 +4756,6 @@ fn App() -> impl IntoView {
                   }><FolderOpen size=19/><span class="library-count" aria-hidden="true">{move || saved_imports.get().len()+BUILTIN_RUDIMENTS.len()}</span></button>
                   <button id="stats-trigger" class="stats-trigger" aria-label="Stats" title="Performance history" aria-haspopup="dialog" aria-expanded=move || stats_open.get().to_string() on:click=move |_|{stats_open.set(true);focus_stats_close();practice_time_ms.set(None);let promise=load_practice_time();spawn_local(async move{match JsFuture::from(promise).await{Ok(value)=>practice_time_ms.set(value.as_f64()),Err(error)=>import_error.set(Some(format!("Practice time could not load: {error:?}")))}});}><ChartNoAxesCombined size=19/></button>
                   <button id="settings-trigger" class="stats-trigger settings-trigger" aria-label="Open settings" title="Rudiment settings" aria-haspopup="dialog" aria-expanded=move || settings_open.get().to_string() on:click=move |_|{settings_open.set(true);focus_settings_close();}><SettingsIcon size=19/></button>
-                  <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
                 </div>
                 <div class="metronome-context">
                   <div class="metronome-anchor">
