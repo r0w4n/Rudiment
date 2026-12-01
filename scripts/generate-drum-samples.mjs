@@ -1,5 +1,13 @@
 import { writeFileSync } from 'node:fs';
 
+// The kick, hi-hats, crash and ride — and the high/floor toms — now use
+// acoustic velocity layers from Virtuosity Drums (see web/public/audio/
+// ATTRIBUTION.md and scripts/prepare-virtuosity-samples.py). The source kit
+// records only two toms (high and low), so the mid tom (tom2) remains the one
+// synthesised sample until a genuine recording is available. This generator
+// is therefore retired for every instrument except tom2; delete it here (and
+// in ATTRIBUTION.md) when that gap is closed.
+
 const sampleRate = 44_100;
 let seed = 0x5eed1234;
 const noise = () => {
@@ -29,31 +37,8 @@ function wav(name, seconds, sample) {
   writeFileSync(new URL(`../web/public/audio/${name}.wav`, import.meta.url), bytes);
 }
 
-wav('kick', .48, time => {
-  const envelope = Math.exp(-time * 9.5);
-  const phase = 2 * Math.PI * (43 * time + 38 * (1 - Math.exp(-time * 25)) / 25);
-  const attack = time < .012 ? noise() * (1 - time / .012) * .2 : 0;
-  return Math.tanh((Math.sin(phase) * envelope + attack) * 1.35) * .82;
-});
-
-function hatSample(decay) {
-  let previous = 0;
-  return time => {
-    const current = noise();
-    const high = current - previous * .88;
-    previous = current;
-    const metallic = Math.sin(2 * Math.PI * 6173 * time) * .16
-      + Math.sin(2 * Math.PI * 8431 * time) * .11;
-    return (high * .42 + metallic) * Math.exp(-time * decay) * .72;
-  };
-}
-
-wav('closed-hat', .13, hatSample(34));
-wav('open-hat', .92, hatSample(4.8));
-
-// Rack toms share the kick's pitch-glide model with a faster, higher base
-// pitch; the floor tom rings longer and lower. Each tom keeps a short noise
-// attack like the stick contact on the head.
+// Rack toms reuse the kick's pitch-glide model with a faster, higher base
+// pitch; a short noise attack stands in for the stick contact on the head.
 function tomSample(base, glide, decay, seconds, attackLevel = .18) {
   const attackSeconds = .008;
   return time => {
@@ -63,45 +48,4 @@ function tomSample(base, glide, decay, seconds, attackLevel = .18) {
   };
 }
 
-wav('tom1', .38, tomSample(196, 120, 10));
 wav('tom2', .5, tomSample(147, 90, 7.5));
-wav('tom3', .75, tomSample(98, 62, 5.2));
-
-// Crash and ride reuse the hi-hat's differentiated-noise wash but ring far
-// longer and brighter. The crash adds a fast noisy burst over shimmering
-// inharmonic partials; the ride leads with a clear "ping" that rides above a
-// quieter sustained wash.
-function crashSample() {
-  let previous = 0;
-  return time => {
-    const current = noise();
-    const high = current - previous * .82;
-    previous = current;
-    const wash = high * .5;
-    const shimmer = Math.sin(2 * Math.PI * 5743 * time) * .13
-      + Math.sin(2 * Math.PI * 7901 * time) * .11
-      + Math.sin(2 * Math.PI * 9307 * time) * .08
-      + Math.sin(2 * Math.PI * 11693 * time) * .06;
-    const attack = time < .004 ? noise() * (1 - time / .004) * .5 : 0;
-    return Math.tanh((wash + shimmer) * Math.exp(-time * 2.6) + attack) * .6;
-  };
-}
-
-function rideSample() {
-  let previous = 0;
-  return time => {
-    const current = noise();
-    const high = current - previous * .9;
-    previous = current;
-    const wash = high * .3;
-    const ping = (Math.sin(2 * Math.PI * 3187 * time)
-      + Math.sin(2 * Math.PI * 4771 * time) * .6
-      + Math.sin(2 * Math.PI * 6513 * time) * .35) * .35 * Math.exp(-time * 2);
-    const shimmer = Math.sin(2 * Math.PI * 5419 * time) * .07
-      + Math.sin(2 * Math.PI * 7211 * time) * .05;
-    return Math.tanh((wash + shimmer) * Math.exp(-time * 1.2) + ping) * .55;
-  };
-}
-
-wav('crash', 1.5, crashSample());
-wav('ride', 1.5, rideSample());
