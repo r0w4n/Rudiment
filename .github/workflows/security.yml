@@ -3,7 +3,7 @@ name: Dependency security
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 6 * * 1'
+    - cron: '17 6 * * *'
   push:
     branches: [main]
     paths:
@@ -12,13 +12,8 @@ on:
       - package.json
       - package-lock.json
       - .github/workflows/security.yml
-  pull_request:
-    paths:
-      - '**/Cargo.toml'
-      - Cargo.lock
-      - package.json
-      - package-lock.json
-      - .github/workflows/security.yml
+  # Every PR is audited by the required quality.yml code-and-unit job.
+  # Keep this independent workflow for scheduled and dependency-change audits.
 
 permissions:
   contents: read
