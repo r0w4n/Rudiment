@@ -52,6 +52,7 @@ const checks = {
       'tests/e2e/performance-correctness.spec.ts',
       'tests/e2e/metronome-visuals.spec.ts',
       'tests/e2e/metronome-tempo-display.spec.ts',
+      'tests/e2e/adaptive-continuity.spec.ts',
       'tests/e2e/presentation.spec.ts',
       '--output=test-results/browser',
     ],

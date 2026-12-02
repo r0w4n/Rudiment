@@ -523,7 +523,7 @@ extern "C" {
     #[wasm_bindgen(js_namespace = rudiment, js_name = setVolumes)]
     fn set_volumes(snare: f64, click: f64);
     #[wasm_bindgen(js_namespace = rudiment, js_name = startAudio)]
-    fn start_audio(options: JsValue, frame: &Function, done: &Function) -> Promise;
+    fn start_audio(options: JsValue, frame: &Function, done: &Function, handoff: &Function) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setAudioTempo)]
     fn set_audio_tempo(bpm: f64) -> bool;
     #[wasm_bindgen(js_namespace = rudiment, js_name = stopAudio)]
@@ -3351,6 +3351,10 @@ fn App() -> impl IntoView {
 
     let frame_holder: CallbackSlot<FrameCallback> = Rc::new(RefCell::new(None));
     let done_holder: CallbackSlot<DoneCallback> = Rc::new(RefCell::new(None));
+    // Keeps the adaptive boundary-handoff callback alive for the active run
+    // (issue 127); a dropped wasm closure would be garbage-collected before
+    // the transport handoff fires.
+    let handoff_holder: CallbackSlot<DoneCallback> = Rc::new(RefCell::new(None));
     let launch_holder: LaunchSlot = Rc::new(RefCell::new(None));
     let adaptive_advance_holder_for_launch = adaptive_advance_holder.clone();
     let adaptive_session_for_launch = adaptive_session_active;
@@ -3461,6 +3465,9 @@ fn App() -> impl IntoView {
             // for the lifetime of the run.
             let presenter_frame = presenter_frame.clone();
             let presenter_done = presenter_frame.clone();
+            let scoring_for_handoff = scoring_for_launch.clone();
+            let presenter_for_handoff = presenter_done.clone();
+            let advance_holder_for_handoff = adaptive_advance_holder_for_launch.clone();
             let frame = Closure::wrap(Box::new(move |beat: f64, now: f64, start: f64| {
                 // Tone can still deliver a frame callback that was already
                 // scheduled when the pause stopped the transport. A paused
@@ -3513,7 +3520,16 @@ fn App() -> impl IntoView {
                 if run_start_ms.get_untracked() != session_start {
                     run_start_ms.set(session_start);
                 }
-                let visible_beat = beat.min(segment_end - 0.000_001);
+                // A continuation run (issue 127) is live slightly before its
+                // first downbeat; its negative-axis beats are projected onto
+                // the previous bar's tail so the playhead continues through
+                // the bar end and wraps at the boundary instead of rewinding
+                // or freezing at the seam.
+                let visible_beat = if continuation && beat < 0.0 {
+                    segment_end + beat
+                } else {
+                    beat.min(segment_end - 0.000_001)
+                };
                 progress.set(visible_beat);
                 // Every ~30 Hz transport tick updates the timeline so the
                 // progress line advances continuously with the musical clock
@@ -3755,13 +3771,73 @@ fn App() -> impl IntoView {
                     }
                 }
             }) as Box<dyn FnMut()>);
+            // Adaptive handoff (issue 127): the bridge invokes this slightly
+            // before the attempt's musical boundary. Playback scheduling and
+            // scoring finalisation are decoupled here: the attempt's scoring
+            // ledger is closed at the handoff and the successor attempt is
+            // launched immediately, so its first downbeat never waits for a
+            // scoring tail and the transport keeps running without a gap.
+            let handoff = Closure::wrap(Box::new(move || {
+                if run_generation.get_untracked() != generation {
+                    return;
+                }
+                if !adaptive_session_active.get_untracked() {
+                    return;
+                }
+                set_practice_active(false);
+                let attempt_summary = {
+                    let mut scoring = scoring_for_handoff.borrow_mut();
+                    match scoring.as_mut().map(IncrementalScorer::finish) {
+                        Some(Ok(summary)) => summary,
+                        Some(Err(error)) => {
+                            phase.set("error".into());
+                            import_error.set(Some(format!(
+                                "Scoring could not finish the adaptive attempt safely: {error}"
+                            )));
+                            run_generation.set(generation + 1);
+                            stop_audio();
+                            return;
+                        }
+                        None => {
+                            phase.set("error".into());
+                            import_error.set(Some(
+                                "Scoring state was unavailable for the adaptive attempt."
+                                    .into(),
+                            ));
+                            run_generation.set(generation + 1);
+                            stop_audio();
+                            return;
+                        }
+                    }
+                };
+                observed.set(vec![]);
+                presenter_for_handoff.replace(vec![]);
+                live_matched_expected.set(HashSet::new());
+                clear_score_feedback_preserve_viewport();
+                scoring_for_handoff.borrow_mut().take();
+                // Boundary-hit ownership policy (issue 127): the ledger
+                // closes at the handoff, slightly before the musical
+                // boundary. Every delivered hit is counted exactly once in
+                // the ledger that was active when it arrived - a hit
+                // delivered after the handoff belongs to the successor
+                // attempt, so it is neither lost nor double-counted. The
+                // bound is the handoff margin (see the bridge), not the
+                // scoring tail.
+                run_generation.set(generation + 1);
+                let advance = advance_holder_for_handoff.borrow().as_ref().cloned();
+                if let Some(advance) = advance {
+                    advance(attempt_summary);
+                }
+            }) as Box<dyn FnMut()>);
             let promise = start_audio(
                 options,
                 frame.as_ref().unchecked_ref(),
                 done.as_ref().unchecked_ref(),
+                handoff.as_ref().unchecked_ref(),
             );
             *frame_holder.borrow_mut() = Some(frame);
             *done_holder.borrow_mut() = Some(done);
+            *handoff_holder.borrow_mut() = Some(handoff);
             spawn_local(async move {
                 match JsFuture::from(promise).await {
                     Ok(_) => {}
