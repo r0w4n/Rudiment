@@ -350,7 +350,7 @@ test('unsupported instruments are announced and a later snare exercise remounts'
   await expect(page.locator('#highway-error')).toContainText('other_percussion');
   await expect(page.locator('#highway-error')).toBeVisible();
   await expect(page.locator('#highway svg')).toHaveCount(0);
-  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/06_single_paradiddle.mid', 'Single Paradiddle'));
+  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas16_single_paradiddle.mid', 'Single Paradiddle'));
   await expect(page.locator('#highway-error')).toBeHidden();
   await expect(page.locator('#highway svg')).toBeVisible();
 });
@@ -475,8 +475,8 @@ test('Highway repositions stable note IDs when a noncontiguous selection changes
 
 test('grace strokes remain distinct without changing their onset positions', async ({ page }, testInfo) => {
   await page.goto('/');
-  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/05_hard_flams.mid', 'Hard Flams'));
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Hard Flams');
+  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas20_flam.mid', 'Flam'));
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Flam');
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.highway-note[data-grace="true"]').first()).toBeVisible();
   const pairs = await page.evaluate(() => {
@@ -503,8 +503,8 @@ test('grace strokes remain distinct without changing their onset positions', asy
   await expect(graceNote.locator('.highway-judgement')).toHaveCount(0);
   await expect(graceNote.locator('rect')).toHaveCSS('fill', 'rgb(115, 217, 147)');
   await page.screenshot({ path: testInfo.outputPath('highway-flams.png') });
-  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/09_single_drag.mid', 'Single Drag'));
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Drag');
+  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas31_drag.mid', 'Drag'));
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Drag');
   await expect(page.locator('.highway-note[data-grace-row="2"]').first()).toBeVisible();
   const drag = await page.evaluate(() => {
     const notes = [...document.querySelectorAll('.highway-note[data-grace="true"]')];

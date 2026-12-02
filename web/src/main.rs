@@ -108,7 +108,6 @@ struct BuiltinRudiment {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 struct CatalogueManifestFile {
-    schema_version: u32,
     exercises: Vec<CatalogueEntryFile>,
 }
 
@@ -155,10 +154,9 @@ struct CatalogueEntryFile {
 fn builtin_catalogue() -> &'static [BuiltinRudiment] {
     static CATALOGUE: OnceLock<Vec<BuiltinRudiment>> = OnceLock::new();
     CATALOGUE.get_or_init(|| {
-        let file: CatalogueManifestFile = serde_json::from_str(include_str!(
-            "../public/exercises/rudiments/manifest.json"
-        ))
-        .expect("built-in exercise catalogue manifest parses");
+        let file: CatalogueManifestFile =
+            serde_json::from_str(include_str!("../public/exercises/rudiments/manifest.json"))
+                .expect("built-in exercise catalogue manifest parses");
         file.exercises
             .into_iter()
             .map(|entry| BuiltinRudiment {
@@ -235,7 +233,10 @@ fn builtin_instruments(item: &BuiltinRudiment) -> String {
     if available.contains("kick") {
         parts.push("Kick");
     }
-    if available.contains("high tom") || available.contains("mid tom") || available.contains("floor tom") {
+    if available.contains("high tom")
+        || available.contains("mid tom")
+        || available.contains("floor tom")
+    {
         parts.push("Toms");
     }
     if parts.is_empty() {
@@ -318,17 +319,13 @@ impl LibraryFilters {
         if self.kind != "All" && builtin_type(item) != self.kind {
             return false;
         }
-        if self.technique != "All"
-            && !builtin_techniques(item)
-                .iter()
-                .any(|technique| *technique == self.technique)
-        {
+        if self.technique != "All" && !builtin_techniques(item).contains(&self.technique) {
             return false;
         }
         if self.instruments != "All" && builtin_instruments(item) != self.instruments {
             return false;
         }
-        if self.favourites_only && !self.favourites.builtin.iter().any(|id| *id == item.id) {
+        if self.favourites_only && !self.favourites.builtin.contains(&item.id) {
             return false;
         }
         true
@@ -5331,7 +5328,7 @@ fn App() -> impl IntoView {
                               restore_library_focus();
                               load_bundled_from_library(&midi_url,&load_name);
                             }><strong>{item.title.clone()}</strong><small>{format!("{} · {} · {}",item.difficulty.label(),builtin_type(item),builtin_instruments(item))}</small><small>{item.description.clone()}</small></button>
-                            <button class=move || if favourites.get().builtin.iter().any(|id|*id==item.id){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().builtin.iter().any(|id|*id==item.id).to_string() aria-label=move || if favourites.get().builtin.iter().any(|id|*id==item.id){format!("Remove {} from favourites",item.title)}else{format!("Add {} to favourites",item.title)} on:click=move |event:web_sys::MouseEvent|{
+                            <button class=move || if favourites.get().builtin.contains(&item.id){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().builtin.contains(&item.id).to_string() aria-label=move || if favourites.get().builtin.contains(&item.id){format!("Remove {} from favourites",item.title)}else{format!("Add {} to favourites",item.title)} on:click=move |event:web_sys::MouseEvent|{
                               event.stop_propagation();
                               favourites.update(|value|value.toggle_builtin(&item.id));
                               persist_favourites(favourites.get_untracked(),import_error);
@@ -6483,8 +6480,11 @@ mod tests {
             assert!(last_bar <= item.bars as f64, "{}", item.title);
             if item.difficulty == Difficulty::Beginner {
                 assert!(
-                    exercise.hits.iter().all(|hit| hit.hand != rudiment_core::Hand::Unknown
-                        || hit.instrument == rudiment_core::Instrument::Kick),
+                    exercise
+                        .hits
+                        .iter()
+                        .all(|hit| hit.hand != rudiment_core::Hand::Unknown
+                            || hit.instrument == rudiment_core::Instrument::Kick),
                     "{}",
                     item.title
                 );
@@ -6496,7 +6496,15 @@ mod tests {
                     .hits
                     .iter()
                     .all(|hit| hit.instrument == rudiment_core::Instrument::Snare);
-                if mono && matches!(item.id.as_str(), "f01_singles_quarters" | "f02_singles_eighths" | "f04_singles_sixteenths" | "f11_accent_displacement_eighths") {
+                if mono
+                    && matches!(
+                        item.id.as_str(),
+                        "f01_singles_quarters"
+                            | "f02_singles_eighths"
+                            | "f04_singles_sixteenths"
+                            | "f11_accent_displacement_eighths"
+                    )
+                {
                     let expected_spacing = match item.id.as_str() {
                         "f01_singles_quarters" => 1.0,
                         "f04_singles_sixteenths" => 0.25,

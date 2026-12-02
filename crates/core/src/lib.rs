@@ -2399,7 +2399,9 @@ mod tests {
             ),
             (
                 "Mother or 5 S. Roll.mid",
-                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/02_mother_or_5_s_roll.mid"),
+                include_bytes!(
+                    "../../../tests/fixtures/retired-rudiment-midi/02_mother_or_5_s_roll.mid"
+                ),
                 40,
                 4,
                 0,
@@ -2408,7 +2410,9 @@ mod tests {
             ),
             (
                 "7 Stroke Roll.mid",
-                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/03_7_stroke_roll.mid"),
+                include_bytes!(
+                    "../../../tests/fixtures/retired-rudiment-midi/03_7_stroke_roll.mid"
+                ),
                 56,
                 4,
                 0,
@@ -2417,7 +2421,9 @@ mod tests {
             ),
             (
                 "9 Stroke Roll.mid",
-                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/04_9_stroke_roll.mid"),
+                include_bytes!(
+                    "../../../tests/fixtures/retired-rudiment-midi/04_9_stroke_roll.mid"
+                ),
                 36,
                 4,
                 0,
@@ -2435,7 +2441,9 @@ mod tests {
             ),
             (
                 "Single Paradiddle.mid",
-                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/06_single_paradiddle.mid"),
+                include_bytes!(
+                    "../../../tests/fixtures/retired-rudiment-midi/06_single_paradiddle.mid"
+                ),
                 64,
                 4,
                 0,
@@ -2444,7 +2452,9 @@ mod tests {
             ),
             (
                 "Double Paradiddle.mid",
-                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/07_double_paradiddle.mid"),
+                include_bytes!(
+                    "../../../tests/fixtures/retired-rudiment-midi/07_double_paradiddle.mid"
+                ),
                 48,
                 4,
                 0,
@@ -2453,7 +2463,9 @@ mod tests {
             ),
             (
                 "Flam Paradiddle.mid",
-                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/08_flam_paradiddle.mid"),
+                include_bytes!(
+                    "../../../tests/fixtures/retired-rudiment-midi/08_flam_paradiddle.mid"
+                ),
                 80,
                 4,
                 16,
@@ -2471,7 +2483,9 @@ mod tests {
             ),
             (
                 "Single Rotamacue.mid",
-                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/10_single_rotamacue.mid"),
+                include_bytes!(
+                    "../../../tests/fixtures/retired-rudiment-midi/10_single_rotamacue.mid"
+                ),
                 80,
                 4,
                 32,
@@ -2829,6 +2843,60 @@ mod tests {
             assert_eq!(pair[1].tick - pair[0].tick, 240);
         }
     }
+    #[test]
+    // Issue 120 acceptance: the corrected fundamentals carry explicit
+    // deterministic content — RRLL eighth-note doubles and the moving kick on
+    // 1, the and-of-2, 3 and the and-of-4 (ticks 0, 720, 960, 1680 per bar).
+    #[test]
+    fn doubles_eighths_use_rrll_groups() {
+        let e = parse_midi(
+            include_bytes!("../../../web/public/exercises/rudiments/f05_doubles_eighths.mid"),
+            "Doubles — Eighths.mid",
+            None,
+        )
+        .unwrap();
+        assert_eq!(e.hits.len(), 32, "32 snare strokes");
+        let hands: Vec<_> = e.hits.iter().map(|h| h.hand).collect();
+        for group in hands.chunks(4) {
+            assert_eq!(
+                group,
+                &[Hand::R, Hand::R, Hand::L, Hand::L][..],
+                "doubles group"
+            );
+        }
+        // Eighth-note spacing: one stroke pair every beat, 240 ticks apart.
+        for pair in e.hits.windows(2) {
+            assert_eq!(pair[1].tick - pair[0].tick, 240);
+        }
+    }
+
+    #[test]
+    fn moving_kick_lands_on_1_and_of_2_3_and_of_4_in_every_bar() {
+        let e = parse_midi(
+            include_bytes!(
+                "../../../web/public/exercises/rudiments/f16_basic_groove_moving_kick.mid"
+            ),
+            "Basic Groove — Moving Kick.mid",
+            None,
+        )
+        .unwrap();
+        let kick_ticks: Vec<u64> = e
+            .hits
+            .iter()
+            .filter(|h| h.note == 36)
+            .map(|h| h.tick)
+            .collect();
+        assert_eq!(kick_ticks.len(), 32, "four kicks per bar over eight bars");
+        for bar in 0..8u64 {
+            let offset = bar * 1920;
+            assert_eq!(
+                &kick_ticks[(bar * 4) as usize..((bar + 1) * 4) as usize],
+                &[offset, offset + 720, offset + 960, offset + 1680],
+                "bar {bar}"
+            );
+        }
+    }
+
     #[test]
     fn fundamental_sticking_and_dynamic_patterns_match_specification() {
         // Doubles: RRLL groups.
