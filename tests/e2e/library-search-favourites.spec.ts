@@ -13,6 +13,10 @@ const FAVOURITE_SEED = {
 // database, so persistence can be verified independently of import UI flows.
 async function seedFavourites(page: import('@playwright/test').Page) {
   await page.addInitScript(async () => {
+    // Seeding must happen once: a reload re-runs init scripts, which would
+    // otherwise overwrite the favourites state the test is verifying.
+    if (localStorage.getItem('rudiment-test-seeded')) return;
+    localStorage.setItem('rudiment-test-seeded', 'true');
     const bytes = Array.from(new Uint8Array(await (await fetch('public/exercises/quarter-note-reference.mid')).arrayBuffer()));
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('rudiment', 2);
@@ -123,16 +127,26 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
 
   // Cross-tab favourites view lists starred built-ins and starred imports.
   await library.getByRole('tab', { name: /Favourites/ }).click();
-  await expect(library.locator('.bundled-entry')).toHaveCount(2);
+  await expect(library.locator('.bundled-entry')).toHaveCount(3);
   await expect(library.locator('.personal-library-card')).toHaveCount(1);
   await expect(library.locator('.personal-library-card')).toContainText('Imported Favourite.mid');
-  await expect(library.locator('.library-result-count')).toHaveText('3 of 4 favourites');
+  await expect(library.locator('.library-result-count')).toHaveText('4 of 4 favourites');
 
   // Unstarring inside the favourites view shrinks the list immediately.
   await library.locator('.bundled-entry').filter({ hasText: 'Singles — Quarters' }).locator('.library-favourite').click();
-  await expect(library.locator('.bundled-entry')).toHaveCount(1);
+  await expect(library.locator('.bundled-entry')).toHaveCount(2);
 
-  // Favourites persist across reloads through IndexedDB.
+  // Favourites persist across reloads through IndexedDB. The save is an
+  // async write per toggle, so wait for it to land before reloading.
+  await expect.poll(() => page.evaluate(() => new Promise<string[]>((resolve, reject) => {
+    const request = indexedDB.open('rudiment');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const get = request.result.transaction('settings').objectStore('settings').get('favourites');
+      get.onerror = () => reject(get.error);
+      get.onsuccess = () => resolve((get.result?.value?.builtin ?? []) as string[]);
+    };
+  }))).toEqual(['06_single_paradiddle', 'f02_singles_eighths']);
   await page.reload();
   const reloaded = await openLibrary(page);
   await expect(reloaded.getByRole('tab', { name: /Favourites/ })).toHaveText('Favourites · 3');

@@ -1,8 +1,8 @@
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
-    ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Play,
-    RotateCcw, Settings as SettingsIcon, Star, TrendingUp, X,
+    ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Play, RotateCcw,
+    Settings as SettingsIcon, Star, TrendingUp, X,
 };
 use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
@@ -265,6 +265,14 @@ const BUILTIN_RUDIMENTS: [BuiltinRudiment; 30] = [
     },
 ];
 
+#[cfg(test)]
+fn builtin_count(difficulty: Option<Difficulty>) -> usize {
+    BUILTIN_RUDIMENTS
+        .iter()
+        .filter(|item| difficulty.is_none_or(|level| item.difficulty == level))
+        .count()
+}
+
 // Library catalogue metadata (issue 117). Built-in entries derive coarse
 // type/technique/instrument facets from their titles and descriptions so the
 // library offers combinable filters before the full catalogue contract from
@@ -384,13 +392,18 @@ impl LibraryFilters {
                 return false;
             }
         }
-        if self.difficulty.is_some_and(|level| item.difficulty != level) {
+        if self
+            .difficulty
+            .is_some_and(|level| item.difficulty != level)
+        {
             return false;
         }
         if self.kind != "All" && builtin_type(item.id) != self.kind {
             return false;
         }
-        if self.technique != "All" && builtin_technique(item.title, item.description) != self.technique {
+        if self.technique != "All"
+            && builtin_technique(item.title, item.description) != self.technique
+        {
             return false;
         }
         if self.instruments != "All" && builtin_instruments(item.description) != self.instruments {
@@ -407,7 +420,10 @@ impl LibraryFilters {
         // specific facet value excludes them; the name search and favourites
         // still apply.
         if !self.search.is_empty()
-            && !item.name.to_lowercase().contains(&self.search.to_lowercase())
+            && !item
+                .name
+                .to_lowercase()
+                .contains(&self.search.to_lowercase())
         {
             return false;
         }
@@ -418,7 +434,7 @@ impl LibraryFilters {
         {
             return false;
         }
-        if self.favourites_only && !self.favourites.personal.iter().any(|id| *id == item.hash) {
+        if self.favourites_only && !self.favourites.personal.contains(&item.hash) {
             return false;
         }
         true
@@ -429,7 +445,7 @@ impl LibraryFilters {
 // the existing import-error row without interrupting the library.
 fn persist_favourites(value: Favourites, import_error: RwSignal<Option<String>>) {
     spawn_local(async move {
-        let payload = serde_wasm_bindgen::to_value(&value).unwrap_or_else(|_| JsValue::NULL);
+        let payload = serde_wasm_bindgen::to_value(&value).unwrap_or(JsValue::NULL);
         if let Err(error) = JsFuture::from(save_favourites(payload)).await {
             import_error.set(Some(format!(
                 "Favourites could not be saved: {}",
@@ -5281,8 +5297,6 @@ fn App() -> impl IntoView {
                       builtin_items.into_iter().map(|item|{
                         let midi_url=format!("public/exercises/rudiments/{}.mid",item.id);
                         let load_name=format!("{}.mid",item.title);
-                        let is_fav=favourites.get_untracked().builtin.iter().any(|id|id==item.id);
-                        let fav_label=if is_fav{format!("Remove {} from favourites",item.title)}else{format!("Add {} to favourites",item.title)};
                         let toggle_id=item.id;
                         view!{
                           <article class="library-card bundled-entry" role="listitem">
@@ -5291,11 +5305,11 @@ fn App() -> impl IntoView {
                               restore_library_focus();
                               load_bundled_from_library(&midi_url,&load_name);
                             }><strong>{item.title}</strong><small>{format!("{} · {} · {}",item.difficulty.label(),builtin_type(item.id),builtin_instruments(item.description))}</small><small>{item.description}</small></button>
-                            <button class=move || if is_fav{"library-favourite active"}else{"library-favourite"} aria-pressed=is_fav.to_string() aria-label=fav_label on:click=move |event:web_sys::MouseEvent|{
+                            <button class=move || if favourites.get().builtin.iter().any(|id|id==toggle_id){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().builtin.iter().any(|id|id==toggle_id).to_string() aria-label=move || if favourites.get().builtin.iter().any(|id|id==toggle_id){format!("Remove {} from favourites",item.title)}else{format!("Add {} to favourites",item.title)} on:click=move |event:web_sys::MouseEvent|{
                               event.stop_propagation();
                               favourites.update(|value|value.toggle_builtin(toggle_id));
                               persist_favourites(favourites.get_untracked(),import_error);
-                            }><Star size=14 fill=if is_fav{"currentColor"}else{"none"}/></button>
+                            }><Star size=14/></button>
                           </article>
                         }.into_any()
                       }).chain(import_items.into_iter().map(|item|{
@@ -5308,9 +5322,9 @@ fn App() -> impl IntoView {
                         let delete_hash=hash.clone();
                         let delete_name=name.clone();
                         let fav_hash=hash.clone();
-                        let fav_name=name.clone();
-                        let is_fav=favourites.get_untracked().personal.iter().any(|id|id==&hash);
-                        let fav_label=if is_fav{format!("Remove {fav_name} from favourites")}else{format!("Add {fav_name} to favourites")};
+                        let fav_hash_class=fav_hash.clone();
+                        let fav_hash_pressed=fav_hash.clone();
+                        let fav_hash_label=fav_hash.clone();
                         view!{
                           <article class="library-card personal-library-card" role="listitem">
                             <button class=move || if selected_import.get().as_deref()==Some(class_hash.as_str()){"library-load selected"}else{"library-load"} aria-current=move || if selected_import.get().as_deref()==Some(hash.as_str()){"true"}else{"false"} on:click=move |_|{
@@ -5323,11 +5337,11 @@ fn App() -> impl IntoView {
                                 }
                               });
                             }><strong>{display_name}</strong><small>"Saved on this device"</small></button>
-                            <button class=move || if is_fav{"library-favourite active"}else{"library-favourite"} aria-pressed=is_fav.to_string() aria-label=fav_label on:click=move |event:web_sys::MouseEvent|{
+                            <button class=move || if favourites.get().personal.contains(&fav_hash_class){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().personal.contains(&fav_hash_pressed).to_string() aria-label=move || if favourites.get().personal.contains(&fav_hash_label){format!("Remove {name} from favourites")}else{format!("Add {name} to favourites")} on:click=move |event:web_sys::MouseEvent|{
                               event.stop_propagation();
-                              favourites.update(|value|value.toggle_personal(&fav_hash));
+                              favourites.update(|value|value.toggle_personal(fav_hash.as_str()));
                               persist_favourites(favourites.get_untracked(),import_error);
-                            }><Star size=14 fill=if is_fav{"currentColor"}else{"none"}/></button>
+                            }><Star size=14/></button>
                             <button id=format!("delete-import-{delete_hash}") class="library-delete" aria-label=format!("Delete {delete_name}") on:click=move |event:web_sys::MouseEvent|{
                               event.stop_propagation();
                               pending_import_delete.set(Some((delete_hash.clone(),delete_name.clone())));
