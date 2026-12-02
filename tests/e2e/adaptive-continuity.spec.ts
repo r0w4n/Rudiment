@@ -4,9 +4,11 @@ import { test, expect } from './fixtures';
 // Issue 127: repeating a bar in adaptive guided practice must not open an
 // audible pause before the next downbeat. The successor attempt is launched
 // into the still-running transport at the boundary handoff, so consecutive
-// downbeats stay exactly one bar duration apart: at a fixed 60 BPM in 4/4,
-// exactly four seconds, and the last click of a bar to the next downbeat is
-// one second.
+// downbeats stay exactly one bar duration apart — at a fixed tempo (60 BPM
+// in 4/4) exactly four seconds, and the last click of a bar to the next
+// downbeat is one beat. When the adaptive engine legitimately changes tempo
+// between attempts, the spacing follows the tempo in effect for the later
+// attempt.
 //
 // Deterministic observables (all exposed through audioDiagnostics):
 // - metronomeClickSchedule: the performance time at which each grid click
@@ -32,9 +34,54 @@ interface AudioDiagnostics {
   referenceSchedule: ClickScheduleEntry[];
 }
 
+// One attempt's bar duration, derived from the schedule itself: the spacing
+// between consecutive whole-beat entries inside the attempt that CONTAINS the
+// given downbeat. A successor's first downbeat lands exactly one bar (at the
+// tempo of the attempt that just played) after the previous attempt's
+// matching note, and the adaptive engine legitimately changes tempo between
+// attempts, so the expectation follows the earlier attempt's tempo.
+function barDurationOfAttempt(entries: ClickScheduleEntry[], downbeatTime: number): number {
+  const starts: number[] = [];
+  for (const entry of entries) {
+    if (Number.isInteger(entry.beat) && entry.beat === 0) starts.push(entry.performanceTime);
+  }
+  let index = 0;
+  for (let position = 0; position < starts.length; position += 1) {
+    if (starts[position] <= downbeatTime) index = position;
+  }
+  const end = index + 1 < starts.length ? starts[index + 1] : Number.POSITIVE_INFINITY;
+  const byBeat = new Map<number, number>();
+  for (const entry of entries) {
+    if (
+      entry.performanceTime >= starts[index] &&
+      entry.performanceTime < end &&
+      Number.isInteger(entry.beat) &&
+      entry.beat >= 0 &&
+      !byBeat.has(entry.beat)
+    ) {
+      byBeat.set(entry.beat, entry.performanceTime);
+    }
+  }
+  const durations: number[] = [];
+  for (const [beat, time] of byBeat) {
+    const next = byBeat.get(beat + 1);
+    if (next !== undefined) durations.push(next - time);
+  }
+  if (durations.length === 0) return (4 * 60_000) / 60;
+  durations.sort((a, b) => a - b);
+  return durations[Math.floor(durations.length / 2)] * 4;
+}
+
 async function disableCountIn(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  // Reference playback "On written notes" schedules each written drum note as
+  // a reference voice, so the referenceSchedule assertions below observe
+  // actual scheduled reference audio rather than inferring it from clicks.
+  await page
+    .locator('#settings-dialog')
+    .getByLabel('Reference drum timing')
+    .selectOption('notes');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
@@ -69,6 +116,14 @@ test('repeated failing adaptive bars keep consecutive downbeats one bar duration
     .toBeGreaterThanOrEqual(2);
 
   const schedule = await page.evaluate(() => {
+    const downbeatTimes = (entries: ClickScheduleEntry[]): number[] =>
+      entries
+        .filter(
+          (entry) =>
+            Number.isInteger(entry.beat) && entry.beat >= 0 && entry.beat % 4 === 0,
+        )
+        .sort((a, b) => a.performanceTime - b.performanceTime)
+        .map((entry) => entry.performanceTime);
     const diagnostics = (
       window as unknown as { rudiment: { audioDiagnostics(): AudioDiagnostics } }
     ).rudiment.audioDiagnostics();
@@ -80,34 +135,48 @@ test('repeated failing adaptive bars keep consecutive downbeats one bar duration
 
   // One initial downbeat plus at least two repeated ones.
   expect(schedule.downbeats.length).toBeGreaterThanOrEqual(3);
+  const clickEntries = await page.evaluate(
+    () =>
+      (
+        window as unknown as { rudiment: { audioDiagnostics(): AudioDiagnostics } }
+      ).rudiment.audioDiagnostics().metronomeClickSchedule,
+  );
   const gaps = schedule.downbeats.slice(1).map((time, index) => time - schedule.downbeats[index]);
   for (const [index, gap] of gaps.entries()) {
-    // 60 BPM in 4/4 = exactly 4000 ms between consecutive downbeats. The old
-    // behaviour stopped the transport for the scoring tail and relaunched it,
-    // which opened a gap of roughly 4.3 s; the tolerance below rejects that
-    // while absorbing scheduler correlation noise.
+    // Consecutive downbeats must be exactly one bar duration apart at the
+    // tempo in effect for the later attempt. The old behaviour stopped the
+    // transport for the scoring tail and relaunched it, opening a measurable
+    // extra pause; the tolerance rejects that while absorbing scheduler
+    // correlation noise.
+    const bar = barDurationOfAttempt(clickEntries, schedule.downbeats[index]);
     expect(
-      Math.abs(gap - 4_000),
-      `gap ${index + 1}: ${gap.toFixed(1)} ms between downbeats ${index + 1} and ${index + 2}`,
+      Math.abs(gap - (bar as number)),
+      `gap ${index + 1}: ${gap.toFixed(1)} ms, expected ${(bar as number).toFixed(1)} ms`,
     ).toBeLessThanOrEqual(45);
   }
 
   // The same continuity must hold for scheduled reference voices: the
   // successor attempt's content is scheduled into the running transport at
   // the handoff, so its first reference note sounds exactly one bar after
-  // the previous attempt's matching note. Reference playback is a display
-  // mode, so only assert when the mode scheduled voices.
-  test.skip(
-    schedule.referenceDownbeats.length < 3,
-    'reference playback is disabled; click-schedule continuity was asserted instead',
+  // the previous attempt's matching note.
+  expect(schedule.referenceDownbeats.length).toBeGreaterThanOrEqual(3);
+  const referenceEntries = await page.evaluate(
+    () =>
+      (
+        window as unknown as { rudiment: { audioDiagnostics(): AudioDiagnostics } }
+      ).rudiment.audioDiagnostics().referenceSchedule,
   );
   const referenceGaps = schedule.referenceDownbeats
     .slice(1)
     .map((time, index) => time - schedule.referenceDownbeats[index]);
   for (const [index, gap] of referenceGaps.entries()) {
+    const referenceBar = barDurationOfAttempt(
+      referenceEntries,
+      schedule.referenceDownbeats[index],
+    );
     expect(
-      Math.abs(gap - 4_000),
-      `reference gap ${index + 1}: ${gap.toFixed(1)} ms`,
+      Math.abs(gap - referenceBar),
+      `reference gap ${index + 1}: ${gap.toFixed(1)} ms, expected ${referenceBar.toFixed(1)} ms`,
     ).toBeLessThanOrEqual(60);
   }
 });
@@ -150,28 +219,38 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
     Object.assign(window, { __continuityInput: input });
   });
   await page.goto('/');
+  await page.waitForFunction(
+    () =>
+      typeof (window as unknown as { __continuityInput: { onmidimessage: unknown } })
+        .__continuityInput.onmidimessage === 'function',
+    null,
+    { timeout: 15_000 },
+  );
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountIn(page);
 
   // Mirror every run's scoring origin so hits can be stamped on the exact
   // musical grid of whichever attempt is active, across adoptions.
   await page.evaluate(() => {
-    const bridge = (window as unknown as {
-      rudiment: {
-        startAudio: (
-          options: unknown,
-          frame: (beat: number, now: number, start: number) => void,
-          done: () => void,
-          handoff: () => void,
-        ) => unknown;
-      };
-    }).rudiment;
+    const bridge = (
+      window as unknown as {
+        rudiment: {
+          startAudio: (
+            options: unknown,
+            frame: (beat: number, now: number, start: number) => void,
+            done: () => void,
+            handoff: () => void,
+          ) => unknown;
+        };
+      }
+    ).rudiment;
     const original = bridge.startAudio;
     bridge.startAudio = (options, frame, done, handoff) =>
       original(
         options,
         (beat, now, start) => {
           (window as unknown as { __continuityStart: number }).__continuityStart = start;
+          (window as unknown as { __continuityFrameBeat: number }).__continuityFrameBeat = beat;
           frame(beat, now, start);
         },
         done,
@@ -182,33 +261,55 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
   await page.getByRole('button', { name: 'Start adaptive training' }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  // Hit every expected slot of every attempt at its exact musical time. The
-  // hits are stamped from each run's own scoring origin, so a hit dispatched
-  // at a successor's beat 0 lands inside its first downbeat's match window
-  // even though the successor adopted a transport that was already running.
+  // Hit every expected slot at its exact musical time: stamps are computed
+  // from the live transport position and tempo, so a hit dispatched for the
+  // successor's beat 0 lands inside its first downbeat's match window even
+  // though the successor adopted a transport that was already running and
+  // the adaptive engine changed the tempo between attempts.
   await expect
     .poll(
       async () => {
         return page.evaluate(() => {
           const runtime = window as unknown as {
             rudiment: {
-              audioDiagnostics(): { continuationAdoptions: number; currentBeat: number };
+              audioDiagnostics(): {
+                continuationAdoptions: number;
+                currentBeat: number;
+                transportBpm: number;
+              };
+              currentAudioBeat(): number;
             };
             __continuityInput: { dispatch: (data: number[], timestamp?: number) => void };
-            __continuityStart: number;
+            __continuityLastBeat: number;
           };
           const diagnostics = runtime.rudiment.audioDiagnostics();
-          const origin = runtime.__continuityStart;
-          if (Number.isFinite(origin) && diagnostics.continuationAdoptions >= 2) {
-            const beat = diagnostics.currentBeat;
-            const stamp = origin + (Math.floor(beat) + 1) * 1000;
-            runtime.__continuityInput.dispatch([0x99, 38, 108], stamp);
-            return diagnostics.continuationAdoptions;
+          const beat = Math.floor(diagnostics.currentBeat);
+          if (diagnostics.continuationAdoptions >= 2 && beat >= 0) {
+            const state = runtime as unknown as {
+              __continuityLastBeat: number;
+              __continuityStart: number;
+              __continuityFrameBeat: number;
+            };
+            state.__continuityLastBeat ??= -1;
+            if (beat > state.__continuityLastBeat) {
+              state.__continuityLastBeat = beat;
+              // Stamp on the active run's own grid: the run origin passed to
+              // the frame callback is the perf time of the run's beat 0, and
+              // the transport frame beat gives the currently sounding beat,
+              // so the next integer beat's time is origin + (frameBeat steps
+              // to the target) at the current tempo.
+              const beatMs = 60_000 / diagnostics.transportBpm;
+              const target = beat + 1;
+              const stamp =
+                state.__continuityStart +
+                (state.__continuityFrameBeat + (target - diagnostics.currentBeat)) * beatMs;
+              runtime.__continuityInput.dispatch([0x99, 38, 108], stamp);
+            }
           }
           return diagnostics.continuationAdoptions;
         });
       },
-      { timeout: 40_000, intervals: [250] },
+      { timeout: 40_000, intervals: [120] },
     )
     .toBeGreaterThanOrEqual(2);
 

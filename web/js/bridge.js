@@ -996,7 +996,9 @@ const audio = {
       runPerformance=this.perfAt(transportStart+countInSeconds);
       transport.bpm.value = initialBpm;
     }
-    this.activeRun.tempoSegments.push({beat:0,bpm:initialBpm});
+    this.activeRun.tempoSegments = adopt
+      ? previousRun.tempoSegments.concat([{beat:adopt.boundaryBeats,bpm:initialBpm}])
+      : [{beat:0,bpm:initialBpm}];
     // The exact audio/performance time of this attempt's musical boundary,
     // anchored to the scheduled clock instead of sampled when the boundary
     // has already passed: the successor attempt launched at the handoff uses
