@@ -1,8 +1,8 @@
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
-    ArrowLeft, ArrowRight, ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Play,
-    RotateCcw, Settings as SettingsIcon, Star, TrendingUp, X,
+    ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Play, RotateCcw,
+    Settings as SettingsIcon, Star, TrendingUp, X,
 };
 use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
@@ -48,7 +48,7 @@ fn save_adaptive_settings() {
 type HitInput = Rc<dyn Fn(f64, Instrument, Articulation, u8, InputSource, Option<u8>, Option<u8>)>;
 type MidiFileCallback = Closure<dyn FnMut(Uint8Array, String, String, JsValue)>;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct BuiltinRudiment {
     id: &'static str,
     title: &'static str,
@@ -265,6 +265,7 @@ const BUILTIN_RUDIMENTS: [BuiltinRudiment; 30] = [
     },
 ];
 
+#[cfg(test)]
 fn builtin_count(difficulty: Option<Difficulty>) -> usize {
     BUILTIN_RUDIMENTS
         .iter()
@@ -272,7 +273,224 @@ fn builtin_count(difficulty: Option<Difficulty>) -> usize {
         .count()
 }
 
-const LIBRARY_PAGE_SIZE: usize = 6;
+// Library catalogue metadata (issue 117). Built-in entries derive coarse
+// type/technique/instrument facets from their titles and descriptions so the
+// library offers combinable filters before the full catalogue contract from
+// #113/#116 lands; personal imports carry unknown metadata and match only the
+// "All" value of a facet.
+fn builtin_type(id: &str) -> &'static str {
+    let bytes = id.as_bytes();
+    if bytes.len() >= 2 && bytes[0] == b'f' && bytes[1].is_ascii_digit() {
+        "Foundations"
+    } else {
+        "Rudiments"
+    }
+}
+
+fn builtin_technique(title: &str, description: &str) -> &'static str {
+    let hay = format!("{title} {description}");
+    if hay.contains("Paradiddle") {
+        "Paradiddles"
+    } else if title.contains("Roll") || description.contains("roll") {
+        "Rolls"
+    } else if hay.contains("Flam") {
+        "Flams"
+    } else if hay.contains("Drag") {
+        "Drags"
+    } else if hay.contains("Doubles") || description.contains("double strokes") {
+        "Double strokes"
+    } else if hay.contains("Singles") || hay.contains("Single Strokes") {
+        "Single strokes"
+    } else if hay.contains("Accent") || hay.contains("Ghost") {
+        "Accents"
+    } else if hay.contains("Groove") || hay.contains("Fill") {
+        "Grooves"
+    } else {
+        "Study"
+    }
+}
+
+fn builtin_instruments(description: &str) -> &'static str {
+    if description.contains("hi-hat") {
+        "Snare, Hi-hat, Kick"
+    } else if description.contains("tom") {
+        "Snare, Toms"
+    } else if description.contains("kick") {
+        "Snare, Kick"
+    } else {
+        "Snare"
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Favourites {
+    builtin: Vec<String>,
+    personal: Vec<String>,
+}
+
+impl Favourites {
+    fn toggle_builtin(&mut self, id: &str) {
+        if let Some(position) = self.builtin.iter().position(|item| item == id) {
+            self.builtin.remove(position);
+        } else {
+            self.builtin.push(id.to_string());
+        }
+    }
+
+    fn toggle_personal(&mut self, hash: &str) {
+        if let Some(position) = self.personal.iter().position(|item| item == hash) {
+            self.personal.remove(position);
+        } else {
+            self.personal.push(hash.to_string());
+        }
+    }
+}
+
+// Shared filter rules so every view applies the same combinable predicates.
+#[derive(Clone)]
+struct LibraryFilters {
+    search: String,
+    difficulty: Option<Difficulty>,
+    kind: String,
+    technique: String,
+    instruments: String,
+    favourites_only: bool,
+    favourites: Favourites,
+}
+
+impl PartialEq for LibraryFilters {
+    fn eq(&self, other: &Self) -> bool {
+        self.search == other.search
+            && self.difficulty == other.difficulty
+            && self.kind == other.kind
+            && self.technique == other.technique
+            && self.instruments == other.instruments
+            && self.favourites_only == other.favourites_only
+            && self.favourites == other.favourites
+    }
+}
+
+impl LibraryFilters {
+    fn matches_builtin(&self, item: &BuiltinRudiment) -> bool {
+        if !self.search.is_empty() {
+            let query = self.search.to_lowercase();
+            let hay = format!(
+                "{} {} {}",
+                item.title,
+                item.description,
+                builtin_technique(item.title, item.description)
+            );
+            if !hay.to_lowercase().contains(&query) {
+                return false;
+            }
+        }
+        if self
+            .difficulty
+            .is_some_and(|level| item.difficulty != level)
+        {
+            return false;
+        }
+        if self.kind != "All" && builtin_type(item.id) != self.kind {
+            return false;
+        }
+        if self.technique != "All"
+            && builtin_technique(item.title, item.description) != self.technique
+        {
+            return false;
+        }
+        if self.instruments != "All" && builtin_instruments(item.description) != self.instruments {
+            return false;
+        }
+        if self.favourites_only && !self.favourites.builtin.iter().any(|id| id == item.id) {
+            return false;
+        }
+        true
+    }
+
+    fn matches_import(&self, item: &SavedMidiImport) -> bool {
+        // Imports carry unknown difficulty/technique/instrument facets, so a
+        // specific facet value excludes them; the name search and favourites
+        // still apply.
+        if !self.search.is_empty()
+            && !item
+                .name
+                .to_lowercase()
+                .contains(&self.search.to_lowercase())
+        {
+            return false;
+        }
+        if self.kind != "All"
+            || self.difficulty.is_some()
+            || self.technique != "All"
+            || self.instruments != "All"
+        {
+            return false;
+        }
+        if self.favourites_only && !self.favourites.personal.contains(&item.hash) {
+            return false;
+        }
+        true
+    }
+}
+
+// Filter selections persist in local storage (issue 117 feedback) so reopening
+// the library or reloading the page restores them. Only the *selections* are
+// persisted: the collapsed/expanded panel state deliberately starts collapsed
+// on every open. Values are sanitised against the current facet options so a
+// stale stored value can never hide the whole catalogue.
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SavedLibraryFilters {
+    source: Option<String>,
+    difficulty: Option<String>,
+    kind: Option<String>,
+    technique: Option<String>,
+    instruments: Option<String>,
+    favourites_only: Option<bool>,
+}
+
+const LIBRARY_SOURCES: [&str; 3] = ["All", "Built-in", "Your imports"];
+const LIBRARY_TYPES: [&str; 3] = ["All", "Rudiments", "Foundations"];
+const LIBRARY_TECHNIQUES: [&str; 10] = [
+    "All",
+    "Single strokes",
+    "Double strokes",
+    "Rolls",
+    "Flams",
+    "Drags",
+    "Paradiddles",
+    "Accents",
+    "Grooves",
+    "Study",
+];
+const LIBRARY_INSTRUMENTS: [&str; 5] = [
+    "All",
+    "Snare",
+    "Snare, Kick",
+    "Snare, Toms",
+    "Snare, Hi-hat, Kick",
+];
+
+fn sanitise_library_facet(value: Option<String>, allowed: &[&str]) -> String {
+    value
+        .filter(|candidate| allowed.contains(&candidate.as_str()))
+        .unwrap_or_else(|| "All".to_string())
+}
+
+// Favourite persistence: one IndexedDB write per toggle, failures surface in
+// the existing import-error row without interrupting the library.
+fn persist_favourites(value: Favourites, import_error: RwSignal<Option<String>>) {
+    spawn_local(async move {
+        let payload = serde_wasm_bindgen::to_value(&value).unwrap_or(JsValue::NULL);
+        if let Err(error) = JsFuture::from(save_favourites(payload)).await {
+            import_error.set(Some(format!(
+                "Favourites could not be saved: {}",
+                error.as_string().unwrap_or_else(|| format!("{error:?}"))
+            )));
+        }
+    });
+}
 const CONTINUOUS_LOOP_CHUNK: u8 = 240;
 /// Usable metronome tempo range (#54): every integer BPM inside it must stay
 /// selectable, so sliders keep unit steps and snapping is applied to pointer
@@ -365,6 +583,10 @@ extern "C" {
     fn saved_onboarding_skip() -> bool;
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveOnboardingSkip)]
     fn save_onboarding_skip(skip: bool);
+    #[wasm_bindgen(js_namespace = rudiment, js_name = savedLibraryFilters)]
+    fn saved_library_filters() -> JsValue;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = saveLibraryFilters)]
+    fn save_library_filters(value: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = configuredMidiInputId)]
     fn configured_midi_input_id() -> Option<String>;
     #[wasm_bindgen(js_namespace = rudiment, js_name = startCalibration)]
@@ -441,6 +663,10 @@ extern "C" {
     fn load_saved_import(hash: &str) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveLastImport)]
     fn save_last_import(hash: JsValue) -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = loadFavourites)]
+    fn load_favourites() -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = saveFavourites)]
+    fn save_favourites(value: JsValue) -> Promise;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -472,7 +698,6 @@ struct Settings {
     last_import_hash: Option<String>,
     auto_show_statistics: Option<bool>,
     adaptive: Option<AdaptiveSettings>,
-    library_difficulty: Option<String>,
     selected_track: Option<usize>,
 }
 
@@ -503,7 +728,7 @@ impl AdaptiveStatus {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct SavedMidiImport {
     hash: String,
@@ -2173,6 +2398,16 @@ fn keyboard_targets_control(event: &web_sys::KeyboardEvent) -> bool {
         .is_some()
 }
 
+// Library search and filter controls accept free typing, so dialog-level
+// shortcuts (j/r/space) must not swallow their keystrokes.
+fn keyboard_targets_form_field(event: &web_sys::KeyboardEvent) -> bool {
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .and_then(|element| element.closest("input, select, textarea").ok().flatten())
+        .is_some()
+}
+
 fn dismiss_result(
     result_modal_open: RwSignal<bool>,
     result_dismiss_after_ms: RwSignal<f64>,
@@ -2648,9 +2883,120 @@ fn App() -> impl IntoView {
     let pending_import_delete = RwSignal::new(None::<(String, String)>);
     let pending_clear_history = RwSignal::new(false);
     let pending_reset_settings = RwSignal::new(false);
-    let library_personal = RwSignal::new(false);
-    let library_page = RwSignal::new(0usize);
-    let library_difficulty = RwSignal::new(None::<Difficulty>);
+    // One unified list: a compact source filter replaces the former tabs.
+    // Filter selections are restored from local storage before the derived
+    // memos are created, so a reload reopens the library already filtered.
+    let saved_library_filters: SavedLibraryFilters =
+        serde_wasm_bindgen::from_value(saved_library_filters()).unwrap_or_default();
+    let library_source = RwSignal::new(sanitise_library_facet(
+        saved_library_filters.source,
+        &LIBRARY_SOURCES,
+    ));
+    let library_search = RwSignal::new(String::new());
+    let library_difficulty = RwSignal::new(
+        saved_library_filters
+            .difficulty
+            .as_deref()
+            .and_then(parse_difficulty_label),
+    );
+    let library_type = RwSignal::new(sanitise_library_facet(
+        saved_library_filters.kind,
+        &LIBRARY_TYPES,
+    ));
+    let library_technique = RwSignal::new(sanitise_library_facet(
+        saved_library_filters.technique,
+        &LIBRARY_TECHNIQUES,
+    ));
+    let library_instruments = RwSignal::new(sanitise_library_facet(
+        saved_library_filters.instruments,
+        &LIBRARY_INSTRUMENTS,
+    ));
+    let library_favourites_only =
+        RwSignal::new(saved_library_filters.favourites_only.unwrap_or(false));
+    // The filter panel starts collapsed every time the library opens; only
+    // the selections persist, never the expanded state.
+    let library_filters_expanded = RwSignal::new(false);
+    let favourites = RwSignal::new(Favourites::default());
+    // Combinable library filters (issue 117): search, the source filter and
+    // facet selections derive the visible list.
+    let library_filters = Memo::new(move |_| LibraryFilters {
+        search: library_search.get(),
+        difficulty: library_difficulty.get(),
+        kind: library_type.get(),
+        technique: library_technique.get(),
+        instruments: library_instruments.get(),
+        favourites_only: library_favourites_only.get(),
+        favourites: favourites.get(),
+    });
+    let library_builtin_results = Memo::new(move |_| {
+        if library_source.get() == "Your imports" {
+            return Vec::new();
+        }
+        let filters = library_filters.get();
+        BUILTIN_RUDIMENTS
+            .iter()
+            .filter(|item| filters.matches_builtin(item))
+            .collect::<Vec<&'static BuiltinRudiment>>()
+    });
+    let library_import_results = Memo::new(move |_| {
+        if library_source.get() == "Built-in" {
+            return Vec::new();
+        }
+        let filters = library_filters.get();
+        saved_imports
+            .get()
+            .into_iter()
+            .filter(|item| filters.matches_import(item))
+            .collect::<Vec<SavedMidiImport>>()
+    });
+    // Number of filters currently not at their neutral value, shown on the
+    // compact toggle even while the panel is collapsed.
+    let library_active_filters = Memo::new(move |_| {
+        [
+            library_source.get() != "All",
+            library_difficulty.get().is_some(),
+            library_type.get() != "All",
+            library_technique.get() != "All",
+            library_instruments.get() != "All",
+            library_favourites_only.get(),
+        ]
+        .into_iter()
+        .filter(|active| *active)
+        .count()
+    });
+    // Filter selections persist in local storage; an all-default state clears
+    // the stored value, so "Clear all" removes the persisted state too.
+    Effect::new(move |_| {
+        let all_default = library_source.get() == "All"
+            && library_difficulty.get().is_none()
+            && library_type.get() == "All"
+            && library_technique.get() == "All"
+            && library_instruments.get() == "All"
+            && !library_favourites_only.get();
+        let payload = if all_default {
+            JsValue::NULL
+        } else {
+            serde_wasm_bindgen::to_value(&SavedLibraryFilters {
+                source: Some(library_source.get()),
+                difficulty: library_difficulty
+                    .get()
+                    .map(|level| level.label().to_string()),
+                kind: Some(library_type.get()),
+                technique: Some(library_technique.get()),
+                instruments: Some(library_instruments.get()),
+                favourites_only: Some(library_favourites_only.get()),
+            })
+            .unwrap_or(JsValue::NULL)
+        };
+        save_library_filters(payload);
+    });
+    // The panel collapses every time the library opens; collapsing never
+    // resets the selections.
+    Effect::new(move |_| {
+        if library_open.get() {
+            library_filters_expanded.set(false);
+        }
+    });
     // Playhead-smoothness diagnostics: session-only switches seeded from the
     // bridge so URL parameters still work, while the Settings drawer toggles
     // them at runtime without URL editing. They are never persisted.
@@ -2845,9 +3191,6 @@ fn App() -> impl IntoView {
         last_import_hash: selected_import.get(),
         auto_show_statistics: Some(auto_show_statistics.get()),
         adaptive: Some(adaptive_settings.get()),
-        library_difficulty: library_difficulty
-            .get()
-            .map(|difficulty| difficulty.label().to_string()),
         selected_track: Some(exercise.get().selected_track),
     });
 
@@ -4290,6 +4633,26 @@ fn App() -> impl IntoView {
                     error.as_string().unwrap_or_else(|| format!("{error:?}"))
                 ))),
             }
+            // Favourites restore (issue 117): prune retired built-in IDs and
+            // imports that no longer exist so the cross-catalogue view never
+            // lists dead entries.
+            if let Ok(value) = JsFuture::from(load_favourites()).await {
+                match serde_wasm_bindgen::from_value::<Favourites>(value) {
+                    Ok(mut saved) => {
+                        saved
+                            .builtin
+                            .retain(|id| BUILTIN_RUDIMENTS.iter().any(|item| item.id == id));
+                        saved.personal.retain(|hash| {
+                            saved_imports
+                                .get_untracked()
+                                .iter()
+                                .any(|item| item.hash == *hash)
+                        });
+                        favourites.set(saved);
+                    }
+                    Err(_) => favourites.set(Favourites::default()),
+                }
+            }
             let Ok(value) = JsFuture::from(load_settings()).await else {
                 imports_restored.set(true);
                 return;
@@ -4477,13 +4840,6 @@ fn App() -> impl IntoView {
                         midi_bindings.set(bindings);
                     }
                     welcome.set(!saved.welcome_dismissed.unwrap_or(false));
-                    if let Some(difficulty) = saved
-                        .library_difficulty
-                        .as_deref()
-                        .and_then(parse_difficulty_label)
-                    {
-                        library_difficulty.set(Some(difficulty));
-                    }
                     set_volumes(
                         if snare_muted.get_untracked() {
                             0.0
@@ -4852,8 +5208,6 @@ fn App() -> impl IntoView {
                   <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
                   <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+BUILTIN_RUDIMENTS.len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+BUILTIN_RUDIMENTS.len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
                     pending_import_delete.set(None);
-                    library_personal.set(false);
-                    library_page.set(0);
                     library_open.set(true);
                     focus_library_close();
                   }><FolderOpen size=19/><span class="library-count" aria-hidden="true">{move || saved_imports.get().len()+BUILTIN_RUDIMENTS.len()}</span></button>
@@ -4966,14 +5320,20 @@ fn App() -> impl IntoView {
                 match event.key().as_str(){
                   "Escape"=>{event.prevent_default();event.stop_propagation();pending_import_delete.set(None);library_open.set(false);restore_library_focus();},
                   "Tab"=>trap_dialog_tab(&event,"#midi-library-dialog"),
-                  "j"|"J"|"r"|"R"=>{event.prevent_default();event.stop_propagation();},
-                  " " if !keyboard_targets_control(&event)=>{event.prevent_default();event.stop_propagation();},
+                  "j"|"J"|"r"|"R" if !keyboard_targets_form_field(&event)=>{event.prevent_default();event.stop_propagation();},
+                  " " if !keyboard_targets_control(&event)&&!keyboard_targets_form_field(&event)=>{event.prevent_default();event.stop_propagation();},
                   _=>{},
                 }
               }>
                 <div class="stats-modal-header library-modal-header">
                   <div><span class="eyebrow">"EXERCISES"</span><h2 id="midi-library-title">"MIDI library"</h2><p>{move || format!("{} built-in · {} personal",BUILTIN_RUDIMENTS.len(),saved_imports.get().len())}</p></div>
-                  <button id="midi-library-close" aria-label="Close MIDI library" on:click=move |_|{pending_import_delete.set(None);library_open.set(false);restore_library_focus();}><X size=20/></button>
+                  <div class="library-header-actions">
+                    <button class="library-import" on:click={let callback=choose_cb.clone();let stop=stop_for_import.clone();move |_|{
+                      stop();
+                      choose_midi(callback.as_ref().as_ref().unchecked_ref(), MAX_MIDI_FILE_BYTES);
+                    }}>"Import MIDI"</button>
+                    <button id="midi-library-close" aria-label="Close MIDI library" on:click=move |_|{pending_import_delete.set(None);library_open.set(false);restore_library_focus();}><X size=20/></button>
+                  </div>
                 </div>
                 <section class="library-current-file" aria-label="Current file information">
                   <div class="library-current-file-heading">
@@ -4983,26 +5343,64 @@ fn App() -> impl IntoView {
                   <label class={move || if exercise.get().playable_tracks.len()>1{"track-picker"}else{"track-picker hidden"}}>"Drum track"<select aria-label="Drum track" prop:value=move || exercise.get().selected_track.to_string() on:change=move |event|{let index=event_target_value(&event).parse::<usize>().unwrap_or(0);if let Ok(parsed)=parse_midi(&imported_bytes.get_untracked(),&imported_name.get_untracked(),Some(index)){exercise.set(parsed);}}>{move || exercise.get().playable_tracks.into_iter().map(|track|view!{<option value=track.index.to_string()>{track.name}</option>}).collect_view()}</select></label>
                   <ul class={move || if exercise.get().warnings.is_empty(){"file-warnings hidden"}else{"file-warnings"}}>{move || exercise.get().warnings.into_iter().map(|warning|view!{<li>{warning}</li>}).collect_view()}</ul>
                 </section>
-                <div class="library-actions">
-                  <button class="primary" on:click={let callback=choose_cb.clone();let stop=stop_for_import.clone();move |_|{
-                    stop();
-                    choose_midi(callback.as_ref().as_ref().unchecked_ref(), MAX_MIDI_FILE_BYTES);
-                  }}>"Import MIDI"</button>
+                <div class="library-filter-bar">
+                  <input class="library-search" type="search" placeholder="Search exercises" aria-label="Search exercises" prop:value=move || library_search.get() on:input=move |event|library_search.set(event_target_value(&event))/>
+                  <button id="library-filters-toggle" class="library-filters-toggle" type="button" aria-controls="library-filter-panel" aria-expanded=move || library_filters_expanded.get().to_string() on:click=move |_|library_filters_expanded.update(|open|*open = !*open)>{move || {let count=library_active_filters.get();if count>0{format!("Filters ({count})")}else{"Filters".to_string()}}}</button>
                 </div>
-                <div class="library-tabs" role="tablist" aria-label="MIDI library sections">
-                  <button role="tab" aria-selected=move || (!library_personal.get()).to_string() class=move || if library_personal.get(){""}else{"active"} on:click=move |_|{library_personal.set(false);library_page.set(0);}>{format!("Built-in · {}",BUILTIN_RUDIMENTS.len())}</button>
-                  <button role="tab" aria-selected=move || library_personal.get().to_string() class=move || if library_personal.get(){"active"}else{""} on:click=move |_|{library_personal.set(true);library_page.set(0);}>{move || format!("Your imports · {}",saved_imports.get().len())}</button>
+                <div id="library-filter-panel" class=move || if library_filters_expanded.get(){"library-filter-panel"}else{"library-filter-panel hidden"} role="group" aria-label="Exercise filters">
+                  <select aria-label="Exercise source" prop:value=move || library_source.get() on:change=move |event|library_source.set(event_target_value(&event))><option value="All">"All sources"</option><option value="Built-in">"Built-in"</option><option value="Your imports">"Your imports"</option></select>
+                  <select aria-label="Exercise difficulty" disabled=move || library_source.get()=="Your imports" prop:value=move || library_difficulty.get().map(Difficulty::label).unwrap_or("All") on:change=move |event|{let value=event_target_value(&event);library_difficulty.set(parse_difficulty_label(value.as_str()));}><option value="All">"All levels"</option><option value="Beginner">"Beginner"</option><option value="Intermediate">"Intermediate"</option><option value="Advanced">"Advanced"</option></select>
+                  <select aria-label="Exercise type" disabled=move || library_source.get()=="Your imports" prop:value=move || library_type.get() on:change=move |event|library_type.set(event_target_value(&event))><option value="All">"All types"</option><option value="Rudiments">"Rudiments"</option><option value="Foundations">"Foundations"</option></select>
+                  <select aria-label="Exercise technique" disabled=move || library_source.get()=="Your imports" prop:value=move || library_technique.get() on:change=move |event|library_technique.set(event_target_value(&event))><option value="All">"All techniques"</option><option value="Single strokes">"Single strokes"</option><option value="Double strokes">"Double strokes"</option><option value="Rolls">"Rolls"</option><option value="Flams">"Flams"</option><option value="Drags">"Drags"</option><option value="Paradiddles">"Paradiddles"</option><option value="Accents">"Accents"</option><option value="Grooves">"Grooves"</option><option value="Study">"Study"</option></select>
+                  <select aria-label="Exercise instruments" disabled=move || library_source.get()=="Your imports" prop:value=move || library_instruments.get() on:change=move |event|library_instruments.set(event_target_value(&event))><option value="All">"All instruments"</option><option value="Snare">"Snare"</option><option value="Snare, Kick">"Snare, Kick"</option><option value="Snare, Toms">"Snare, Toms"</option><option value="Snare, Hi-hat, Kick">"Snare, Hi-hat, Kick"</option></select>
+                  <label class="library-favourites-filter"><input type="checkbox" aria-label="Favourites only" prop:checked=move || library_favourites_only.get() on:change=move |event|library_favourites_only.set(event_target_checked(&event))/><span>"★ Only"</span></label>
+                  <button class="library-reset" aria-label="Clear all library filters" on:click=move |_|{library_source.set("All".into());library_search.set(String::new());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);}>"Clear all"</button>
                 </div>
-                <label class=move || if library_personal.get(){"library-difficulty hidden"}else{"library-difficulty"}>"Difficulty"<select aria-label="Exercise difficulty" prop:value=move || library_difficulty.get().map(Difficulty::label).unwrap_or("All") on:change=move |event|{let value=event_target_value(&event);library_difficulty.set(parse_difficulty_label(value.as_str()));library_page.set(0);}><option value="All">"All levels"</option><option value="Beginner">"Beginner"</option><option value="Intermediate">"Intermediate"</option><option value="Advanced">"Advanced"</option></select></label>
+                <p class="library-result-count" role="status">{move || {
+                  let source=library_source.get();
+                  let (matching,total)=(library_builtin_results.get().len()+library_import_results.get().len(),match source.as_str(){
+                    "Built-in"=>BUILTIN_RUDIMENTS.len(),
+                    "Your imports"=>saved_imports.get().len(),
+                    _=>BUILTIN_RUDIMENTS.len()+saved_imports.get().len(),
+                  });
+                  format!("{} of {} exercises",matching,total)
+                }}</p>
                 <div class="library-page" role="list">
-                  {move || if library_personal.get(){
-                    let imports=saved_imports.get();
-                    let pages=imports.len().div_ceil(LIBRARY_PAGE_SIZE).max(1);
-                    let page=library_page.get().min(pages-1);
-                    if imports.is_empty(){
-                      view!{<div class="library-empty-state"><strong>"No personal imports yet"</strong><span>"Import a MIDI file to add it to your library on this device."</span></div>}.into_any()
+                  {move || {
+                    let builtin_items: Vec<&'static BuiltinRudiment>=library_builtin_results.get();
+                    let import_items: Vec<SavedMidiImport>=library_import_results.get();
+                    if builtin_items.is_empty()&&import_items.is_empty(){
+                      let source=library_source.get_untracked();
+                      let (title,hint)=if source=="Your imports"&&saved_imports.get_untracked().is_empty(){
+                        ("No personal imports yet","Import a MIDI file to add it to your library on this device.")
+                      }else if library_favourites_only.get_untracked()&&favourites.get_untracked().builtin.len()+favourites.get_untracked().personal.len()>0{
+                        ("No matching favourites","Adjust the search or filters, or reset them to see your starred exercises.")
+                      }else if library_favourites_only.get_untracked(){
+                        ("No favourites yet","Use the star on any exercise to keep it handy across every visit.")
+                      }else{
+                        ("No matching exercises","Adjust the search or filters, or reset them to see every exercise.")
+                      };
+                      view!{<div class="library-empty-state"><strong>{title}</strong><span>{hint}</span></div>}.into_any()
                     }else{
-                      imports.into_iter().skip(page*LIBRARY_PAGE_SIZE).take(LIBRARY_PAGE_SIZE).map(|item|{
+                      builtin_items.into_iter().map(|item|{
+                        let midi_url=format!("public/exercises/rudiments/{}.mid",item.id);
+                        let load_name=format!("{}.mid",item.title);
+                        let toggle_id=item.id;
+                        view!{
+                          <article class="library-card bundled-entry" role="listitem">
+                            <button class="library-load" on:click=move |_|{
+                              library_open.set(false);
+                              restore_library_focus();
+                              load_bundled_from_library(&midi_url,&load_name);
+                            }><strong>{item.title}</strong><small>{format!("{} · {} · {}",item.difficulty.label(),builtin_type(item.id),builtin_instruments(item.description))}</small><small>{item.description}</small></button>
+                            <button class=move || if favourites.get().builtin.iter().any(|id|id==toggle_id){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().builtin.iter().any(|id|id==toggle_id).to_string() aria-label=move || if favourites.get().builtin.iter().any(|id|id==toggle_id){format!("Remove {} from favourites",item.title)}else{format!("Add {} to favourites",item.title)} on:click=move |event:web_sys::MouseEvent|{
+                              event.stop_propagation();
+                              favourites.update(|value|value.toggle_builtin(toggle_id));
+                              persist_favourites(favourites.get_untracked(),import_error);
+                            }><Star size=14/></button>
+                          </article>
+                        }.into_any()
+                      }).chain(import_items.into_iter().map(|item|{
                         let hash=item.hash.clone();
                         let name=item.name.clone();
                         let duplicate_name=saved_imports.get_untracked().iter().filter(|saved|saved.name==name).count()>1;
@@ -5011,6 +5409,10 @@ fn App() -> impl IntoView {
                         let load_hash=hash.clone();
                         let delete_hash=hash.clone();
                         let delete_name=name.clone();
+                        let fav_hash=hash.clone();
+                        let fav_hash_class=fav_hash.clone();
+                        let fav_hash_pressed=fav_hash.clone();
+                        let fav_hash_label=fav_hash.clone();
                         view!{
                           <article class="library-card personal-library-card" role="listitem">
                             <button class=move || if selected_import.get().as_deref()==Some(class_hash.as_str()){"library-load selected"}else{"library-load"} aria-current=move || if selected_import.get().as_deref()==Some(hash.as_str()){"true"}else{"false"} on:click=move |_|{
@@ -5023,37 +5425,21 @@ fn App() -> impl IntoView {
                                 }
                               });
                             }><strong>{display_name}</strong><small>"Saved on this device"</small></button>
+                            <button class=move || if favourites.get().personal.contains(&fav_hash_class){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().personal.contains(&fav_hash_pressed).to_string() aria-label=move || if favourites.get().personal.contains(&fav_hash_label){format!("Remove {name} from favourites")}else{format!("Add {name} to favourites")} on:click=move |event:web_sys::MouseEvent|{
+                              event.stop_propagation();
+                              favourites.update(|value|value.toggle_personal(fav_hash.as_str()));
+                              persist_favourites(favourites.get_untracked(),import_error);
+                            }><Star size=14/></button>
                             <button id=format!("delete-import-{delete_hash}") class="library-delete" aria-label=format!("Delete {delete_name}") on:click=move |event:web_sys::MouseEvent|{
                               event.stop_propagation();
                               pending_import_delete.set(Some((delete_hash.clone(),delete_name.clone())));
                               focus_import_delete_cancel();
                             }>"Delete"</button>
                           </article>
-                        }
-                      }).collect_view().into_any()
+                        }.into_any()
+                      })).collect_view().into_any()
                     }
-                  }else{
-                    let difficulty=library_difficulty.get();
-                    let page=library_page.get().min(builtin_count(difficulty).div_ceil(LIBRARY_PAGE_SIZE).max(1)-1);
-                    BUILTIN_RUDIMENTS.into_iter().filter(|item|difficulty.is_none_or(|level|item.difficulty==level)).skip(page*LIBRARY_PAGE_SIZE).take(LIBRARY_PAGE_SIZE).map(|item|{
-                      let midi_url=format!("public/exercises/rudiments/{}.mid",item.id);
-                      let load_name=format!("{}.mid",item.title);
-                      view!{
-                        <article class="library-card bundled-entry" role="listitem">
-                          <button class="library-load" on:click=move |_|{
-                            library_open.set(false);
-                            restore_library_focus();
-                            load_bundled_from_library(&midi_url,&load_name);
-                          }><strong>{item.title}</strong><small>{format!("{} · {}",item.difficulty.label(),item.description)}</small></button>
-                        </article>
-                      }
-                    }).collect_view().into_any()
                   }}
-                </div>
-                <div class="library-pagination" aria-label="Library pagination">
-                  <button aria-label="Previous library page" disabled=move || library_page.get()==0 on:click=move |_|library_page.update(|page|*page=page.saturating_sub(1))><ArrowLeft size=13/>"Previous"</button>
-                  <span>{move || {let count=if library_personal.get(){saved_imports.get().len()}else{builtin_count(library_difficulty.get())};let pages=count.div_ceil(LIBRARY_PAGE_SIZE).max(1);let page=library_page.get().min(pages-1);format!("Page {} of {}",page+1,pages)}}</span>
-                  <button aria-label="Next library page" disabled=move || {let count=if library_personal.get(){saved_imports.get().len()}else{builtin_count(library_difficulty.get())};library_page.get()+1>=count.div_ceil(LIBRARY_PAGE_SIZE).max(1)} on:click=move |_|{let count=if library_personal.get_untracked(){saved_imports.get_untracked().len()}else{builtin_count(library_difficulty.get_untracked())};let pages=count.div_ceil(LIBRARY_PAGE_SIZE).max(1);library_page.update(|page|*page=(*page+1).min(pages-1));}>"Next"<ArrowRight size=13/></button>
                 </div>
               </section>
               {move || pending_import_delete.get().map(|(hash,name)|{
@@ -5082,6 +5468,9 @@ fn App() -> impl IntoView {
                             match JsFuture::from(delete_import(&hash)).await{
                               Ok(_)=>{
                                 saved_imports.update(|items|items.retain(|item|item.hash!=hash));
+                                // A deleted import leaves no dangling favourite.
+                                favourites.update(|value|value.personal.retain(|id|id!=&hash));
+                                persist_favourites(favourites.get_untracked(),import_error);
                                 if selected_import.get_untracked().as_deref()==Some(hash.as_str()){
                                   selected_import.set(None);
                                   if let Err(error)=JsFuture::from(save_last_import(JsValue::NULL)).await{
@@ -5230,7 +5619,7 @@ fn App() -> impl IntoView {
                            pending_reset_settings.set(false);
                            let promise=reset_local_setup();
                            app_mode.set(AppMode::Practice);
-                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());selected_import.set(None);library_page.set(0);library_difficulty.set(None);
+                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
                            spawn_local(async move{let _=JsFuture::from(promise).await;});
                          }>"Reset"</button>
                        </div>

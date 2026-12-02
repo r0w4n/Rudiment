@@ -2,6 +2,10 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
 
+// The library's combinable filters collapse behind the compact Filters toggle
+// (issue 117 feedback); the accessible name is "Filters" or "Filters (n)".
+const FILTERS_TOGGLE = /^Filters( \(\d+\))?$/;
+
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 function contrastRatio(first: string, second: string): number {
@@ -193,10 +197,9 @@ test('library controls remain reachable in a very short viewport', async ({ page
   const card = library.locator('.library-load').first();
   await card.scrollIntoViewIfNeeded();
   await expect(card).toBeInViewport();
-  const next = library.getByRole('button', { name: 'Next library page' });
-  await next.scrollIntoViewIfNeeded();
-  await next.click();
-  await expect(library.getByLabel('Library pagination')).toContainText('Page 2');
+  // Pagination controls are gone; the filter bar and close control remain reachable.
+  await expect(library.locator('.library-page')).toContainText('Roll');
+  await expect(library.getByRole('button', { name: FILTERS_TOGGLE })).toBeAttached();
   const close = library.getByRole('button', { name: 'Close MIDI library' });
   await close.scrollIntoViewIfNeeded();
   await expect(close).toBeInViewport();
@@ -253,7 +256,6 @@ test('library delete confirmation passes axe and restores focus on cancel', asyn
   await expect(library).toBeHidden();
 
   await libraryTrigger.click();
-  await library.getByRole('tab', { name: /Your imports/ }).click();
   const deleteButton = library.getByRole('button', { name: 'Delete quarter-note-reference.mid' });
   await deleteButton.click();
 

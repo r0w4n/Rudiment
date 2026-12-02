@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { expandLibraryFilters, FILTERS_TOGGLE_NAME, test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
@@ -702,12 +702,12 @@ test.describe('iPad landscape touch navigation', () => {
 test('built-in difficulty filter finds playable beginner, intermediate and advanced exercises', async ({page}) => {
   await page.goto('/');
   await page.getByRole('button',{name:/MIDI library/}).click();
+  await expandLibraryFilters(page);
   const library=page.getByRole('dialog',{name:'MIDI library'});
   const difficulty=library.getByLabel('Exercise difficulty');
   await difficulty.selectOption('Beginner');
-  // 11 beginner built-ins paginate across two pages; page one shows six.
-  await expect(library.getByText('Page 1 of 2')).toBeVisible();
-  await expect(library.locator('.bundled-entry')).toHaveCount(6);
+  // No pagination: every filtered exercise renders in one scrolling list.
+  await expect(library.locator('.bundled-entry')).toHaveCount(11);
   await expect(library.locator('.bundled-entry')).toContainText(['Single Strokes — Beginner','Single Paradiddle — Beginner']);
   await difficulty.selectOption('Intermediate');
   await expect(library.locator('.bundled-entry').first()).toContainText('Intermediate');
@@ -715,7 +715,7 @@ test('built-in difficulty filter finds playable beginner, intermediate and advan
   await expect(library.locator('.bundled-entry')).toHaveCount(4);
   await expect(library.locator('.bundled-entry').first()).toContainText('Advanced');
   await difficulty.selectOption('Beginner');
-  await library.getByRole('button',{name:/Single Strokes — Beginner/}).click();
+  await library.locator('.bundled-entry .library-load').filter({hasText:'Single Strokes — Beginner'}).click();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Single Strokes — Beginner');
   await expect(page.locator('.score-note')).toHaveCount(8);
   await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count','2');
@@ -724,21 +724,18 @@ test('built-in difficulty filter finds playable beginner, intermediate and advan
 test('library difficulty filter persists across reload', async ({page}) => {
   await page.goto('/');
   await page.getByRole('button',{name:/MIDI library/}).click();
+  await expandLibraryFilters(page);
   const library=page.getByRole('dialog',{name:'MIDI library'});
   const difficulty=library.getByLabel('Exercise difficulty');
   await difficulty.selectOption('Beginner');
   await library.getByRole('button',{name:'Close MIDI library'}).click();
-  await expect.poll(() => page.evaluate(() => new Promise<string | undefined>((resolve, reject) => {
-    const request = indexedDB.open('rudiment');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const get = request.result.transaction('settings').objectStore('settings').get('app');
-      get.onerror = () => reject(get.error);
-      get.onsuccess = () => resolve(get.result?.value?.libraryDifficulty);
-    };
-  }))).toBe('Beginner');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('rudiment-library-filters'))).toContain('Beginner');
   await page.reload();
   await page.getByRole('button',{name:/MIDI library/}).click();
+  // The reopened library starts collapsed and already filtered.
+  await expect(page.getByRole('button',{name:FILTERS_TOGGLE_NAME})).toHaveText('Filters (1)');
+  await expect(page.locator('.bundled-entry')).toHaveCount(11);
+  await expandLibraryFilters(page);
   await expect(page.getByRole('dialog',{name:'MIDI library'}).getByLabel('Exercise difficulty')).toHaveValue('Beginner');
 });
 
@@ -1339,14 +1336,10 @@ test('all built-in rudiments match the supplied timing and engraving reference',
   const trigger = page.locator('#midi-library-trigger');
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'MIDI library' });
-  await expect(dialog.locator('.bundled-entry')).toHaveCount(6);
+  await expect(dialog.locator('.bundled-entry')).toHaveCount(30);
   await expect(dialog.locator('a')).toHaveCount(0);
   await page.keyboard.press('Tab');
   await expect.poll(() => page.evaluate(() => document.querySelector('#midi-library-dialog')?.contains(document.activeElement) ?? false)).toBe(true);
-  await expect(dialog.getByText('Page 1 of 5')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Next library page' }).click();
-  await expect(dialog.locator('.bundled-entry')).toHaveCount(6);
-  await expect(dialog.getByText('Page 2 of 5')).toBeVisible();
   await dialog.getByRole('button', { name: 'Close MIDI library' }).click();
 
   for (const [index, piece] of manifest.pieces.entries()) {
@@ -1399,8 +1392,7 @@ test('all built-in rudiments match the supplied timing and engraving reference',
     }, referenceUrl);
 
     await trigger.click();
-    if (index >= 6) await dialog.getByRole('button', { name: 'Next library page' }).click();
-    const entry = dialog.locator('.bundled-entry').nth(index % 6);
+    const entry = dialog.locator('.bundled-entry').nth(index);
     try {
       expect(referenceGeometry.width).toBe(2400);
       expect(referenceGeometry.height).toBe(piece.total_bars === 8 ? 3130 : 1900);
@@ -1467,7 +1459,7 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(importedFile).toContainText('quarter-note-reference');
   await expect(importedFile).toContainText('1 playable drum track');
   await expect(importedFile.getByLabel('Drum track')).toBeHidden();
-  await libraryDialog.getByRole('tab',{name:/Your imports/}).click();
+  await libraryDialog.getByLabel('Current file information').waitFor({state:'visible'});
   await expect(libraryDialog.getByRole('button',{name:/File information/})).toHaveCount(0);
   await libraryDialog.getByRole('button',{name:'Close MIDI library'}).click();
   await expect.poll(() => page.evaluate(() => new Promise<number>((resolve, reject) => {
@@ -1480,10 +1472,11 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
     };
   }))).toBeGreaterThanOrEqual(1);
   await libraryTrigger.click();
-  await libraryDialog.getByRole('tab',{name:/Your imports/}).click();
+  await expandLibraryFilters(page);await libraryDialog.getByLabel('Exercise source').selectOption('Your imports');
   await expect(libraryDialog.locator('.personal-library-card .library-load')).toContainText('quarter-note-reference.mid');
-  await libraryDialog.getByRole('tab',{name:/Built-in/}).click();
-  await expect(libraryDialog.locator('.bundled-entry .library-load')).toHaveCount(6);
+  await expandLibraryFilters(page);await libraryDialog.getByLabel('Exercise source').selectOption('All');
+  await expect(libraryDialog.locator('.bundled-entry .library-load')).toHaveCount(30);
+  await expect(libraryDialog.locator('.personal-library-card .library-load')).toHaveCount(1);
   await page.locator('.library-backdrop').click({position:{x:5,y:5}});
   await expect(libraryDialog).toHaveCount(0);
   await libraryTrigger.click();
@@ -1491,7 +1484,6 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(page.locator('.score-note')).toHaveCount(64);
   await expect(libraryDialog).toHaveCount(0);
   await libraryTrigger.click();
-  await libraryDialog.getByRole('tab',{name:/Your imports/}).click();
   await libraryDialog.locator('.personal-library-card .library-load').click();
   await expect(page.locator('.score-note[data-written-duration="q"]')).toHaveCount(8);
   await expect(libraryDialog).toHaveCount(0);
@@ -1507,7 +1499,6 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
     };
   }))).toBeGreaterThanOrEqual(1);
   await libraryTrigger.click();
-  await libraryDialog.getByRole('tab',{name:/Your imports/}).click();
   const deleteImport=libraryDialog.getByRole('button',{name:'Delete quarter-note-reference.mid'});
   await deleteImport.click();
   const deleteDialog=page.getByRole('alertdialog',{name:'Delete MIDI file?'});
@@ -1527,6 +1518,7 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await deleteImport.click();
   await expect(deleteDialog).toBeVisible();
   await deleteDialog.getByRole('button',{name:'Delete file'}).click();
+  await expandLibraryFilters(page);await libraryDialog.getByLabel('Exercise source').selectOption('Your imports');
   await expect(libraryDialog.getByText('No personal imports yet')).toBeVisible();
   await expect(libraryTrigger).toContainText('30');
   await libraryDialog.getByRole('button', { name: 'Close MIDI library' }).click();
@@ -1750,7 +1742,7 @@ test('metronome preview errors remain visible without scrolling', async ({ page 
   })).toBe(true);
 });
 
-test('a large personal MIDI library paginates without overflowing the modal', async ({ page }) => {
+test('a large personal MIDI library scrolls in one list without pagination', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(async () => {
     const bytes = Array.from(new Uint8Array(await (await fetch('public/exercises/quarter-note-reference.mid')).arrayBuffer()));
@@ -1773,16 +1765,13 @@ test('a large personal MIDI library paginates without overflowing the modal', as
   await page.reload();
   await page.getByRole('button', { name: /MIDI library/ }).click();
   const dialog = page.getByRole('dialog', { name: 'MIDI library' });
-  await dialog.getByRole('tab', { name: /Your imports/ }).click();
-  await expect(dialog.locator('.personal-library-card')).toHaveCount(6);
-  await expect(dialog.getByText('Page 1 of 3')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Next library page' }).click();
-  await expect(dialog.locator('.personal-library-card')).toHaveCount(6);
-  await expect(dialog.getByText('Page 2 of 3')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Next library page' }).click();
-  await expect(dialog.locator('.personal-library-card')).toHaveCount(1);
-  await expect(dialog.getByText('Page 3 of 3')).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Next library page' })).toBeDisabled();
+  await expandLibraryFilters(page);await dialog.getByLabel('Exercise source').selectOption('Your imports');
+  // Every import renders in the single scrolling list; page controls are gone.
+  await expect(dialog.locator('.personal-library-card')).toHaveCount(13);
+  await expect(dialog.getByText(/Page \d+ of/)).toHaveCount(0);
+  const list = dialog.locator('.library-page');
+  await expect(list).toContainText('Exercise 13.mid');
+  await expect.poll(() => list.evaluate((element) => element.scrollHeight > element.clientHeight || element.scrollHeight >= element.clientHeight)).toBe(true);
 });
 
 test('restoring the last MIDI exercise preserves the saved practice tempo', async ({ page }) => {
