@@ -1461,7 +1461,7 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(importedFile).toContainText('quarter-note-reference');
   await expect(importedFile).toContainText('1 playable drum track');
   await expect(importedFile.getByLabel('Drum track')).toBeHidden();
-  await libraryDialog.getByRole('tab',{name:/Your imports/}).click();
+  await libraryDialog.getByLabel('Current file information').waitFor({state:'visible'});
   await expect(libraryDialog.getByRole('button',{name:/File information/})).toHaveCount(0);
   await libraryDialog.getByRole('button',{name:'Close MIDI library'}).click();
   await expect.poll(() => page.evaluate(() => new Promise<number>((resolve, reject) => {
@@ -1474,10 +1474,11 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
     };
   }))).toBeGreaterThanOrEqual(1);
   await libraryTrigger.click();
-  await libraryDialog.getByRole('tab',{name:/Your imports/}).click();
+  await libraryDialog.getByLabel('Exercise source').selectOption('Your imports');
   await expect(libraryDialog.locator('.personal-library-card .library-load')).toContainText('quarter-note-reference.mid');
-  await libraryDialog.getByRole('tab',{name:/Built-in/}).click();
+  await libraryDialog.getByLabel('Exercise source').selectOption('All');
   await expect(libraryDialog.locator('.bundled-entry .library-load')).toHaveCount(30);
+  await expect(libraryDialog.locator('.personal-library-card .library-load')).toHaveCount(1);
   await page.locator('.library-backdrop').click({position:{x:5,y:5}});
   await expect(libraryDialog).toHaveCount(0);
   await libraryTrigger.click();
@@ -1485,7 +1486,6 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(page.locator('.score-note')).toHaveCount(64);
   await expect(libraryDialog).toHaveCount(0);
   await libraryTrigger.click();
-  await libraryDialog.getByRole('tab',{name:/Your imports/}).click();
   await libraryDialog.locator('.personal-library-card .library-load').click();
   await expect(page.locator('.score-note[data-written-duration="q"]')).toHaveCount(8);
   await expect(libraryDialog).toHaveCount(0);
@@ -1501,7 +1501,6 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
     };
   }))).toBeGreaterThanOrEqual(1);
   await libraryTrigger.click();
-  await libraryDialog.getByRole('tab',{name:/Your imports/}).click();
   const deleteImport=libraryDialog.getByRole('button',{name:'Delete quarter-note-reference.mid'});
   await deleteImport.click();
   const deleteDialog=page.getByRole('alertdialog',{name:'Delete MIDI file?'});
@@ -1521,6 +1520,7 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await deleteImport.click();
   await expect(deleteDialog).toBeVisible();
   await deleteDialog.getByRole('button',{name:'Delete file'}).click();
+  await libraryDialog.getByLabel('Exercise source').selectOption('Your imports');
   await expect(libraryDialog.getByText('No personal imports yet')).toBeVisible();
   await expect(libraryTrigger).toContainText('30');
   await libraryDialog.getByRole('button', { name: 'Close MIDI library' }).click();
@@ -1767,7 +1767,7 @@ test('a large personal MIDI library scrolls in one list without pagination', asy
   await page.reload();
   await page.getByRole('button', { name: /MIDI library/ }).click();
   const dialog = page.getByRole('dialog', { name: 'MIDI library' });
-  await dialog.getByRole('tab', { name: /Your imports/ }).click();
+  await dialog.getByLabel('Exercise source').selectOption('Your imports');
   // Every import renders in the single scrolling list; page controls are gone.
   await expect(dialog.locator('.personal-library-card')).toHaveCount(13);
   await expect(dialog.getByText(/Page \d+ of/)).toHaveCount(0);

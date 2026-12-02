@@ -1,8 +1,9 @@
 import { expect, test } from './fixtures';
 
-// Issue 117: the library is a single vertically scrolling list with search,
-// combinable filters, result counts, empty states and local favourites that
-// persist in IndexedDB and span the built-in and personal catalogues.
+// Issue 117: the library is a single unified vertically scrolling list of
+// built-ins and personal imports with search, combinable filters, a compact
+// source filter, result counts, empty states and local favourites that
+// persist in IndexedDB across the whole catalogue.
 
 const FAVOURITE_SEED = {
   builtin: ['06_single_paradiddle', 'f01_singles_quarters'],
@@ -97,19 +98,22 @@ test('difficulty, type and instrument filters combine and facet filters exclude 
   await expect(library.locator('.bundled-entry')).toHaveCount(2);
   await expect(library.locator('.bundled-entry').first()).toContainText('Singles with Kick');
 
-  // Facet selects are disabled outside the built-in tab and personal imports
-  // (unknown difficulty/type) never match a specific facet value.
-  await library.getByRole('tab', { name: /Your imports/ }).click();
+  // The compact source filter narrows the unified list, and facet selects are
+  // disabled while only personal imports are shown (their difficulty/type are
+  // unknown, so they never match a specific facet value).
+  await library.getByLabel('Exercise source').selectOption('Your imports');
   await expect(library.getByLabel('Exercise type')).toBeDisabled();
-  await expect(library.locator('.library-result-count')).toHaveText('0 of 0 imports');
+  await expect(library.locator('.library-empty-state')).toContainText('No personal imports yet');
+  await expect(library.locator('.library-result-count')).toHaveText('0 of 0 exercises');
 });
 
 test('favourites toggle with aria-pressed, persist after reload and span both catalogues', async ({ page }) => {
   await seedFavourites(page);
   await page.goto('/');
   const library = await openLibrary(page);
-  const tab = library.getByRole('tab', { name: /Favourites/ });
-  await expect(tab).toHaveText('Favourites · 3');
+  // The unified list holds 30 built-ins plus the seeded import.
+  await expect(library.locator('.personal-library-card')).toHaveCount(1);
+  await expect(library.locator('.library-result-count')).toHaveText('31 of 31 exercises');
 
   // Seeded built-in favourites render pre-starred.
   const paradiddle = library.locator('.bundled-entry').filter({ hasText: 'Single Paradiddle' }).first();
@@ -121,20 +125,22 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   await expect(eighths.locator('.library-favourite')).toHaveAttribute('aria-pressed', 'false');
   await eighths.locator('.library-favourite').click();
   await expect(eighths.locator('.library-favourite')).toHaveAttribute('aria-pressed', 'true');
-  await expect(tab).toHaveText('Favourites · 4');
   await expect(library).toBeVisible();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
 
-  // Cross-tab favourites view lists starred built-ins and starred imports.
-  await library.getByRole('tab', { name: /Favourites/ }).click();
+  // The favourites-only toggle is the cross-catalogue view: starred built-ins
+  // and starred imports listed together.
+  const favouritesOnly = library.getByLabel('Favourites only');
+  await favouritesOnly.check();
   await expect(library.locator('.bundled-entry')).toHaveCount(3);
   await expect(library.locator('.personal-library-card')).toHaveCount(1);
   await expect(library.locator('.personal-library-card')).toContainText('Imported Favourite.mid');
-  await expect(library.locator('.library-result-count')).toHaveText('4 of 4 favourites');
+  await expect(library.locator('.library-result-count')).toHaveText('4 of 31 exercises');
 
   // Unstarring inside the favourites view shrinks the list immediately.
   await library.locator('.bundled-entry').filter({ hasText: 'Singles — Quarters' }).locator('.library-favourite').click();
   await expect(library.locator('.bundled-entry')).toHaveCount(2);
+  await expect(library.locator('.library-result-count')).toHaveText('3 of 31 exercises');
 
   // Favourites persist across reloads through IndexedDB. The save is an
   // async write per toggle, so wait for it to land before reloading.
@@ -149,8 +155,7 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   }))).toEqual(['06_single_paradiddle', 'f02_singles_eighths']);
   await page.reload();
   const reloaded = await openLibrary(page);
-  await expect(reloaded.getByRole('tab', { name: /Favourites/ })).toHaveText('Favourites · 3');
-  await reloaded.getByRole('tab', { name: /Favourites/ }).click();
+  await reloaded.getByLabel('Favourites only').check();
   await expect(reloaded.locator('.bundled-entry')).toHaveCount(2);
   await expect(reloaded.locator('.bundled-entry').filter({ hasText: 'Singles — Eighths' })).toHaveCount(1);
   await expect(reloaded.locator('.personal-library-card')).toHaveCount(1);
@@ -160,14 +165,13 @@ test('deleting a starred import removes its favourite reference', async ({ page 
   await seedFavourites(page);
   await page.goto('/');
   const library = await openLibrary(page);
-  await library.getByRole('tab', { name: /Your imports/ }).click();
   await library.getByRole('button', { name: 'Delete Imported Favourite.mid' }).click();
   const deleteDialog = page.getByRole('alertdialog', { name: 'Delete MIDI file?' });
   await expect(deleteDialog).toBeVisible();
   await deleteDialog.getByRole('button', { name: 'Delete file' }).click();
-  await expect(library.getByRole('tab', { name: /Favourites/ })).toHaveText('Favourites · 2');
-  await library.getByRole('tab', { name: /Favourites/ }).click();
+  await library.getByLabel('Favourites only').check();
   await expect(library.locator('.personal-library-card')).toHaveCount(0);
+  await expect(library.locator('.library-result-count')).toHaveText('2 of 30 exercises');
   await expect.poll(() => page.evaluate(() => new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
     const request = indexedDB.open('rudiment');
     request.onerror = () => reject(request.error);

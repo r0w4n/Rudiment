@@ -252,7 +252,6 @@ test('library delete confirmation passes axe and restores focus on cancel', asyn
   await expect(library).toBeHidden();
 
   await libraryTrigger.click();
-  await library.getByRole('tab', { name: /Your imports/ }).click();
   const deleteButton = library.getByRole('button', { name: 'Delete quarter-note-reference.mid' });
   await deleteButton.click();
 
