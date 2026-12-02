@@ -4972,8 +4972,12 @@ fn App() -> impl IntoView {
                 pending_import_delete.set(None);
                 library_open.set(false);
                 restore_library_focus();
-            } else if matches!(event.key().to_lowercase().as_str(), "j" | "r")
-                || (event.key() == " " && !keyboard_targets_control(&event))
+            // Swallow j/r/space only outside editable controls: on a real
+            // browser keyboard, prevent_default() on the search field's keydown
+            // stops the character from being inserted (issue 133).
+            } else if !keyboard_targets_form_field(&event)
+                && (matches!(event.key().to_lowercase().as_str(), "j" | "r")
+                    || (event.key() == " " && !keyboard_targets_control(&event)))
             {
                 event.prevent_default();
             }
@@ -5344,7 +5348,17 @@ fn App() -> impl IntoView {
                   <ul class={move || if exercise.get().warnings.is_empty(){"file-warnings hidden"}else{"file-warnings"}}>{move || exercise.get().warnings.into_iter().map(|warning|view!{<li>{warning}</li>}).collect_view()}</ul>
                 </section>
                 <div class="library-filter-bar">
-                  <input class="library-search" type="search" placeholder="Search exercises" aria-label="Search exercises" prop:value=move || library_search.get() on:input=move |event|library_search.set(event_target_value(&event))/>
+                  <input class="library-search" type="search" placeholder="Search exercises" aria-label="Search exercises" prop:value=move || library_search.get() on:input=move |event|library_search.set(event_target_value(&event)) on:keydown=move |event:web_sys::KeyboardEvent|{
+                    // Enter (or the mobile keyboard's Search/Go action)
+                    // releases input focus so the on-screen keyboard closes,
+                    // while the query and filtered results stay untouched.
+                    if event.key()=="Enter"{
+                      event.prevent_default();
+                      if let Some(field)=event.target().and_then(|target|target.dyn_into::<web_sys::HtmlInputElement>().ok()){
+                        let _=field.blur();
+                      }
+                    }
+                  }/>
                   <button id="library-filters-toggle" class="library-filters-toggle" type="button" aria-controls="library-filter-panel" aria-expanded=move || library_filters_expanded.get().to_string() on:click=move |_|library_filters_expanded.update(|open|*open = !*open)>{move || {let count=library_active_filters.get();if count>0{format!("Filters ({count})")}else{"Filters".to_string()}}}</button>
                 </div>
                 <div id="library-filter-panel" class=move || if library_filters_expanded.get(){"library-filter-panel"}else{"library-filter-panel hidden"} role="group" aria-label="Exercise filters">
