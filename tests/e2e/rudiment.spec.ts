@@ -1396,7 +1396,10 @@ test('every built-in catalogue entry matches the versioned manifest when engrave
     await entry.locator('.library-load').click();
     await expect(page.locator('.exercise-heading strong')).toHaveText(piece.title);
     await expect(page.locator('#metronome-popover').getByLabel('Tempo in BPM')).toHaveValue(String(piece.starting_bpm));
-    await expect(page.locator('.score-note')).toHaveCount(piece.note_count);
+    // The manifest counts note events. Simultaneous onsets (kick under snare)
+    // engrave as one chord note group, so groups are fewer than events; every
+    // note event still owns exactly one engraved notehead.
+    await expect(page.locator('.score-note .vf-notehead')).toHaveCount(piece.note_count);
     await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count', String(piece.bars));
     await expect(page.locator('#notation svg')).toHaveAttribute('data-bars-per-line', '1');
     await expect(page.locator('#notation')).toContainText('R');
