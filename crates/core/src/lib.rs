@@ -2124,7 +2124,7 @@ mod tests {
     }
     #[test]
     fn imported_midi_preserves_sha256_hash_and_id() {
-        let bytes = include_bytes!("../../../web/public/exercises/rudiments/01_roll.mid");
+        let bytes = include_bytes!("../../../tests/fixtures/retired-rudiment-midi/01_roll.mid");
         let exercise = parse_midi(bytes, "reference.mid", None).unwrap();
         let renamed = parse_midi(bytes, "renamed.mid", Some(exercise.selected_track)).unwrap();
 
@@ -2390,7 +2390,7 @@ mod tests {
         let fixtures: [ReferenceFixture; 11] = [
             (
                 "Roll.mid",
-                include_bytes!("../../../web/public/exercises/rudiments/01_roll.mid"),
+                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/01_roll.mid"),
                 64,
                 4,
                 0,
@@ -2399,7 +2399,7 @@ mod tests {
             ),
             (
                 "Mother or 5 S. Roll.mid",
-                include_bytes!("../../../web/public/exercises/rudiments/02_mother_or_5_s_roll.mid"),
+                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/02_mother_or_5_s_roll.mid"),
                 40,
                 4,
                 0,
@@ -2408,7 +2408,7 @@ mod tests {
             ),
             (
                 "7 Stroke Roll.mid",
-                include_bytes!("../../../web/public/exercises/rudiments/03_7_stroke_roll.mid"),
+                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/03_7_stroke_roll.mid"),
                 56,
                 4,
                 0,
@@ -2417,7 +2417,7 @@ mod tests {
             ),
             (
                 "9 Stroke Roll.mid",
-                include_bytes!("../../../web/public/exercises/rudiments/04_9_stroke_roll.mid"),
+                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/04_9_stroke_roll.mid"),
                 36,
                 4,
                 0,
@@ -2426,7 +2426,7 @@ mod tests {
             ),
             (
                 "Hard Flams.mid",
-                include_bytes!("../../../web/public/exercises/rudiments/05_hard_flams.mid"),
+                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/05_hard_flams.mid"),
                 64,
                 4,
                 32,
@@ -2435,7 +2435,7 @@ mod tests {
             ),
             (
                 "Single Paradiddle.mid",
-                include_bytes!("../../../web/public/exercises/rudiments/06_single_paradiddle.mid"),
+                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/06_single_paradiddle.mid"),
                 64,
                 4,
                 0,
@@ -2444,7 +2444,7 @@ mod tests {
             ),
             (
                 "Double Paradiddle.mid",
-                include_bytes!("../../../web/public/exercises/rudiments/07_double_paradiddle.mid"),
+                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/07_double_paradiddle.mid"),
                 48,
                 4,
                 0,
@@ -2453,7 +2453,7 @@ mod tests {
             ),
             (
                 "Flam Paradiddle.mid",
-                include_bytes!("../../../web/public/exercises/rudiments/08_flam_paradiddle.mid"),
+                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/08_flam_paradiddle.mid"),
                 80,
                 4,
                 16,
@@ -2462,7 +2462,7 @@ mod tests {
             ),
             (
                 "Single Drag.mid",
-                include_bytes!("../../../web/public/exercises/rudiments/09_single_drag.mid"),
+                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/09_single_drag.mid"),
                 96,
                 4,
                 64,
@@ -2471,7 +2471,7 @@ mod tests {
             ),
             (
                 "Single Rotamacue.mid",
-                include_bytes!("../../../web/public/exercises/rudiments/10_single_rotamacue.mid"),
+                include_bytes!("../../../tests/fixtures/retired-rudiment-midi/10_single_rotamacue.mid"),
                 80,
                 4,
                 32,
@@ -2481,7 +2481,7 @@ mod tests {
             (
                 "The Drummers Call — Advanced Study.mid",
                 include_bytes!(
-                    "../../../web/public/exercises/rudiments/11_advanced_the_drummers_call_study.mid"
+                    "../../../tests/fixtures/retired-rudiment-midi/11_advanced_the_drummers_call_study.mid"
                 ),
                 122,
                 8,

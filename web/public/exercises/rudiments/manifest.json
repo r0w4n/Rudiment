@@ -1,0 +1,3869 @@
+{
+  "schema_version": 1,
+  "status": "complete candidate catalogue; application and independent human musical review pending",
+  "exercises": [
+    {
+      "id": "f01_singles_quarters",
+      "title": "Singles - quarters",
+      "description": "Singles - quarters",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/f01_singles_quarters.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "634cd6fe6f975cdcfa22769b7f770c4ed8213c47132a6b62ceb887452b8fc74a",
+      "note_count": 16
+    },
+    {
+      "id": "f02_singles_eighths",
+      "title": "Singles - eighths",
+      "description": "Singles - eighths",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/f02_singles_eighths.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "e92b4493f44588d5ef979f626a1174a6658f8442dc2dc5cf4694a9c2c52975ea",
+      "note_count": 32
+    },
+    {
+      "id": "f03_singles_triplets",
+      "title": "Singles - triplets",
+      "description": "Singles - triplets",
+      "difficulty": "Intermediate",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/f03_singles_triplets.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "e1d73f121ad686e3ebd222a6883cf8612a51617441abb70f35cd791d9726f033",
+      "note_count": 48
+    },
+    {
+      "id": "f04_singles_sixteenths",
+      "title": "Singles - sixteenths",
+      "description": "Singles - sixteenths",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/f04_singles_sixteenths.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "24ea898feda31b2710fa0b51258b5ca278cc131179509b9cc8597532f8f79257",
+      "note_count": 64
+    },
+    {
+      "id": "f05_doubles_eighths",
+      "title": "Doubles - eighths",
+      "description": "Doubles - eighths",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "doubles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/f05_doubles_eighths.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "08d1d1bc640ed4e4676aa3a6babb149995962b1f67596aaac71cf70d7fea8392",
+      "note_count": 32
+    },
+    {
+      "id": "f06_doubles_sixteenths",
+      "title": "Doubles - sixteenths",
+      "description": "Doubles - sixteenths",
+      "difficulty": "Intermediate",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "doubles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/f06_doubles_sixteenths.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "96cec7dc4eacdb293a34464d653fb62227acdb60138bdeae435389752a0557b6",
+      "note_count": 64
+    },
+    {
+      "id": "f07_singles_kick_quarters",
+      "title": "Singles with kick - quarters",
+      "description": "Singles with kick - quarters",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/f07_singles_kick_quarters.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "3ed1d4c11ccc472f65e7c0c5c810423046720d25c90ec94309f3a38b696eb3f8",
+      "note_count": 64
+    },
+    {
+      "id": "f08_singles_kick_eighths",
+      "title": "Singles with kick - eighths",
+      "description": "Singles with kick - eighths",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/f08_singles_kick_eighths.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "7367d092f9131f53a1390aef6edf3dc7705c5d8e29966c239cbf9f547e74e5ca",
+      "note_count": 96
+    },
+    {
+      "id": "f09_singles_kick_triplets",
+      "title": "Singles with kick - triplets",
+      "description": "Singles with kick - triplets",
+      "difficulty": "Intermediate",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/f09_singles_kick_triplets.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "1ab94e27309b729a62fe5403a569b9081b24952409d278b0a07b4c3ba89ac54b",
+      "note_count": 128
+    },
+    {
+      "id": "f10_singles_kick_sixteenths",
+      "title": "Singles with kick - sixteenths",
+      "description": "Singles with kick - sixteenths",
+      "difficulty": "Intermediate",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/f10_singles_kick_sixteenths.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "4e5052a1cf8c4b04d8de6cb04226ebb952f533d1fb3f7410a5e092f5c94e6e8e",
+      "note_count": 160
+    },
+    {
+      "id": "f11_accent_displacement_eighths",
+      "title": "Accent displacement - eighths",
+      "description": "Accent displacement - eighths",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/f11_accent_displacement_eighths.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "e660e4354478207fb19036007e8c41a0e7f0e1a762026d6b0d9fec1c37770ff8",
+      "note_count": 32
+    },
+    {
+      "id": "f12_accent_displacement_sixteenths",
+      "title": "Accent displacement - sixteenths",
+      "description": "Accent displacement - sixteenths",
+      "difficulty": "Intermediate",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/f12_accent_displacement_sixteenths.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "feeefa09613c172d0dc6d708b24055cac5f576460d350b25c11f07655436213d",
+      "note_count": 64
+    },
+    {
+      "id": "f13_accent_ghost_control",
+      "title": "Accent and ghost control",
+      "description": "Accent and ghost control",
+      "difficulty": "Intermediate",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "accents",
+        "ghost notes"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/f13_accent_ghost_control.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "8b4c2955a5381394618f981bd016062ec9fe913e3c1f54b40a07d5334dc12347",
+      "note_count": 64
+    },
+    {
+      "id": "f14_basic_groove_quarters",
+      "title": "Basic groove - quarters",
+      "description": "Basic groove - quarters",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/f14_basic_groove_quarters.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "e06a123347f226942b66e0e8b552a1bc1bc4625923df18fded51d5f889a54d1a",
+      "note_count": 64
+    },
+    {
+      "id": "f15_basic_groove_eighths",
+      "title": "Basic groove - eighths",
+      "description": "Basic groove - eighths",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/f15_basic_groove_eighths.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "63bdc442fa8df0f4439cb73575ecfec2d8db23309400794b60e9c5a05f3e3468",
+      "note_count": 96
+    },
+    {
+      "id": "f16_basic_groove_moving_kick",
+      "title": "Basic groove - moving kick",
+      "description": "Basic groove - moving kick",
+      "difficulty": "Intermediate",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/f16_basic_groove_moving_kick.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "c436e35b7fbad6e9bc96d12f7b9633bf5cf4c349c343ba584600f15c58e97b21",
+      "note_count": 112
+    },
+    {
+      "id": "f17_groove_and_fill",
+      "title": "Groove and fill",
+      "description": "Groove and fill",
+      "difficulty": "Intermediate",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/f17_groove_and_fill.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat",
+        "floor tom",
+        "mid tom",
+        "high tom"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42,
+        43,
+        47,
+        50
+      ],
+      "sha256": "fc96005caa5ab35dc430e65ae86521d4d6ca72794d62de38ca7ec98c624ae74d",
+      "note_count": 88
+    },
+    {
+      "id": "pas01_single_stroke_roll",
+      "title": "Single Stroke Roll",
+      "description": "PAS 1: Single Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Beginner",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "singles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas01_single_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "030669227df9c6dca71807a45d7ba9fe485c395976e4a31ea43c967ee59a2a7c",
+      "note_count": 128,
+      "pas_number": 1,
+      "pas_family": "roll",
+      "pas_tier": 1,
+      "pas_tier_order": 1,
+      "pas_learning_order": 1,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 300,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 420,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0
+    },
+    {
+      "id": "pas02_single_stroke_four",
+      "title": "Single Stroke Four",
+      "description": "PAS 2: Single Stroke Four. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "singles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas02_single_stroke_four.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "f2c1a2db5090f85d16f3f5f89f074d5f5517f25a9d5b7e6765c0f7a46320d8db",
+      "note_count": 64,
+      "pas_number": 2,
+      "pas_family": "roll",
+      "pas_tier": 2,
+      "pas_tier_order": 1,
+      "pas_learning_order": 7,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 80,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 160,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0
+    },
+    {
+      "id": "pas03_single_stroke_seven",
+      "title": "Single Stroke Seven",
+      "description": "PAS 3: Single Stroke Seven. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "singles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas03_single_stroke_seven.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "6c393ae889c4062120b1e57ab08b5f032b86a06d8817b7ba8dfc1bc4c0a15c47",
+      "note_count": 56,
+      "pas_number": 3,
+      "pas_family": "roll",
+      "pas_tier": 2,
+      "pas_tier_order": 2,
+      "pas_learning_order": 8,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 80,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 160,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 320,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 400,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0
+    },
+    {
+      "id": "pas04_multiple_bounce_roll",
+      "title": "Multiple Bounce Roll",
+      "description": "PAS 4: Multiple Bounce Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Beginner",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas04_multiple_bounce_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "688b1eda21caceb86efd40d3324098dcbf6af9a71b24e754c663aef3360eb824",
+      "note_count": 32,
+      "pas_number": 4,
+      "pas_family": "roll",
+      "pas_tier": 1,
+      "pas_tier_order": 2,
+      "pas_learning_order": 2,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Buzz-roll activation proxy: one note per stick activation. Sustain/rebound count and sound are not encoded or assessable."
+    },
+    {
+      "id": "pas05_triple_stroke_roll",
+      "title": "Triple Stroke Roll",
+      "description": "PAS 5: Triple Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas05_triple_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "453ffe1e0d0dcc3175541e84366b3d67d118063dd9fc8e65a3550bbca29a5567",
+      "note_count": 96,
+      "pas_number": 5,
+      "pas_family": "roll",
+      "pas_tier": 4,
+      "pas_tier_order": 1,
+      "pas_learning_order": 31,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 80,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 160,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 320,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 400,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0
+    },
+    {
+      "id": "pas06_double_stroke_open_roll",
+      "title": "Double Stroke Open Roll",
+      "description": "PAS 6: Double Stroke Open Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Beginner",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "doubles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas06_double_stroke_open_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "cec96a914e12618a31beed3e04099fd6e6a8891827c84a72cb5d2a66ff53d71b",
+      "note_count": 128,
+      "pas_number": 6,
+      "pas_family": "roll",
+      "pas_tier": 1,
+      "pas_tier_order": 3,
+      "pas_learning_order": 3,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 300,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 420,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Open discrete double strokes; closed/buzz roll quality and tied roll engraving are not represented by individual MIDI note-on events."
+    },
+    {
+      "id": "pas07_five_stroke_roll",
+      "title": "Five Stroke Roll",
+      "description": "PAS 7: Five Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "doubles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas07_five_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "ff4a989fec89b863b101312fa24c4b250c3a0cb5075932533b3f58ee91a5eaf7",
+      "note_count": 80,
+      "pas_number": 7,
+      "pas_family": "roll",
+      "pas_tier": 2,
+      "pas_tier_order": 6,
+      "pas_learning_order": 12,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Open discrete double strokes; closed/buzz roll quality and tied roll engraving are not represented by individual MIDI note-on events."
+    },
+    {
+      "id": "pas08_six_stroke_roll",
+      "title": "Six Stroke Roll",
+      "description": "PAS 8: Six Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "doubles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas08_six_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "95ed1e9aafc655341c7bf9b86a1836b916c4ddecfc3ba40af8507ae3c9d65b4c",
+      "note_count": 96,
+      "pas_number": 8,
+      "pas_family": "roll",
+      "pas_tier": 3,
+      "pas_tier_order": 4,
+      "pas_learning_order": 22,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 300,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Open discrete double strokes; closed/buzz roll quality and tied roll engraving are not represented by individual MIDI note-on events."
+    },
+    {
+      "id": "pas09_seven_stroke_roll",
+      "title": "Seven Stroke Roll",
+      "description": "PAS 9: Seven Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "doubles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas09_seven_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "5babf645db58d750cecd744e1104118ae67baeebd68344eea6204f5148b0d5a8",
+      "note_count": 112,
+      "pas_number": 9,
+      "pas_family": "roll",
+      "pas_tier": 2,
+      "pas_tier_order": 8,
+      "pas_learning_order": 14,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 300,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Open discrete double strokes; closed/buzz roll quality and tied roll engraving are not represented by individual MIDI note-on events."
+    },
+    {
+      "id": "pas10_nine_stroke_roll",
+      "title": "Nine Stroke Roll",
+      "description": "PAS 10: Nine Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "doubles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas10_nine_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "69386575c952d9f5e8848b1f339e13c478fc5fd8eb83c851e71ff2f7ffd8db6b",
+      "note_count": 72,
+      "pas_number": 10,
+      "pas_family": "roll",
+      "pas_tier": 2,
+      "pas_tier_order": 7,
+      "pas_learning_order": 13,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 300,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 420,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Open discrete double strokes; closed/buzz roll quality and tied roll engraving are not represented by individual MIDI note-on events."
+    },
+    {
+      "id": "pas11_ten_stroke_roll",
+      "title": "Ten Stroke Roll",
+      "description": "PAS 11: Ten Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "doubles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas11_ten_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "0ee61131f547c70167f7ddbd3173d2ca0063d9d114802baafde5719bd741e6d4",
+      "note_count": 80,
+      "pas_number": 11,
+      "pas_family": "roll",
+      "pas_tier": 3,
+      "pas_tier_order": 5,
+      "pas_learning_order": 23,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 300,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 420,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Open discrete double strokes; closed/buzz roll quality and tied roll engraving are not represented by individual MIDI note-on events."
+    },
+    {
+      "id": "pas12_eleven_stroke_roll",
+      "title": "Eleven Stroke Roll",
+      "description": "PAS 12: Eleven Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "doubles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas12_eleven_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "d648e53cf3410caea3a0907c2b44514aed0be6b41cb513ccb28ef6985d067eb1",
+      "note_count": 88,
+      "pas_number": 12,
+      "pas_family": "roll",
+      "pas_tier": 3,
+      "pas_tier_order": 6,
+      "pas_learning_order": 24,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 300,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 420,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 540,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Open discrete double strokes; closed/buzz roll quality and tied roll engraving are not represented by individual MIDI note-on events."
+    },
+    {
+      "id": "pas13_thirteen_stroke_roll",
+      "title": "Thirteen Stroke Roll",
+      "description": "PAS 13: Thirteen Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "doubles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas13_thirteen_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "c375831afe7a75bb562f330a1d5de8e654fe5322e72b5fd8675c7b0ada5c125e",
+      "note_count": 104,
+      "pas_number": 13,
+      "pas_family": "roll",
+      "pas_tier": 3,
+      "pas_tier_order": 1,
+      "pas_learning_order": 19,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 300,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 420,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 540,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 660,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Open discrete double strokes; closed/buzz roll quality and tied roll engraving are not represented by individual MIDI note-on events."
+    },
+    {
+      "id": "pas14_fifteen_stroke_roll",
+      "title": "Fifteen Stroke Roll",
+      "description": "PAS 14: Fifteen Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "doubles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas14_fifteen_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "01491b7dc836f774b1b4bf589ce71609b8785c48ca3bdfce9dd615eb7de9f89d",
+      "note_count": 120,
+      "pas_number": 14,
+      "pas_family": "roll",
+      "pas_tier": 3,
+      "pas_tier_order": 2,
+      "pas_learning_order": 20,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 300,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 420,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 540,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 660,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 780,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 840,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Open discrete double strokes; closed/buzz roll quality and tied roll engraving are not represented by individual MIDI note-on events."
+    },
+    {
+      "id": "pas15_seventeen_stroke_roll",
+      "title": "Seventeen Stroke Roll",
+      "description": "PAS 15: Seventeen Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "rolls",
+        "doubles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas15_seventeen_stroke_roll.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "bdf27201b413c3106ec75bf08e39fa9b28b077374b2b2be0a4e32fec5f0b55b4",
+      "note_count": 68,
+      "pas_number": 15,
+      "pas_family": "roll",
+      "pas_tier": 3,
+      "pas_tier_order": 3,
+      "pas_learning_order": 21,
+      "phrase_ticks": 1440,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 180,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 300,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 420,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 540,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 660,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 780,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 840,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 900,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 960,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0,
+      "limitations": "Open discrete double strokes; closed/buzz roll quality and tied roll engraving are not represented by individual MIDI note-on events."
+    },
+    {
+      "id": "pas16_single_paradiddle",
+      "title": "Single Paradiddle",
+      "description": "PAS 16: Single Paradiddle. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Beginner",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "paradiddles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas16_single_paradiddle.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "5da797c49b16c7512c74aff34a066869b4adb06c2d5007624a4d51f39bce8a52",
+      "note_count": 64,
+      "pas_number": 16,
+      "pas_family": "diddle",
+      "pas_tier": 1,
+      "pas_tier_order": 4,
+      "pas_learning_order": 4,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 840,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0
+    },
+    {
+      "id": "pas17_double_paradiddle",
+      "title": "Double Paradiddle",
+      "description": "PAS 17: Double Paradiddle. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "paradiddles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas17_double_paradiddle.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "283b3e07e2c0edf171355abb15afd65a32adbf93da97d8ea20101768830832c4",
+      "note_count": 48,
+      "pas_number": 17,
+      "pas_family": "diddle",
+      "pas_tier": 2,
+      "pas_tier_order": 3,
+      "pas_learning_order": 9,
+      "phrase_ticks": 1440,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 840,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 960,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1080,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1200,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1320,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0
+    },
+    {
+      "id": "pas18_triple_paradiddle",
+      "title": "Triple Paradiddle",
+      "description": "PAS 18: Triple Paradiddle. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "paradiddles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas18_triple_paradiddle.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "f83d698e18a1994558ac71bcb5d91431faa37c902743c2215d6141f75e97c87e",
+      "note_count": 64,
+      "pas_number": 18,
+      "pas_family": "diddle",
+      "pas_tier": 2,
+      "pas_tier_order": 4,
+      "pas_learning_order": 10,
+      "phrase_ticks": 1920,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 840,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 960,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 1080,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1200,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1320,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1440,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1560,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1680,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1800,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0
+    },
+    {
+      "id": "pas19_single_paradiddle_diddle",
+      "title": "Single Paradiddle-diddle",
+      "description": "PAS 19: Single Paradiddle-diddle. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "paradiddles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas19_single_paradiddle_diddle.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "23c9ebf55ea04744324f497ae7f03e96f61264cb335885e46c9996775a89d385",
+      "note_count": 48,
+      "pas_number": 19,
+      "pas_family": "diddle",
+      "pas_tier": 2,
+      "pas_tier_order": 5,
+      "pas_learning_order": 11,
+      "phrase_ticks": 1440,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 840,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 960,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1080,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1200,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1320,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0
+    },
+    {
+      "id": "pas20_flam",
+      "title": "Flam",
+      "description": "PAS 20: Flam. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Beginner",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas20_flam.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "ea328b4e169e9ce149b5b74af39fd48ec53426eb47f3fbf15cfa029da6c611ae",
+      "note_count": 24,
+      "pas_number": 20,
+      "pas_family": "flam",
+      "pas_tier": 1,
+      "pas_tier_order": 5,
+      "pas_learning_order": 5,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "f"
+        }
+      ],
+      "grace_note_count": 12,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas21_flam_accent",
+      "title": "Flam Accent",
+      "description": "PAS 21: Flam Accent. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas21_flam_accent.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "2ad5d271fbdad98b053275a28869272c64e5bc2f57bc9f0c782f1767b653ce75",
+      "note_count": 32,
+      "pas_number": 21,
+      "pas_family": "flam",
+      "pas_tier": 2,
+      "pas_tier_order": 10,
+      "pas_learning_order": 16,
+      "phrase_ticks": 1440,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 960,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1200,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 8,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas22_flam_tap",
+      "title": "Flam Tap",
+      "description": "PAS 22: Flam Tap. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas22_flam_tap.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "4b16a6213abeb27fa570000684ff48e2b0ddc760b6e07c7f6caa7fb73209eecd",
+      "note_count": 72,
+      "pas_number": 22,
+      "pas_family": "flam",
+      "pas_tier": 2,
+      "pas_tier_order": 9,
+      "pas_learning_order": 15,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 120,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 24,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas23_flamacue",
+      "title": "Flamacue",
+      "description": "PAS 23: Flamacue. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas23_flamacue.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "35048a44cc9798f907f54325c895eaf0d4162b2f05e504235619a0233117d379",
+      "note_count": 28,
+      "pas_number": 23,
+      "pas_family": "flam",
+      "pas_tier": 3,
+      "pas_tier_order": 12,
+      "pas_learning_order": 30,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "f"
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "f"
+        }
+      ],
+      "grace_note_count": 8,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas24_flam_paradiddle",
+      "title": "Flam Paradiddle",
+      "description": "PAS 24: Flam Paradiddle. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams",
+        "accents",
+        "paradiddles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas24_flam_paradiddle.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "436a97ea67137a330e166717f398aa8aa1063cbd099398d0dd64bc23ec717b0f",
+      "note_count": 40,
+      "pas_number": 24,
+      "pas_family": "flam",
+      "pas_tier": 4,
+      "pas_tier_order": 2,
+      "pas_learning_order": 32,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 600,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 840,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 8,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas25_single_flammed_mill",
+      "title": "Single Flammed Mill",
+      "description": "PAS 25: Single Flammed Mill. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas25_single_flammed_mill.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "fefb4073162eb038b436fc368035769d8785b07e945a810f9879878b543d53ef",
+      "note_count": 40,
+      "pas_number": 25,
+      "pas_family": "flam",
+      "pas_tier": 3,
+      "pas_tier_order": 10,
+      "pas_learning_order": 28,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 120,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 840,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 8,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas26_flam_paradiddle_diddle",
+      "title": "Flam Paradiddle-diddle",
+      "description": "PAS 26: Flam Paradiddle-diddle. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams",
+        "accents",
+        "paradiddles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas26_flam_paradiddle_diddle.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "580e1164cc13f3883d594a87f534d5ec7654230dc30f42e2ab1939064d366ace",
+      "note_count": 56,
+      "pas_number": 26,
+      "pas_family": "flam",
+      "pas_tier": 4,
+      "pas_tier_order": 5,
+      "pas_learning_order": 35,
+      "phrase_ticks": 1440,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 840,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 960,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1080,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1200,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 1320,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 8,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas27_pataflafla",
+      "title": "Pataflafla",
+      "description": "PAS 27: Pataflafla. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas27_pataflafla.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "bc0f889e3b6c6b9716e006e1e20ef0d3f2ce4e8c3fb98712613b726a78fe0d74",
+      "note_count": 48,
+      "pas_number": 27,
+      "pas_family": "flam",
+      "pas_tier": 4,
+      "pas_tier_order": 3,
+      "pas_learning_order": 33,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 840,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": "f"
+        }
+      ],
+      "grace_note_count": 16,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas28_swiss_army_triplet",
+      "title": "Swiss Army Triplet",
+      "description": "PAS 28: Swiss Army Triplet. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas28_swiss_army_triplet.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "c2da83ebacf24cc0ba54625f98ed87cae4f755ba42d583acdc9f73b145803aee",
+      "note_count": 96,
+      "pas_number": 28,
+      "pas_family": "flam",
+      "pas_tier": 3,
+      "pas_tier_order": 11,
+      "pas_learning_order": 29,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 80,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 160,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 320,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 400,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 24,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas29_inverted_flam_tap",
+      "title": "Inverted Flam Tap",
+      "description": "PAS 29: Inverted Flam Tap. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas29_inverted_flam_tap.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "343768dababc113ac9f5db558dad04378df503c24555889209fba912fac6d5ff",
+      "note_count": 48,
+      "pas_number": 29,
+      "pas_family": "flam",
+      "pas_tier": 4,
+      "pas_tier_order": 9,
+      "pas_learning_order": 39,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 360,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 840,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 16,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas30_flam_drag",
+      "title": "Flam Drag",
+      "description": "PAS 30: Flam Drag. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "flams",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas30_flam_drag.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "cad08bc7d1ecafff597ef1e9352250afb12a263ffb089d8222001c7286ac4dea",
+      "note_count": 40,
+      "pas_number": 30,
+      "pas_family": "flam",
+      "pas_tier": 4,
+      "pas_tier_order": 10,
+      "pas_learning_order": 40,
+      "phrase_ticks": 720,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": "f"
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 8,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas31_drag",
+      "title": "Drag",
+      "description": "PAS 31: Drag. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Beginner",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "drags"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas31_drag.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "19008c4a85325fde4b04d6f1ebaaf3ab105c1633803ccd0573d7eed4a3125af1",
+      "note_count": 36,
+      "pas_number": 31,
+      "pas_family": "drag",
+      "pas_tier": 1,
+      "pas_tier_order": 6,
+      "pas_learning_order": 6,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        }
+      ],
+      "grace_note_count": 24,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas32_single_drag_tap",
+      "title": "Single Drag Tap",
+      "description": "PAS 32: Single Drag Tap. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "drags",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas32_single_drag_tap.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "dd9047ef902b2963013db56611b5320c45483ef274a4f36e26550a478fb9c8bf",
+      "note_count": 48,
+      "pas_number": 32,
+      "pas_family": "drag",
+      "pas_tier": 2,
+      "pas_tier_order": 12,
+      "pas_learning_order": 18,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 24,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas33_double_drag_tap",
+      "title": "Double Drag Tap",
+      "description": "PAS 33: Double Drag Tap. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "drags",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas33_double_drag_tap.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "ab87f9e3c9fac95a8aa641ef5e177abc69c9c1eddac16c3e50169bec527473d4",
+      "note_count": 56,
+      "pas_number": 33,
+      "pas_family": "drag",
+      "pas_tier": 4,
+      "pas_tier_order": 4,
+      "pas_learning_order": 34,
+      "phrase_ticks": 720,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 480,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 32,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas34_lesson_25",
+      "title": "Lesson 25",
+      "description": "PAS 34: Lesson 25. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "drags",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas34_lesson_25.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "1aa87853a2ca4066dddebbfc92dec76ff340faf7daf332353150c3118b76c107",
+      "note_count": 60,
+      "pas_number": 34,
+      "pas_family": "drag",
+      "pas_tier": 2,
+      "pas_tier_order": 11,
+      "pas_learning_order": 17,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 24,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas35_single_dragadiddle",
+      "title": "Single Dragadiddle",
+      "description": "PAS 35: Single Dragadiddle. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "drags",
+        "accents",
+        "paradiddles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas35_single_dragadiddle.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "b6efd7ac74bb686d56832fa3239be08267dac0a0988374a321c8d345156f656b",
+      "note_count": 80,
+      "pas_number": 35,
+      "pas_family": "drag",
+      "pas_tier": 3,
+      "pas_tier_order": 7,
+      "pas_learning_order": 25,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 60,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 120,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 360,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 0
+    },
+    {
+      "id": "pas36_drag_paradiddle_1",
+      "title": "Drag Paradiddle #1",
+      "description": "PAS 36: Drag Paradiddle #1. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "drags",
+        "accents",
+        "paradiddles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas36_drag_paradiddle_1.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "34fa9710f4b119e24dc53f0a91b70842f020fdd902611c1fb36e491c77a73721",
+      "note_count": 56,
+      "pas_number": 36,
+      "pas_family": "drag",
+      "pas_tier": 3,
+      "pas_tier_order": 8,
+      "pas_learning_order": 26,
+      "phrase_ticks": 720,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 360,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 600,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 16,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas37_drag_paradiddle_2",
+      "title": "Drag Paradiddle #2",
+      "description": "PAS 37: Drag Paradiddle #2. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "drags",
+        "accents",
+        "paradiddles"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas37_drag_paradiddle_2.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "992e6db15abfa28d577256ffde665f5cddb02b896c8038f8692bac559408acc4",
+      "note_count": 80,
+      "pas_number": 37,
+      "pas_family": "drag",
+      "pas_tier": 3,
+      "pas_tier_order": 9,
+      "pas_learning_order": 27,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 110,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 600,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 840,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 32,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas38_single_ratamacue",
+      "title": "Single Ratamacue",
+      "description": "PAS 38: Single Ratamacue. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "drags",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas38_single_ratamacue.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "2819d85877858db66c0e5d042b7a7adb28ad6d25436e1e3b0c0c966ac54bf5e4",
+      "note_count": 72,
+      "pas_number": 38,
+      "pas_family": "drag",
+      "pas_tier": 4,
+      "pas_tier_order": 6,
+      "pas_learning_order": 36,
+      "phrase_ticks": 480,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 80,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 160,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 240,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 24,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas39_double_ratamacue",
+      "title": "Double Ratamacue",
+      "description": "PAS 39: Double Ratamacue. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "drags",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas39_double_ratamacue.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "cf6d088067e95dce559eced6faedb830896f13f475b3738f53feb3b3d87995c0",
+      "note_count": 72,
+      "pas_number": 39,
+      "pas_family": "drag",
+      "pas_tier": 4,
+      "pas_tier_order": 7,
+      "pas_learning_order": 37,
+      "phrase_ticks": 720,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 320,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 400,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 480,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 32,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "pas40_triple_ratamacue",
+      "title": "Triple Ratamacue",
+      "description": "PAS 40: Triple Ratamacue. Four-bar fixed-tempo practice arrangement.",
+      "difficulty": "Advanced",
+      "exercise_type": "Rudiment",
+      "technique_tags": [
+        "drags",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/pas40_triple_ratamacue.mid",
+      "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "6739d5e8a3fcaf9905ab2306462996e618aaf9ff0061da0974ef51bb5dcb318f",
+      "note_count": 48,
+      "pas_number": 40,
+      "pas_family": "drag",
+      "pas_tier": 4,
+      "pas_tier_order": 8,
+      "pas_learning_order": 38,
+      "phrase_ticks": 960,
+      "principal_pattern": [
+        {
+          "tick": 0,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 240,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 480,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": "d"
+        },
+        {
+          "tick": 560,
+          "hand": "L",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 640,
+          "hand": "R",
+          "velocity": 80,
+          "ornament": null
+        },
+        {
+          "tick": 720,
+          "hand": "L",
+          "velocity": 110,
+          "ornament": null
+        }
+      ],
+      "grace_note_count": 24,
+      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing."
+    },
+    {
+      "id": "single-paradiddle",
+      "title": "Single Paradiddle - startup",
+      "description": "Single Paradiddle - startup",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "paradiddles",
+        "accents"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/single-paradiddle.mid",
+      "provenance": "Rudiment crates/core/src/lib.rs paradiddle(), main at 619d7a03c25c613b0a81eb520c2971559bba9f28; preserve startup ID and existing runtime behavior",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "bfe7cb6da2132783fbad28a45a43aaaa392dd914c7e3d6ee11756db811bb5f49",
+      "note_count": 32
+    },
+    {
+      "id": "w01_eight_on_a_hand",
+      "title": "Eight on a hand",
+      "description": "Eight on a hand",
+      "difficulty": "Beginner",
+      "exercise_type": "Warm-up",
+      "technique_tags": [
+        "singles"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/w01_eight_on_a_hand.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "2c83d94ad604ed66119e4b0e4d7e3d2e9c09fb6ad68ed9f7b55360804dacfc6a",
+      "note_count": 64
+    },
+    {
+      "id": "w02_hand_count_pyramid",
+      "title": "Hand-count pyramid",
+      "description": "Hand-count pyramid",
+      "difficulty": "Intermediate",
+      "exercise_type": "Pyramid",
+      "technique_tags": [
+        "singles"
+      ],
+      "meter": "4/4",
+      "bars": 18,
+      "starting_bpm": 60,
+      "asset_path": "midi/w02_hand_count_pyramid.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "f2a4b204914ae2aee47b86e06748457d323a33500693900df01a365756e48b73",
+      "note_count": 288
+    },
+    {
+      "id": "w03_beginner_subdivision_pyramid",
+      "title": "Beginner subdivision pyramid",
+      "description": "Beginner subdivision pyramid",
+      "difficulty": "Beginner",
+      "exercise_type": "Pyramid",
+      "technique_tags": [
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 10,
+      "starting_bpm": 60,
+      "asset_path": "midi/w03_beginner_subdivision_pyramid.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "2e9ad2543c49fd2d0c00039d3eef24f208a1c53507d7f19a83eb08a8dcda084c",
+      "note_count": 80
+    },
+    {
+      "id": "w04_full_subdivision_pyramid",
+      "title": "Full subdivision pyramid",
+      "description": "Full subdivision pyramid",
+      "difficulty": "Intermediate",
+      "exercise_type": "Pyramid",
+      "technique_tags": [
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 14,
+      "starting_bpm": 60,
+      "asset_path": "midi/w04_full_subdivision_pyramid.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "d8ca5c60acdd469c385c1d8a727c031411eb45bcc99b01e82aee3c329cf06c68",
+      "note_count": 128
+    },
+    {
+      "id": "w05_advanced_subdivision_pyramid",
+      "title": "Advanced subdivision pyramid",
+      "description": "Advanced subdivision pyramid",
+      "difficulty": "Advanced",
+      "exercise_type": "Pyramid",
+      "technique_tags": [
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 18,
+      "starting_bpm": 60,
+      "asset_path": "midi/w05_advanced_subdivision_pyramid.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "b49e5f5c08ad878f6c7f1ff9a0bc3ad8d1be6429dea92ec6cb94deff3fef0ea7",
+      "note_count": 208
+    },
+    {
+      "id": "w06_beginner_coordination_pyramid",
+      "title": "Beginner coordination pyramid",
+      "description": "Beginner coordination pyramid",
+      "difficulty": "Beginner",
+      "exercise_type": "Pyramid",
+      "technique_tags": [
+        "subdivisions",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 10,
+      "starting_bpm": 60,
+      "asset_path": "midi/w06_beginner_coordination_pyramid.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "4491b0f0e059b375e272ed52aa8c5e4948dd3bc56cf6d939671f4db4377c0390",
+      "note_count": 120
+    },
+    {
+      "id": "w07_full_coordination_pyramid",
+      "title": "Full coordination pyramid",
+      "description": "Full coordination pyramid",
+      "difficulty": "Intermediate",
+      "exercise_type": "Pyramid",
+      "technique_tags": [
+        "subdivisions",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 14,
+      "starting_bpm": 60,
+      "asset_path": "midi/w07_full_coordination_pyramid.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "6da4c67ec9aa1fcc419a8cbfaa474827fa5e54cd9491ba40f1d8b9950cd98e9d",
+      "note_count": 184
+    },
+    {
+      "id": "w08_advanced_coordination_pyramid",
+      "title": "Advanced coordination pyramid",
+      "description": "Advanced coordination pyramid",
+      "difficulty": "Advanced",
+      "exercise_type": "Pyramid",
+      "technique_tags": [
+        "subdivisions",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 18,
+      "starting_bpm": 60,
+      "asset_path": "midi/w08_advanced_coordination_pyramid.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "pedal hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        44
+      ],
+      "sha256": "54d76ee9f5d1cf98dec32ade4db91cb17b498f3cf8afa2735a34d070bdf84449",
+      "note_count": 316
+    },
+    {
+      "id": "w09_singles_to_doubles",
+      "title": "Singles to doubles",
+      "description": "Singles to doubles",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "doubles"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/w09_singles_to_doubles.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "ce6ba27172a2a0bdbe98abbb01a8f55fd8bd65365e2b1ce68168cf41f86716cc",
+      "note_count": 96
+    },
+    {
+      "id": "w10_beginner_warmup",
+      "title": "Beginner warm-up",
+      "description": "Beginner warm-up",
+      "difficulty": "Beginner",
+      "exercise_type": "Warm-up",
+      "technique_tags": [
+        "singles",
+        "doubles",
+        "paradiddles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 16,
+      "starting_bpm": 60,
+      "asset_path": "midi/w10_beginner_warmup.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "fb8ce1f58a42e6fac8f233260b0a1cbd36416822fc712619b4ff76705da369bf",
+      "note_count": 144
+    },
+    {
+      "id": "w11_intermediate_warmup",
+      "title": "Intermediate warm-up",
+      "description": "Intermediate warm-up",
+      "difficulty": "Intermediate",
+      "exercise_type": "Warm-up",
+      "technique_tags": [
+        "singles",
+        "doubles",
+        "paradiddles",
+        "accents",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 16,
+      "starting_bpm": 60,
+      "asset_path": "midi/w11_intermediate_warmup.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "1b6d462c2b627d7cb61a54b66298b5fde63a13c4bb01d88e3a7d1f772f308686",
+      "note_count": 256
+    },
+    {
+      "id": "w12_advanced_warmup",
+      "title": "Advanced warm-up",
+      "description": "Advanced warm-up",
+      "difficulty": "Advanced",
+      "exercise_type": "Warm-up",
+      "technique_tags": [
+        "singles",
+        "doubles",
+        "paradiddles",
+        "accents",
+        "coordination",
+        "grooves"
+      ],
+      "meter": "4/4",
+      "bars": 24,
+      "starting_bpm": 60,
+      "asset_path": "midi/w12_advanced_warmup.mid",
+      "provenance": "Issue #116, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat",
+        "floor tom",
+        "pedal hi-hat",
+        "mid tom",
+        "high tom"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42,
+        43,
+        44,
+        47,
+        50
+      ],
+      "sha256": "5e5721db0a532909d89f56c453bb0170f9be8b9e7cfa49006d07540bd04d0f41",
+      "note_count": 400
+    }
+  ]
+}
