@@ -1435,6 +1435,14 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
       }
     }
   }
+  // Tag every sticking label by hand so theme CSS can colour R and L
+  // consistently across all bars, independent of accents. Annotations in this
+  // score are exclusively sticking glyphs, and VexFlow nests grace-note
+  // annotations inside the note group, so one pass covers every occurrence.
+  if(svg)for(const text of svg.querySelectorAll('.vf-annotation > text')){
+    const hand=text.textContent;
+    text.classList.add(hand==='R'?'score-sticking-r':hand==='L'?'score-sticking-l':'score-sticking');
+  }
   // Cache feedback DOM refs and notehead geometry so painting never queries
   // the score tree or forces SVG layout during hits.
   for(const meta of notesMeta){

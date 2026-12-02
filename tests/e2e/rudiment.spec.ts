@@ -258,6 +258,53 @@ test('percussion engraving aligns the snare, places sticking below without accen
   expect(tablet.viewportHeight).toBeGreaterThanOrEqual(tablet.rowHeight * 2);
 });
 
+test('sticking labels use hand colours in dark notation and keep their default in light notation', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.score-note .vf-annotation > text').first()).toBeVisible();
+  const fills = await page.locator('#notation').evaluate((notation) => {
+    const styleOf = (element: SVGGraphicsElement) => getComputedStyle(element).fill;
+    const labelsFor = (hand: string) =>
+      [...notation.querySelectorAll('.score-note .vf-annotation > text')]
+        .filter((text) => text.textContent === hand) as SVGGraphicsElement[];
+    const accentSymbol = notation.querySelector('.score-note[data-accent="true"] .vf-notehead > text.score-accent');
+    return {
+      accentSymbol: accentSymbol ? styleOf(accentSymbol as SVGGraphicsElement) : null,
+      right: labelsFor('R').map(styleOf),
+      left: labelsFor('L').map(styleOf),
+    };
+  });
+  expect(fills.accentSymbol).toBeTruthy();
+  expect(fills.right.length).toBeGreaterThan(0);
+  expect(fills.left.length).toBeGreaterThan(0);
+  // Every R label uses the turquoise accent symbol colour, every L label the
+  // muted amber, independent of accents.
+  for (const fill of fills.right) expect(fill).toBe(fills.accentSymbol);
+  const leftFill = fills.left[0];
+  for (const fill of fills.left) expect(fill).toBe(leftFill);
+  expect(leftFill).not.toBe(fills.accentSymbol);
+  expect(leftFill).toBe('rgb(217, 183, 122)');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Dark notation').uncheck();
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await expect(page.locator('#score-card')).not.toHaveClass(/notation-dark/);
+  const light = await page.locator('#notation').evaluate((notation) => {
+    const styleOf = (element: SVGGraphicsElement) => getComputedStyle(element).fill;
+    const labelsFor = (hand: string) =>
+      [...notation.querySelectorAll('.score-note .vf-annotation > text')]
+        .filter((text) => text.textContent === hand) as SVGGraphicsElement[];
+    return {
+      right: labelsFor('R').map(styleOf),
+      left: labelsFor('L').map(styleOf),
+    };
+  });
+  expect(light.right.length).toBeGreaterThan(0);
+  expect(light.left.length).toBeGreaterThan(0);
+  // Light notation keeps its single default label colour for both hands.
+  for (const fill of [...light.right, ...light.left]) expect(fill).toBe(light.right[0]);
+  expect(light.right[0]).not.toBe(fills.accentSymbol);
+  expect(light.right[0]).not.toBe(leftFill);
+});
+
 test('tempo changes pause and retime the transport on explicit resume', async ({ page }) => {
   await page.addInitScript(()=>{
     const originalStart=AudioBufferSourceNode.prototype.start;
