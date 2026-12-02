@@ -278,6 +278,20 @@ test('accented sticking labels use the accent symbol colour and unaccented label
   expect(fills.plain.length).toBeGreaterThan(0);
   for (const fill of fills.accented) expect(fill).toBe(fills.accentSymbol);
   for (const fill of fills.plain) expect(fill).not.toBe(fills.accentSymbol);
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Dark notation').uncheck();
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await expect(page.locator('#score-card')).not.toHaveClass(/notation-dark/);
+  const light = await page.locator('#notation').evaluate((notation) => {
+    const styleOf = (element: SVGGraphicsElement) => getComputedStyle(element).fill;
+    const accentSymbol = notation.querySelector('.score-note[data-accent="true"] .vf-notehead > text.score-accent');
+    return {
+      accentSymbol: accentSymbol ? styleOf(accentSymbol as SVGGraphicsElement) : null,
+      accented: [...(notation.querySelectorAll('.score-note[data-accent="true"] .vf-annotation > text') as NodeListOf<SVGGraphicsElement>)].map(styleOf),
+    };
+  });
+  expect(light.accentSymbol).toBeTruthy();
+  for (const fill of light.accented) expect(fill).toBe(light.accentSymbol);
 });
 
 test('tempo changes pause and retime the transport on explicit resume', async ({ page }) => {

@@ -1410,8 +1410,9 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
       if(accent)for(const text of group.querySelectorAll('.vf-notehead > text')){if(text.textContent===accent.text){text.classList.add('score-accent');break;}}
       // Give the accented note's sticking label the accent symbol's colour so
       // accented strokes are easy to identify. Only the note's own sticking
-      // annotation is tagged; grace-note labels stay in their default colour.
-      if(group.dataset.accent==='true')for(const text of group.querySelectorAll(':scope > .vf-annotation > text'))text.classList.add('score-sticking-accent');
+      // annotation is tagged; nested grace-note labels stay in their default
+      // colour. VexFlow nests the annotation group inside the notehead group.
+      if(group.dataset.accent==='true')for(const text of group.querySelectorAll('.vf-annotation > text')){if(text.closest('.vf-stavenote')===group)text.classList.add('score-sticking-accent');}
       group.dataset.midiNotes=eventHits.map(candidate=>candidate.note??38).join(',');
       group.dataset.instruments=[...new Set(eventHits.map(instrumentForHit))].join(',');
       group.dataset.articulations=[...new Set(eventHits.map(articulationForHit))].join(',');
