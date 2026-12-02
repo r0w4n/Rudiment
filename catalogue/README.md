@@ -1,0 +1,5 @@
+# Canonical MIDI catalogue — issue #116
+
+The accompanying `rudiment-midi-complete.zip` is the validated 70-exercise candidate catalogue for integration in #113. It contains the actual MIDI files, full JSON metadata manifest, expected event data, deterministic Python generator and separate byte-level validation script. Extract the ZIP and read its README before integrating. The complete ZIP SHA-256 is `3ea9cbea55e4be7a930db2f7bb90254ffb24afef0b37b6c733c8c6f73c135531`.
+
+The 70 files passed MIDI-level validation (6,220 note-on events), including the corrected eighth-note doubles and moving-kick pattern. PAS rudimental patterns and Wooton learning tiers were checked against the published reference; fixed-tempo arrangements, rests and grace-note offsets are project choices. Multiple-bounce rolls are timing proxies, not measured acoustic rebounds. Runtime notation, playback, scoring and real-kit validation remain #113; interface work is #117. No musical redesign or regeneration is required for initial integration. Use the exact supplied files and manifest.
