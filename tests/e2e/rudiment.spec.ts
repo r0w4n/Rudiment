@@ -1389,9 +1389,14 @@ test('every built-in catalogue entry matches the versioned manifest when engrave
   await expect.poll(() => page.evaluate(() => document.querySelector('#midi-library-dialog')?.contains(document.activeElement) ?? false)).toBe(true);
   await dialog.getByRole('button', { name: 'Close MIDI library' }).click();
 
-  for (const [index, piece] of manifest.exercises.entries()) {
+  for (const piece of manifest.exercises) {
     await trigger.click();
-    const entry = dialog.locator('.bundled-entry').nth(index);
+    // Locate by the engraved stable title rather than the manifest index:
+    // the library presents PAS rudiments in learning order (issue 122).
+    const entry = dialog.locator('.bundled-entry').filter({
+      has: dialog.locator('strong', { hasText: new RegExp(`^${piece.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }),
+    });
+    await expect(entry).toHaveCount(1);
     await expect(entry.locator('strong')).toHaveText(piece.title);
     await entry.locator('.library-load').click();
     await expect(page.locator('.exercise-heading strong')).toHaveText(piece.title);

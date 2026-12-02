@@ -6534,10 +6534,7 @@ mod tests {
             .collect();
         assert_eq!(displayed_pas, (1..=40).collect::<Vec<u32>>());
         let displayed_ids: Vec<&str> = displayed.iter().map(|item| item.id.as_str()).collect();
-        assert_eq!(
-            displayed_ids.first().copied(),
-            Some("f01_singles_quarters")
-        );
+        assert_eq!(displayed_ids.first().copied(), Some("f01_singles_quarters"));
         let paradiddle_position = displayed_ids
             .iter()
             .position(|id| *id == "single-paradiddle")
@@ -6548,14 +6545,13 @@ mod tests {
                 .all(|item| item.pas_number.is_none()),
             "the PAS block ends before the startup paradiddle and routines"
         );
-        assert_eq!(
-            displayed_ids.last().copied(),
-            Some("w12_advanced_warmup")
-        );
+        assert_eq!(displayed_ids.last().copied(), Some("w12_advanced_warmup"));
         // The very first PAS entry shown must be the single stroke roll, and
         // the fourth the single paradiddle — the learning order, not PAS 4.
-        let first_pas = displayed_ids
-            [displayed.iter().position(|item| item.pas_number.is_some()).unwrap()..]
+        let first_pas = displayed_ids[displayed
+            .iter()
+            .position(|item| item.pas_number.is_some())
+            .unwrap()..]
             .iter()
             .take(4);
         assert_eq!(
@@ -6607,14 +6603,11 @@ mod tests {
             assert_eq!(parsed_hit.accent, model_hit.accent);
         }
         // A session recorded against either path keys to the same exercise.
-        let mut startup_session = session_record("startup", &startup.content_hash, SCORING_VERSION, 80.0);
+        let mut startup_session =
+            session_record("startup", &startup.content_hash, SCORING_VERSION, 80.0);
         startup_session.exercise_id = startup.id.clone();
-        let mut library_session = session_record(
-            "library",
-            &loaded.content_hash,
-            SCORING_VERSION,
-            90.0,
-        );
+        let mut library_session =
+            session_record("library", &loaded.content_hash, SCORING_VERSION, 90.0);
         library_session.exercise_id = loaded.id.clone();
         assert!(same_exercise(&library_session, &startup_session));
         // Sessions recorded before the canonical identity was unified keep

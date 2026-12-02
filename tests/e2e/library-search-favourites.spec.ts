@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expandLibraryFilters, expect, FILTERS_TOGGLE_NAME, test } from './fixtures';
 
 // Issue 117: the library is a single unified vertically scrolling list of
@@ -89,6 +90,52 @@ test('search narrows the list, updates counts, shows empty states and resets', a
   await expect(firstStar).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Enter');
   await expect(firstStar).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('built-in entries display PAS rudiments in the manifest learning order', async ({ page }) => {
+  await page.goto('/');
+  const library = await openLibrary(page);
+  await expect(library.locator('.bundled-entry')).toHaveCount(70);
+  const manifest = JSON.parse(await readFile('web/public/exercises/rudiments/manifest.json', 'utf8')) as {
+    exercises: Array<{ id: string; title: string; pas_number?: number; pas_learning_order?: number }>;
+  };
+  const byTitle = new Map(manifest.exercises.map((entry) => [entry.title, entry]));
+  const displayedTitles = await library.locator('.bundled-entry strong').allTextContents();
+  expect(displayedTitles).toHaveLength(70);
+  const displayedIds = displayedTitles.map((title) => byTitle.get(title.trim())?.id);
+  expect(displayedIds.every(Boolean)).toBe(true);
+  // Fundamentals keep the front of the catalogue in their existing order,
+  // then the PAS block follows the Vic Firth/John Wooton learning sequence
+  // recorded in the manifest, then the startup paradiddle and the routines.
+  const expected = [
+    ...manifest.exercises.filter((entry) => entry.id.startsWith('f')),
+    ...manifest.exercises
+      .filter((entry) => entry.pas_number !== undefined)
+      .sort((left, right) => (left.pas_learning_order ?? 0) - (right.pas_learning_order ?? 0)),
+    ...manifest.exercises.filter((entry) => entry.id === 'single-paradiddle'),
+    ...manifest.exercises.filter((entry) => entry.id.startsWith('w')),
+  ].map((entry) => entry.id);
+  expect(displayedIds).toEqual(expected);
+
+  // A filtered subset keeps the learning sequence's relative order: searching
+  // for rolls must not fall back to PAS numerical order.
+  await library.getByLabel('Search exercises').fill('roll');
+  const filteredTitles = await library.locator('.bundled-entry strong').allTextContents();
+  const filteredIds = filteredTitles.map((title) => byTitle.get(title.trim())?.id);
+  const expectedOrder = manifest.exercises
+    .filter((entry) => (entry.pas_learning_order ?? 0) > 0)
+    .sort((left, right) => (left.pas_learning_order ?? 0) - (right.pas_learning_order ?? 0))
+    .map((entry) => entry.id)
+    .filter((id) => filteredIds.includes(id));
+  expect(filteredIds).toEqual(expectedOrder);
+  // The first three PAS entries remain the single stroke roll, multiple
+  // bounce roll and double stroke open roll — not PAS numerical order.
+  const firstPas = filteredIds.filter((id) => (id ?? '').startsWith('pas'));
+  expect(firstPas.slice(0, 3)).toEqual([
+    'pas01_single_stroke_roll',
+    'pas04_multiple_bounce_roll',
+    'pas06_double_stroke_open_roll',
+  ]);
 });
 
 test('difficulty, type and instrument filters combine and facet filters exclude unknown imports', async ({ page }) => {

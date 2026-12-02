@@ -350,7 +350,7 @@ test('unsupported instruments are announced and a later snare exercise remounts'
   await expect(page.locator('#highway-error')).toContainText('other_percussion');
   await expect(page.locator('#highway-error')).toBeVisible();
   await expect(page.locator('#highway svg')).toHaveCount(0);
-  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas16_single_paradiddle.mid', 'Single Paradiddle'));
+  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas16_single_paradiddle.mid', 'Single Paradiddle', 'pas16_single_paradiddle'));
   await expect(page.locator('#highway-error')).toBeHidden();
   await expect(page.locator('#highway svg')).toBeVisible();
 });

@@ -750,12 +750,12 @@ pub fn paradiddle() -> Exercise {
         id: "single-paradiddle".into(),
         title: "Single Paradiddle".into(),
         // The canonical startup identity (issue 122): the startup paradiddle and
-    // the selectable built-in library entry `single-paradiddle` must share one
-    // logical identity so history, high scores and favourites key to the same
-    // exercise. The value equals the manifest's `sha256` for
-    // `midi/single-paradiddle.mid` (whose parsed hits match this model exactly);
-    // web tests pin that agreement.
-    content_hash: "bfe7cb6da2132783fbad28a45a43aaaa392dd914c7e3d6ee11756db811bb5f49".into(),
+        // the selectable built-in library entry `single-paradiddle` must share one
+        // logical identity so history, high scores and favourites key to the same
+        // exercise. The value equals the manifest's `sha256` for
+        // `midi/single-paradiddle.mid` (whose parsed hits match this model exactly);
+        // web tests pin that agreement.
+        content_hash: "bfe7cb6da2132783fbad28a45a43aaaa392dd914c7e3d6ee11756db811bb5f49".into(),
         schema_version: 1,
         ticks_per_beat: 480,
         tempo_bpm: 60.0,
