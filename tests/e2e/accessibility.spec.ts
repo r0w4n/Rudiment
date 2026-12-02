@@ -193,10 +193,9 @@ test('library controls remain reachable in a very short viewport', async ({ page
   const card = library.locator('.library-load').first();
   await card.scrollIntoViewIfNeeded();
   await expect(card).toBeInViewport();
-  const next = library.getByRole('button', { name: 'Next library page' });
-  await next.scrollIntoViewIfNeeded();
-  await next.click();
-  await expect(library.getByLabel('Library pagination')).toContainText('Page 2');
+  // Pagination controls are gone; the filter bar and close control remain reachable.
+  await expect(library.locator('.library-page')).toContainText('Roll');
+  await expect(library.getByRole('button', { name: 'Reset library filters' })).toBeAttached();
   const close = library.getByRole('button', { name: 'Close MIDI library' });
   await close.scrollIntoViewIfNeeded();
   await expect(close).toBeInViewport();
