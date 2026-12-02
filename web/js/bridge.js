@@ -619,23 +619,6 @@ function scoreBeatForDisplay(musicalBeat, offset, options){
   return Array.isArray(bars)&&bars.length?Number(bars[Math.min(barIndex,bars.length-1)])*options.meter+position-barIndex*options.meter:rangeStart+position;
 }
 
-// Score position of the next display downbeat after a musical beat, so the
-// notation playhead can preview the next system during its lead-in. A bar
-// selection or loop continues on the display sequence, and a run whose final
-// pass ends at that boundary has no further downbeat to lead into (null).
-function nextDownbeatScoreBeat(musicalBeat, options){
-  const meter=options.meter,rangeStart=Number(options.displayRangeStart)||0;
-  const rangeBeats=Math.max(.001,Number(options.displayRangeBeats)||options.exerciseBeats);
-  const rel=musicalBeat-rangeStart;
-  if(!(rel>=0))return null;
-  const pass=Math.floor(rel/rangeBeats),within=rel-pass*rangeBeats;
-  const barIndex=Math.floor(within/meter);
-  const nextDownbeat=(barIndex+1)*meter<rangeBeats-.000001
-    ?rangeStart+pass*rangeBeats+(barIndex+1)*meter
-    :rangeStart+(pass+1)*rangeBeats;
-  return nextDownbeat<options.totalBeats-.000001?scoreBeatForDisplay(nextDownbeat,options.offsetBeat||0,options):null;
-}
-
 // Tone.Transport is the single musical transport; source nodes use callback audio time.
 const audio = {
   raw: null, snareGain: null, clickGain: null, master: null, buffers: [], buffersPromise: null, drumBuffers: {}, drumBuffersPromise: null, drumSampleErrors: {}, drumStarts: {kick:0,closed_hat:0,pedal_hat:0,open_hat:0}, openHatVoices:new Set(), metronomeBuffers: {}, metronomeBuffersPromise: null, metronomeSampleErrors: {}, layerGains: [], layerPeaks: [], sampleErrors: [], snareStarts: 0, lastSnareError: null, lastMetronomeError:null, voices:new Set(), scheduledVoices:new Set(), raf: 0, generation: 0, state: 'locked', activeRun:null, lastBeat:0,
@@ -1032,7 +1015,6 @@ const audio = {
       const musicalBeat=Math.min(projectedBeat,options.totalBeats-.000001);
       this.lastBeat=Math.min(beat,options.totalBeats);
       const scoreBeat=scoreBeatForDisplay(musicalBeat,offset,options);
-      const leadInBeat=scoreBeat>=0?nextDownbeatScoreBeat(musicalBeat,options):null;
       const bars=options.displayBars;
       if(scoreBeat>=0&&Array.isArray(bars)&&bars.length){
         const displayBar=Math.floor(scoreBeat/options.meter),previous=this.activeRun?.lastDisplayBar;
@@ -1047,7 +1029,7 @@ const audio = {
         const callbackSampleBeat=scoreBeatForDisplay(Math.min(beat,options.totalBeats-.000001),offset,options);
         playheadDebug.observe({projectionMs:projectedMs,now,source:audio.lastOutputSource,residualMs:audio.lastOutputResidualMs,callbackX:positionAtBeat(callbackSampleBeat).x});
       }
-      updateScore(scoreBeat,undefined,true,leadInBeat);
+      updateScore(scoreBeat,undefined,true);
       if(presentation.isActive())presentation.position(musicalBeat,transport.bpm.value);
       visualMetronome.render(Math.min(beat,options.totalBeats-.000001),options.meter,subdivision,now);
       // UI counters and scoring state do not need 60 updates per second. Keep
@@ -1505,17 +1487,13 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   // perfCounters, or the playhead-debug reference-overlay comparison);
   // normal playback leaves it untouched.
   const overlay=document.createElement('div'); overlay.className='playhead-overlay'; overlay.setAttribute('aria-hidden','true'); element.appendChild(overlay);
-  // Subtle lead-in marker: during the final beat of a system it previews where
-  // the playhead will appear in the next system, so the system transition is
-  // visible before the next downbeat without moving the active playhead early.
-  const preview=document.createElement('div'); preview.className='playhead-preview'; preview.setAttribute('aria-hidden','true'); element.appendChild(preview);
   const noteByExpectedId=new Map(),noteByBeatInstrument=new Map(),notesByRow=Array.from({length:lineCount},()=>[]);
   for(const meta of notesMeta){
     if(meta.hit?.id)noteByExpectedId.set(meta.hit.id,meta);
     noteByBeatInstrument.set(`${Number(meta.beat).toFixed(6)}|${instrumentForHit(meta.hit)}`,meta);
     notesByRow[meta.row]?.push(meta);
   }
-  scoreData={notes:notesMeta,notesByRow,noteByExpectedId,noteByBeatInstrument,headYCache:new WeakMap(),appliedExpectedJudgements:new Map(),appliedUnmatchedMarkers:new Map(),markerLayer:markers,paintedGroups:new Set(),svg,playhead:line,playheadOverlay:overlay,playheadPreview:preview,totalBeats:barCount*metersPerBar,meter:metersPerBar,container:element,bars:barLayouts,viewportWidth:width,viewportHeight,rowHeight:scoreRowHeight,maxScroll:Math.max(0,height-viewportHeight),cameraY:element.scrollTop,preserveCameraBar:null,preserveViewportOnRewind:false,lastPlayheadRow:-1,lastPlayheadVisible:false,exercise,lastBeat:-Infinity,lastJudgements:[]};
+  scoreData={notes:notesMeta,notesByRow,noteByExpectedId,noteByBeatInstrument,headYCache:new WeakMap(),appliedExpectedJudgements:new Map(),appliedUnmatchedMarkers:new Map(),markerLayer:markers,paintedGroups:new Set(),svg,playhead:line,playheadOverlay:overlay,totalBeats:barCount*metersPerBar,meter:metersPerBar,container:element,bars:barLayouts,viewportWidth:width,viewportHeight,rowHeight:scoreRowHeight,maxScroll:Math.max(0,height-viewportHeight),cameraY:element.scrollTop,preserveCameraBar:null,preserveViewportOnRewind:false,lastPlayheadRow:-1,lastPlayheadVisible:false,exercise,lastBeat:-Infinity,lastJudgements:[]};
   playheadDebug.attachContainer(element);
   if(scoreScrollContainer!==element){
     scoreScrollContainer?.removeEventListener('scroll',onScoreScroll);
@@ -1963,7 +1941,7 @@ function applyJudgements(judgements) {
   performanceProfile.record('feedback_geometry_fallbacks',feedbackGeometryFallbacks);
   performanceProfile.record('feedback_reused_judgements',feedbackReused);
 }
-function updateScore(beat, judgements, loopAware=false, leadInBeat=null) {
+function updateScore(beat, judgements, loopAware=false) {
   const profileStart=performanceProfile.enabled?performance.now():0;
   const hasJudgements=Array.isArray(judgements);
   const {notes,svg,container}=scoreData; if(!svg||!notes.length)return;
@@ -2020,28 +1998,6 @@ function updateScore(beat, judgements, loopAware=false, leadInBeat=null) {
       // The channel was re-enabled mid-session: heal the mirror's class
       // without disturbing the overlay's own toggle bookkeeping.
       playhead.classList.toggle('visible',visible);
-    }
-    // Lead-in preview: during the final beat of the current system, show where
-    // the playhead will appear at the next downbeat. The transport frame passes
-    // the next downbeat's score position so a bar selection or loop preview the
-    // bar actually played next; without one, the following engraved bar is the
-    // only honest target. The marker's geometry is written only when its target
-    // bar changes; per-frame work is a class toggle. It never moves the active
-    // playhead and disappears at the downbeat, when the playhead itself arrives.
-    const preview=scoreData.playheadPreview;
-    if(preview){
-      const barEndBeat=(position.bar+1)*scoreData.meter;
-      const show=leadInBeat!==null&&beat>=0&&beat>=barEndBeat-1&&beat<barEndBeat;
-      if(show){
-        const target=positionAtBeat(leadInBeat),targetBar=target.bar;
-        if(preview.dataset.targetBar!==String(targetBar)){
-          preview.dataset.targetBar=String(targetBar);
-          preview.style.top=`${target.y1}px`;
-          preview.style.height=`${Math.max(1,target.y2-target.y1)}px`;
-          preview.style.transform=`translate3d(${target.x}px,0,0)`;
-        }
-      }
-      if(show!==preview.classList.contains('visible'))preview.classList.toggle('visible',show);
     }
   }
   if(beat>=0){
@@ -2218,7 +2174,7 @@ window.rudiment={
   bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,savedLibraryFilters,saveLibraryFilters,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
   ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?Math.min(audio.activeRun.totalBeats,transportBeat(audio.activeRun)):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
   setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done)=>audio.start(options,frame,done),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:()=>audio.activeRun?Math.min(audio.activeRun.totalBeats,transportBeat(audio.activeRun)):Number.NaN,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),startCalibration:()=>audio.calibration(),
-  renderScore,setSelectedBars,bindScoreSelection,scrollScoreToBeat,updateScore,nextDownbeatScoreBeat,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
+  renderScore,setSelectedBars,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
   saveSession:record=>put('sessions',record),loadSessions:()=>all('sessions'),clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),loadPracticeTime:()=>practiceTime.read(),saveSettings:value=>put('settings',{key:'app',value}),loadSettings:async()=>(await (await dbPromise).get('settings','app'))?.value||{},saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await (await dbPromise).delete('settings','app');await clear('profiles');localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},
   saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>(async()=>{const db=await dbPromise;return db.get('imports',hash);})(),loadSavedImport,deleteImport:hash=>(async()=>{const db=await dbPromise;return db.delete('imports',hash);})(),saveLastImport,loadFavourites,saveFavourites,exportHistory:async()=>downloadJson(JSON.stringify(await all('sessions'),null,2),'rudiment-history.json')
 };

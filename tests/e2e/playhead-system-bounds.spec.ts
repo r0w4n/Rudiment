@@ -3,8 +3,7 @@ import type { Page } from '@playwright/test';
 
 type Rudiment = {
   renderScore(exercise: unknown): void;
-  updateScore(beat: number, items: unknown[], loopAware?: boolean, leadInBeat?: number | null): void;
-  nextDownbeatScoreBeat(beat: number, options: Record<string, unknown>): number | null;
+  updateScore(beat: number, items: unknown[], loopAware?: boolean): void;
 };
 
 const renderRestTrailExercise = (page: Page) =>
@@ -56,82 +55,87 @@ test('playhead stays inside each system and ends at its barline', async ({ page 
   }
 });
 
-test('lead-in preview marks the next downbeat without moving the playhead', async ({ page }) => {
+// Regression for issue 124: the former lead-in preview rendered an anticipatory
+// playhead-like marker at the next bar's first beat during the final quarter of
+// the current bar. No such marker may exist: only the active playhead is
+// visible, and it must stay in the current bar until the boundary is crossed.
+test('no anticipatory playhead appears in the next bar before a boundary is crossed', async ({ page }) => {
   await page.goto('/');
   await enablePlayheadMirror(page);
   await renderRestTrailExercise(page);
-  const preview = page.locator('.playhead-preview');
-  // Mid-bar: no preview.
-  await page.evaluate((handle) => (handle as unknown as Rudiment).updateScore(1.5, [], true, 4), await app(page));
-  await expect(preview).not.toHaveClass(/visible/);
-  // Final beat of the first system: the preview marks the next system's first
-  // beat while the active playhead stays inside the current bar.
-  const leadIn = await page.evaluate((handle) => {
+  const observed = await page.evaluate(async (handle) => {
     const rudiment = handle as unknown as Rudiment;
-    // Capture where the playhead will appear at the downbeat...
-    rudiment.updateScore(4, [], true, null);
-    const playhead = document.querySelector('#playhead')!;
-    const playheadX = playhead.getAttribute('data-x');
-    const playheadRow = playhead.getAttribute('data-row');
-    const lineY1 = playhead.getAttribute('y1');
-    const lineY2 = playhead.getAttribute('y2');
-    // ...then step back into the final beat of the previous system.
-    rudiment.updateScore(3.2, [], true, 4);
-    const element = document.querySelector('.playhead-preview')!;
+    const svg = document.querySelector('#notation svg')!;
+    const barlines = Array.from(svg.querySelectorAll('g.vf-stave')).map((group) => {
+      const box = (group as SVGGraphicsElement).getBBox();
+      return box.x + box.width;
+    });
+    const playhead = () => document.querySelector('#playhead')!;
+    const sample = (beat: number) => {
+      rudiment.updateScore(beat, [], true);
+      const line = playhead();
+      return {
+        beat,
+        x: Number(line.getAttribute('data-x')),
+        row: Number(line.getAttribute('data-row')),
+      };
+    };
+    // Every bar is engraved as its own system (barsPerLine = 1), so both
+    // boundaries below are also notation line breaks.
     return {
-      transform: (element as HTMLElement).style.transform,
-      top: (element as HTMLElement).style.top,
-      height: (element as HTMLElement).style.height,
-      playheadX,
-      playheadRow,
-      lineY1,
-      lineY2,
+      barlines,
+      entries: [4, 8].map((boundary) => ({
+        boundary,
+        before: [boundary - 0.8, boundary - 0.3, boundary - 0.01].map(sample),
+        at: sample(boundary),
+        after: sample(boundary + 0.25),
+      })),
     };
   }, await app(page));
-  await expect(preview).toHaveClass(/visible/);
-  expect(leadIn.playheadRow).toBe('1');
-  expect(Number(leadIn.transform.match(/translate3d\(([-\d.]+)px/)?.[1])).toBeCloseTo(Number(leadIn.playheadX), 3);
-  expect(leadIn.top).toBe(`${leadIn.lineY1}px`);
-  expect(leadIn.height).toBe(`${Number(leadIn.lineY2) - Number(leadIn.lineY1)}px`);
-  // Once the downbeat arrives the preview disappears.
-  await page.evaluate((handle) => (handle as unknown as Rudiment).updateScore(4.01, [], true, 8), await app(page));
-  await expect(preview).not.toHaveClass(/visible/);
+  // The former lead-in preview must not exist at all.
+  expect(await page.locator('.playhead-preview').count()).toBe(0);
+  for (const entry of observed.entries) {
+    const previousBar = entry.boundary / 4 - 1;
+    // Final quarter of the current bar: the only playhead is the active one,
+    // still inside the current bar and never past its barline.
+    for (const frame of entry.before) {
+      expect(frame.row, `beat ${frame.beat} must stay in bar ${previousBar}`).toBe(previousBar);
+      expect(frame.x, `beat ${frame.beat} must not pass bar ${previousBar}'s barline`).toBeLessThanOrEqual(observed.barlines[previousBar] + 0.5);
+    }
+    // From the boundary onward the playhead has transitioned into the next
+    // bar's system.
+    expect(entry.at.row).toBe(previousBar + 1);
+    expect(entry.after.row).toBe(previousBar + 1);
+  }
 });
 
-test('lead-in preview follows the played bar sequence across selections and loop wraps', async ({ page }) => {
+test('playhead crosses each bar boundary exactly once, without flickering or jumping early', async ({ page }) => {
   await page.goto('/');
   await enablePlayheadMirror(page);
   await renderRestTrailExercise(page);
-  // The final system without a following downbeat shows no preview...
-  await page.evaluate((handle) => (handle as unknown as Rudiment).updateScore(11.2, [], true, null), await app(page));
-  await expect(page.locator('.playhead-preview')).not.toHaveClass(/visible/);
-  // ...but a loop wrap leads back into the first system.
-  const wrap = await page.evaluate((handle) => {
+  const steps = await page.evaluate((handle) => {
     const rudiment = handle as unknown as Rudiment;
-    rudiment.updateScore(0, [], true, null);
-    const playheadX = document.querySelector('#playhead')?.getAttribute('data-x');
-    rudiment.updateScore(11.2, [], true, 0);
-    return {
-      transform: (document.querySelector('.playhead-preview') as HTMLElement).style.transform,
-      playheadX,
+    const read = () => {
+      const line = document.querySelector('#playhead')!;
+      return {
+        x: Number(line.getAttribute('data-x')),
+        bar: Number(line.getAttribute('data-bar')),
+        visible: line.classList.contains('visible'),
+        overlays: Array.from(document.querySelectorAll('.playhead-overlay.visible')).length,
+      };
     };
+    return [3.99, 4, 4.01, 4.25].map((beat) => {
+      rudiment.updateScore(beat, [], true);
+      return { beat, ...read() };
+    });
   }, await app(page));
-  await expect(page.locator('.playhead-preview')).toHaveClass(/visible/);
-  expect(Number(wrap.transform.match(/translate3d\(([-\d.]+)px/)?.[1])).toBeCloseTo(Number(wrap.playheadX), 3);
-});
-
-test('next downbeat resolution honours bar selections, loops and run ends', async ({ page }) => {
-  await page.goto('/');
-  const resolved = await page.evaluate((handle) => {
-    const rudiment = handle as unknown as Rudiment;
-    const options = { meter: 4, exerciseBeats: 8, displayRangeStart: 4, displayRangeBeats: 8, displayBars: [1, 2], totalBeats: 12, offsetBeat: 4 };
-    return {
-      nextOfFirstBar: rudiment.nextDownbeatScoreBeat(7, options),
-      nextOfLastBarSinglePass: rudiment.nextDownbeatScoreBeat(11, options),
-      looping: rudiment.nextDownbeatScoreBeat(11, { ...options, totalBeats: 20 }),
-    };
-  }, await app(page));
-  expect(resolved.nextOfFirstBar).toBeCloseTo(8, 6);
-  expect(resolved.nextOfLastBarSinglePass).toBeNull();
-  expect(resolved.looping).toBeCloseTo(4, 6);
+  // Exactly one visible playhead on every frame around the boundary.
+  for (const step of steps) expect(step.overlays).toBe(1);
+  expect(steps[0].visible).toBe(true);
+  // The active playhead is still in the previous bar just before the boundary
+  // and in the new bar from the boundary onward; it never flickers back.
+  expect(steps[0].bar).toBe(0);
+  expect(steps[1].bar).toBe(1);
+  expect(steps[2].bar).toBe(1);
+  expect(steps[3].bar).toBe(1);
 });
