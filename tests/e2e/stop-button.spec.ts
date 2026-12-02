@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './fixtures';
 
 // Issue 125: the transport gains a dedicated Stop button. Stop is a general
@@ -66,9 +67,7 @@ test('Stop halts standard playback, returns to idle and the next Play runs again
   await disableCountIn(page);
   await startButton(page).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
-    .toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   await stopButton(page).click();
   await expect(startButton(page)).toContainText(/Start (practice|performance)/);
   await expect.poll(() => idleDiagnostics(page)).toStrictEqual({ activeRun: false, scheduledVoices: 0 });
@@ -128,4 +127,19 @@ test('Stop during the metronome count-in returns to idle without leaving audio s
   await stopButton(page).click();
   await expect(startButton(page)).toContainText(/Start (practice|performance)/);
   await expect.poll(() => idleDiagnostics(page)).toStrictEqual({ activeRun: false, scheduledVoices: 0 });
+});
+
+test('Stop keeps its visible text inside its accessible name', async ({ page }) => {
+  await page.goto('/');
+  await expect(stopButton(page)).toBeVisible();
+  // Regression for the axe label-content-name-mismatch failure: adjacent
+  // label/subtitle text nodes concatenate in the visible text, so a space
+  // node is required for the visible words to be part of the accessible name.
+  const results = await new AxeBuilder({ page }).withRules(['label-content-name-mismatch']).analyze();
+  expect(
+    results.violations.map((violation) => ({
+      id: violation.id,
+      nodes: violation.nodes.map((node) => node.target.join(' ')),
+    })),
+  ).toEqual([]);
 });
