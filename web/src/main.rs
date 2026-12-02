@@ -5243,7 +5243,15 @@ fn App() -> impl IntoView {
                   <label class="library-favourites-filter"><input type="checkbox" aria-label="Favourites only" prop:checked=move || library_favourites_only.get() on:change=move |event|library_favourites_only.set(event_target_checked(&event))/><span>"★ Only"</span></label>
                   <button class="library-reset" aria-label="Reset library filters" on:click=move |_|{library_source.set("All".into());library_search.set(String::new());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);}>"Reset"</button>
                 </div>
-                <p class="library-result-count" role="status">{move || format!("{} of {} exercises",library_builtin_results.get().len()+library_import_results.get().len(),BUILTIN_RUDIMENTS.len()+saved_imports.get().len())}</p>
+                <p class="library-result-count" role="status">{move || {
+                  let source=library_source.get();
+                  let (matching,total)=(library_builtin_results.get().len()+library_import_results.get().len(),match source.as_str(){
+                    "Built-in"=>BUILTIN_RUDIMENTS.len(),
+                    "Your imports"=>saved_imports.get().len(),
+                    _=>BUILTIN_RUDIMENTS.len()+saved_imports.get().len(),
+                  });
+                  format!("{} of {} exercises",matching,total)
+                }}</p>
                 <div class="library-page" role="list">
                   {move || {
                     let builtin_items: Vec<&'static BuiltinRudiment>=library_builtin_results.get();

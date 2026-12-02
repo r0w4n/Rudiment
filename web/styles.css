@@ -34,8 +34,8 @@
 .library-modal{width:min(760px,100%);height:min(650px,90vh);display:flex;flex-direction:column;overflow:hidden}
 .library-modal-header{margin-bottom:12px}
 .library-modal-header p{margin:5px 0 0;color:var(--muted);font-size:11px}
-.library-header-actions{display:flex;align-items:center;gap:8px}
-.library-import{width:auto;min-height:38px;padding:0 13px;border:1px solid #3a4741;border-radius:10px;background:#1d2420;color:#d4ddd8;font-size:11px;font-weight:800;white-space:nowrap}
+.library-header-actions{display:flex;flex:0 0 auto;align-items:center;gap:8px}
+.stats-modal-header .library-import{width:auto;height:38px;padding:0 13px;border:1px solid #3a4741;border-radius:10px;background:#1d2420;color:#d4ddd8;font-size:11px;font-weight:800;white-space:nowrap}
 .library-import:hover,.library-import:focus-visible{border-color:#65b49e;color:#d8eee6}
 /* Library filters (issue 117): a single bar above the scrolling list so the
    controls stay accessible while the compact list scrolls beneath it. */
