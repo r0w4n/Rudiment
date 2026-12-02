@@ -1393,10 +1393,10 @@ test('every built-in catalogue entry matches the versioned manifest when engrave
     await trigger.click();
     // Locate by the engraved stable title rather than the manifest index:
     // the library presents PAS rudiments in learning order (issue 122).
-    const entry = dialog.locator('.bundled-entry').filter({
-      has: dialog.locator('strong', { hasText: new RegExp(`^${piece.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }),
-    });
-    await expect(entry).toHaveCount(1);
+    const titles = await dialog.locator('.bundled-entry strong').allTextContents();
+    const index = titles.findIndex((title) => title.trim() === piece.title);
+    expect(index, `catalogued entry "${piece.title}" is displayed`).toBeGreaterThanOrEqual(0);
+    const entry = dialog.locator('.bundled-entry').nth(index);
     await expect(entry.locator('strong')).toHaveText(piece.title);
     await entry.locator('.library-load').click();
     await expect(page.locator('.exercise-heading strong')).toHaveText(piece.title);

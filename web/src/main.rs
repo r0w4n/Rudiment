@@ -4670,10 +4670,12 @@ fn App() -> impl IntoView {
                             selected_import.set(Some(saved.hash));
                             let function = callback.as_ref().as_ref().unchecked_ref::<Function>();
                             restoring_import.set(true);
-                            let _ = function.call3(
+                            let _ = function.call5(
                                 &JsValue::NULL,
                                 &Uint8Array::from(saved.bytes.as_slice()),
                                 &JsValue::from_str(&saved.name),
+                                &JsValue::from_str(""),
+                                &JsValue::UNDEFINED,
                                 &JsValue::from_str(""),
                             );
                             restoring_import.set(false);
