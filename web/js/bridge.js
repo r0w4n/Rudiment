@@ -1408,11 +1408,6 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
       group.dataset.accent=String(Boolean(meta.hit.accent));
       const accent=meta.note.rudimentAccent;
       if(accent)for(const text of group.querySelectorAll('.vf-notehead > text')){if(text.textContent===accent.text){text.classList.add('score-accent');break;}}
-      // Give the accented note's sticking label the accent symbol's colour so
-      // accented strokes are easy to identify. Only the note's own sticking
-      // annotation is tagged; nested grace-note labels stay in their default
-      // colour. VexFlow nests the annotation group inside the notehead group.
-      if(group.dataset.accent==='true')for(const text of group.querySelectorAll('.vf-annotation > text')){if(text.closest('.vf-stavenote')===group)text.classList.add('score-sticking-accent');}
       group.dataset.midiNotes=eventHits.map(candidate=>candidate.note??38).join(',');
       group.dataset.instruments=[...new Set(eventHits.map(instrumentForHit))].join(',');
       group.dataset.articulations=[...new Set(eventHits.map(articulationForHit))].join(',');
@@ -1429,6 +1424,14 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
         group.appendChild(open);
       }
     }
+  }
+  // Tag every sticking label by hand so theme CSS can colour R and L
+  // consistently across all bars, independent of accents. Annotations in this
+  // score are exclusively sticking glyphs, and VexFlow nests grace-note
+  // annotations inside the note group, so one pass covers every occurrence.
+  if(svg)for(const text of svg.querySelectorAll('.vf-annotation > text')){
+    const hand=text.textContent;
+    text.classList.add(hand==='R'?'score-sticking-r':hand==='L'?'score-sticking-l':'score-sticking');
   }
   // Cache feedback DOM refs and notehead geometry so painting never queries
   // the score tree or forces SVG layout during hits.
