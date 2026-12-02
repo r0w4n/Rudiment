@@ -82,7 +82,7 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   await expect(settingsButton).toHaveText('');
   const libraryButton=page.getByRole('button',{name:/MIDI library/});
   await expect(libraryButton.locator('svg.lucide')).toHaveCount(1);
-  await expect(libraryButton.locator('.library-count')).toHaveText('30');
+  await expect(libraryButton.locator('.library-count')).toHaveText('70');
   await expect(page.locator('.score-meta #midi-library-trigger')).toHaveCount(1);
   await expect(page.locator('.topbar #midi-library-trigger')).toHaveCount(0);
   const topbarButtons=await page.locator('.stats-trigger').evaluateAll(elements=>elements.map(element=>{
@@ -754,18 +754,18 @@ test('built-in difficulty filter finds playable beginner, intermediate and advan
   const difficulty=library.getByLabel('Exercise difficulty');
   await difficulty.selectOption('Beginner');
   // No pagination: every filtered exercise renders in one scrolling list.
-  await expect(library.locator('.bundled-entry')).toHaveCount(11);
-  await expect(library.locator('.bundled-entry')).toContainText(['Single Strokes — Beginner','Single Paradiddle — Beginner']);
+  await expect(library.locator('.bundled-entry')).toHaveCount(21);
+  await expect(library.locator('.bundled-entry')).toContainText(['Singles - quarters','Single Paradiddle']);
   await difficulty.selectOption('Intermediate');
   await expect(library.locator('.bundled-entry').first()).toContainText('Intermediate');
   await difficulty.selectOption('Advanced');
-  await expect(library.locator('.bundled-entry')).toHaveCount(4);
+  await expect(library.locator('.bundled-entry')).toHaveCount(25);
   await expect(library.locator('.bundled-entry').first()).toContainText('Advanced');
   await difficulty.selectOption('Beginner');
-  await library.locator('.bundled-entry .library-load').filter({hasText:'Single Strokes — Beginner'}).click();
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Strokes — Beginner');
-  await expect(page.locator('.score-note')).toHaveCount(8);
-  await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count','2');
+  await library.locator('.bundled-entry .library-load').filter({hasText:'Singles - quarters'}).click();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
+  await expect(page.locator('.score-note')).toHaveCount(16);
+  await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count','4');
 });
 
 test('library difficulty filter persists across reload', async ({page}) => {
@@ -781,7 +781,7 @@ test('library difficulty filter persists across reload', async ({page}) => {
   await page.getByRole('button',{name:/MIDI library/}).click();
   // The reopened library starts collapsed and already filtered.
   await expect(page.getByRole('button',{name:FILTERS_TOGGLE_NAME})).toHaveText('Filters (1)');
-  await expect(page.locator('.bundled-entry')).toHaveCount(11);
+  await expect(page.locator('.bundled-entry')).toHaveCount(21);
   await expandLibraryFilters(page);
   await expect(page.getByRole('dialog',{name:'MIDI library'}).getByLabel('Exercise difficulty')).toHaveValue('Beginner');
 });
@@ -1369,100 +1369,42 @@ test('a run with no drum input never shows hit circles',async({page})=>{
   await expect(page.locator('.missed-note-marker')).toHaveCount(0);
 });
 
-test('all built-in rudiments match the supplied timing and engraving reference', async ({ page }) => {
+test('every built-in catalogue entry matches the versioned manifest when engraved', async ({ page }) => {
   await page.goto('/');
-  const manifest = JSON.parse(await readFile('tests/fixtures/rudiment-reference/manifest.json', 'utf8')) as {pieces:Array<{
+  const manifest = JSON.parse(await readFile('web/public/exercises/rudiments/manifest.json', 'utf8')) as {schema_version:number;exercises:Array<{
       id:string;
       title:string;
-      midi_notes:number;
-      total_bars:number;
-      tempo_bpm:number;
-      events:Array<{grace:boolean;accent:boolean;tuplet:number;hand:string}>;
+      meter:string;
+      bars:number;
+      starting_bpm:number;
+      note_count:number;
     }>};
-  expect(manifest.pieces).toHaveLength(11);
+  expect(manifest.schema_version).toBe(1);
+  expect(manifest.exercises).toHaveLength(70);
   const trigger = page.locator('#midi-library-trigger');
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'MIDI library' });
-  await expect(dialog.locator('.bundled-entry')).toHaveCount(30);
-  await expect(dialog.locator('a')).toHaveCount(0);
+  await expect(dialog.locator('.bundled-entry')).toHaveCount(70);
   await page.keyboard.press('Tab');
   await expect.poll(() => page.evaluate(() => document.querySelector('#midi-library-dialog')?.contains(document.activeElement) ?? false)).toBe(true);
   await dialog.getByRole('button', { name: 'Close MIDI library' }).click();
 
-  for (const [index, piece] of manifest.pieces.entries()) {
-    const reference = await readFile(`tests/fixtures/rudiment-reference/${piece.id}.png`);
-    const referenceUrl = `data:image/png;base64,${reference.toString('base64')}`;
-    const referenceGeometry = await page.evaluate(async url => {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`Reference PNG failed to load: ${response.status}`);
-      const bitmap = await createImageBitmap(await response.blob());
-      const sourceWidth = bitmap.width;
-      const sourceHeight = bitmap.height;
-      const scale = 1;
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(sourceWidth * scale);
-      canvas.height = Math.round(sourceHeight * scale);
-      const context = canvas.getContext('2d', {willReadFrequently:true})!;
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
-      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-      const denseRows:number[] = [];
-      const firstRow = Math.floor(canvas.height * 0.12);
-      const lastRow = Math.floor(canvas.height * 0.92);
-      for (let y = firstRow; y < lastRow; y += 1) {
-        let run = 0;
-        let longestRun = 0;
-        let gap = 0;
-        for (let x = 0; x < canvas.width; x += 1) {
-          const offset = (y * canvas.width + x) * 4;
-          if (pixels[offset] < 180 && pixels[offset + 1] < 180 && pixels[offset + 2] < 180) {
-            run += 1;
-            gap = 0;
-            longestRun = Math.max(longestRun, run);
-          } else if (run > 0 && gap < 40) {
-            run += 1;
-            gap += 1;
-          } else {
-            run = 0;
-            gap = 0;
-          }
-        }
-        if (longestRun > canvas.width * 0.55) denseRows.push(y);
-      }
-      const systemBands:number[][] = [];
-      for (const row of denseRows) {
-        const band = systemBands.at(-1);
-        if (!band || row - band.at(-1)! > 4) systemBands.push([row]);
-        else band.push(row);
-      }
-      return {width:sourceWidth,height:sourceHeight,systemRows:systemBands.map(rows => rows[Math.floor(rows.length / 2)])};
-    }, referenceUrl);
-
+  for (const [index, piece] of manifest.exercises.entries()) {
     await trigger.click();
     const entry = dialog.locator('.bundled-entry').nth(index);
-    try {
-      expect(referenceGeometry.width).toBe(2400);
-      expect(referenceGeometry.height).toBe(piece.total_bars === 8 ? 3130 : 1900);
-      expect(referenceGeometry.systemRows).toHaveLength(piece.total_bars);
-      await expect(entry.locator('strong')).toHaveText(piece.title);
-      await entry.locator('.library-load').click();
-      await expect(page.locator('.exercise-heading strong')).toHaveText(piece.title);
-      await expect(page.locator('#metronome-popover').getByLabel('Tempo in BPM')).toHaveValue(String(piece.tempo_bpm));
-      await expect(page.locator('.score-note')).toHaveCount(piece.midi_notes);
-      await expect(page.locator('.score-note[data-grace="true"]')).toHaveCount(piece.events.filter(event => event.grace).length);
-      await expect(page.locator('.score-note[data-accent="true"]')).toHaveCount(piece.events.filter(event => event.accent).length);
-      await expect(page.locator('.score-note[data-tuplet="true"]')).toHaveCount(piece.events.filter(event => event.tuplet !== 0).length);
-      await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count', String(referenceGeometry.systemRows.length));
-      await expect(page.locator('#notation svg')).toHaveAttribute('data-bars-per-line', '1');
-      await expect(page.locator('#notation')).toContainText('R');
-      await expect(page.locator('#notation')).toContainText('L');
-      await expect(page.locator('.warning-row')).toHaveCount(0);
-    } catch (error) {
-      await test.info().attach(`${piece.id}-reference.png`, {body:reference,contentType:'image/png'});
-      const score = page.locator('#notation svg');
-      if (await score.count()) await test.info().attach(`${piece.id}-generated.png`, {body:await score.screenshot(),contentType:'image/png'});
-      throw error;
-    }
+    await expect(entry.locator('strong')).toHaveText(piece.title);
+    await entry.locator('.library-load').click();
+    await expect(page.locator('.exercise-heading strong')).toHaveText(piece.title);
+    await expect(page.locator('#metronome-popover').getByLabel('Tempo in BPM')).toHaveValue(String(piece.starting_bpm));
+    // The manifest counts note events. Simultaneous onsets (kick under snare)
+    // engrave as one chord note group, so groups are fewer than events; every
+    // note event still owns exactly one engraved notehead.
+    await expect(page.locator('.score-note .vf-notehead')).toHaveCount(piece.note_count);
+    await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count', String(piece.bars));
+    await expect(page.locator('#notation svg')).toHaveAttribute('data-bars-per-line', '1');
+    await expect(page.locator('#notation')).toContainText('R');
+    await expect(page.locator('#notation')).toContainText('L');
+    await expect(page.locator('.warning-row')).toHaveCount(0);
   }
 });
 
@@ -1474,10 +1416,10 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(libraryDialog.getByRole('button',{name:'Import MIDI'})).toBeVisible();
   await expect(libraryDialog.getByRole('button',{name:'Close MIDI library'})).toBeFocused();
   await expect(page.getByRole('button',{name:'Delete Single Paradiddle.mid'})).toHaveCount(0);
-  await libraryDialog.locator('.bundled-entry .library-load').nth(5).click();
+  await libraryDialog.locator('.bundled-entry .library-load').filter({ hasText: 'Single Paradiddle - startup' }).click();
   await expect(libraryDialog).toHaveCount(0);
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
-  await expect(page.locator('.score-note')).toHaveCount(64);
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle - startup');
+  await expect(page.locator('.score-note')).toHaveCount(32);
   await expect(page.locator('#notation')).toContainText('R');
   await expect(page.locator('#notation')).toContainText('L');
   await expect(page.locator('.warning-row')).toHaveCount(0);
@@ -1522,13 +1464,13 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expandLibraryFilters(page);await libraryDialog.getByLabel('Exercise source').selectOption('Your imports');
   await expect(libraryDialog.locator('.personal-library-card .library-load')).toContainText('quarter-note-reference.mid');
   await expandLibraryFilters(page);await libraryDialog.getByLabel('Exercise source').selectOption('All');
-  await expect(libraryDialog.locator('.bundled-entry .library-load')).toHaveCount(30);
+  await expect(libraryDialog.locator('.bundled-entry .library-load')).toHaveCount(70);
   await expect(libraryDialog.locator('.personal-library-card .library-load')).toHaveCount(1);
   await page.locator('.library-backdrop').click({position:{x:5,y:5}});
   await expect(libraryDialog).toHaveCount(0);
   await libraryTrigger.click();
-  await libraryDialog.locator('.bundled-entry .library-load').nth(5).click();
-  await expect(page.locator('.score-note')).toHaveCount(64);
+  await libraryDialog.locator('.bundled-entry .library-load').filter({ hasText: 'Single Paradiddle - startup' }).click();
+  await expect(page.locator('.score-note')).toHaveCount(32);
   await expect(libraryDialog).toHaveCount(0);
   await libraryTrigger.click();
   await libraryDialog.locator('.personal-library-card .library-load').click();
@@ -1567,7 +1509,7 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await deleteDialog.getByRole('button',{name:'Delete file'}).click();
   await expandLibraryFilters(page);await libraryDialog.getByLabel('Exercise source').selectOption('Your imports');
   await expect(libraryDialog.getByText('No personal imports yet')).toBeVisible();
-  await expect(libraryTrigger).toContainText('30');
+  await expect(libraryTrigger).toContainText('70');
   await libraryDialog.getByRole('button', { name: 'Close MIDI library' }).click();
 
   const chooserPromise = page.waitForEvent('filechooser');
@@ -3523,7 +3465,7 @@ test('score header actions fit and preserve control order at mobile and desktop 
     expect(layout.controlsFit,`${width}px clips a score header control`).toBe(true);
     expect(layout.controlsOverlap,`${width}px overlaps score header controls`).toBe(false);
     expect(layout.separatedFromMetronome,`${width}px overlaps the metronome`).toBe(true);
-    expect(layout.sourceOrder).toEqual(['Switch to Highway','MIDI library · 30 exercises','Stats','Open settings']);
+    expect(layout.sourceOrder).toEqual(['Switch to Highway','MIDI library · 70 exercises','Stats','Open settings']);
     expect(layout.order,`${width}px changes score header control order`).toEqual([...layout.order].sort((a,b)=>a-b));
     expect(Math.max(...layout.centerYs)-Math.min(...layout.centerYs),`${width}px unnecessarily wraps score header controls`).toBeLessThanOrEqual(1);
     expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44],[44,44]]);

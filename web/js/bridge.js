@@ -1266,13 +1266,20 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
           }
         }
         const keys=[...new Set(group.hits.map(pitchForHit))];
+        // One sticking label per hand, anchored at that hand's own notehead, so
+        // simultaneous foot/hand strokes (R/L/F annotations) keep every explicit
+        // label instead of suppressing labels on mixed-hand chords.
+        const handByHead=new Map();
+        for(const hit of group.hits){
+          if(hit.hand!=='R'&&hit.hand!=='L')continue;
+          handByHead.set(hit.hand,keys.indexOf(pitchForHit(hit)));
+        }
         const requestedDuration=Math.min(...group.hits.map(hit=>hit.notation_duration_beats||.25));
         const value=Math.min(requestedDuration,next-group.position,end-group.position);
         const note=noteWithDuration(keys,value);
         eventHitsByNote.set(note,group.hits);
-        const hands=[...new Set(group.hits.map(hit=>hit.hand).filter(hand=>hand==='R'||hand==='L'))];
         // Keep sticking below the staff so accents cannot displace individual hand labels.
-        if(hands.length===1)note.addModifier(new Annotation(handText(hands[0])).setVerticalJustification(STICKING_PLACEMENT).setFont('Inter',11,'700'),0);
+        for(const [hand,headIndex] of handByHead)note.addModifier(new Annotation(handText(hand)).setVerticalJustification(STICKING_PLACEMENT).setFont('Inter',11,'700'),Math.max(0,headIndex));
         // Tag the accent glyph so theme CSS can colour it without per-frame work;
         // VexFlow renders articulations as plain text inside the notehead group.
         if(group.hits.some(hit=>hit.accent)){note.rudimentAccent=new Articulation('a>').setPosition(3);note.addModifier(note.rudimentAccent,0);}

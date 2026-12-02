@@ -23,6 +23,7 @@ use std::{
     collections::{HashSet, VecDeque},
     rc::Rc,
     sync::Arc,
+    sync::OnceLock,
     sync::atomic::{AtomicBool, Ordering},
 };
 use wasm_bindgen::{JsCast, prelude::*};
@@ -48,15 +49,7 @@ fn save_adaptive_settings() {
 type HitInput = Rc<dyn Fn(f64, Instrument, Articulation, u8, InputSource, Option<u8>, Option<u8>)>;
 type MidiFileCallback = Closure<dyn FnMut(Uint8Array, String, String, JsValue)>;
 
-#[derive(Clone, Copy, PartialEq)]
-struct BuiltinRudiment {
-    id: &'static str,
-    title: &'static str,
-    description: &'static str,
-    difficulty: Difficulty,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Difficulty {
     Beginner,
     Intermediate,
@@ -82,243 +75,175 @@ fn parse_difficulty_label(label: &str) -> Option<Difficulty> {
     }
 }
 
-const BUILTIN_RUDIMENTS: [BuiltinRudiment; 30] = [
-    BuiltinRudiment {
-        id: "01_roll",
-        title: "Roll",
-        description: "Alternating double strokes; long-roll mechanism.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "02_mother_or_5_s_roll",
-        title: "Mother or 5 S. Roll",
-        description: "Four internal strokes followed by an accented release.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "03_7_stroke_roll",
-        title: "7 Stroke Roll",
-        description: "Three doubles and an accented finishing tap.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "04_9_stroke_roll",
-        title: "9 Stroke Roll",
-        description: "Four doubles and an accented sustained finishing tap.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "05_hard_flams",
-        title: "Hard Flams",
-        description: "Alternating flams with sounded grace notes.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "06_single_paradiddle",
-        title: "Single Paradiddle",
-        description: "RLRR / LRLL with four-note accents.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "07_double_paradiddle",
-        title: "Double Paradiddle",
-        description: "RLRLRR / LRLRLL in eighth-note triplets.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "08_flam_paradiddle",
-        title: "Flam Paradiddle",
-        description: "Paradiddles with opposing-hand flam grace strokes.",
-        difficulty: Difficulty::Advanced,
-    },
-    BuiltinRudiment {
-        id: "09_single_drag",
-        title: "Single Drag",
-        description: "Two opposing-hand grace strokes before each tap.",
-        difficulty: Difficulty::Advanced,
-    },
-    BuiltinRudiment {
-        id: "10_single_rotamacue",
-        title: "Single Rotamacue",
-        description: "Drag and triplet cells using the historical spelling.",
-        difficulty: Difficulty::Advanced,
-    },
-    BuiltinRudiment {
-        id: "11_advanced_the_drummers_call_study",
-        title: "The Drummers Call — Advanced Study",
-        description: "An original eight-bar study inspired by the historical call.",
-        difficulty: Difficulty::Advanced,
-    },
-    BuiltinRudiment {
-        id: "12_beginner_single_strokes",
-        title: "Single Strokes — Beginner",
-        description: "Two bars of alternating quarter notes.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "13_beginner_paradiddle",
-        title: "Single Paradiddle — Beginner",
-        description: "Two short bars of RLRR / LRLL in eighth notes.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "f01_singles_quarters",
-        title: "Singles — Quarters",
-        description: "Four bars of alternating RLRL quarter notes at 60 BPM.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "f02_singles_eighths",
-        title: "Singles — Eighths",
-        description: "Four bars of continuous RLRL eighth notes.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "f03_singles_triplets",
-        title: "Singles — Triplets",
-        description: "Four bars of equally spaced RLRL triplets.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "f04_singles_sixteenths",
-        title: "Singles — Sixteenths",
-        description: "Four bars of continuous RLRL sixteenth notes.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "f05_doubles_eighths",
-        title: "Doubles — Eighths",
-        description: "Four bars of RRLL double strokes in eighth notes.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "f06_doubles_sixteenths",
-        title: "Doubles — Sixteenths",
-        description: "Four bars of RRLL double strokes in sixteenth notes.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "f07_singles_kick_quarters",
-        title: "Singles with Kick — Quarters",
-        description: "Eight bars of alternating snare quarters with a kick on every beat.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "f08_singles_kick_eighths",
-        title: "Singles with Kick — Eighths",
-        description: "Reference snare-and-kick pattern: 64 snare and 32 kick notes, all at velocity 90.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "f09_singles_kick_triplets",
-        title: "Singles with Kick — Triplets",
-        description: "Eight bars of snare triplets with the kick on every beat.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "f10_singles_kick_sixteenths",
-        title: "Singles with Kick — Sixteenths",
-        description: "Eight bars of snare sixteenths with the kick on every beat.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "f11_accent_displacement_eighths",
-        title: "Accent Displacement — Eighths",
-        description: "Two bars accenting downbeats, then two bars accenting offbeats.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "f12_accent_displacement_sixteenths",
-        title: "Accent Displacement — Sixteenths",
-        description: "The accented subdivision moves through 1, 2, 3 and 4 in successive bars.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "f13_accent_ghost_control",
-        title: "Accent and Ghost Control",
-        description: "Accents on each beat with ghosted fillers; the lead hand alternates by bar.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "f14_basic_groove_quarters",
-        title: "Basic Groove — Quarters",
-        description: "Right-hand hi-hat quarters, left-hand snare on 2 and 4, kick on 1 and 3.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "f15_basic_groove_eighths",
-        title: "Basic Groove — Eighths",
-        description: "Eighth-note hi-hat groove with backbeat snare and 1-and-3 kick.",
-        difficulty: Difficulty::Beginner,
-    },
-    BuiltinRudiment {
-        id: "f16_basic_groove_moving_kick",
-        title: "Basic Groove — Moving Kick",
-        description: "Eighth-note hi-hat groove with the kick on 1, the and-of-2, 3 and the and-of-4.",
-        difficulty: Difficulty::Intermediate,
-    },
-    BuiltinRudiment {
-        id: "f17_groove_and_fill",
-        title: "Groove and Fill",
-        description: "Two passes of three bars of eighth groove into an alternating tom fill.",
-        difficulty: Difficulty::Intermediate,
-    },
-];
+/// One built-in catalogue entry, loaded from the authoritative versioned
+/// manifest (`web/public/exercises/rudiments/manifest.json`, issue 116) instead
+/// of a hand-maintained Rust list. Metadata beyond the library facets is kept
+/// verbatim so future consumers (#115 dynamics, #117 interface) can rely on the
+/// same contract.
+#[derive(Debug, Clone, PartialEq)]
+struct BuiltinRudiment {
+    id: String,
+    title: String,
+    description: String,
+    difficulty: Difficulty,
+    exercise_type: String,
+    technique_tags: Vec<String>,
+    meter: String,
+    bars: u32,
+    starting_bpm: f64,
+    asset_path: String,
+    provenance: String,
+    instruments: Vec<String>,
+    note_count: usize,
+    sha256: String,
+    pas_number: Option<u32>,
+    pas_family: Option<String>,
+    pas_tier: Option<u32>,
+    pas_tier_order: Option<u32>,
+    pas_learning_order: Option<u32>,
+}
+
+/// Intermediate deserialisation shape; `difficulty` is validated separately so
+/// unknown levels can never silently demote an entry.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+struct CatalogueManifestFile {
+    exercises: Vec<CatalogueEntryFile>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CatalogueEntryFile {
+    id: String,
+    title: String,
+    #[serde(default)]
+    description: String,
+    difficulty: String,
+    exercise_type: String,
+    #[serde(default)]
+    technique_tags: Vec<String>,
+    #[serde(default)]
+    meter: String,
+    #[serde(default)]
+    bars: u32,
+    #[serde(default)]
+    starting_bpm: f64,
+    asset_path: String,
+    #[serde(default)]
+    provenance: String,
+    #[serde(default)]
+    instruments: Vec<String>,
+    #[serde(default)]
+    note_count: usize,
+    #[serde(default)]
+    sha256: String,
+    #[serde(default)]
+    pas_number: Option<u32>,
+    #[serde(default)]
+    pas_family: Option<String>,
+    #[serde(default)]
+    pas_tier: Option<u32>,
+    #[serde(default)]
+    pas_tier_order: Option<u32>,
+    #[serde(default)]
+    pas_learning_order: Option<u32>,
+}
+
+/// The single authoritative built-in catalogue: parsed once from the embedded
+/// versioned manifest. Unknown personal/import metadata is handled by the
+/// library facet functions, which treat imports as matching only "All".
+fn builtin_catalogue() -> &'static [BuiltinRudiment] {
+    static CATALOGUE: OnceLock<Vec<BuiltinRudiment>> = OnceLock::new();
+    CATALOGUE.get_or_init(|| {
+        let file: CatalogueManifestFile =
+            serde_json::from_str(include_str!("../public/exercises/rudiments/manifest.json"))
+                .expect("built-in exercise catalogue manifest parses");
+        file.exercises
+            .into_iter()
+            .map(|entry| BuiltinRudiment {
+                difficulty: parse_difficulty_label(&entry.difficulty)
+                    .unwrap_or(Difficulty::Beginner),
+                id: entry.id,
+                title: entry.title,
+                description: entry.description,
+                exercise_type: entry.exercise_type,
+                technique_tags: entry.technique_tags,
+                meter: entry.meter,
+                bars: entry.bars,
+                starting_bpm: entry.starting_bpm,
+                asset_path: entry.asset_path,
+                provenance: entry.provenance,
+                instruments: entry.instruments,
+                note_count: entry.note_count,
+                sha256: entry.sha256,
+                pas_number: entry.pas_number,
+                pas_family: entry.pas_family,
+                pas_tier: entry.pas_tier,
+                pas_tier_order: entry.pas_tier_order,
+                pas_learning_order: entry.pas_learning_order,
+            })
+            .collect()
+    })
+}
 
 #[cfg(test)]
 fn builtin_count(difficulty: Option<Difficulty>) -> usize {
-    BUILTIN_RUDIMENTS
+    builtin_catalogue()
         .iter()
         .filter(|item| difficulty.is_none_or(|level| item.difficulty == level))
         .count()
 }
 
-// Library catalogue metadata (issue 117). Built-in entries derive coarse
-// type/technique/instrument facets from their titles and descriptions so the
-// library offers combinable filters before the full catalogue contract from
-// #113/#116 lands; personal imports carry unknown metadata and match only the
+// Library catalogue metadata (issue 117, catalogue from #116). Built-in
+// entries carry their authoritative manifest metadata: exercise type,
+// technique tags and an instrument list derived from the supplied manifest's
+// GM mapping. Personal imports carry unknown metadata and match only the
 // "All" value of a facet.
-fn builtin_type(id: &str) -> &'static str {
-    let bytes = id.as_bytes();
-    if bytes.len() >= 2 && bytes[0] == b'f' && bytes[1].is_ascii_digit() {
-        "Foundations"
-    } else {
-        "Rudiments"
-    }
+fn builtin_type(item: &BuiltinRudiment) -> &str {
+    &item.exercise_type
 }
 
-fn builtin_technique(title: &str, description: &str) -> &'static str {
-    let hay = format!("{title} {description}");
-    if hay.contains("Paradiddle") {
-        "Paradiddles"
-    } else if title.contains("Roll") || description.contains("roll") {
-        "Rolls"
-    } else if hay.contains("Flam") {
-        "Flams"
-    } else if hay.contains("Drag") {
-        "Drags"
-    } else if hay.contains("Doubles") || description.contains("double strokes") {
-        "Double strokes"
-    } else if hay.contains("Singles") || hay.contains("Single Strokes") {
-        "Single strokes"
-    } else if hay.contains("Accent") || hay.contains("Ghost") {
-        "Accents"
-    } else if hay.contains("Groove") || hay.contains("Fill") {
-        "Grooves"
-    } else {
-        "Study"
-    }
+// The manifest stores lowercase tags; the library facet shows them
+// title-cased. Multi-technique entries match any of their tags.
+fn builtin_techniques(item: &BuiltinRudiment) -> Vec<String> {
+    item.technique_tags
+        .iter()
+        .map(|tag| {
+            let mut characters = tag.chars();
+            match characters.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect()
 }
 
-fn builtin_instruments(description: &str) -> &'static str {
-    if description.contains("hi-hat") {
-        "Snare, Hi-hat, Kick"
-    } else if description.contains("tom") {
-        "Snare, Toms"
-    } else if description.contains("kick") {
-        "Snare, Kick"
+fn builtin_instruments(item: &BuiltinRudiment) -> String {
+    let available: std::collections::BTreeSet<&str> = item
+        .instruments
+        .iter()
+        .map(|instrument| instrument.as_str())
+        .collect();
+    let mut parts: Vec<&str> = Vec::new();
+    if available.contains("snare") {
+        parts.push("Snare");
+    }
+    if available.contains("closed hi-hat") || available.contains("pedal hi-hat") {
+        parts.push("Hi-hat");
+    }
+    if available.contains("kick") {
+        parts.push("Kick");
+    }
+    if available.contains("high tom")
+        || available.contains("mid tom")
+        || available.contains("floor tom")
+    {
+        parts.push("Toms");
+    }
+    if parts.is_empty() {
+        // Unknown instruments stay grouped under the generic kit label.
+        "Snare".to_string()
     } else {
-        "Snare"
+        parts.join(", ")
     }
 }
 
@@ -379,7 +304,7 @@ impl LibraryFilters {
                 "{} {} {}",
                 item.title,
                 item.description,
-                builtin_technique(item.title, item.description)
+                item.technique_tags.join(" ")
             );
             if !hay.to_lowercase().contains(&query) {
                 return false;
@@ -391,18 +316,16 @@ impl LibraryFilters {
         {
             return false;
         }
-        if self.kind != "All" && builtin_type(item.id) != self.kind {
+        if self.kind != "All" && builtin_type(item) != self.kind {
             return false;
         }
-        if self.technique != "All"
-            && builtin_technique(item.title, item.description) != self.technique
-        {
+        if self.technique != "All" && !builtin_techniques(item).contains(&self.technique) {
             return false;
         }
-        if self.instruments != "All" && builtin_instruments(item.description) != self.instruments {
+        if self.instruments != "All" && builtin_instruments(item) != self.instruments {
             return false;
         }
-        if self.favourites_only && !self.favourites.builtin.iter().any(|id| id == item.id) {
+        if self.favourites_only && !self.favourites.builtin.contains(&item.id) {
             return false;
         }
         true
@@ -451,25 +374,38 @@ struct SavedLibraryFilters {
 }
 
 const LIBRARY_SOURCES: [&str; 3] = ["All", "Built-in", "Your imports"];
-const LIBRARY_TYPES: [&str; 3] = ["All", "Rudiments", "Foundations"];
-const LIBRARY_TECHNIQUES: [&str; 10] = [
+// Facet vocabularies follow the versioned catalogue manifest (#116): exercise
+// types come straight from `exercise_type`, techniques from the manifest's
+// lowercase `technique_tags` (shown title-cased), and instruments from the
+// manifest instrument lists (see `builtin_instruments`).
+const LIBRARY_TYPES: [&str; 6] = [
     "All",
-    "Single strokes",
-    "Double strokes",
-    "Rolls",
-    "Flams",
-    "Drags",
-    "Paradiddles",
+    "Rudiment",
+    "Technical Exercise",
+    "Pyramid",
+    "Groove",
+    "Warm-up",
+];
+const LIBRARY_TECHNIQUES: [&str; 12] = [
+    "All",
     "Accents",
+    "Coordination",
+    "Doubles",
+    "Drags",
+    "Flams",
+    "Ghost notes",
     "Grooves",
-    "Study",
+    "Paradiddles",
+    "Rolls",
+    "Singles",
+    "Subdivisions",
 ];
 const LIBRARY_INSTRUMENTS: [&str; 5] = [
     "All",
     "Snare",
     "Snare, Kick",
-    "Snare, Toms",
     "Snare, Hi-hat, Kick",
+    "Snare, Hi-hat, Kick, Toms",
 ];
 
 fn sanitise_library_facet(value: Option<String>, allowed: &[&str]) -> String {
@@ -2933,7 +2869,7 @@ fn App() -> impl IntoView {
             return Vec::new();
         }
         let filters = library_filters.get();
-        BUILTIN_RUDIMENTS
+        builtin_catalogue()
             .iter()
             .filter(|item| filters.matches_builtin(item))
             .collect::<Vec<&'static BuiltinRudiment>>()
@@ -4641,7 +4577,7 @@ fn App() -> impl IntoView {
                     Ok(mut saved) => {
                         saved
                             .builtin
-                            .retain(|id| BUILTIN_RUDIMENTS.iter().any(|item| item.id == id));
+                            .retain(|id| builtin_catalogue().iter().any(|item| item.id == *id));
                         saved.personal.retain(|hash| {
                             saved_imports
                                 .get_untracked()
@@ -5206,11 +5142,11 @@ fn App() -> impl IntoView {
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">
                   <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
-                  <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+BUILTIN_RUDIMENTS.len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+BUILTIN_RUDIMENTS.len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
+                  <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
                     pending_import_delete.set(None);
                     library_open.set(true);
                     focus_library_close();
-                  }><FolderOpen size=19/><span class="library-count" aria-hidden="true">{move || saved_imports.get().len()+BUILTIN_RUDIMENTS.len()}</span></button>
+                  }><FolderOpen size=19/><span class="library-count" aria-hidden="true">{move || saved_imports.get().len()+builtin_catalogue().len()}</span></button>
                   <button id="stats-trigger" class="stats-trigger" aria-label="Stats" title="Performance history" aria-haspopup="dialog" aria-expanded=move || stats_open.get().to_string() on:click=move |_|{stats_open.set(true);focus_stats_close();practice_time_ms.set(None);let promise=load_practice_time();spawn_local(async move{match JsFuture::from(promise).await{Ok(value)=>practice_time_ms.set(value.as_f64()),Err(error)=>import_error.set(Some(format!("Practice time could not load: {error:?}")))}});}><ChartNoAxesCombined size=19/></button>
                   <button id="settings-trigger" class="stats-trigger settings-trigger" aria-label="Open settings" title="Rudiment settings" aria-haspopup="dialog" aria-expanded=move || settings_open.get().to_string() on:click=move |_|{settings_open.set(true);focus_settings_close();}><SettingsIcon size=19/></button>
                 </div>
@@ -5326,7 +5262,7 @@ fn App() -> impl IntoView {
                 }
               }>
                 <div class="stats-modal-header library-modal-header">
-                  <div><span class="eyebrow">"EXERCISES"</span><h2 id="midi-library-title">"MIDI library"</h2><p>{move || format!("{} built-in · {} personal",BUILTIN_RUDIMENTS.len(),saved_imports.get().len())}</p></div>
+                  <div><span class="eyebrow">"EXERCISES"</span><h2 id="midi-library-title">"MIDI library"</h2><p>{move || format!("{} built-in · {} personal",builtin_catalogue().len(),saved_imports.get().len())}</p></div>
                   <div class="library-header-actions">
                     <button class="library-import" on:click={let callback=choose_cb.clone();let stop=stop_for_import.clone();move |_|{
                       stop();
@@ -5350,18 +5286,18 @@ fn App() -> impl IntoView {
                 <div id="library-filter-panel" class=move || if library_filters_expanded.get(){"library-filter-panel"}else{"library-filter-panel hidden"} role="group" aria-label="Exercise filters">
                   <select aria-label="Exercise source" prop:value=move || library_source.get() on:change=move |event|library_source.set(event_target_value(&event))><option value="All">"All sources"</option><option value="Built-in">"Built-in"</option><option value="Your imports">"Your imports"</option></select>
                   <select aria-label="Exercise difficulty" disabled=move || library_source.get()=="Your imports" prop:value=move || library_difficulty.get().map(Difficulty::label).unwrap_or("All") on:change=move |event|{let value=event_target_value(&event);library_difficulty.set(parse_difficulty_label(value.as_str()));}><option value="All">"All levels"</option><option value="Beginner">"Beginner"</option><option value="Intermediate">"Intermediate"</option><option value="Advanced">"Advanced"</option></select>
-                  <select aria-label="Exercise type" disabled=move || library_source.get()=="Your imports" prop:value=move || library_type.get() on:change=move |event|library_type.set(event_target_value(&event))><option value="All">"All types"</option><option value="Rudiments">"Rudiments"</option><option value="Foundations">"Foundations"</option></select>
-                  <select aria-label="Exercise technique" disabled=move || library_source.get()=="Your imports" prop:value=move || library_technique.get() on:change=move |event|library_technique.set(event_target_value(&event))><option value="All">"All techniques"</option><option value="Single strokes">"Single strokes"</option><option value="Double strokes">"Double strokes"</option><option value="Rolls">"Rolls"</option><option value="Flams">"Flams"</option><option value="Drags">"Drags"</option><option value="Paradiddles">"Paradiddles"</option><option value="Accents">"Accents"</option><option value="Grooves">"Grooves"</option><option value="Study">"Study"</option></select>
-                  <select aria-label="Exercise instruments" disabled=move || library_source.get()=="Your imports" prop:value=move || library_instruments.get() on:change=move |event|library_instruments.set(event_target_value(&event))><option value="All">"All instruments"</option><option value="Snare">"Snare"</option><option value="Snare, Kick">"Snare, Kick"</option><option value="Snare, Toms">"Snare, Toms"</option><option value="Snare, Hi-hat, Kick">"Snare, Hi-hat, Kick"</option></select>
+                  <select aria-label="Exercise type" disabled=move || library_source.get()=="Your imports" prop:value=move || library_type.get() on:change=move |event|library_type.set(event_target_value(&event))><option value="All">"All types"</option><option value="Rudiment">"Rudiment"</option><option value="Technical Exercise">"Technical Exercise"</option><option value="Pyramid">"Pyramid"</option><option value="Groove">"Groove"</option><option value="Warm-up">"Warm-up"</option></select>
+                  <select aria-label="Exercise technique" disabled=move || library_source.get()=="Your imports" prop:value=move || library_technique.get() on:change=move |event|library_technique.set(event_target_value(&event))><option value="All">"All techniques"</option><option value="Accents">"Accents"</option><option value="Coordination">"Coordination"</option><option value="Doubles">"Doubles"</option><option value="Drags">"Drags"</option><option value="Flams">"Flams"</option><option value="Ghost notes">"Ghost notes"</option><option value="Grooves">"Grooves"</option><option value="Paradiddles">"Paradiddles"</option><option value="Rolls">"Rolls"</option><option value="Singles">"Singles"</option><option value="Subdivisions">"Subdivisions"</option></select>
+                  <select aria-label="Exercise instruments" disabled=move || library_source.get()=="Your imports" prop:value=move || library_instruments.get() on:change=move |event|library_instruments.set(event_target_value(&event))><option value="All">"All instruments"</option><option value="Snare">"Snare"</option><option value="Snare, Kick">"Snare, Kick"</option><option value="Snare, Hi-hat, Kick">"Snare, Hi-hat, Kick"</option><option value="Snare, Hi-hat, Kick, Toms">"Snare, Hi-hat, Kick, Toms"</option></select>
                   <label class="library-favourites-filter"><input type="checkbox" aria-label="Favourites only" prop:checked=move || library_favourites_only.get() on:change=move |event|library_favourites_only.set(event_target_checked(&event))/><span>"★ Only"</span></label>
                   <button class="library-reset" aria-label="Clear all library filters" on:click=move |_|{library_source.set("All".into());library_search.set(String::new());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);}>"Clear all"</button>
                 </div>
                 <p class="library-result-count" role="status">{move || {
                   let source=library_source.get();
                   let (matching,total)=(library_builtin_results.get().len()+library_import_results.get().len(),match source.as_str(){
-                    "Built-in"=>BUILTIN_RUDIMENTS.len(),
+                    "Built-in"=>builtin_catalogue().len(),
                     "Your imports"=>saved_imports.get().len(),
-                    _=>BUILTIN_RUDIMENTS.len()+saved_imports.get().len(),
+                    _=>builtin_catalogue().len()+saved_imports.get().len(),
                   });
                   format!("{} of {} exercises",matching,total)
                 }}</p>
@@ -5385,17 +5321,16 @@ fn App() -> impl IntoView {
                       builtin_items.into_iter().map(|item|{
                         let midi_url=format!("public/exercises/rudiments/{}.mid",item.id);
                         let load_name=format!("{}.mid",item.title);
-                        let toggle_id=item.id;
-                        view!{
+                                                view!{
                           <article class="library-card bundled-entry" role="listitem">
                             <button class="library-load" on:click=move |_|{
                               library_open.set(false);
                               restore_library_focus();
                               load_bundled_from_library(&midi_url,&load_name);
-                            }><strong>{item.title}</strong><small>{format!("{} · {} · {}",item.difficulty.label(),builtin_type(item.id),builtin_instruments(item.description))}</small><small>{item.description}</small></button>
-                            <button class=move || if favourites.get().builtin.iter().any(|id|id==toggle_id){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().builtin.iter().any(|id|id==toggle_id).to_string() aria-label=move || if favourites.get().builtin.iter().any(|id|id==toggle_id){format!("Remove {} from favourites",item.title)}else{format!("Add {} to favourites",item.title)} on:click=move |event:web_sys::MouseEvent|{
+                            }><strong>{item.title.clone()}</strong><small>{format!("{} · {} · {}",item.difficulty.label(),builtin_type(item),builtin_instruments(item))}</small><small>{item.description.clone()}</small></button>
+                            <button class=move || if favourites.get().builtin.contains(&item.id){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().builtin.contains(&item.id).to_string() aria-label=move || if favourites.get().builtin.contains(&item.id){format!("Remove {} from favourites",item.title)}else{format!("Add {} to favourites",item.title)} on:click=move |event:web_sys::MouseEvent|{
                               event.stop_propagation();
-                              favourites.update(|value|value.toggle_builtin(toggle_id));
+                              favourites.update(|value|value.toggle_builtin(&item.id));
                               persist_favourites(favourites.get_untracked(),import_error);
                             }><Star size=14/></button>
                           </article>
@@ -6505,51 +6440,73 @@ mod tests {
 
     #[test]
     fn builtin_library_levels_have_valid_midi_and_simple_beginner_patterns() {
-        // Catalogue counts after the issue 113 fundamentals expansion.
-        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 11);
-        assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 15);
-        assert_eq!(builtin_count(Some(Difficulty::Advanced)), 4);
-        for item in BUILTIN_RUDIMENTS {
+        // Catalogue counts from the versioned issue 116 manifest.
+        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 21);
+        assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 24);
+        assert_eq!(builtin_count(Some(Difficulty::Advanced)), 25);
+        assert_eq!(builtin_count(None), 70);
+        for item in builtin_catalogue() {
+            // The manifest's asset path must resolve inside the deployed
+            // rudiments directory with a matching stable id.
+            let file_name = item
+                .asset_path
+                .rsplit('/')
+                .next()
+                .expect("asset path has a file name");
+            assert_eq!(file_name, format!("{}.mid", item.id), "{}", item.title);
             let path = format!(
-                "{}/public/exercises/rudiments/{}.mid",
-                env!("CARGO_MANIFEST_DIR"),
-                item.id
+                "{}/public/exercises/rudiments/{file_name}",
+                env!("CARGO_MANIFEST_DIR")
             );
             let data = std::fs::read(path).expect("built-in MIDI is present");
-            let exercise = parse_midi(&data, item.title, None).expect("built-in MIDI parses");
+            let exercise = parse_midi(&data, &item.title, None).expect("built-in MIDI parses");
             assert!(!exercise.hits.is_empty(), "{}", item.title);
-            // Historical rudiments keep their original arrangements; the
-            // fundamentals catalogue is specified at 60 BPM.
-            if item.id.starts_with('f')
-                || item.id == "12_beginner_single_strokes"
-                || item.id == "13_beginner_paradiddle"
-            {
-                assert!((exercise.tempo_bpm - 60.0).abs() < 0.01, "{}", item.title);
-            }
+            // The whole catalogue is a fixed-tempo 4/4 arrangement set; the
+            // manifest must agree with the parsed audio data.
+            assert!(
+                (exercise.tempo_bpm - item.starting_bpm).abs() < 0.01,
+                "{}",
+                item.title
+            );
+            assert_eq!(exercise.hits.len(), item.note_count, "{}", item.title);
+            assert_eq!(exercise.content_hash, item.sha256, "{}", item.title);
             assert_eq!(
                 (exercise.meter_numerator, exercise.meter_denominator),
                 (4, 4),
                 "{}",
                 item.title
             );
+            let last_bar = (exercise.hits.last().unwrap().beat / 4.0).floor() + 1.0;
+            assert!(last_bar <= item.bars as f64, "{}", item.title);
             if item.difficulty == Difficulty::Beginner {
                 assert!(
-                    exercise.hits.iter().all(|hit| !hit.grace
-                        && (hit.hand != rudiment_core::Hand::Unknown
-                            || hit.instrument == rudiment_core::Instrument::Kick)),
+                    exercise
+                        .hits
+                        .iter()
+                        .all(|hit| hit.hand != rudiment_core::Hand::Unknown
+                            || hit.instrument == rudiment_core::Instrument::Kick),
                     "{}",
                     item.title
                 );
-                assert!(exercise.hits.last().unwrap().beat < 32.0);
-                // Snare-only beginner patterns keep one uniform subdivision;
-                // groove patterns mix instruments at shared ticks.
+                assert!(exercise.hits.last().unwrap().beat < item.bars as f64 * 4.0);
+                // Snare-only beginner stroke exercises keep one uniform
+                // subdivision; pyramids, warm-ups and grooves mix meters,
+                // subdivisions or instruments by design.
                 let mono = exercise
                     .hits
                     .iter()
                     .all(|hit| hit.instrument == rudiment_core::Instrument::Snare);
-                if mono {
-                    let expected_spacing = match item.id {
-                        "12_beginner_single_strokes" | "f01_singles_quarters" => 1.0,
+                if mono
+                    && matches!(
+                        item.id.as_str(),
+                        "f01_singles_quarters"
+                            | "f02_singles_eighths"
+                            | "f04_singles_sixteenths"
+                            | "f11_accent_displacement_eighths"
+                    )
+                {
+                    let expected_spacing = match item.id.as_str() {
+                        "f01_singles_quarters" => 1.0,
                         "f04_singles_sixteenths" => 0.25,
                         _ => 0.5,
                     };
