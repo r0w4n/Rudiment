@@ -2,6 +2,10 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
 
+// The library's combinable filters collapse behind the compact Filters toggle
+// (issue 117 feedback); the accessible name is "Filters" or "Filters (n)".
+const FILTERS_TOGGLE = /^Filters( \(\d+\))?$/;
+
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 function contrastRatio(first: string, second: string): number {
@@ -195,7 +199,7 @@ test('library controls remain reachable in a very short viewport', async ({ page
   await expect(card).toBeInViewport();
   // Pagination controls are gone; the filter bar and close control remain reachable.
   await expect(library.locator('.library-page')).toContainText('Roll');
-  await expect(library.getByRole('button', { name: 'Reset library filters' })).toBeAttached();
+  await expect(library.getByRole('button', { name: FILTERS_TOGGLE })).toBeAttached();
   const close = library.getByRole('button', { name: 'Close MIDI library' });
   await close.scrollIntoViewIfNeeded();
   await expect(close).toBeInViewport();

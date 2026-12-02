@@ -39,11 +39,17 @@
 .library-import:hover,.library-import:focus-visible{border-color:#65b49e;color:#d8eee6}
 /* Library filters (issue 117): a single bar above the scrolling list so the
    controls stay accessible while the compact list scrolls beneath it. */
-.library-filters{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:8px}
-.library-filters .library-search{flex:1 1 160px;min-width:0;min-height:36px;padding:0 11px;border:1px solid #405149;border-radius:8px;background:#1b231f;color:#e3eee8}
-.library-filters select{flex:1 1 120px;min-width:0;min-height:36px;padding:0 10px;border:1px solid #405149;border-radius:8px;background:#1b231f;color:#e3eee8}
-.library-filters select:disabled{opacity:.45}
-.library-filters select:not(:disabled):hover,.library-filters select:not(:disabled):focus-visible{border-color:#65b49e}
+.library-filter-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.library-filter-bar .library-search{flex:1 1 auto;min-width:0;min-height:36px;padding:0 11px;border:1px solid #405149;border-radius:8px;background:#1b231f;color:#e3eee8}
+/* The Filters toggle stays next to the search field while the collapsible
+   panel below holds the combinable facet controls, giving the scrolling list
+   the full modal height when collapsed (issue 117 feedback). */
+.library-filters-toggle{min-height:40px;padding:0 12px;border:1px solid #3a4741;border-radius:8px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800;white-space:nowrap}
+.library-filters-toggle:hover,.library-filters-toggle:focus-visible,.library-filters-toggle[aria-expanded="true"]{border-color:#65b49e;color:#d8eee6}
+.library-filter-panel{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:8px}
+.library-filter-panel select{flex:1 1 120px;min-width:0;min-height:36px;padding:0 10px;border:1px solid #405149;border-radius:8px;background:#1b231f;color:#e3eee8}
+.library-filter-panel select:disabled{opacity:.45}
+.library-filter-panel select:not(:disabled):hover,.library-filter-panel select:not(:disabled):focus-visible{border-color:#65b49e}
 .library-favourites-filter{display:inline-flex;align-items:center;gap:6px;min-height:36px;color:#aab8b0;font-size:11px;font-weight:700;white-space:nowrap}
 .library-favourites-filter input{width:16px;height:16px;accent-color:#65b49e}
 .library-reset{min-height:36px;padding:0 12px;border:1px solid #3a4741;border-radius:8px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800;white-space:nowrap}
@@ -139,7 +145,7 @@
 .stats-recent li strong{font-size:12px}
 .stats-recent li small,.stats-empty{color:var(--muted);font-size:10px}
 .stats-recent li b{color:var(--teal);font:700 14px Manrope;white-space:nowrap}
-@media(max-width:600px){.score-meta{height:auto;min-height:50px;padding:8px 10px;align-items:flex-start;gap:6px}.score-meta>div:first-child>span:last-child{display:none}.score-actions{flex-wrap:wrap;justify-content:flex-end}.stats-modal{padding:18px}.stats-overview{gap:6px}.stats-overview article{padding:10px}.stats-overview strong{font-size:19px}.library-modal{height:min(700px,94vh);padding:14px}.library-modal-header{flex-wrap:wrap;gap:8px}.library-header-actions{margin-left:auto}.library-card{min-height:66px}.library-filters .library-search{flex-basis:100%}}
+@media(max-width:600px){.score-meta{height:auto;min-height:50px;padding:8px 10px;align-items:flex-start;gap:6px}.score-meta>div:first-child>span:last-child{display:none}.score-actions{flex-wrap:wrap;justify-content:flex-end}.stats-modal{padding:18px}.stats-overview{gap:6px}.stats-overview article{padding:10px}.stats-overview strong{font-size:19px}.library-modal{height:min(700px,94vh);padding:14px}.library-modal-header{flex-wrap:wrap;gap:8px}.library-header-actions{margin-left:auto}.library-card{min-height:66px}.library-filter-bar .library-search{flex-basis:auto}}
 @media(max-width:700px){.stats-trigger{width:40px;height:34px;grid-row:1}}
 .result-backdrop{position:fixed;z-index:45;inset:0;padding:16px;background:#08100ce6}
 .results-modal{width:min(1060px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:32px 34px 26px;border-color:#315348;border-radius:28px;background:#121915;color:var(--ink);overflow:auto;box-shadow:0 36px 100px #000a}

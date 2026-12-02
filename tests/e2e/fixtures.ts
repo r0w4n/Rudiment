@@ -27,4 +27,20 @@ export const test = baseTest.extend({
   },
 });
 
+// Issue 117 feedback: the library's combinable filters collapse behind a
+// compact Filters toggle that shows the number of active filters. Expanding
+// the panel reveals the existing controls without resetting any selection.
+export const FILTERS_TOGGLE_NAME = /^Filters( \(\d+\))?$/;
+
+export async function expandLibraryFilters(page: Page) {
+  const toggle = page.getByRole('button', { name: FILTERS_TOGGLE_NAME });
+  // Idempotent: an already expanded panel is left open, so repeated calls in
+  // one test never collapse it accidentally.
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+  await baseExpect(page.locator('#library-filter-panel')).toBeVisible();
+  return toggle;
+}
+
 export { baseExpect as expect };

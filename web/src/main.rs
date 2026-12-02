@@ -434,6 +434,50 @@ impl LibraryFilters {
     }
 }
 
+// Filter selections persist in local storage (issue 117 feedback) so reopening
+// the library or reloading the page restores them. Only the *selections* are
+// persisted: the collapsed/expanded panel state deliberately starts collapsed
+// on every open. Values are sanitised against the current facet options so a
+// stale stored value can never hide the whole catalogue.
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SavedLibraryFilters {
+    source: Option<String>,
+    difficulty: Option<String>,
+    kind: Option<String>,
+    technique: Option<String>,
+    instruments: Option<String>,
+    favourites_only: Option<bool>,
+}
+
+const LIBRARY_SOURCES: [&str; 3] = ["All", "Built-in", "Your imports"];
+const LIBRARY_TYPES: [&str; 3] = ["All", "Rudiments", "Foundations"];
+const LIBRARY_TECHNIQUES: [&str; 10] = [
+    "All",
+    "Single strokes",
+    "Double strokes",
+    "Rolls",
+    "Flams",
+    "Drags",
+    "Paradiddles",
+    "Accents",
+    "Grooves",
+    "Study",
+];
+const LIBRARY_INSTRUMENTS: [&str; 5] = [
+    "All",
+    "Snare",
+    "Snare, Kick",
+    "Snare, Toms",
+    "Snare, Hi-hat, Kick",
+];
+
+fn sanitise_library_facet(value: Option<String>, allowed: &[&str]) -> String {
+    value
+        .filter(|candidate| allowed.contains(&candidate.as_str()))
+        .unwrap_or_else(|| "All".to_string())
+}
+
 // Favourite persistence: one IndexedDB write per toggle, failures surface in
 // the existing import-error row without interrupting the library.
 fn persist_favourites(value: Favourites, import_error: RwSignal<Option<String>>) {
@@ -539,6 +583,10 @@ extern "C" {
     fn saved_onboarding_skip() -> bool;
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveOnboardingSkip)]
     fn save_onboarding_skip(skip: bool);
+    #[wasm_bindgen(js_namespace = rudiment, js_name = savedLibraryFilters)]
+    fn saved_library_filters() -> JsValue;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = saveLibraryFilters)]
+    fn save_library_filters(value: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = configuredMidiInputId)]
     fn configured_midi_input_id() -> Option<String>;
     #[wasm_bindgen(js_namespace = rudiment, js_name = startCalibration)]
@@ -650,7 +698,6 @@ struct Settings {
     last_import_hash: Option<String>,
     auto_show_statistics: Option<bool>,
     adaptive: Option<AdaptiveSettings>,
-    library_difficulty: Option<String>,
     selected_track: Option<usize>,
 }
 
@@ -2837,13 +2884,38 @@ fn App() -> impl IntoView {
     let pending_clear_history = RwSignal::new(false);
     let pending_reset_settings = RwSignal::new(false);
     // One unified list: a compact source filter replaces the former tabs.
-    let library_source = RwSignal::new(String::from("All"));
+    // Filter selections are restored from local storage before the derived
+    // memos are created, so a reload reopens the library already filtered.
+    let saved_library_filters: SavedLibraryFilters =
+        serde_wasm_bindgen::from_value(saved_library_filters()).unwrap_or_default();
+    let library_source = RwSignal::new(sanitise_library_facet(
+        saved_library_filters.source,
+        &LIBRARY_SOURCES,
+    ));
     let library_search = RwSignal::new(String::new());
-    let library_difficulty = RwSignal::new(None::<Difficulty>);
-    let library_type = RwSignal::new(String::from("All"));
-    let library_technique = RwSignal::new(String::from("All"));
-    let library_instruments = RwSignal::new(String::from("All"));
-    let library_favourites_only = RwSignal::new(false);
+    let library_difficulty = RwSignal::new(
+        saved_library_filters
+            .difficulty
+            .as_deref()
+            .and_then(parse_difficulty_label),
+    );
+    let library_type = RwSignal::new(sanitise_library_facet(
+        saved_library_filters.kind,
+        &LIBRARY_TYPES,
+    ));
+    let library_technique = RwSignal::new(sanitise_library_facet(
+        saved_library_filters.technique,
+        &LIBRARY_TECHNIQUES,
+    ));
+    let library_instruments = RwSignal::new(sanitise_library_facet(
+        saved_library_filters.instruments,
+        &LIBRARY_INSTRUMENTS,
+    ));
+    let library_favourites_only =
+        RwSignal::new(saved_library_filters.favourites_only.unwrap_or(false));
+    // The filter panel starts collapsed every time the library opens; only
+    // the selections persist, never the expanded state.
+    let library_filters_expanded = RwSignal::new(false);
     let favourites = RwSignal::new(Favourites::default());
     // Combinable library filters (issue 117): search, the source filter and
     // facet selections derive the visible list.
@@ -2876,6 +2948,54 @@ fn App() -> impl IntoView {
             .into_iter()
             .filter(|item| filters.matches_import(item))
             .collect::<Vec<SavedMidiImport>>()
+    });
+    // Number of filters currently not at their neutral value, shown on the
+    // compact toggle even while the panel is collapsed.
+    let library_active_filters = Memo::new(move |_| {
+        [
+            library_source.get() != "All",
+            library_difficulty.get().is_some(),
+            library_type.get() != "All",
+            library_technique.get() != "All",
+            library_instruments.get() != "All",
+            library_favourites_only.get(),
+        ]
+        .into_iter()
+        .filter(|active| *active)
+        .count()
+    });
+    // Filter selections persist in local storage; an all-default state clears
+    // the stored value, so "Clear all" removes the persisted state too.
+    Effect::new(move |_| {
+        let all_default = library_source.get() == "All"
+            && library_difficulty.get().is_none()
+            && library_type.get() == "All"
+            && library_technique.get() == "All"
+            && library_instruments.get() == "All"
+            && !library_favourites_only.get();
+        let payload = if all_default {
+            JsValue::NULL
+        } else {
+            serde_wasm_bindgen::to_value(&SavedLibraryFilters {
+                source: Some(library_source.get()),
+                difficulty: library_difficulty
+                    .get()
+                    .map(|level| level.label().to_string()),
+                kind: Some(library_type.get()),
+                technique: Some(library_technique.get()),
+                instruments: Some(library_instruments.get()),
+                favourites_only: Some(library_favourites_only.get()),
+            })
+            .unwrap_or(JsValue::NULL)
+        };
+        save_library_filters(payload);
+    });
+    // The panel collapses every time the library opens; collapsing never
+    // resets the selections.
+    Effect::new(move |_| {
+        if library_open.get() {
+            library_filters_expanded.set(false);
+        }
     });
     // Playhead-smoothness diagnostics: session-only switches seeded from the
     // bridge so URL parameters still work, while the Settings drawer toggles
@@ -3071,9 +3191,6 @@ fn App() -> impl IntoView {
         last_import_hash: selected_import.get(),
         auto_show_statistics: Some(auto_show_statistics.get()),
         adaptive: Some(adaptive_settings.get()),
-        library_difficulty: library_difficulty
-            .get()
-            .map(|difficulty| difficulty.label().to_string()),
         selected_track: Some(exercise.get().selected_track),
     });
 
@@ -4723,13 +4840,6 @@ fn App() -> impl IntoView {
                         midi_bindings.set(bindings);
                     }
                     welcome.set(!saved.welcome_dismissed.unwrap_or(false));
-                    if let Some(difficulty) = saved
-                        .library_difficulty
-                        .as_deref()
-                        .and_then(parse_difficulty_label)
-                    {
-                        library_difficulty.set(Some(difficulty));
-                    }
                     set_volumes(
                         if snare_muted.get_untracked() {
                             0.0
@@ -5233,15 +5343,18 @@ fn App() -> impl IntoView {
                   <label class={move || if exercise.get().playable_tracks.len()>1{"track-picker"}else{"track-picker hidden"}}>"Drum track"<select aria-label="Drum track" prop:value=move || exercise.get().selected_track.to_string() on:change=move |event|{let index=event_target_value(&event).parse::<usize>().unwrap_or(0);if let Ok(parsed)=parse_midi(&imported_bytes.get_untracked(),&imported_name.get_untracked(),Some(index)){exercise.set(parsed);}}>{move || exercise.get().playable_tracks.into_iter().map(|track|view!{<option value=track.index.to_string()>{track.name}</option>}).collect_view()}</select></label>
                   <ul class={move || if exercise.get().warnings.is_empty(){"file-warnings hidden"}else{"file-warnings"}}>{move || exercise.get().warnings.into_iter().map(|warning|view!{<li>{warning}</li>}).collect_view()}</ul>
                 </section>
-                <div class="library-filters">
-                  <select aria-label="Exercise source" prop:value=move || library_source.get() on:change=move |event|library_source.set(event_target_value(&event))><option value="All">"All sources"</option><option value="Built-in">"Built-in"</option><option value="Your imports">"Your imports"</option></select>
+                <div class="library-filter-bar">
                   <input class="library-search" type="search" placeholder="Search exercises" aria-label="Search exercises" prop:value=move || library_search.get() on:input=move |event|library_search.set(event_target_value(&event))/>
+                  <button id="library-filters-toggle" class="library-filters-toggle" type="button" aria-controls="library-filter-panel" aria-expanded=move || library_filters_expanded.get().to_string() on:click=move |_|library_filters_expanded.update(|open|*open = !*open)>{move || {let count=library_active_filters.get();if count>0{format!("Filters ({count})")}else{"Filters".to_string()}}}</button>
+                </div>
+                <div id="library-filter-panel" class=move || if library_filters_expanded.get(){"library-filter-panel"}else{"library-filter-panel hidden"} role="group" aria-label="Exercise filters">
+                  <select aria-label="Exercise source" prop:value=move || library_source.get() on:change=move |event|library_source.set(event_target_value(&event))><option value="All">"All sources"</option><option value="Built-in">"Built-in"</option><option value="Your imports">"Your imports"</option></select>
                   <select aria-label="Exercise difficulty" disabled=move || library_source.get()=="Your imports" prop:value=move || library_difficulty.get().map(Difficulty::label).unwrap_or("All") on:change=move |event|{let value=event_target_value(&event);library_difficulty.set(parse_difficulty_label(value.as_str()));}><option value="All">"All levels"</option><option value="Beginner">"Beginner"</option><option value="Intermediate">"Intermediate"</option><option value="Advanced">"Advanced"</option></select>
                   <select aria-label="Exercise type" disabled=move || library_source.get()=="Your imports" prop:value=move || library_type.get() on:change=move |event|library_type.set(event_target_value(&event))><option value="All">"All types"</option><option value="Rudiments">"Rudiments"</option><option value="Foundations">"Foundations"</option></select>
                   <select aria-label="Exercise technique" disabled=move || library_source.get()=="Your imports" prop:value=move || library_technique.get() on:change=move |event|library_technique.set(event_target_value(&event))><option value="All">"All techniques"</option><option value="Single strokes">"Single strokes"</option><option value="Double strokes">"Double strokes"</option><option value="Rolls">"Rolls"</option><option value="Flams">"Flams"</option><option value="Drags">"Drags"</option><option value="Paradiddles">"Paradiddles"</option><option value="Accents">"Accents"</option><option value="Grooves">"Grooves"</option><option value="Study">"Study"</option></select>
                   <select aria-label="Exercise instruments" disabled=move || library_source.get()=="Your imports" prop:value=move || library_instruments.get() on:change=move |event|library_instruments.set(event_target_value(&event))><option value="All">"All instruments"</option><option value="Snare">"Snare"</option><option value="Snare, Kick">"Snare, Kick"</option><option value="Snare, Toms">"Snare, Toms"</option><option value="Snare, Hi-hat, Kick">"Snare, Hi-hat, Kick"</option></select>
                   <label class="library-favourites-filter"><input type="checkbox" aria-label="Favourites only" prop:checked=move || library_favourites_only.get() on:change=move |event|library_favourites_only.set(event_target_checked(&event))/><span>"★ Only"</span></label>
-                  <button class="library-reset" aria-label="Reset library filters" on:click=move |_|{library_source.set("All".into());library_search.set(String::new());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);}>"Reset"</button>
+                  <button class="library-reset" aria-label="Clear all library filters" on:click=move |_|{library_source.set("All".into());library_search.set(String::new());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);}>"Clear all"</button>
                 </div>
                 <p class="library-result-count" role="status">{move || {
                   let source=library_source.get();

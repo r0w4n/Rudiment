@@ -1,9 +1,10 @@
-import { expect, test } from './fixtures';
+import { expandLibraryFilters, expect, FILTERS_TOGGLE_NAME, test } from './fixtures';
 
 // Issue 117: the library is a single unified vertically scrolling list of
-// built-ins and personal imports with search, combinable filters, a compact
-// source filter, result counts, empty states and local favourites that
-// persist in IndexedDB across the whole catalogue.
+// built-ins and personal imports with search, combinable filters (collapsible
+// into a compact panel behind a Filters toggle, collapsed on every open),
+// result counts, empty states and local favourites that persist in IndexedDB
+// across the whole catalogue. Filter selections persist in local storage.
 
 const FAVOURITE_SEED = {
   builtin: ['06_single_paradiddle', 'f01_singles_quarters'],
@@ -74,7 +75,9 @@ test('search narrows the list, updates counts, shows empty states and resets', a
   await expect(library.locator('.library-empty-state')).toContainText('No matching exercises');
   await expect(library.locator('.library-result-count')).toHaveText('0 of 30 exercises');
 
-  await library.getByRole('button', { name: 'Reset library filters' }).click();
+  // Clear all (inside the collapsible filter panel) restores the full list.
+  await expandLibraryFilters(page);
+  await library.getByRole('button', { name: 'Clear all library filters' }).click();
   await expect(search).toHaveValue('');
   await expect(library.locator('.bundled-entry')).toHaveCount(30);
   await expect(library.locator('.library-result-count')).toHaveText('30 of 30 exercises');
@@ -91,6 +94,7 @@ test('search narrows the list, updates counts, shows empty states and resets', a
 test('difficulty, type and instrument filters combine and facet filters exclude unknown imports', async ({ page }) => {
   await page.goto('/');
   const library = await openLibrary(page);
+  await expandLibraryFilters(page);
   await library.getByLabel('Exercise type').selectOption('Foundations');
   await library.getByLabel('Exercise difficulty').selectOption('Beginner');
   await expect(library.locator('.library-result-count')).toHaveText('9 of 30 exercises');
@@ -130,6 +134,7 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
 
   // The favourites-only toggle is the cross-catalogue view: starred built-ins
   // and starred imports listed together.
+  await expandLibraryFilters(page);
   const favouritesOnly = library.getByLabel('Favourites only');
   await favouritesOnly.check();
   await expect(library.locator('.bundled-entry')).toHaveCount(3);
@@ -155,7 +160,11 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   }))).toEqual(['06_single_paradiddle', 'f02_singles_eighths']);
   await page.reload();
   const reloaded = await openLibrary(page);
-  await reloaded.getByLabel('Favourites only').check();
+  // The favourites-only filter selection persisted in local storage, so the
+  // reopened library is already filtered, collapsed, and the toggle shows one
+  // active filter.
+  await expect(reloaded.getByRole('button', { name: FILTERS_TOGGLE_NAME })).toHaveText('Filters (1)');
+  await expect(reloaded.locator('#library-filter-panel')).toBeHidden();
   await expect(reloaded.locator('.bundled-entry')).toHaveCount(2);
   await expect(reloaded.locator('.bundled-entry').filter({ hasText: 'Singles — Eighths' })).toHaveCount(1);
   await expect(reloaded.locator('.personal-library-card')).toHaveCount(1);
@@ -169,6 +178,7 @@ test('deleting a starred import removes its favourite reference', async ({ page 
   const deleteDialog = page.getByRole('alertdialog', { name: 'Delete MIDI file?' });
   await expect(deleteDialog).toBeVisible();
   await deleteDialog.getByRole('button', { name: 'Delete file' }).click();
+  await expandLibraryFilters(page);
   await library.getByLabel('Favourites only').check();
   await expect(library.locator('.personal-library-card')).toHaveCount(0);
   await expect(library.locator('.library-result-count')).toHaveText('2 of 30 exercises');
@@ -207,4 +217,98 @@ test('the library shows no horizontal overflow in iPad portrait and landscape', 
       return modal ? modal.scrollWidth <= modal.clientWidth + 1 : false;
     })(),
   }))).toMatchObject({ page: true, modal: true });
+});
+
+test('filters start collapsed, expose an active count, persist and clear', async ({ page }) => {
+  await page.goto('/');
+  const library = await openLibrary(page);
+  const toggle = library.getByRole('button', { name: FILTERS_TOGGLE_NAME });
+  const panel = library.locator('#library-filter-panel');
+
+  // Collapsed by default on every open: the panel is hidden and the compact
+  // row holds only the search field and toggle, leaving the list full height.
+  await expect(toggle).toHaveText('Filters');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toHaveAttribute('aria-controls', 'library-filter-panel');
+  await expect(panel).toBeHidden();
+  await expect(library.getByLabel('Search exercises')).toBeVisible();
+  await expect(library.locator('.library-result-count')).toHaveText('30 of 30 exercises');
+
+  // Expanding reveals the existing filter options without changing state and
+  // without starting playback or closing the library.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel).toBeVisible();
+  await expect(library.getByLabel('Exercise type')).toBeVisible();
+  await expect(library).toBeVisible();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
+
+  // Two active filters combine; the toggle shows the count even once the
+  // panel collapses again, and collapsing never resets the selections.
+  await library.getByLabel('Exercise type').selectOption('Foundations');
+  await library.getByLabel('Exercise difficulty').selectOption('Beginner');
+  await expect(library.locator('.library-result-count')).toHaveText('9 of 30 exercises');
+  await toggle.click();
+  await expect(panel).toBeHidden();
+  await expect(toggle).toHaveText('Filters (2)');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(library.locator('.library-result-count')).toHaveText('9 of 30 exercises');
+
+  // The selection persisted in local storage; after a reload the reopened
+  // library is collapsed, still shows the active count and is already
+  // filtered.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('rudiment-library-filters'))).toContain('Foundations');
+  await page.reload();
+  const reloaded = await openLibrary(page);
+  const reloadedToggle = reloaded.getByRole('button', { name: FILTERS_TOGGLE_NAME });
+  await expect(reloadedToggle).toHaveText('Filters (2)');
+  await expect(reloadedToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(reloaded.locator('#library-filter-panel')).toBeHidden();
+  await expect(reloaded.locator('.library-result-count')).toHaveText('9 of 30 exercises');
+  await reloadedToggle.click();
+  await expect(reloaded.getByLabel('Exercise type')).toHaveValue('Foundations');
+  await expect(reloaded.getByLabel('Exercise difficulty')).toHaveValue('Beginner');
+
+  // Clear all resets every selection and removes the persisted state.
+  await reloaded.getByRole('button', { name: 'Clear all library filters' }).click();
+  await expect(reloadedToggle).toHaveText('Filters');
+  await expect(reloaded.getByLabel('Exercise type')).toHaveValue('All');
+  await expect(reloaded.getByLabel('Exercise difficulty')).toHaveValue('All');
+  await expect(reloaded.locator('.library-result-count')).toHaveText('30 of 30 exercises');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('rudiment-library-filters'))).toBeNull();
+});
+
+test('filtering keeps working while collapsed and the collapsed layout frees list space on iPad landscape', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/');
+  const library = await openLibrary(page);
+  const toggle = library.getByRole('button', { name: FILTERS_TOGGLE_NAME });
+  const panel = library.locator('#library-filter-panel');
+
+  // Collapsed default at iPad landscape: no panel, adequate touch target.
+  await expect(panel).toBeHidden();
+  await expect(toggle).toBeInViewport();
+  const toggleBox = await toggle.boundingBox();
+  expect(toggleBox).not.toBeNull();
+  expect(toggleBox!.height).toBeGreaterThanOrEqual(40);
+
+  // The list starts above where the hidden panel would sit and keeps most of
+  // the modal height for scrolling.
+  await expect(library.locator('.bundled-entry').first()).toBeInViewport();
+  const barBox = await library.locator('.library-filter-bar').boundingBox();
+  const listBox = await library.locator('.library-page').boundingBox();
+  expect(barBox).not.toBeNull();
+  expect(listBox).not.toBeNull();
+  expect(listBox!.y).toBeGreaterThanOrEqual(barBox!.y);
+  expect(listBox!.height).toBeGreaterThanOrEqual(300);
+
+  // Filtering continues to work while the panel is collapsed: selections
+  // made before collapsing still drive the list and its count.
+  await expandLibraryFilters(page);
+  await library.getByLabel('Exercise source').selectOption('Built-in');
+  await library.getByLabel('Exercise difficulty').selectOption('Intermediate');
+  await toggle.click();
+  await expect(panel).toBeHidden();
+  await expect(toggle).toHaveText('Filters (2)');
+  await expect(library.locator('.library-result-count')).toHaveText('15 of 30 exercises');
 });
