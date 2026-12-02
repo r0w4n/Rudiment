@@ -703,6 +703,20 @@ impl AdaptiveStatus {
     }
 }
 
+/// Count-in bars for an automatic adaptive attempt transition.
+///
+/// Every full-sheet assessment attempt begins with the configured count-in at
+/// the upcoming attempt's tempo — the initial attempt, same-tempo repeats,
+/// tempo changes and the return from single-bar practice. Only the single-bar
+/// looping phase continues without a count-in so focused repetitions remain
+/// continuous.
+fn adaptive_count_in_bars(phase: AdaptivePhase, configured_bars: u8) -> u8 {
+    match phase {
+        AdaptivePhase::Assessment => configured_bars,
+        AdaptivePhase::BarPractice | AdaptivePhase::Inactive | AdaptivePhase::Completed => 0,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct SavedMidiImport {
@@ -4103,11 +4117,14 @@ fn App() -> impl IntoView {
             adaptive_bars_signal.set(Some(decision.bars.clone()));
             drop(controller_ref);
             let start = start.clone();
-            // Automatic transitions (bar repeats, bar progression, mode
-            // switches and tempo changes) continue without a count-in; the
-            // configured count-in applies only when a session is started.
+            // Full-sheet attempts (the initial assessment, repeats, tempo
+            // changes and the return from bar practice) always begin with the
+            // configured count-in at the upcoming attempt's tempo. Only the
+            // single-bar looping phase continues seamlessly without a
+            // count-in so focused repetitions stay continuous.
+            let count_bars = adaptive_count_in_bars(decision.phase, count_in.get_untracked());
             spawn_local(async move {
-                start(0);
+                start(count_bars);
             });
         })
     };
@@ -5709,6 +5726,91 @@ mod tests {
             &[port("kit", "connected", "closed")],
             Some("kit")
         ));
+    }
+
+    #[test]
+    fn adaptive_full_sheet_attempts_count_in_and_single_bar_loops_do_not() {
+        // The configured count-in applies to every full-sheet assessment
+        // attempt and never to the single-bar looping phase.
+        assert_eq!(adaptive_count_in_bars(AdaptivePhase::Assessment, 2), 2);
+        assert_eq!(adaptive_count_in_bars(AdaptivePhase::BarPractice, 2), 0);
+
+        let expected = two_note_bar();
+        let clean_attempt = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(0.0), observed_at(1_000.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let empty_attempt = score_session_with_tempo_map(
+            &expected,
+            &[],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let attempt = |summary: &SessionSummary| AdaptiveAttempt {
+            summary: summary.clone(),
+            performed_bars: vec![0],
+            current_bpm: 60.0,
+        };
+
+        let mut controller =
+            AdaptiveController::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 2.0);
+
+        // The initial full-sheet attempt has a count-in.
+        let decision = controller.start();
+        assert_eq!(decision.phase, AdaptivePhase::Assessment);
+        assert_eq!(decision.action, AdaptiveAction::Start);
+        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+
+        // A completely missed full-sheet attempt slows down and enters
+        // single-bar practice; that looping phase runs without a count-in.
+        let decision = controller.observe(&attempt(&empty_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 0);
+
+        // Failing the bar repeats it without a count-in.
+        let decision = controller.observe(&attempt(&empty_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 0);
+
+        // Passing the bar returns to the full sheet with a count-in.
+        let decision = controller.observe(&attempt(&clean_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::Assessment);
+        assert_eq!(decision.action, AdaptiveAction::BeginAssessment);
+        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+
+        // A clean full-sheet pass raises the tempo; the next attempt at the
+        // new BPM still has a count-in.
+        let decision = controller.observe(&attempt(&clean_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::Assessment);
+        assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
+        assert_eq!(decision.bpm, 52.0);
+        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+
+        // Repeating the full sheet at the same tempo (100% with extra hits)
+        // keeps the count-in.
+        let extras_attempt = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(0.0), observed_at(500.0), observed_at(1_000.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let decision = controller.observe(&attempt(&extras_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::Assessment);
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(decision.bpm, controller.current_bpm());
+        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
     }
 
     fn observed_at(timestamp_ms: f64) -> ObservedHit {
