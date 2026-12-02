@@ -498,6 +498,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .notation-dark .notation .vf-text{fill:var(--ink);font:700 11px Inter,sans-serif}
 .notation-dark .notation .vf-annotation{fill:var(--muted);font:700 11px Inter,sans-serif}
 .notation-dark .notation .vf-notehead>text.score-accent{fill:var(--teal)}
+.notation-dark .notation .vf-annotation>text.score-sticking-accent{fill:var(--teal)}
 .notation-dark .score-barline{stroke:var(--notation-barline)!important}
 .notation-dark .notation .vf-stavebarline{stroke:var(--notation-barline)!important}
 .notation-dark .score-measure-number{fill:var(--muted)}

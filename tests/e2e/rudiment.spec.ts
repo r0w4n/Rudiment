@@ -258,6 +258,28 @@ test('percussion engraving aligns the snare, places sticking below without accen
   expect(tablet.viewportHeight).toBeGreaterThanOrEqual(tablet.rowHeight * 2);
 });
 
+test('accented sticking labels use the accent symbol colour and unaccented labels keep their default', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.score-note[data-accent="true"]')).not.toHaveCount(0);
+  await expect(page.locator('.score-note[data-accent="false"] .vf-annotation > text').first()).toBeVisible();
+  const fills = await page.locator('#notation').evaluate((notation) => {
+    const styleOf = (element: SVGGraphicsElement) => getComputedStyle(element).fill;
+    const accentSymbol = notation.querySelector('.score-note[data-accent="true"] .vf-notehead > text.score-accent');
+    const annotationTexts = (accented: boolean) =>
+      [...notation.querySelectorAll(`.score-note[data-accent="${accented}"] .vf-annotation > text`)] as SVGGraphicsElement[];
+    return {
+      accentSymbol: accentSymbol ? styleOf(accentSymbol as SVGGraphicsElement) : null,
+      accented: annotationTexts(true).map(styleOf),
+      plain: annotationTexts(false).map(styleOf),
+    };
+  });
+  expect(fills.accentSymbol).toBeTruthy();
+  expect(fills.accented.length).toBeGreaterThan(0);
+  expect(fills.plain.length).toBeGreaterThan(0);
+  for (const fill of fills.accented) expect(fill).toBe(fills.accentSymbol);
+  for (const fill of fills.plain) expect(fill).not.toBe(fills.accentSymbol);
+});
+
 test('tempo changes pause and retime the transport on explicit resume', async ({ page }) => {
   await page.addInitScript(()=>{
     const originalStart=AudioBufferSourceNode.prototype.start;
