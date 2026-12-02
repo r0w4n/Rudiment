@@ -101,9 +101,12 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   await expect(page.locator('#visual-metronome')).toBeVisible();
   await expect(page.locator('.visual-metronome-beats i')).toHaveCount(4);
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
-  // Issue 125: the transport row now always includes the dedicated Stop
-  // control; stop-button.spec.ts covers its layout and stop behaviour.
-  await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(1);
+  // Issue 138: the transport row carries exactly three controls - icon-only
+  // Restart, the Adaptive toggle and the contextual primary action. The
+  // separate Stop control is gone; transport-controls.spec.ts covers the
+  // toggle behaviour and layout.
+  await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveCount(1);
   const transportButtons=await page.locator('.transport').evaluate(element=>{
     const restart=element.querySelector('.restart-button')!.getBoundingClientRect();
     const start=element.querySelector('.start-button')!.getBoundingClientRect();

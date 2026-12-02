@@ -2,7 +2,7 @@ use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
     ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Play, RotateCcw,
-    Settings as SettingsIcon, Square, Star, TrendingUp, X,
+    Settings as SettingsIcon, Star, TrendingUp, X,
 };
 use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
@@ -2811,9 +2811,9 @@ fn App() -> impl IntoView {
     let repeat_tolerance = RwSignal::new(RepeatTolerance::Standard);
     let selected_bars = RwSignal::new(Vec::<usize>::new());
     let pending_legacy_selection = RwSignal::new(None::<(String, usize, usize)>);
-    // Session mode: true while the current session came from "Start adaptive
-    // training". Deliberately not persisted; a legacy saved toggle value is
-    // ignored when settings load.
+    // Session mode: true while the Adaptive transport toggle selects adaptive
+    // training (issue 138). Deliberately not persisted; a legacy saved toggle
+    // value is ignored when settings load.
     let adaptive_mode = RwSignal::new(false);
     let adaptive_settings = RwSignal::new(AdaptiveSettings::default());
     let adaptive_session_active = RwSignal::new(false);
@@ -3819,20 +3819,25 @@ fn App() -> impl IntoView {
         })
     };
 
-    // Ending an adaptive session restores the pre-session selection and tempo.
-    // Only actions that leave adaptive training (starting a fresh session,
-    // Start Performance, navigation, loading a file) may do this: the
-    // transport's Reset must restart the current activity while preserving the
-    // session's controller, bars and tempo.
-    let end_adaptive_session: Rc<dyn Fn()> = Rc::new(move || {
-        if adaptive_session_active.get_untracked() {
-            adaptive_session_active.set(false);
-            adaptive_bars.set(None);
-            adaptive_status.set(None);
-
-            bpm.set(adaptive_original_bpm.get_untracked());
-            loops.set(adaptive_original_loops.get_untracked());
+    // Adaptive training is a standalone mode toggle (issue 138), independent
+    // of playback: toggling it never starts, pauses, restarts or resets a run.
+    // Enabling only selects the mode; the next Start opens the adaptive
+    // session. Disabling keeps the current position, tempo and loop scope so
+    // an active run continues as ordinary practice without a jump or reset,
+    // while the adaptive-only progression state is dropped: without the
+    // controller no later attempt summary can advance, reschedule or restore
+    // the session, so no stale timers or scheduled transitions survive.
+    let adaptive_controller_for_toggle = adaptive_controller.clone();
+    let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
+        let enable = !adaptive_mode.get_untracked();
+        adaptive_mode.set(enable);
+        if enable {
+            return;
         }
+        adaptive_session_active.set(false);
+        adaptive_bars.set(None);
+        adaptive_status.set(None);
+        adaptive_controller_for_toggle.borrow_mut().take();
     });
 
     let scoring_for_reset = scoring_engine.clone();
@@ -3864,26 +3869,6 @@ fn App() -> impl IntoView {
         // progression. No attempt summary is consumed here, so the reset never
         // raises, lowers or re-decides the adaptive tempo.
     });
-
-    // Global Stop (issue 125): a general transport control that halts any
-    // active playback, metronome count-in or adaptive session - including
-    // paused playback - and clears the transient playback and training state,
-    // returning to the idle, non-adaptive state. Unlike the transport's Reset,
-    // Stop leaves adaptive training: it ends the active session and restores
-    // the pre-session selection, tempo and loop scope. The loaded exercise,
-    // saved preferences and completed historical results survive: Stop is not
-    // a destructive reset. The next Play starts an ordinary non-adaptive run;
-    // Adaptive Training must be started explicitly again.
-    let stop_for_transport: Rc<dyn Fn()> = {
-        let reset = reset_run.clone();
-        let end_session = end_adaptive_session.clone();
-        Rc::new(move || {
-            reset();
-            end_session();
-            run_start_ms.set(0.0);
-            adaptive_mode.set(false);
-        })
-    };
 
     let scoring_for_navigation = scoring_engine.clone();
     let presenter_for_navigation = presenter.clone();
@@ -4086,19 +4071,6 @@ fn App() -> impl IntoView {
         })
     };
     *start_holder.borrow_mut() = Some(start_new_run.clone());
-
-    // "Start Performance" always launches a plain, non-adaptive session: leave
-    // any running adaptive attempt and clear the session mode first.
-    let prepare_performance_start: Rc<dyn Fn()> = Rc::new(move || {
-        if adaptive_session_active.get_untracked() {
-            adaptive_session_active.set(false);
-            adaptive_bars.set(None);
-            adaptive_status.set(None);
-            bpm.set(adaptive_original_bpm.get_untracked());
-            loops.set(adaptive_original_loops.get_untracked());
-        }
-        adaptive_mode.set(false);
-    });
 
     let adaptive_advance = {
         let start = start_new_run.clone();
@@ -4914,7 +4886,6 @@ fn App() -> impl IntoView {
 
     let key_reset_run = reset_run.clone();
     let key_start_new_run = start_new_run.clone();
-    let key_prepare_performance = prepare_performance_start.clone();
     let key_hit = hit_input.clone();
     let _key_pause_run = pause_run.clone();
     let _key_resume_run = resume_run.clone();
@@ -5113,7 +5084,6 @@ fn App() -> impl IntoView {
                 event.prevent_default();
                 match phase.get_untracked().as_str() {
                     "idle" | "complete" => {
-                        key_prepare_performance();
                         observed.set(vec![]);
                         presenter_for_keys.replace(vec![]);
                         result.set(None);
@@ -5354,10 +5324,9 @@ fn App() -> impl IntoView {
             </section>
             <section class="practice-controls">
               <div class="transport">
-                <button class="restart-button" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><span>"Restart"</span></span><small>"Restart practice"</small></button>
-                <button class="stop-button" type="button" aria-label="Stop, stop playback and end the session" title="Stop playback and return to idle" on:click={let stop=stop_for_transport.clone();move |_|{stop();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><Square size=21 fill="currentColor"/></span><span>"Stop"</span></span>{" "}<small>"Stop playback"</small></button>
-                <button class="adaptive-button" type="button" aria-label="Adaptive, start adaptive training" on:click={let reset=reset_run.clone();let end_session=end_adaptive_session.clone();let start=start_new_run.clone();move |_|{reset();end_session();repeat_bar_until_good.set(false);adaptive_mode.set(true);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span>{" "}<small>"Start adaptive training"</small></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum or press J to start Start practice")}else{String::from("Start practice Hit your drum or press J to start Start performance")}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();let prepare_performance=prepare_performance_start.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{prepare_performance();observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum or press J to start"</small></button>
+                <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
+                <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum or press J to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum or press J to start Start practice")}else{String::from("Start practice Hit your drum or press J to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum or press J to start"</small></button>
                 {move || if adaptive_session_active.get(){adaptive_status.get().map(|status|view!{<p class="adaptive-status" role="status">{format!("{} · {}", status.phase.label(), status.explanation)}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
                 <aside class="timing-key" aria-label="Timing feedback key">
                   <span class="perfect"><i aria-hidden="true"></i>"Perfect"</span>
@@ -5619,7 +5588,7 @@ fn App() -> impl IntoView {
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
             <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label></section>
             <section><h3>"Adaptive training"</h3>
-              <p class="help">"Adaptive training assesses the whole exercise uninterrupted: accuracy above 80% repeats the assessment, exactly 100% raises the tempo and lower accuracy starts guided bar practice with a proportional tempo reduction. Three failed bar attempts lower the tempo by five BPM. Choose it from the transport controls with “Start adaptive training”. “Start Performance” always runs a plain, non-adaptive session."</p>
+              <p class="help">"Adaptive training assesses the whole exercise uninterrupted: accuracy above 80% repeats the assessment, exactly 100% raises the tempo and lower accuracy starts guided bar practice with a proportional tempo reduction. Three failed bar attempts lower the tempo by five BPM. Select it with the Adaptive toggle in the transport controls; while the toggle is on, Start and Restart run adaptive sessions, and switching it off returns to normal practice without stopping playback."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Maximum BPM · {}", adaptive_settings.get().max_bpm)}<input type="range" min="100" max="250" step="1" prop:value=move || adaptive_settings.get().max_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(250.0); adaptive_settings.update(|s| s.max_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Tempo increase after a clean pass · {} BPM", adaptive_settings.get().tempo_increase_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().tempo_increase_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(10.0); adaptive_settings.update(|s| s.tempo_increase_bpm=v); save_adaptive_settings();}/></label>

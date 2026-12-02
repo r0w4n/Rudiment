@@ -152,7 +152,8 @@ test('adaptive restart after a mid-bar failure scrolls the score up to the focus
     })();
   });
 
-  await page.getByRole('button', { name: 'Start adaptive training' }).click();
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
   await expect
     .poll(() => page.evaluate(() => (window as any).__adaptiveScroll.boundaries), { timeout: 120_000 })
     .toBeGreaterThanOrEqual(1);

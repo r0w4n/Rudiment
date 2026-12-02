@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 
-// Adaptive training is now a session mode started from the transport, not a
-// global persisted toggle. These tests cover both start actions, switching
-// between modes, legacy persisted settings and the responsive transport.
+// Adaptive training is a transport toggle (issue 138): selecting it is
+// independent of playback, and Start then opens an adaptive session. These
+// tests cover the toggle, mode persistence across pause/restart, legacy
+// persisted settings and the responsive transport.
 //
 // Observable proxy for "an adaptive session is active": the loop control and
 // individual bar checkboxes are disabled only while an adaptive session owns
@@ -18,9 +19,9 @@ async function disableCountIn(page: Page) {
 const sessionActive = (page: Page) =>
   page.locator('#loop-control-trigger').evaluate((element) => (element as HTMLButtonElement).disabled);
 
-test('transport exposes both start actions and settings keeps configuration without the toggle', async ({ page }) => {
+test('transport exposes the Adaptive toggle and settings keeps configuration without the persisted toggle', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Start adaptive training' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Adaptive training' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Restart/ })).toBeVisible();
 
@@ -67,14 +68,15 @@ test('a legacy saved adaptive toggle is ignored and Start Performance stays stan
   await expect(page.locator('.bar-checkboxes input').first()).toBeEnabled();
 });
 
-test('Start Adaptive Training engages the adaptive engine and Restart, Pause and Resume keep the mode', async ({
+test('the Adaptive toggle engages the adaptive engine and Restart, Pause and Resume keep the mode', async ({
   page,
 }) => {
   await page.goto('/');
   await disableCountIn(page);
   await expect(page.locator('.settings-drawer.open, #settings-drawer.open')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Start adaptive training' }).click();
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
 
@@ -130,19 +132,20 @@ function eightBarMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-test('leaving an adaptive session via the library keeps Start Performance standard until adaptive is chosen again', async ({
+test('leaving an adaptive session via the library keeps the Adaptive toggle for the next Start', async ({
   page,
 }) => {
   await page.goto('/');
   await disableCountIn(page);
   await expect(page.locator('.settings-drawer.open, #settings-drawer.open')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Start adaptive training' }).click();
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
 
   // Abandon the session through the MIDI library (a navigation stop path);
-  // the session mode is not restored from persistence, so the next
-  // Start Performance must be standard.
+  // the toggle is independent of playback, so it stays selected and the next
+  // Start opens a fresh adaptive session on the imported exercise.
   await page.locator('#midi-library-trigger').click();
   const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
   const chooser = page.waitForEvent('filechooser');
@@ -151,28 +154,34 @@ test('leaving an adaptive session via the library keeps Start Performance standa
   await expect(libraryDialog).toHaveCount(0);
   await expect(page.getByText('eight-bars', { exact: true }).first()).toBeVisible();
 
-  await page.getByRole('button', { name: /Start performance|Start practice/ }).click();
+  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect.poll(() => sessionActive(page), { timeout: 5_000 }).toBe(false);
-
-  await page.getByRole('button', { name: /Pause/ }).click();
-  await page.getByRole('button', { name: /Restart/ }).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect.poll(() => sessionActive(page), { timeout: 5_000 }).toBe(false);
-
-  // Switching back happens from the transport alone.
-  await page.getByRole('button', { name: /Pause/ }).click();
-  await page.getByRole('button', { name: /Restart/ }).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect.poll(() => sessionActive(page), { timeout: 5_000 }).toBe(false);
-  await page.getByRole('button', { name: /Pause/ }).click();
-  await page.getByRole('button', { name: 'Start adaptive training' }).click();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
+
+  // Switching the toggle off returns to standard practice for the next Start.
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await page.getByRole('button', { name: /Restart/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect.poll(() => sessionActive(page), { timeout: 5_000 }).toBe(false);
+
+  // The toggle is independent of playback: selecting it while running must not
+  // restart, pause or end the standard session.
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  expect(await sessionActive(page)).toBe(false);
 });
 
 test('transport stays reachable and unclipped across viewports and notation themes', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Start adaptive training' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Adaptive training' })).toBeVisible();
   const viewports = [
     { name: 'desktop', width: 1440, height: 900 },
     { name: 'tablet-landscape', width: 915, height: 412 },
@@ -208,7 +217,7 @@ test('transport stays reachable and unclipped across viewports and notation them
       expect(layout.adaptive.right, `${theme} ${size.name}: adaptive button visible`).toBeLessThanOrEqual(
         size.width + 1,
       );
-      await expect(page.getByRole('button', { name: 'Start adaptive training' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Adaptive training' })).toBeVisible();
       if (size.name === 'desktop') {
         if (theme === 'light') {
           // Switch the only themed surface (the notation) to light, reload-free.
