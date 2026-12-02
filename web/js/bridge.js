@@ -109,26 +109,26 @@ const metronomeSampleFiles = {
 // Acoustic kit recordings from the same Virtuosity Drums mid-mic library as
 // the snare, one entry per velocity zone (soft, medium, hard, accent). Crash,
 // ride and pedal hi-hat exist only as three source zones, so their top zone
-// repeats the hardest recording. tom2 (mid tom) has no recording in the
-// source kit and keeps its single synthesised sample; see ATTRIBUTION.md.
+// repeats the hardest recording. tom2 (mid tom) uses four velocity layers
+// from Karoryfer Samples' Gogodze Phu Vol II middle tom; see ATTRIBUTION.md.
 const drumLayerFiles = {
   kick: ['audio/kick-soft.wav', 'audio/kick-medium.wav', 'audio/kick-hard.wav', 'audio/kick-accent.wav'],
   closed_hat: ['audio/closed-hat-soft.wav', 'audio/closed-hat-medium.wav', 'audio/closed-hat-hard.wav', 'audio/closed-hat-accent.wav'],
   open_hat: ['audio/open-hat-soft.wav', 'audio/open-hat-medium.wav', 'audio/open-hat-hard.wav', 'audio/open-hat-accent.wav'],
   pedal_hat: ['audio/pedal-hat-soft.wav', 'audio/pedal-hat-medium.wav', 'audio/pedal-hat-hard.wav', 'audio/pedal-hat-hard.wav'],
   tom1: ['audio/tom1-soft.wav', 'audio/tom1-medium.wav', 'audio/tom1-hard.wav', 'audio/tom1-accent.wav'],
-  // Single synthesised sample: a documented gap in the source library.
-  tom2: ['audio/tom2.wav'],
+  // Four acoustic velocity layers from Karoryfer Samples' Gogodze Phu Vol II
+  // middle tom (source layers 1/2/3/5; see ATTRIBUTION.md).
+  tom2: ['audio/tom2-soft.wav', 'audio/tom2-medium.wav', 'audio/tom2-hard.wav', 'audio/tom2-accent.wav'],
   tom3: ['audio/tom3-soft.wav', 'audio/tom3-medium.wav', 'audio/tom3-hard.wav', 'audio/tom3-accent.wav'],
   crash: ['audio/crash-soft.wav', 'audio/crash-medium.wav', 'audio/crash-hard.wav', 'audio/crash-hard.wav'],
   ride: ['audio/ride-soft.wav', 'audio/ride-medium.wav', 'audio/ride-hard.wav', 'audio/ride-hard.wav'],
 };
 // Kit instruments whose percussion notation and classification are supported
 // but for which the sound library currently has no sample. playDrum() leaves
-// these silent (never substituting a snare sound). The mid tom (tom2) keeps
-// its synthesised sample as a documented source gap, so this list stays
-// empty; it remains the documented place where any future missing sample
-// must be reported.
+// these silent (never substituting a snare sound). Every mapped kit
+// instrument currently has samples, so this list stays empty; it remains the
+// documented place where any future missing sample must be reported.
 const unsupportedDrumSamples=[];
 const metronomeSampleName = path => path.slice('audio/'.length,-'.wav'.length);
 const PERFORMANCE_SAMPLE_CAP=4096;
@@ -822,9 +822,8 @@ const audio = {
     if(canonical==='closed_hat'||canonical==='pedal_hat'||articulation==='closed'||articulation==='pedal')this.chokeOpenHat(time);
     const layers=this.drumBuffers[canonical];
     if(!layers?.some(Boolean))return false;
-    // Single-layer instruments (the documented tom2 gap) keep one voice;
-    // otherwise the same four-zone cosine blend as the snare interpolates
-    // timbre and gain across the acoustic velocity layers.
+    // The four-zone cosine blend as the snare interpolates timbre and gain
+    // across the acoustic velocity layers.
     const blend=layers.length===1?[{index:0,weight:1}]:velocityLayers(velocity).filter(layer=>layers[layer.index]);
     let started=0;
     try{

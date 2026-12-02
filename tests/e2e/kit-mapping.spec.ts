@@ -155,7 +155,7 @@ test('kit audio plays a distinct sample for every supported instrument, never sn
     .toBe(9);
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumLayerCount))
-    .toBe(33);
+    .toBe(36);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('kick', 'center', 110))).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('snare', 'center', 110))).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('closed_hat', 'closed', 100))).toBe(true);
@@ -192,7 +192,7 @@ test('kick velocity layers interpolate timbre and gain across the acoustic recor
   await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.ensureAudio());
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumLayerCount))
-    .toBe(33);
+    .toBe(36);
   // Gain values are assigned before connect(), and Tone's standardized
   // wrapper can reach the native connect twice per voice, so capture the
   // delivered gain at connect and record one entry per voice at start().
