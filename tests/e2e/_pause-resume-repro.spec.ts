@@ -1,0 +1,69 @@
+import { test } from './fixtures';
+import type { Page } from '@playwright/test';
+
+async function setTempo(page: Page, value: string) {
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill(value);
+  await page.getByLabel('Close metronome settings').click();
+}
+
+const TARGETS = [2.95, 3.1, 6.95, 7.1, 10.95, 11.1, 14.95, 15.1];
+
+test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
+  test.setTimeout(400000);
+  await page.addInitScript(() => {
+    (window as any).__RUDIMENT_PERF__=true;
+    const originalStart=AudioBufferSourceNode.prototype.start;
+    (window as any).__metronomeSourceEvents=[];
+    AudioBufferSourceNode.prototype.start=function(...args) {
+      if(this.buffer)(window as any).__metronomeSourceEvents.push({buffer:this.buffer,time:args[0]??0});
+      return originalStart.apply(this,args);
+    };
+  });
+  await page.goto('/');
+  const dismiss = page.getByRole('button', { name: 'Got it, dismiss welcome hint' });
+  if (await dismiss.isVisible().catch(() => false)) {
+    await dismiss.click();
+    await page.evaluate(() => document.documentElement.scrollTo(0, 0));
+  }
+  await setTempo(page, '240');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  // Throttle only during playback so element-stability checks in setup pass.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+
+  const beat = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat as number);
+  const mismatches: string[] = [];
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (const target of TARGETS) {
+      console.log(`ITER pass=${pass} target=${target}`);
+      await page.getByRole('button', { name: /Start practice|Resume/ }).click();
+      await page.waitForFunction(() => (window as any).rudiment.audioDiagnostics().activeRun === true);
+      // Pause just after the target boundary so the live beat straddles it.
+      await page.waitForFunction((t) => (window as any).rudiment.audioDiagnostics().currentBeat >= t, target);
+      await page.getByRole('button', { name: /Pause/ }).click();
+      await page.waitForFunction(() => !(window as any).rudiment.audioDiagnostics().activeRun);
+      const paused = await page.evaluate(() => (window as any).rudiment.audioDiagnostics());
+      await page.evaluate(() => { (window as any).__metronomeSourceEvents = []; });
+      await page.getByRole('button', { name: /Resume/ }).click();
+      await page.waitForFunction(() => (window as any).__metronomeSourceEvents.filter((event:any)=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).length >= 1);
+      const resumed = await page.evaluate(() => ((window as any).__metronomeSourceEvents as Array<{buffer:AudioBuffer}>)
+        .map((event) => (window as any).rudiment.identifyMetronomeBuffer(event.buffer)).filter(Boolean));
+      const resumedStep = Math.ceil(paused.currentBeat);
+      const expected = resumedStep % 4 === 0 ? 'woodblock-accent' : 'woodblock-regular';
+      if (resumed[0] !== expected) {
+        const record = `MISMATCH pass=${pass} target=${target} pausedBeat=${paused.currentBeat} resumedStep=${resumedStep} expected=${expected} actual=${resumed[0]}`;
+        console.log(record);
+        mismatches.push(record);
+      }
+      // Restart for the next iteration (fresh run at 240 BPM).
+      await page.getByRole('button', { name: 'Restart Restart practice' }).click();
+      await page.waitForFunction(() => !(window as any).rudiment.audioDiagnostics().activeRun);
+    }
+  }
+  console.log(`DONE: ${mismatches.length} mismatches in ${3 * TARGETS.length} iterations`);
+  if (mismatches.length) throw new Error(`${mismatches.length} mismatch(es)`);
+});
