@@ -3,7 +3,7 @@ import { test, expect } from './fixtures';
 
 type Rudiment = {
   renderScore(exercise: unknown): void;
-  updateScore(beat: number, items: unknown[], loopAware?: boolean, leadInBeat?: number | null): void;
+  updateScore(beat: number, items: unknown[], loopAware?: boolean): void;
 };
 
 type Hit = { beat: number; notation_beat: number; notation_duration_beats: number; instrument: string; note: number; hand: string };
