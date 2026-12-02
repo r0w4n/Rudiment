@@ -69,7 +69,7 @@ test('search narrows the list, updates counts, shows empty states and resets', a
   await search.fill('');
   await page.keyboard.type('roll');
   await expect(library.locator('.bundled-entry')).toHaveCount(15);
-  await expect(library.locator('.library-result-count')).toHaveText('13 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText('15 of 70 exercises');
 
   await search.fill('zzz-no-match');
   await expect(library.locator('.library-empty-state')).toContainText('No matching exercises');
@@ -100,7 +100,7 @@ test('difficulty, type and instrument filters combine and facet filters exclude 
   await expect(library.locator('.library-result-count')).toHaveText('9 of 70 exercises');
   await library.getByLabel('Exercise instruments').selectOption('Snare, Kick');
   await expect(library.locator('.bundled-entry')).toHaveCount(2);
-  await expect(library.locator('.bundled-entry').first()).toContainText('Singles with Kick');
+  await expect(library.locator('.bundled-entry').first()).toContainText('Singles with kick');
 
   // The compact source filter narrows the unified list, and facet selects are
   // disabled while only personal imports are shown (their difficulty/type are
@@ -120,12 +120,12 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   await expect(library.locator('.library-result-count')).toHaveText('71 of 71 exercises');
 
   // Seeded built-in favourites render pre-starred.
-  const paradiddle = library.locator('.bundled-entry').filter({ hasText: 'Single Paradiddle' }).first();
+  const paradiddle = library.locator('.bundled-entry').filter({ hasText: 'Single Paradiddle - startup' }).first();
   await expect(paradiddle.locator('.library-favourite')).toHaveAttribute('aria-pressed', 'true');
 
   // Toggling a new favourite updates state without closing the library or
   // starting playback.
-  const eighths = library.locator('.bundled-entry').filter({ hasText: 'Singles — Eighths' });
+  const eighths = library.locator('.bundled-entry').filter({ hasText: 'Singles - eighths' });
   await expect(eighths.locator('.library-favourite')).toHaveAttribute('aria-pressed', 'false');
   await eighths.locator('.library-favourite').click();
   await expect(eighths.locator('.library-favourite')).toHaveAttribute('aria-pressed', 'true');
@@ -143,7 +143,7 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   await expect(library.locator('.library-result-count')).toHaveText('4 of 71 exercises');
 
   // Unstarring inside the favourites view shrinks the list immediately.
-  await library.locator('.bundled-entry').filter({ hasText: 'Singles — Quarters' }).locator('.library-favourite').click();
+  await library.locator('.bundled-entry').filter({ hasText: 'Singles - quarters' }).locator('.library-favourite').click();
   await expect(library.locator('.bundled-entry')).toHaveCount(2);
   await expect(library.locator('.library-result-count')).toHaveText('3 of 71 exercises');
 
@@ -166,7 +166,7 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   await expect(reloaded.getByRole('button', { name: FILTERS_TOGGLE_NAME })).toHaveText('Filters (1)');
   await expect(reloaded.locator('#library-filter-panel')).toBeHidden();
   await expect(reloaded.locator('.bundled-entry')).toHaveCount(2);
-  await expect(reloaded.locator('.bundled-entry').filter({ hasText: 'Singles — Eighths' })).toHaveCount(1);
+  await expect(reloaded.locator('.bundled-entry').filter({ hasText: 'Singles - eighths' })).toHaveCount(1);
   await expect(reloaded.locator('.personal-library-card')).toHaveCount(1);
 });
 

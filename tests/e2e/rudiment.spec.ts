@@ -82,7 +82,7 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   await expect(settingsButton).toHaveText('');
   const libraryButton=page.getByRole('button',{name:/MIDI library/});
   await expect(libraryButton.locator('svg.lucide')).toHaveCount(1);
-  await expect(libraryButton.locator('.library-count')).toHaveText('30');
+  await expect(libraryButton.locator('.library-count')).toHaveText('70');
   await expect(page.locator('.score-meta #midi-library-trigger')).toHaveCount(1);
   await expect(page.locator('.topbar #midi-library-trigger')).toHaveCount(0);
   const topbarButtons=await page.locator('.stats-trigger').evaluateAll(elements=>elements.map(element=>{
@@ -754,18 +754,18 @@ test('built-in difficulty filter finds playable beginner, intermediate and advan
   const difficulty=library.getByLabel('Exercise difficulty');
   await difficulty.selectOption('Beginner');
   // No pagination: every filtered exercise renders in one scrolling list.
-  await expect(library.locator('.bundled-entry')).toHaveCount(11);
-  await expect(library.locator('.bundled-entry')).toContainText(['Single Strokes — Beginner','Single Paradiddle — Beginner']);
+  await expect(library.locator('.bundled-entry')).toHaveCount(21);
+  await expect(library.locator('.bundled-entry')).toContainText(['Singles - quarters','Single Paradiddle']);
   await difficulty.selectOption('Intermediate');
   await expect(library.locator('.bundled-entry').first()).toContainText('Intermediate');
   await difficulty.selectOption('Advanced');
-  await expect(library.locator('.bundled-entry')).toHaveCount(4);
+  await expect(library.locator('.bundled-entry')).toHaveCount(25);
   await expect(library.locator('.bundled-entry').first()).toContainText('Advanced');
   await difficulty.selectOption('Beginner');
-  await library.locator('.bundled-entry .library-load').filter({hasText:'Single Strokes — Beginner'}).click();
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Strokes — Beginner');
-  await expect(page.locator('.score-note')).toHaveCount(8);
-  await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count','2');
+  await library.locator('.bundled-entry .library-load').filter({hasText:'Singles - quarters'}).click();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
+  await expect(page.locator('.score-note')).toHaveCount(16);
+  await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count','4');
 });
 
 test('library difficulty filter persists across reload', async ({page}) => {
@@ -781,7 +781,7 @@ test('library difficulty filter persists across reload', async ({page}) => {
   await page.getByRole('button',{name:/MIDI library/}).click();
   // The reopened library starts collapsed and already filtered.
   await expect(page.getByRole('button',{name:FILTERS_TOGGLE_NAME})).toHaveText('Filters (1)');
-  await expect(page.locator('.bundled-entry')).toHaveCount(11);
+  await expect(page.locator('.bundled-entry')).toHaveCount(21);
   await expandLibraryFilters(page);
   await expect(page.getByRole('dialog',{name:'MIDI library'}).getByLabel('Exercise difficulty')).toHaveValue('Beginner');
 });
@@ -1506,7 +1506,7 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await deleteDialog.getByRole('button',{name:'Delete file'}).click();
   await expandLibraryFilters(page);await libraryDialog.getByLabel('Exercise source').selectOption('Your imports');
   await expect(libraryDialog.getByText('No personal imports yet')).toBeVisible();
-  await expect(libraryTrigger).toContainText('30');
+  await expect(libraryTrigger).toContainText('70');
   await libraryDialog.getByRole('button', { name: 'Close MIDI library' }).click();
 
   const chooserPromise = page.waitForEvent('filechooser');
@@ -3462,7 +3462,7 @@ test('score header actions fit and preserve control order at mobile and desktop 
     expect(layout.controlsFit,`${width}px clips a score header control`).toBe(true);
     expect(layout.controlsOverlap,`${width}px overlaps score header controls`).toBe(false);
     expect(layout.separatedFromMetronome,`${width}px overlaps the metronome`).toBe(true);
-    expect(layout.sourceOrder).toEqual(['Switch to Highway','MIDI library · 30 exercises','Stats','Open settings']);
+    expect(layout.sourceOrder).toEqual(['Switch to Highway','MIDI library · 70 exercises','Stats','Open settings']);
     expect(layout.order,`${width}px changes score header control order`).toEqual([...layout.order].sort((a,b)=>a-b));
     expect(Math.max(...layout.centerYs)-Math.min(...layout.centerYs),`${width}px unnecessarily wraps score header controls`).toBeLessThanOrEqual(1);
     expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44],[44,44]]);

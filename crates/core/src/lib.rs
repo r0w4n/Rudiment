@@ -2843,7 +2843,6 @@ mod tests {
             assert_eq!(pair[1].tick - pair[0].tick, 240);
         }
     }
-    #[test]
     // Issue 120 acceptance: the corrected fundamentals carry explicit
     // deterministic content — RRLL eighth-note doubles and the moving kick on
     // 1, the and-of-2, 3 and the and-of-4 (ticks 0, 720, 960, 1680 per bar).

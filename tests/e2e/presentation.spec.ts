@@ -387,7 +387,7 @@ test('a late earlier MIDI download cannot replace the most recently selected exe
   const request = page.waitForRequest('**/slow-exercise.mid');
   await page.evaluate(() => { (window as any).__slowMidiLoad = (window as any).rudiment.loadBundledFromLibrary('slow-exercise.mid', 'Older exercise'); });
   await request;
-  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/06_single_paradiddle.mid', 'Newer exercise'));
+  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas16_single_paradiddle.mid', 'Newer exercise'));
   await expect(page.locator('.exercise-heading strong')).toHaveText('Newer exercise');
   release();
   await page.evaluate(() => (window as any).__slowMidiLoad);
