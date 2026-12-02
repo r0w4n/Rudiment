@@ -3353,7 +3353,7 @@ fn App() -> impl IntoView {
     let done_holder: CallbackSlot<DoneCallback> = Rc::new(RefCell::new(None));
     let launch_holder: LaunchSlot = Rc::new(RefCell::new(None));
     let adaptive_advance_holder_for_launch = adaptive_advance_holder.clone();
-    let adaptive_session_for_launch = adaptive_session_active.clone();
+    let adaptive_session_for_launch = adaptive_session_active;
     let launch_run: LaunchRun = {
         let finish_run = finish_run.clone();
         let frame_holder = frame_holder.clone();
