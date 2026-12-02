@@ -625,6 +625,12 @@ function scoreBeatForDisplay(musicalBeat, offset, options){
 // Tone.Transport is the single musical transport; source nodes use callback audio time.
 const audio = {
   raw: null, snareGain: null, clickGain: null, master: null, buffers: [], buffersPromise: null, drumBuffers: {}, drumBuffersPromise: null, drumSampleErrors: {}, drumStarts: {kick:0,closed_hat:0,pedal_hat:0,open_hat:0}, openHatVoices:new Set(), metronomeBuffers: {}, metronomeBuffersPromise: null, metronomeSampleErrors: {}, layerGains: [], layerPeaks: [], sampleErrors: [], snareStarts: 0, lastSnareError: null, lastMetronomeError:null, voices:new Set(), scheduledVoices:new Set(), raf: 0, generation: 0, state: 'locked', activeRun:null, lastBeat:0,
+  // Continuous adaptive attempts (issue 127): the transport click repeat's
+  // event id (cleared when a successor adopts the still-running clock), how
+  // many successor attempts adopted the running transport, and a bounded log
+  // of the run grid's scheduled clicks for the boundary-continuity
+  // diagnostics channel.
+  clickRepeatId:null, continuationAdoptions:0, clickLog:[],
   preload() {
     this.state = 'loading';
     this.raw ??= Tone.getContext().rawContext;
@@ -886,7 +892,7 @@ const audio = {
     // Stop the old clock at the current audio time, not Tone.now() (which is
     // in the future). Otherwise an output-time read sees the previous run
     // through the look-ahead window during a restart or bar retry.
-    const transport = Tone.getTransport(); transport.stop(this.raw?.currentTime??Tone.immediate()); transport.cancel(0); transport.seconds = 0;
+    const transport = Tone.getTransport(); transport.stop(this.raw?.currentTime??Tone.immediate()); transport.cancel(0); transport.seconds = 0; this.clickRepeatId=null;
     for(const source of this.scheduledVoices){
       try{source.stop();}
       catch(error){this.lastSnareError=audioErrorMessage(error);}
@@ -907,20 +913,51 @@ const audio = {
     return true;
   },
   async start(options, onFrame, onDone) {
+    // Continuous adaptive attempts (issue 127): a successor attempt may adopt
+    // the still-running transport instead of stopping and restarting it, so
+    // its first downbeat lands exactly on the previous attempt's musical
+    // boundary - no extra silence, count-in or transport restart. The
+    // boundary anchor is recorded by the previous run itself (see
+    // boundaryPerf below); adoption only continues the clock, while the
+    // relaunching caller supplies the successor's own content options.
+    const previousRun=this.activeRun;
+    let adopt=null;
+    if(options.continuation&&previousRun&&Tone.getTransport().state==='started'
+      &&Number.isFinite(previousRun.boundaryPerf)&&previousRun.boundaryPerf>0){
+      const boundaryBeats=previousRun.countBeats+Math.max(0,previousRun.totalBeats-previousRun.offset);
+      if(Number.isFinite(boundaryBeats)&&boundaryBeats>0)
+        adopt={boundaryBeats,boundaryPerf:previousRun.boundaryPerf,transportStart:previousRun.transportStart};
+    }
     // Invalidate the current run before audio decoding. A Stop/Restart action
     // while ensure() is pending increments generation again, preventing this
     // asynchronous start from reviving a session the user already stopped.
-    this.stop(); const generation = this.generation;
+    if(!adopt)this.stop(); const generation = this.generation;
     try{
       await this.ensure();
       if(generation!==this.generation)return {cancelled:true,state:this.state};
       if(options.metronome)await this.waitForMetronome(options.timbre||'woodblock');
     }catch(error){
       if(generation!==this.generation)return {cancelled:true,state:this.state};
+      // The adopted clock would otherwise keep running (and clicking) after
+      // the failed successor launch.
+      if(adopt)this.stop();
       throw error;
     }
     if(generation!==this.generation)return {cancelled:true,state:this.state};
-    const transport = Tone.getTransport(), tempoMap=(options.tempoMap||[]).slice().sort((a,b)=>a.beat-b.beat),sourceBpm=options.sourceBpm||options.bpm,tempoScale=options.bpm/sourceBpm,offset = options.offsetBeat || 0,initialBpm=tempoAtBeat(offset,tempoMap,sourceBpm)*tempoScale,countBeats = Math.max(0,Number.isFinite(Number(options.countInBeats))?Number(options.countInBeats):Number(options.countInBars||0)*options.meter);
+    const transport = Tone.getTransport(), tempoMap=(options.tempoMap||[]).slice().sort((a,b)=>a.beat-b.beat),sourceBpm=options.sourceBpm||options.bpm,tempoScale=options.bpm/sourceBpm,offset = options.offsetBeat || 0,initialBpm=tempoAtBeat(offset,tempoMap,sourceBpm)*tempoScale;
+    let countBeats = Math.max(0,Number.isFinite(Number(options.countInBeats))?Number(options.countInBeats):Number(options.countInBars||0)*options.meter);
+    let transportStart=null,runPerformance=null;
+    if(adopt){
+      // The successor's beat axis is pinned to the adopted transport: its
+      // "count" is the transport's elapsed beats at the boundary, so
+      // beat = offset + elapsed - countBeats places the successor's first
+      // beat exactly on the boundary. This is a mapping, not an audible
+      // count-in; no count-in clicks are scheduled for an adopted run.
+      countBeats=adopt.boundaryBeats;
+      transportStart=adopt.transportStart;
+      runPerformance=adopt.boundaryPerf;
+      this.continuationAdoptions++;
+    }
     const remaining = Math.max(0, options.totalBeats - offset), scoringTailBeats=Math.max(0,Number(options.scoringTailBeats)||0);
     const countInSeconds=countBeats*60/initialBpm,subdivision = Math.max(1, options.subdivision || 1), interval = `${4*subdivision}n`;
     const referenceNotes=(options.referenceNotes||[]).filter(note=>Number.isFinite(Number(note.beat))&&Number(note.beat)>=offset-.000001&&Number(note.beat)<options.totalBeats-.000001&&Number(note.velocity)>0);
@@ -928,43 +965,76 @@ const audio = {
     transport.bpm.value = initialBpm; transport.timeSignature = options.meter;
     for(const change of tempoMap){if(change.beat<=offset)continue;const position=transportPositionAtBeat(countBeats+change.beat-offset,options.meter);transport.scheduleOnce(time=>{if(generation===this.generation)this.activeRun&&transport.bpm.setValueAtTime(change.bpm*this.activeRun.tempoScale,time);},position);}
     for(const note of referenceNotes){const position=transportPositionAtBeat(countBeats+Number(note.beat)-offset,options.meter);transport.scheduleOnce(time=>{if(generation===this.generation)this.playDrum(note.instrument??'snare',note.articulation??'unspecified',Math.max(1,Math.min(127,Math.round(Number(note.velocity)||1))),time);},position);}
+    // The transport remains alive for the scoring late-delivery drain, but
+    // that silent tail is not another musical bar and must not click. An
+    // adaptive attempt (issue 127) keeps its grid audible through the musical
+    // boundary so the successor attempt's first beats sound while its
+    // scoring decision is still draining; the adopted successor clears this
+    // repeat before scheduling its own continuation of the same grid.
+    const clickLimit=options.continuationCandidate?countBeats+remaining+options.meter:options.totalBeats;
     const scheduleClick=(time,countIn=false)=>{
       if(generation!==this.generation)return;
       const transportBeat=transport.getTicksAtTime(time)/transport.PPQ;
       const beatStep=Math.round((countIn?transportBeat-countBeats:offset+transportBeat-countBeats)*subdivision);
       const beat=beatStep/subdivision;
-      // The transport remains alive for the scoring late-delivery drain, but
-      // that silent tail is not another musical bar and must not click.
-      if(!countIn&&(beat<offset-.000001||beat>=options.totalBeats-.000001))return;
-      visualMetronome.schedule(this.perfAt(time),beat,options.meter,subdivision,60000/transport.bpm.getValueAtTime(time));
+      if(!countIn&&(beat<offset-.000001||beat>=clickLimit-.000001))return;
+      const clickPerformance=this.perfAt(time);
+      if(this.clickLog.length>=64)this.clickLog.shift();
+      this.clickLog.push({performanceTime:clickPerformance,beat});
+      visualMetronome.schedule(clickPerformance,beat,options.meter,subdivision,60000/transport.bpm.getValueAtTime(time));
       const barSteps=options.meter*subdivision;
       if(options.metronome)this.click(time,((beatStep%barSteps)+barSteps)%barSteps===0,options.timbre);
     };
     // Count-in uses its own grid. Practice resumes on the original exercise
     // grid, so a pause between beats never redefines the downbeat or shifts
-    // subsequent clicks away from the written notes.
-    const firstCountStep=Math.ceil(-countBeats*subdivision-.000001);
-    for(let step=firstCountStep;step<0;step++){
-      const position=transportPositionAtBeat(countBeats+step/subdivision,options.meter);
-      transport.scheduleOnce(time=>scheduleClick(time,true),position);
+    // subsequent clicks away from the written notes. An adopted run has no
+    // count-in: its count is the adopted transport's elapsed beats at the
+    // boundary, and its grid is a continuation of the previous attempt's.
+    if(!adopt){
+      const firstCountStep=Math.ceil(-countBeats*subdivision-.000001);
+      for(let step=firstCountStep;step<0;step++){
+        const position=transportPositionAtBeat(countBeats+step/subdivision,options.meter);
+        transport.scheduleOnce(time=>scheduleClick(time,true),position);
+      }
+    }
+    // Record the exact performance time at which this attempt's musical
+    // boundary sounds, so the successor attempt can anchor its scoring origin
+    // and beat mapping to the continuous transport grid (issue 127).
+    if(options.continuationCandidate){
+      transport.scheduleOnce(time=>{if(generation===this.generation&&this.activeRun)this.activeRun.boundaryPerf=this.perfAt(time);},transportPositionAtBeat(countBeats+remaining,options.meter));
     }
     const practiceStep=Math.ceil(offset*subdivision);
-    const firstPracticeBeat=countBeats+practiceStep/subdivision-offset;
-    transport.scheduleRepeat(time=>scheduleClick(time),interval,transportPositionAtBeat(firstPracticeBeat,options.meter));
+    const firstPracticeBeat=adopt
+      // Start strictly beyond the adopted clock's look-ahead so no grid step
+      // is ever clicked twice: steps the previous attempt's repeat already
+      // scheduled into the audio output stay, and this repeat continues the
+      // grid from the first step after that horizon.
+      ?Math.ceil((transport.getTicksAtTime(this.outputTime(performance.now()))/transport.PPQ+Tone.getContext().lookAhead*initialBpm/60)*subdivision-.000001)/subdivision
+      :countBeats+practiceStep/subdivision-offset;
+    if(this.clickRepeatId!=null){transport.clear(this.clickRepeatId);this.clickRepeatId=null;}
+    this.clickRepeatId=transport.scheduleRepeat(time=>scheduleClick(time),interval,transportPositionAtBeat(firstPracticeBeat,options.meter));
     // Establish the scoring origin from the actual scheduled start. Tone
     // starts at Tone.now(), not raw.currentTime; schedule setup may itself
     // take several frames on a dense exercise.
     // A warm retry/resume already has audio buffered to the output. Count
     // that delay towards look-ahead, retaining at least one scheduler interval.
-    const clock=Tone.getContext();
-    const transportStart=options.immediate
-      ?Math.max(this.raw.currentTime+clock.updateInterval,this.outputTime(performance.now())+clock.lookAhead)
-      :Tone.now();
-    const runAudio=transportStart+countInSeconds,runPerformance=this.perfAt(runAudio);
+    if(!adopt){
+      const clock=Tone.getContext();
+      transportStart=options.immediate
+        ?Math.max(this.raw.currentTime+clock.updateInterval,this.outputTime(performance.now())+clock.lookAhead)
+        :Tone.now();
+      runPerformance=this.perfAt(transportStart+countInSeconds);
+      transport.start(transportStart);
+    }
+    // An adopted run keeps the continuous transport running: transportStart
+    // stays the adopted clock's start and runPerformance is the boundary's
+    // exact performance time, so the successor's scoring origin is one
+    // boundary later than the previous attempt's - never a fresh "now".
     this.activeRun.transportStart=transportStart;
     this.activeRun.runPerformance=runPerformance;
-    transport.start(transportStart);
-    const initialBeat=offset-countBeats;
+    const initialBeat=adopt
+      ?offset+Math.max(0,transport.getTicksAtTime(this.outputTime(performance.now()))/transport.PPQ-countBeats)
+      :offset-countBeats;
     this.lastBeat=initialBeat;
     this.activeRun.presentedBeat=initialBeat;
     // Position the notation mirror at the run's opening beat before the first
@@ -1062,17 +1132,29 @@ const audio = {
       if (elapsedBeats >= countBeats+remaining+scoringTailBeats) {
         // The final scoring tick must land before the run is torn down.
         flushPendingTick();
-        this.stop();
-        // With the scoring/UI tick disabled there is no final feedback tick to
-        // hide the playhead at the end of the run; do it here so a diagnostic
-        // run ends visually identical to a normal one.
-        if(!diagnostics.stateTick)updateScore(-1);
+        // An adaptive attempt (issue 127) hands the still-running transport
+        // to its successor: the relaunch adopts the clock, so it must not be
+        // stopped here. If no successor is launched (session completed,
+        // scoring error) the Rust side stops the audio explicitly, and a
+        // watchdog below recovers a successor that never launched.
+        if(!options.continuationCandidate){
+          this.stop();
+          // With the scoring/UI tick disabled there is no final feedback tick to
+          // hide the playhead at the end of the run; do it here so a diagnostic
+          // run ends visually identical to a normal one.
+          if(!diagnostics.stateTick)updateScore(-1);
+        }else{
+          const staleRun=this.activeRun;
+          setTimeout(()=>{
+            if(generation===this.generation&&this.activeRun===staleRun)this.stop();
+          },2000);
+        }
         onDone();
       } else this.raf = requestAnimationFrame(frame);
     };
     this.raf = requestAnimationFrame(frame);
     playheadDebug.start({options,offset,tempoMap,sourceBpm,tempoScale,runPerformance});
-    return { runPerformance, runAudio, state: this.state };
+    return { runPerformance, runAudio: runPerformance, state: this.state };
   },
   async calibration() {
     await this.ensure();await this.waitForMetronome('woodblock');const beatSeconds = .75, start = this.raw.currentTime + .3, targets = [];
@@ -2174,7 +2256,7 @@ function downloadJson(value,name){downloadText(value,name,'application/json');}
 
 window.rudiment={
   bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,savedLibraryFilters,saveLibraryFilters,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
-  ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?Math.min(audio.activeRun.totalBeats,transportBeat(audio.activeRun)):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
+  ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?Math.min(audio.activeRun.totalBeats,transportBeat(audio.activeRun)):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
   setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done)=>audio.start(options,frame,done),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:()=>audio.activeRun?Math.min(audio.activeRun.totalBeats,transportBeat(audio.activeRun)):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),startCalibration:()=>audio.calibration(),
   renderScore,setSelectedBars,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
   saveSession:record=>put('sessions',record),loadSessions:()=>all('sessions'),clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),loadPracticeTime:()=>practiceTime.read(),saveSettings:value=>put('settings',{key:'app',value}),loadSettings:async()=>(await (await dbPromise).get('settings','app'))?.value||{},saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await (await dbPromise).delete('settings','app');await clear('profiles');localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},

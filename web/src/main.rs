@@ -32,9 +32,9 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 type FrameCallback = Closure<dyn FnMut(f64, f64, f64)>;
 type DoneCallback = Closure<dyn FnMut()>;
 type CallbackSlot<T> = Rc<RefCell<Option<T>>>;
-type LaunchRun = Rc<dyn Fn(f64, f64, bool)>;
+type LaunchRun = Rc<dyn Fn(f64, f64, bool, bool)>;
 type LaunchSlot = Rc<RefCell<Option<LaunchRun>>>;
-type StartRun = Rc<dyn Fn(u8)>;
+type StartRun = Rc<dyn Fn(u8, bool)>;
 type StartSlot = CallbackSlot<StartRun>;
 
 thread_local! {
@@ -3353,6 +3353,7 @@ fn App() -> impl IntoView {
     let done_holder: CallbackSlot<DoneCallback> = Rc::new(RefCell::new(None));
     let launch_holder: LaunchSlot = Rc::new(RefCell::new(None));
     let adaptive_advance_holder_for_launch = adaptive_advance_holder.clone();
+    let adaptive_session_for_launch = adaptive_session_active.clone();
     let launch_run: LaunchRun = {
         let finish_run = finish_run.clone();
         let frame_holder = frame_holder.clone();
@@ -3360,7 +3361,7 @@ fn App() -> impl IntoView {
         let launch_holder = launch_holder.clone();
         let scoring_for_launch = scoring_engine.clone();
         let presenter_frame = presenter.clone();
-        Rc::new(move |offset, count_beats, immediate| {
+        Rc::new(move |offset, count_beats, immediate, continuation| {
             // Claim the run before any callback registration: a stale
             // callback from the replaced run can already be queued (the
             // audio teardown inside start_audio flushes a pending scoring
@@ -3446,7 +3447,7 @@ fn App() -> impl IntoView {
             let scoring_tail_beats = (SCORING_TAIL_MS + latency_ms.get_untracked().max(0.0))
                 * final_effective_bpm
                 / 60_000.0;
-            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars,"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"subdivision":subdivision.get_untracked(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
+            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars,"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":adaptive_session_for_launch.get_untracked(),"subdivision":subdivision.get_untracked(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
             let range_length = sequence.length();
@@ -3646,6 +3647,10 @@ fn App() -> impl IntoView {
                                 import_error.set(Some(format!(
                                     "Scoring could not finish the adaptive attempt safely: {error}"
                                 )));
+                                // The bridge left the continuous adaptive transport
+                                // running for a successor launch that will not
+                                // happen now.
+                                stop_audio();
                                 return;
                             }
                             None => {
@@ -3654,6 +3659,7 @@ fn App() -> impl IntoView {
                                     "Scoring state was unavailable for the adaptive attempt."
                                         .into(),
                                 ));
+                                stop_audio();
                                 return;
                             }
                         }
@@ -3678,7 +3684,7 @@ fn App() -> impl IntoView {
                         clear_score_feedback_preserve_viewport();
                         let next = repeat_launch.borrow().as_ref().cloned();
                         if let Some(launch) = next {
-                            spawn_local(async move { launch(range_start, 0.0, true) });
+                            spawn_local(async move { launch(range_start, 0.0, true, false) });
                         }
                         return;
                     }
@@ -3733,7 +3739,7 @@ fn App() -> impl IntoView {
                         clear_score_feedback_preserve_viewport();
                         let next = repeat_launch.borrow().as_ref().cloned();
                         if let Some(launch) = next {
-                            spawn_local(async move { launch(segment_end, 0.0, true) });
+                            spawn_local(async move { launch(segment_end, 0.0, true, false) });
                         }
                     }
                 } else {
@@ -3745,7 +3751,7 @@ fn App() -> impl IntoView {
                     clear_score_feedback_preserve_viewport();
                     let next = repeat_launch.borrow().as_ref().cloned();
                     if let Some(launch) = next {
-                        spawn_local(async move { launch(segment_start, 0.0, true) });
+                        spawn_local(async move { launch(segment_start, 0.0, true, false) });
                     }
                 }
             }) as Box<dyn FnMut()>);
@@ -3762,6 +3768,10 @@ fn App() -> impl IntoView {
                     Err(error) => {
                         set_practice_active(false);
                         phase.set("error".into());
+                        // A failed adopted continuation leaves the previous
+                        // transport running; stop it so no clock survives a
+                        // dead run.
+                        stop_audio();
                         let detail = error.as_string().unwrap_or_else(|| format!("{error:?}"));
                         import_error.set(Some(format!("Audio failed: {detail}")));
                     }
@@ -3827,15 +3837,15 @@ fn App() -> impl IntoView {
             if phase.get_untracked() == "paused" {
                 if selection_changed.get_untracked() {
                     if let Some(start) = start_holder.borrow().as_ref() {
-                        start(count_in.get_untracked());
+                        start(count_in.get_untracked(), false);
                     }
                 } else {
                     let position = progress.get_untracked();
                     let segment_start = active_segment_start.get_untracked();
                     if position < segment_start {
-                        launch(segment_start, segment_start - position, true);
+                        launch(segment_start, segment_start - position, true, false);
                     } else {
-                        launch(position.max(0.0), 0.0, true);
+                        launch(position.max(0.0), 0.0, true, false);
                     }
                 }
             }
@@ -4001,11 +4011,11 @@ fn App() -> impl IntoView {
     });
 
     let adaptive_controller_for_start = adaptive_controller.clone();
-    let start_new_run: Rc<dyn Fn(u8)> = {
+    let start_new_run: StartRun = {
         let launch = launch_run.clone();
         let scoring_for_start = scoring_engine.clone();
         let presenter_for_start = presenter.clone();
-        Rc::new(move |count_bars| {
+        Rc::new(move |count_bars, continue_transport| {
             result_modal_open.set(false);
             selection_changed.set(false);
             if adaptive_mode.get_untracked() {
@@ -4090,6 +4100,9 @@ fn App() -> impl IntoView {
                 start_beat,
                 f64::from(count_bars) * beats_per_bar(&current_exercise),
                 false,
+                // Only an automatic adaptive transition continues the running
+                // transport; user-initiated starts always launch a fresh clock.
+                continue_transport,
             );
         })
     };
@@ -4105,6 +4118,9 @@ fn App() -> impl IntoView {
         Rc::new(move |summary: SessionSummary| {
             let mut controller_ref = controller.borrow_mut();
             let Some(controller) = controller_ref.as_mut() else {
+                // No active session: nothing will launch a successor, so the
+                // continuous adaptive transport must be stopped here.
+                stop_audio();
                 return;
             };
             let performed = bar_sequence.get_untracked().bars.clone();
@@ -4139,6 +4155,9 @@ fn App() -> impl IntoView {
                 phase.set("complete".into());
                 result_modal_open.set(true);
                 result_dismiss_after_ms.set(f64::INFINITY);
+                // The session is over: the bridge left the continuous adaptive
+                // transport running for a successor attempt that will not come.
+                stop_audio();
                 return;
             }
             bpm_signal.set(decision.bpm);
@@ -4152,7 +4171,13 @@ fn App() -> impl IntoView {
             // count-in so focused repetitions stay continuous.
             let count_bars = adaptive_count_in_bars(decision.phase, count_in.get_untracked());
             spawn_local(async move {
-                start(count_bars);
+                // An adaptive successor attempt adopts the still-running
+                // transport so a repeated bar continues seamlessly at the
+                // musical boundary (issue 127); full-sheet attempts (issue
+                // 131) restart with the configured count-in at the upcoming
+                // attempt's tempo.
+                start(count_bars, count_bars == 0);
+            });
             });
         })
     };
@@ -4216,7 +4241,7 @@ fn App() -> impl IntoView {
             }
             if matches!(phase.get_untracked().as_str(), "idle" | "complete") {
                 input_mode.set(source);
-                start_for_hit(count_in.get_untracked());
+                start_for_hit(count_in.get_untracked(), false);
                 return;
             }
             let phase_now = phase.get_untracked();
@@ -5110,7 +5135,7 @@ fn App() -> impl IntoView {
                         observed.set(vec![]);
                         presenter_for_keys.replace(vec![]);
                         result.set(None);
-                        key_start_new_run(count_in.get_untracked());
+                        key_start_new_run(count_in.get_untracked(), false);
                     }
                     _ => {}
                 }
@@ -5341,15 +5366,15 @@ fn App() -> impl IntoView {
                   }.into_any()}).unwrap_or_else(||().into_any())}
                 </section>
                 </div>
-                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click=move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open)>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();move |_|{result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(count_in.get_untracked());}}>"Perform again"</button></div></footer>
+                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click=move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open)>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();move |_|{result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(count_in.get_untracked(),false);}}>"Perform again"</button></div></footer>
                 </section>
               </div>
             </section>
             <section class="practice-controls">
               <div class="transport">
-                <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
+                <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum or press J to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum or press J to start Start practice")}else{String::from("Start practice Hit your drum or press J to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked());}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum or press J to start"</small></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum or press J to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum or press J to start Start practice")}else{String::from("Start practice Hit your drum or press J to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum or press J to start"</small></button>
               // The adaptive status replaces the timing key while an adaptive
               // session owns the run, and the key returns when the session
               // ends. Both occupy the fourth transport column beside the
