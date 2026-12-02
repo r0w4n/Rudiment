@@ -92,6 +92,59 @@ test('search narrows the list, updates counts, shows empty states and resets', a
   await expect(firstStar).toHaveAttribute('aria-pressed', 'false');
 });
 
+// Issue 133: Playwright's synthesized keystrokes insert text even when the
+// app's keydown handler calls preventDefault(), so the spy below is needed to
+// catch the real-browser symptom: the shortcut guard swallowed "r" typed into
+// the search field. Enter's prevent_default() is intentional (it stops implicit
+// navigation before the field blurs), so the spy tracks only r/R.
+test('search accepts r/R while focused and Enter dismisses the keyboard without resetting', async ({ page }) => {
+  await page.addInitScript(() => {
+    const consumed: string[] = [];
+    (window as unknown as Record<string, unknown>).__consumedSearchKeys = consumed;
+    const preventDefault = KeyboardEvent.prototype.preventDefault;
+    KeyboardEvent.prototype.preventDefault = function (this: KeyboardEvent) {
+      const target = this.target;
+      if (
+        this.type === 'keydown' &&
+        target instanceof HTMLElement &&
+        target.classList.contains('library-search') &&
+        (this.key === 'r' || this.key === 'R')
+      ) {
+        consumed.push(this.key);
+      }
+      return preventDefault.call(this);
+    };
+  });
+  await page.goto('/');
+  const library = await openLibrary(page);
+  const search = library.getByLabel('Search exercises');
+
+  // Every letter of "triple" lands in the field, including the r after t,
+  // and filtering keeps working.
+  await search.click();
+  await page.keyboard.type('triple');
+  await expect(search).toHaveValue('triple');
+  await expect(library.locator('.bundled-entry').filter({ hasText: 'Triple Stroke Roll' })).toHaveCount(1);
+  await expect(library.locator('.library-result-count')).toContainText('of 70 exercises');
+
+  // Lowercase r mid-word and uppercase R both insert normally.
+  await search.fill('');
+  await page.keyboard.type('Roll');
+  await expect(search).toHaveValue('Roll');
+  await expect(library.locator('.library-result-count')).toHaveText('15 of 70 exercises');
+  expect(await page.evaluate(() => (window as unknown as { __consumedSearchKeys: string[] }).__consumedSearchKeys)).toEqual([]);
+
+  // Enter (or the keyboard's Search/Go action) retains the query and the
+  // filtered results, releases input focus so the on-screen keyboard closes,
+  // and neither navigates away nor resets the search.
+  await search.press('Enter');
+  await expect(search).not.toBeFocused();
+  await expect(search).toHaveValue('Roll');
+  await expect(library.locator('.library-result-count')).toHaveText('15 of 70 exercises');
+  await expect(library).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __consumedSearchKeys: string[] }).__consumedSearchKeys)).toEqual([]);
+});
+
 test('built-in entries display PAS rudiments in the manifest learning order', async ({ page }) => {
   await page.goto('/');
   const library = await openLibrary(page);
