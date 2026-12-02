@@ -27,6 +27,13 @@ recording-level contributor is not identified in the available sample
 metadata. Source files, direct URLs, processing details, and bundled names
 are listed in `web/public/audio/ATTRIBUTION.md`.
 
+## Mid tom recordings
+
+The four bundled mid-tom WAVs are CC0 1.0 recordings from Karoryfer Samples'
+**Gogodze Phu Vol II** v1.001 (middle rack tom, overhead microphone).
+Upstream files, preparation details and objective measurements are listed in
+`web/public/audio/ATTRIBUTION.md`.
+
 ## Historical rudiment reference set
 
 The 11 built-in reference exercises are modern teaching adaptations based on rudiment names in Charles Stewart Ashworth's *A New, Useful and Complete System of Drum Beating* (1812), a public-domain historical work. The supplied MIDI, manifest and reference PNG/SVG engravings are independently generated modern exercises and are not facsimiles or verified note-for-note transcriptions. Their full provenance and limitations are preserved in `tests/fixtures/rudiment-reference/README.md`.
