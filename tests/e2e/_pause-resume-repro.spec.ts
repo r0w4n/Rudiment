@@ -60,7 +60,7 @@ test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
         mismatches.push(record);
       }
       // Restart for the next iteration (fresh run at 240 BPM).
-      await page.getByRole('button', { name: 'Restart Restart practice' }).click();
+      await page.getByRole('button', { name: 'Restart practice' }).click();
       await page.waitForFunction(() => !(window as any).rudiment.audioDiagnostics().activeRun);
     }
   }

@@ -33,7 +33,8 @@ test('full-sheet reset keeps the assessment session, tempo and scope', async ({ 
   const initial = await tempoLabel(page).textContent();
   expect(initial).toMatch(/BPM$/);
 
-  await page.getByRole('button', { name: 'Start adaptive training' }).click();
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
   await expect(page.locator('.adaptive-status')).toContainText('Full-piece assessment');
@@ -63,7 +64,8 @@ test('single-bar reset keeps the guided bar and the adjusted tempo', async ({ pa
   // A fast tempo keeps the failing assessment attempt short.
   await setTempo(page, '240');
 
-  await page.getByRole('button', { name: 'Start adaptive training' }).click();
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
   await expect(tempoLabel(page)).toHaveText('240 BPM');

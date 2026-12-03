@@ -144,7 +144,8 @@ test('full-sheet adaptive attempts keep the count-in and single-bar loops run wi
   await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
 
   // The initial full-sheet attempt has a count-in.
-  await page.getByRole('button', { name: 'Start adaptive training' }).click();
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
   const initialStart = await nextRunStart(page, cursor);
   expect(initialStart, 'initial attempt begins with a count-in').toBeLessThan(START_THRESHOLD);
 
