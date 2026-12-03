@@ -91,13 +91,21 @@ test('needle keeps sweeping after a resize invalidates the cached sweep', async 
       // needle: during it the cached animation is deliberately absent and
       // the needle holds its CSS centre, unrelated to steady-state motion.
       if (!needle.getAnimations().length) { requestAnimationFrame(tick); return; }
-      const startedAt = performance.now();
-      const run = () => {
-        if (performance.now() - startedAt >= 1500) { resolve(xs); return; }
-        xs.push(needle.getBoundingClientRect().left + needle.getBoundingClientRect().width / 2 - centre);
-        requestAnimationFrame(run);
-      };
-      run();
+      // Also skip the frames immediately after the real viewport change:
+      // while the compositor rebuilds the sweep's layer during the resize,
+      // the main thread can read the needle's CSS base position (the exact
+      // centre) for a frame or two even though the compositor animation
+      // stays attached, which is unrelated to the re-armed steady-state
+      // motion the assertions verify.
+      setTimeout(() => {
+        const startedAt = performance.now();
+        const run = () => {
+          if (performance.now() - startedAt >= 1500) { resolve(xs); return; }
+          xs.push(needle.getBoundingClientRect().left + needle.getBoundingClientRect().width / 2 - centre);
+          requestAnimationFrame(run);
+        };
+        run();
+      }, 1200);
     };
     tick();
   }));
