@@ -3092,14 +3092,19 @@ fn App() -> impl IntoView {
         let current_phase = phase.get_untracked();
         // Before a new run, show the same count-in position that Tone will
         // report on its first frame, rather than jumping there on Start.
-        let presentation_position =
-            if current_phase == "idle" || (current_phase == "count_in" && position < 0.0) {
-                sequence.origin - sequence.bar_beats * f64::from(count_in.get_untracked())
-            } else if position < 0.0 && current_phase != "count_in" {
-                sequence.origin
-            } else {
-                position
-            };
+        // A pause during a count-in freezes a negative beat in progress:
+        // the highway must keep exactly that frozen beat while paused, and
+        // a resumed run keeps only the remaining count-in, whose first
+        // presented beat is that same frozen progress. A fresh count-in's
+        // progress already equals the configured count-in start, so the
+        // presented beat follows progress in every non-idle phase.
+        let presentation_position = if current_phase == "idle" {
+            sequence.origin - sequence.bar_beats * f64::from(count_in.get_untracked())
+        } else if position < 0.0 && current_phase != "count_in" && current_phase != "paused" {
+            sequence.origin
+        } else {
+            position
+        };
         serde_json::json!({
             "bars": sequence.bars,
             "endBeat": sequence.origin + sequence.length() * f64::from(repetitions),
