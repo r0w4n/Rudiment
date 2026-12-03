@@ -144,6 +144,85 @@ test('Highway rests at the count-in position without jumping on start', async ({
   await expect.poll(position).toBeGreaterThanOrEqual(3.9);
 });
 
+test('Highway freezes at the paused count-in position and resumes without jumping', async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await selectDisplayMode(page, 'Highway');
+  // A slow tempo keeps the four-beat count-in long enough to pause inside it,
+  // and a 1180px iPad-landscape viewport exercises the responsive layout.
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('1');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
+  await page.getByLabel('Close metronome settings').click();
+  // The rendered highway position expressed in beats, as in the start test.
+  const position = () => page.evaluate(() => {
+    const svg = document.querySelector<SVGSVGElement>('.highway-svg')!;
+    const moving = svg.querySelector<SVGGElement>('.highway-moving')!;
+    const width = svg.viewBox.baseVal.width;
+    const x = moving.transform.baseVal.consolidate()!.matrix.e;
+    return (width / 2 - x) / Math.max(80, width / 10);
+  });
+  const beatsAt = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat);
+  const pauseInsideCountIn = async (range: [number, number]) => {
+    await page.waitForFunction(([low, high]) => {
+      const beat = (window as any).rudiment.audioDiagnostics().currentBeat;
+      return Number.isFinite(beat) && beat <= high && beat >= low;
+    }, range);
+    await page.getByRole('button', { name: /Pause/ }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(false);
+    const frozen = await position();
+    expect(frozen, 'stays inside the count-in instead of jumping to the first note').toBeGreaterThan(range[0]);
+    expect(frozen).toBeLessThan(range[1]);
+    // Stationary for the whole paused period.
+    await page.waitForTimeout(400);
+    expect(Math.abs(await position() - frozen)).toBeLessThan(0.02);
+    return frozen;
+  };
+  await expect.poll(position).toBeCloseTo(-4, 1);
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  const first = await pauseInsideCountIn([-2.0, -0.9]);
+  // A paused count-in keeps its position across an iPad-landscape resize.
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.waitForTimeout(200);
+  expect(Math.abs(await position() - first)).toBeLessThan(0.05);
+  await page.screenshot({ path: testInfo.outputPath('highway-paused-countin-ipad.png') });
+  // Record every transform the highway paints from here until past beat 0,
+  // spanning a repeated pause/resume cycle inside the same count-in.
+  await page.evaluate(() => {
+    const svg = document.querySelector<SVGSVGElement>('.highway-svg')!;
+    const moving = svg.querySelector<SVGGElement>('.highway-moving')!;
+    const read = () => {
+      const width = svg.viewBox.baseVal.width;
+      const x = moving.transform.baseVal.consolidate()!.matrix.e;
+      return (width / 2 - x) / Math.max(80, width / 10);
+    };
+    const positions: number[] = [];
+    (window as any).__highwayPositions = positions;
+    const observer = new MutationObserver(() => positions.push(read()));
+    observer.observe(moving, { attributes: true, attributeFilter: ['transform'] });
+    (window as any).__highwayObserver = observer;
+  });
+  await page.getByRole('button', { name: /Resume/ }).click();
+  const second = await pauseInsideCountIn([-0.95, -0.35]);
+  expect(second - first, 'resuming never replays the whole count-in').toBeLessThan(2.0);
+  await page.getByRole('button', { name: /Resume/ }).click();
+  await expect.poll(beatsAt).toBeGreaterThan(0.2);
+  const [beatNow, positions] = await page.evaluate(() => {
+    (window as any).__highwayObserver.disconnect();
+    return [(window as any).rudiment.audioDiagnostics().currentBeat, (window as any).__highwayPositions];
+  });
+  expect(positions.length).toBeGreaterThan(0);
+  // Resuming must start at the frozen beat and never jump backwards to a
+  // restarted count-in or forwards to the first playable note.
+  expect(Math.min(...positions)).toBeGreaterThanOrEqual(first - 0.05);
+  expect(Math.min(...positions)).toBeLessThanOrEqual(first + 0.1);
+  expect(Math.max(...positions)).toBeLessThan(beatNow + 0.1);
+  await page.getByRole('button', { name: /Pause/ }).click();
+});
+
 test('Highway colours the expected note directly without secondary hit markers', async ({ page }) => {
   await page.goto('/');
   await selectDisplayMode(page, 'Highway');
