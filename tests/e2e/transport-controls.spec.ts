@@ -100,47 +100,107 @@ test('the three controls stay on one row without clipping at narrow mobile portr
   await page.screenshot({ path: 'artifacts/transport-mobile-portrait.png', fullPage: true });
 });
 
-// Issue 144: the adaptive status line is a transport grid child. On the
-// compact portrait/landscape transports (fixed height, single row, timing key
-// already hidden) it auto-placed into an unintended second row inside the
-// 44px Restart track - a clipped, unreachable element directly beneath the
-// Restart control. It is removed from those compact transports; tablet and
-// desktop keep the status row.
-test('no adaptive status renders below Restart on the compact portrait transport', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+// Issue 144 (revised after preview review): the reported artifact is not
+// .adaptive-status alone. Both auxiliary transport children - the adaptive
+// status line and the timing-key legend - are button-shaped bordered pills,
+// and as grid children of the fixed-height transport they auto-placed into an
+// implicit second row that rendered as a clipped, unreachable outline
+// extending below the viewport directly beneath the icon-only Restart
+// control. This reproduced on tablet and desktop in the idle state (timing
+// key) and during adaptive sessions (status line), at every non-compact
+// size. The fix moves both elements into their own rows above the transport
+// inside .practice-controls, so nothing can wrap into an invisible second
+// row at any viewport or state.
+test('no control or legend renders clipped beneath Restart at any viewport', async ({ page }) => {
+  await page.goto('/');
+  const viewports = [
+    { name: 'desktop', width: 1440, height: 900 },
+    { name: 'tablet-portrait', width: 768, height: 1024 },
+    { name: 'mobile-portrait', width: 390, height: 844 },
+    { name: 'compact-landscape', width: 915, height: 412 },
+  ];
+  for (const size of viewports) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    const layout = await page.evaluate(() => ({
+      viewport: { width: innerWidth, height: innerHeight },
+      parts: [...document.querySelectorAll('.practice-controls > *')].map((element) => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          name: element.className,
+          top: bounds.top,
+          bottom: bounds.bottom,
+          display: getComputedStyle(element).display,
+        };
+      }),
+      transportRows: getComputedStyle(document.querySelector('.transport')!).gridTemplateRows.trim().split(/\s+/)
+        .length,
+    }));
+    for (const part of layout.parts) {
+      expect(part.bottom, `${size.name}: ${part.name} stays fully on screen`).toBeLessThanOrEqual(
+        layout.viewport.height + 1,
+      );
+      expect(part.top, `${size.name}: ${part.name} starts on screen`).toBeGreaterThanOrEqual(-1);
+    }
+    expect(layout.transportRows, `${size.name}: transport keeps a single grid row`).toBe(1);
+    // The idle legend must be genuinely visible where the layout shows it.
+    const key = layout.parts.find((part) => part.name.includes('timing-key'));
+    if (size.width > 700 && size.height > 600) {
+      expect(key && key.display !== 'none', `${size.name}: timing key legend rendered`).toBe(true);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({ path: 'artifacts/controls-desktop-idle.png' });
+});
+
+test('adaptive session feedback stays visible and unclipped during practice', async ({ page }) => {
   await page.goto('/');
   await disableCountIn(page);
   await adaptiveToggle(page).click();
   await startButton(page).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
-  const compact = await page.locator('.transport').evaluate((element) => {
-    const status = element.querySelector('.adaptive-status');
-    return {
-      statusDisplay: status ? getComputedStyle(status).display : 'absent',
-      rows: getComputedStyle(element).gridTemplateRows.trim().split(/\s+/).length,
-      bottom: element.getBoundingClientRect().bottom,
-      viewportHeight: innerHeight,
-    };
-  });
-  expect(compact.statusDisplay, 'adaptive status removed from the compact transport').toBe('none');
-  expect(compact.rows, 'no unintended second row beneath Restart').toBe(1);
-  expect(compact.bottom, 'transport stays within the viewport').toBeLessThanOrEqual(compact.viewportHeight);
-  // Reset, Adaptive and Start remain the only controls, still on one row.
-  await expect(restartButton(page)).toBeVisible();
-  await expect(adaptiveToggle(page)).toBeVisible();
-  await expect(startButton(page)).toBeVisible();
-  await expect(
-    page.locator('.transport').evaluate((element) => element.querySelectorAll('button').length),
-  ).resolves.toBe(3);
-  // The adaptive phase feedback itself is not removed where the transport has
-  // a status row: it still renders on desktop during the same session.
+  const viewports = [
+    { name: 'mobile-portrait', width: 390, height: 844 },
+    { name: 'tablet-portrait', width: 768, height: 1024 },
+    { name: 'desktop', width: 1440, height: 900 },
+    { name: 'compact-landscape', width: 915, height: 412 },
+  ];
+  for (const size of viewports) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    const state = await page.evaluate(() => {
+      const status = document.querySelector('.adaptive-status');
+      const bounds = status?.getBoundingClientRect();
+      return {
+        viewportHeight: innerHeight,
+        statusDisplay: status ? getComputedStyle(status).display : 'absent',
+        statusTop: bounds?.top ?? -1,
+        statusBottom: bounds?.bottom ?? -1,
+        transportRows: getComputedStyle(document.querySelector('.transport')!).gridTemplateRows.trim().split(/\s+/)
+          .length,
+        parts: [...document.querySelectorAll('.practice-controls > *')].map(
+          (element) => element.getBoundingClientRect().bottom,
+        ),
+      };
+    });
+    // The adaptive phase feedback is preserved in a visible location at every
+    // size instead of being hidden or clipped.
+    expect(state.statusDisplay, `${size.name}: adaptive status rendered`).not.toBe('none');
+    expect(state.statusTop, `${size.name}: adaptive status starts on screen`).toBeGreaterThanOrEqual(-1);
+    expect(state.statusBottom, `${size.name}: adaptive status fully on screen`).toBeLessThanOrEqual(
+      state.viewportHeight + 1,
+    );
+    expect(state.transportRows, `${size.name}: no second transport row beneath Restart`).toBe(1);
+    for (const [index, bottom] of state.parts.entries()) {
+      expect(bottom, `${size.name}: controls row ${index} fully on screen`).toBeLessThanOrEqual(
+        state.viewportHeight + 1,
+      );
+    }
+    await expect(restartButton(page)).toBeVisible();
+    await expect(adaptiveToggle(page)).toBeVisible();
+    await expect(startButton(page)).toBeVisible();
+  }
   await page.setViewportSize({ width: 1440, height: 900 });
-  const desktop = await page.locator('.transport').evaluate((element) => {
-    const status = element.querySelector('.adaptive-status');
-    return status ? getComputedStyle(status).display : 'absent';
-  });
-  expect(desktop, 'adaptive status still rendered on desktop').not.toBe('none');
+  await page.screenshot({ path: 'artifacts/controls-desktop-adaptive.png' });
 });
 
 test('the Adaptive toggle changes only the training mode, not playback', async ({ page }) => {
