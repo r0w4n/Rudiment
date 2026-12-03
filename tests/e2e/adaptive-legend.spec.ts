@@ -11,9 +11,6 @@ import { test, expect } from './fixtures';
 const legend = (page: Page) => page.getByLabel('Timing feedback key');
 const status = (page: Page) => page.locator('.adaptive-status');
 
-const adaptivePressed = (page: Page) =>
-  page.locator('.adaptive-button').getAttribute('aria-pressed') as Promise<string>;
-
 const sessionActive = (page: Page) =>
   page.locator('#loop-control-trigger').evaluate((element) => (element as HTMLButtonElement).disabled);
 
@@ -97,7 +94,7 @@ test('an active adaptive session swaps the key for live status and leaving resto
   // Leaving adaptive training tears the session down: the key returns and no
   // stale status message survives.
   await page.getByRole('button', { name: 'Adaptive training' }).click();
-  await expect(adaptivePressed(page)).toBe('false');
+  await expect(page.locator('.adaptive-button')).toHaveAttribute('aria-pressed', 'false');
   await expect(legend(page)).toBeVisible();
   await expect(status(page)).toHaveCount(0);
 });
