@@ -52,9 +52,7 @@ test('the transport shows exactly three controls and Restart is icon-only', asyn
   await expect(page.locator('.stop-button')).toHaveCount(0);
 });
 
-test('the three controls stay on one row without clipping at narrow mobile portrait widths', async ({
-  page,
-}) => {
+test('the three controls stay on one row without clipping at narrow mobile portrait widths', async ({ page }) => {
   await page.goto('/');
   const viewports = [
     { name: 'desktop', width: 1440, height: 900 },
@@ -85,34 +83,64 @@ test('the three controls stay on one row without clipping at narrow mobile portr
         scrollWidth: document.documentElement.scrollWidth,
       };
     });
-    expect(layout.transportBottom, `${size.name}: transport fully on screen`).toBeLessThanOrEqual(
-      size.height,
-    );
-    expect(layout.transportRight, `${size.name}: no transport overflow`).toBeLessThanOrEqual(
-      size.width + 1,
-    );
-    expect(layout.scrollWidth, `${size.name}: document does not overflow`).toBeLessThanOrEqual(
-      size.width + 1,
-    );
+    expect(layout.transportBottom, `${size.name}: transport fully on screen`).toBeLessThanOrEqual(size.height);
+    expect(layout.transportRight, `${size.name}: no transport overflow`).toBeLessThanOrEqual(size.width + 1);
+    expect(layout.scrollWidth, `${size.name}: document does not overflow`).toBeLessThanOrEqual(size.width + 1);
     expect(layout.buttons, `${size.name}: exactly three controls`).toHaveLength(3);
     for (const button of layout.buttons) {
       expect(button.clipped, `${size.name}: ${button.label} content not clipped`).toBe(false);
       expect(button.height, `${size.name}: ${button.label} touch height`).toBeGreaterThanOrEqual(40);
-      expect(button.right, `${size.name}: ${button.label} visible`).toBeLessThanOrEqual(
-        size.width + 1,
-      );
+      expect(button.right, `${size.name}: ${button.label} visible`).toBeLessThanOrEqual(size.width + 1);
     }
     const [restart, adaptive, start] = layout.buttons;
-    expect(start.width, `${size.name}: primary action stays prominent`).toBeGreaterThan(
-      adaptive.width,
-    );
-    expect(
-      Math.abs(restart.top - start.top),
-      `${size.name}: controls share one row`,
-    ).toBeLessThan(4);
+    expect(start.width, `${size.name}: primary action stays prominent`).toBeGreaterThan(adaptive.width);
+    expect(Math.abs(restart.top - start.top), `${size.name}: controls share one row`).toBeLessThan(4);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: 'artifacts/transport-mobile-portrait.png', fullPage: true });
+});
+
+// Issue 144: the adaptive status line is a transport grid child. On the
+// compact portrait/landscape transports (fixed height, single row, timing key
+// already hidden) it auto-placed into an unintended second row inside the
+// 44px Restart track - a clipped, unreachable element directly beneath the
+// Restart control. It is removed from those compact transports; tablet and
+// desktop keep the status row.
+test('no adaptive status renders below Restart on the compact portrait transport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await disableCountIn(page);
+  await adaptiveToggle(page).click();
+  await startButton(page).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
+  const compact = await page.locator('.transport').evaluate((element) => {
+    const status = element.querySelector('.adaptive-status');
+    return {
+      statusDisplay: status ? getComputedStyle(status).display : 'absent',
+      rows: getComputedStyle(element).gridTemplateRows.trim().split(/\s+/).length,
+      bottom: element.getBoundingClientRect().bottom,
+      viewportHeight: innerHeight,
+    };
+  });
+  expect(compact.statusDisplay, 'adaptive status removed from the compact transport').toBe('none');
+  expect(compact.rows, 'no unintended second row beneath Restart').toBe(1);
+  expect(compact.bottom, 'transport stays within the viewport').toBeLessThanOrEqual(compact.viewportHeight);
+  // Reset, Adaptive and Start remain the only controls, still on one row.
+  await expect(restartButton(page)).toBeVisible();
+  await expect(adaptiveToggle(page)).toBeVisible();
+  await expect(startButton(page)).toBeVisible();
+  await expect(
+    page.locator('.transport').evaluate((element) => element.querySelectorAll('button').length),
+  ).resolves.toBe(3);
+  // The adaptive phase feedback itself is not removed where the transport has
+  // a status row: it still renders on desktop during the same session.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const desktop = await page.locator('.transport').evaluate((element) => {
+    const status = element.querySelector('.adaptive-status');
+    return status ? getComputedStyle(status).display : 'absent';
+  });
+  expect(desktop, 'adaptive status still rendered on desktop').not.toBe('none');
 });
 
 test('the Adaptive toggle changes only the training mode, not playback', async ({ page }) => {
@@ -134,9 +162,7 @@ test('the Adaptive toggle changes only the training mode, not playback', async (
   await expect.poll(() => idleDiagnostics(page)).toStrictEqual({ activeRun: false, scheduledVoices: 0 });
 });
 
-test('switching Adaptive off mid-session continues as normal practice without a reset', async ({
-  page,
-}) => {
+test('switching Adaptive off mid-session continues as normal practice without a reset', async ({ page }) => {
   await page.goto('/');
   await disableCountIn(page);
   const bpmLabel = page.locator('.visual-metronome-label');
@@ -152,18 +178,14 @@ test('switching Adaptive off mid-session continues as normal practice without a 
   // Playback keeps running at the same tempo - no jump, reset or halt.
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect(bpmLabel).toHaveText(bpmDuringSession!);
-  await expect
-    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
-    .toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   // Restart after the switch runs a standard practice session again.
   await page.getByRole('button', { name: /Restart/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   expect(await sessionActive(page)).toBe(false);
 });
 
-test('toggle and restart keep their accessible names consistent with their content', async ({
-  page,
-}) => {
+test('toggle and restart keep their accessible names consistent with their content', async ({ page }) => {
   await page.goto('/');
   await expect(adaptiveToggle(page)).toBeVisible();
   // Regression guard for the axe label-content-name-mismatch rule: the
