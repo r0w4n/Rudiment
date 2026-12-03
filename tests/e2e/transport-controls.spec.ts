@@ -108,9 +108,10 @@ test('the three controls stay on one row without clipping at narrow mobile portr
 // extending below the viewport directly beneath the icon-only Restart
 // control. This reproduced on tablet and desktop in the idle state (timing
 // key) and during adaptive sessions (status line), at every non-compact
-// size. The fix moves both elements into their own rows above the transport
+// size. The fix moves both elements into their own rows below the transport
 // inside .practice-controls, so nothing can wrap into an invisible second
-// row at any viewport or state.
+// row at any viewport or state and the transport still sits directly beneath
+// the notation.
 test('no control or legend renders clipped beneath Restart at any viewport', async ({ page }) => {
   await page.goto('/');
   const viewports = [
