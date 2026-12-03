@@ -13,7 +13,7 @@ permissions:
 jobs:
   gate:
     if: github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == 'main'
-    uses: r0w4n/central-ai-workflow/.github/workflows/adversarial-review.yml@9addd71c1ea3c82a6573531017e7e3b778988ad5
+    uses: r0w4n/central-ai-workflow/.github/workflows/adversarial-review.yml@a5c7238c61f09887aefbab5e626286dc5eb9a232
     with:
       mode: gate
       pr_number: ${{ format('{0}', github.event.pull_request.number) }}
@@ -22,8 +22,8 @@ jobs:
       approved_base: main
       required_checks: '["fast","Code quality, unit tests, and build","Browser correctness and accessibility","CodeQL (javascript-typescript)","CodeQL (rust)"]'
   review:
-    if: github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.sender.login == 'r0w4n' && startsWith(github.event.comment.body, '/ai review ')
-    uses: r0w4n/central-ai-workflow/.github/workflows/adversarial-review.yml@9addd71c1ea3c82a6573531017e7e3b778988ad5
+    if: github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.sender.login == 'r0w4n' && (github.event.comment.body == '/ai review' || startsWith(github.event.comment.body, '/ai review '))
+    uses: r0w4n/central-ai-workflow/.github/workflows/adversarial-review.yml@a5c7238c61f09887aefbab5e626286dc5eb9a232
     with:
       mode: review
       pr_number: ${{ format('{0}', github.event.issue.number) }}
