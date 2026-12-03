@@ -23,7 +23,7 @@ Licence: **CC0 1.0 Universal (Public Domain)**.
 
 ## Acoustic kit samples (kick, hi-hats, toms, crash, ride)
 
-The kick, closed/open/pedal hi-hats, high tom, mid tom, floor tom, crash and
+The closed/open/pedal hi-hats, high tom, mid tom, floor tom, crash and
 ride use velocity layers; every instrument except the mid tom draws from the
 **same** Virtuosity Drums recordings as the snare above — the `mid`
 microphone perspective throughout, so the kit shares one consistent room
@@ -35,7 +35,6 @@ Bundled files map to upstream `Samples/mid/…` FLAC recordings:
 
 | Rudiment files | Upstream recordings |
 | --- | --- |
-| `kick-{soft,medium,hard,accent}.wav` | `mid/kick/mid_kick_snon_vl{1,2,3,4}_rr2.flac` |
 | `closed-hat-{soft,medium,hard,accent}.wav` | `mid/hh/mid_hh_closed_vl{1,2,3,4}_rr2.flac` |
 | `open-hat-{soft,medium,hard,accent}.wav` | `mid/hh/mid_hh_open_vl{1,2,3,4}_rr2.flac` |
 | `pedal-hat-{soft,medium,hard}.wav` | `mid/hh/mid_hh_pedal_vl{1,2,3}_rr2.flac` (three zones; the app's top zone repeats `vl3`) |
@@ -44,16 +43,15 @@ Bundled files map to upstream `Samples/mid/…` FLAC recordings:
 | `crash-{soft,medium,hard}.wav` | `mid/crash/mid_crash_crash_vl{1,2,3}_rr2.flac` (three zones; top zone repeats `vl3`) |
 | `ride-{soft,medium,hard}.wav` | `mid/ride/mid_ride_ride_vl{1,2,3}_rr2.flac` (three zones; top zone repeats `vl3`) |
 
-The kick uses the snare-on (`snon`) takes so kick hits carry the same snare
-buzz the one-piece recording captured; ride and crash use round-robin take 2.
+Ride and crash use round-robin take 2.
 Offline preparation (in `scripts/prepare-virtuosity-samples.py`) decoded each
 FLAC, downmixed stereo to mono, trimmed to the onset with 5 ms of pre-roll and
 a 1 ms fade-in, removed the below‑−48 dB tail, capped length with a 60 ms
-fade-out (kick 1.2 s, hi-hats 0.35 s, open hat and cymbals 2.5 s, high tom
+fade-out (hi-hats 0.35 s, open hat and cymbals 2.5 s, high tom
 1.1 s, floor tom 1.7 s), and applied **one scale factor per instrument** so
 its loudest layer peaks near 0.8–0.85 — never per-layer normalisation, so
 layer dynamics survive. Files are 16-bit mono PCM at the source's 48 kHz.
-The bundled layers total about 4.7 MB (~9 MB decoded in memory).
+The bundled layers total about 3.9 MB (~8 MB decoded in memory).
 
 Known limitations:
 
@@ -69,6 +67,26 @@ Universal (Public Domain)**.
 - Upstream repository: https://github.com/sfzinstruments/virtuosity_drums
 - Upstream licence: https://github.com/sfzinstruments/virtuosity_drums/blob/master/LICENSE
 - CC0 legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+## Kick: original synthesised thud (restored)
+
+The kick is Rudiment's original deterministic synthesised sample — a short,
+deep thud (0.48 s, 43 Hz base frequency with a downward pitch glide, a 12 ms
+noise attack and an exponential decay). The acoustic Virtuosity Drums kick
+layers introduced by PR #112 were rejected in audition (too resonant, lacking
+the original's punch), so `kick.wav` was restored **byte-for-byte** from Git
+history in issue 140:
+
+- Source commit: `f6fda9cf856efb0f61222b88ecb7da3feefa1fec` (identical to the
+  parent of the acoustic replacement commit `7b2b09e82616deac768c289f9c73cfe1770dee90`).
+- SHA-256: `b24f5a33bfd2073db3a94611f08dcc69a7e11d4cf5cb431b0316ec0c52b8256a`
+- 16-bit mono PCM, 44.1 kHz, 42,380 bytes.
+
+The file is regenerated with `node scripts/generate-kick-sample.mjs`, which
+reproduces these exact bytes deterministically (fixed noise LCG seed, the
+original recipe). The acoustic kick layers (`kick-{soft,medium,hard,accent}.wav`)
+were removed, and `scripts/prepare-virtuosity-samples.py` no longer has a kick
+entry so the rejected recordings cannot be reinstated accidentally.
 
 ## Mid tom (tom2): Karoryfer Samples Gogodze Phu Vol II
 

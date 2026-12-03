@@ -155,7 +155,7 @@ test('kit audio plays a distinct sample for every supported instrument, never sn
     .toBe(9);
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumLayerCount))
-    .toBe(36);
+    .toBe(33);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('kick', 'center', 110))).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('snare', 'center', 110))).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.playDrum('closed_hat', 'closed', 100))).toBe(true);
@@ -187,12 +187,12 @@ test('kit audio plays a distinct sample for every supported instrument, never sn
   expect(await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().missingDrumSamples)).toEqual([]);
 });
 
-test('kick velocity layers interpolate timbre and gain across the acoustic recordings', async ({ page }) => {
+test('kick plays the single restored synthesised layer with velocity-scaled gain', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.ensureAudio());
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { rudiment: Rudiment }).rudiment.audioDiagnostics().drumLayerCount))
-    .toBe(36);
+    .toBe(33);
   // Gain values are assigned before connect(), and Tone's standardized
   // wrapper can reach the native connect twice per voice, so capture the
   // delivered gain at connect and record one entry per voice at start().
@@ -224,20 +224,20 @@ test('kick velocity layers interpolate timbre and gain across the acoustic recor
   await play(1);
   const soft = (await voices()).slice(-1);
   expect(soft).toHaveLength(1);
-  // A mid velocity blends two adjacent recordings; a hard strike is a single
-  // louder layer. Every layer of the kick is a distinct decoded recording.
+  // The kick has a single restored sample: every velocity delivers exactly
+  // one voice from that same buffer (never an artificial layer stack).
   await play(64);
-  const mid = (await voices()).slice(-2);
-  expect(mid).toHaveLength(2);
-  expect(mid[0].id).not.toBe(mid[1].id);
+  const mid = (await voices()).slice(-1);
+  expect(mid).toHaveLength(1);
+  expect(mid[0].id).toBe(soft[0].id);
   await play(127);
   const hard = (await voices()).slice(-1);
   expect(hard).toHaveLength(1);
-  // Velocity must scale delivered loudness across the full MIDI range.
-  const totalGain = (voices: Array<{ id: number; gain: number }>) => voices.reduce((sum, voice) => sum + voice.gain, 0);
-  expect(totalGain(hard)).toBeGreaterThan(totalGain(soft));
-  expect(totalGain(mid)).toBeGreaterThan(totalGain(soft));
-  expect(totalGain(hard)).toBeGreaterThan(totalGain(mid));
+  expect(hard[0].id).toBe(soft[0].id);
+  // Velocity must still scale delivered loudness across the full MIDI range.
+  expect(hard[0].gain).toBeGreaterThan(soft[0].gain);
+  expect(mid[0].gain).toBeGreaterThan(soft[0].gain);
+  expect(hard[0].gain).toBeGreaterThan(mid[0].gain);
 });
 
 const vlq = (n: number): number[] => { const out = [n & 127]; while ((n >>= 7)) out.unshift((n & 127) | 128); return out; };
