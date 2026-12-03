@@ -523,7 +523,12 @@ extern "C" {
     #[wasm_bindgen(js_namespace = rudiment, js_name = setVolumes)]
     fn set_volumes(snare: f64, click: f64);
     #[wasm_bindgen(js_namespace = rudiment, js_name = startAudio)]
-    fn start_audio(options: JsValue, frame: &Function, done: &Function, handoff: &Function) -> Promise;
+    fn start_audio(
+        options: JsValue,
+        frame: &Function,
+        done: &Function,
+        handoff: &Function,
+    ) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setAudioTempo)]
     fn set_audio_tempo(bpm: f64) -> bool;
     #[wasm_bindgen(js_namespace = rudiment, js_name = stopAudio)]
@@ -3801,8 +3806,7 @@ fn App() -> impl IntoView {
                         None => {
                             phase.set("error".into());
                             import_error.set(Some(
-                                "Scoring state was unavailable for the adaptive attempt."
-                                    .into(),
+                                "Scoring state was unavailable for the adaptive attempt.".into(),
                             ));
                             run_generation.set(generation + 1);
                             stop_audio();
@@ -4253,7 +4257,6 @@ fn App() -> impl IntoView {
                 // 131) restart with the configured count-in at the upcoming
                 // attempt's tempo.
                 start(count_bars, count_bars == 0);
-            });
             });
         })
     };

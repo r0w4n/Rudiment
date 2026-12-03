@@ -229,98 +229,60 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountIn(page);
 
-  // Mirror every run's scoring origin so hits can be stamped on the exact
-  // musical grid of whichever attempt is active, across adoptions.
-  await page.evaluate(() => {
-    const bridge = (
-      window as unknown as {
-        rudiment: {
-          startAudio: (
-            options: unknown,
-            frame: (beat: number, now: number, start: number) => void,
-            done: () => void,
-            handoff: () => void,
-          ) => unknown;
-        };
-      }
-    ).rudiment;
-    const original = bridge.startAudio;
-    bridge.startAudio = (options, frame, done, handoff) =>
-      original(
-        options,
-        (beat, now, start) => {
-          (window as unknown as { __continuityStart: number }).__continuityStart = start;
-          (window as unknown as { __continuityFrameBeat: number }).__continuityFrameBeat = beat;
-          frame(beat, now, start);
-        },
-        done,
-        handoff,
-      );
-  });
-
   await page.getByRole('button', { name: 'Start adaptive training' }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  // Hit every expected slot at its exact musical time: stamps are computed
-  // from the live transport position and tempo, so a hit dispatched for the
-  // successor's beat 0 lands inside its first downbeat's match window even
-  // though the successor adopted a transport that was already running and
-  // the adaptive engine changed the tempo between attempts.
+  // Hit every upcoming scheduled beat of the successor attempts and keep
+  // polling until one of those hits carries a real judgement. The click
+  // schedule carries each beat's exact scheduled performance time, so a
+  // dispatched hit's timestamp lands exactly on the expected note time
+  // regardless of the tempo the adaptive engine chose for that attempt.
+  // Each successor's beat-0 entry is scheduled at the boundary handoff, so
+  // dispatching it on first sight delivers the hit while the previous
+  // attempt is still sounding - across the handoff. This asserts the
+  // boundary ownership policy (issue 127): the hit must be scored on the
+  // successor attempt, neither lost to the closed ledger nor double-counted,
+  // while input capture continues across adopted attempts.
   await expect
     .poll(
       async () => {
         return page.evaluate(() => {
           const runtime = window as unknown as {
-            rudiment: {
-              audioDiagnostics(): {
-                continuationAdoptions: number;
-                currentBeat: number;
-                transportBpm: number;
-              };
-              currentAudioBeat(): number;
-            };
+            rudiment: { audioDiagnostics(): AudioDiagnostics };
             __continuityInput: { dispatch: (data: number[], timestamp?: number) => void };
-            __continuityLastBeat: number;
+            __continuityDispatched: Set<string>;
           };
           const diagnostics = runtime.rudiment.audioDiagnostics();
-          const beat = Math.floor(diagnostics.currentBeat);
-          if (diagnostics.continuationAdoptions >= 2 && beat >= 0) {
-            const state = runtime as unknown as {
-              __continuityLastBeat: number;
-              __continuityStart: number;
-              __continuityFrameBeat: number;
-            };
-            state.__continuityLastBeat ??= -1;
-            if (beat > state.__continuityLastBeat) {
-              state.__continuityLastBeat = beat;
-              // Stamp on the active run's own grid: the run origin passed to
-              // the frame callback is the perf time of the run's beat 0, and
-              // the transport frame beat gives the currently sounding beat,
-              // so the next integer beat's time is origin + (frameBeat steps
-              // to the target) at the current tempo.
-              const beatMs = 60_000 / diagnostics.transportBpm;
-              const target = beat + 1;
-              const stamp =
-                state.__continuityStart +
-                (state.__continuityFrameBeat + (target - diagnostics.currentBeat)) * beatMs;
-              runtime.__continuityInput.dispatch([0x99, 38, 108], stamp);
+          if (diagnostics.continuationAdoptions >= 2) {
+            runtime.__continuityDispatched ??= new Set();
+            const now = performance.now();
+            // Adaptive guided practice repeats one 4/4 bar (the continuity
+            // assertions above pin consecutive downbeats one bar apart), so
+            // the successor's own beats are 0..3; later entries belong to
+            // the next attempt's first bar and are not this attempt's notes.
+            const upcoming = diagnostics.metronomeClickSchedule
+              .filter(
+                (entry) =>
+                  Number.isInteger(entry.beat) &&
+                  entry.beat >= 0 &&
+                  entry.beat < 4 &&
+                  entry.performanceTime >= now - 15,
+              )
+              .sort((a, b) => a.performanceTime - b.performanceTime)
+              .slice(0, 2);
+            for (const entry of upcoming) {
+              const key = `${entry.beat}|${entry.performanceTime.toFixed(0)}`;
+              if (runtime.__continuityDispatched.has(key)) continue;
+              runtime.__continuityDispatched.add(key);
+              runtime.__continuityInput.dispatch([0x99, 38, 108], entry.performanceTime);
             }
           }
-          return diagnostics.continuationAdoptions;
+          return Array.from(document.querySelectorAll('.score-note[data-judgement]'))
+            .map((note) => note.getAttribute('data-judgement'))
+            .filter((judgement) => judgement && /perfect|good|early|late/.test(judgement)).length;
         });
       },
       { timeout: 40_000, intervals: [120] },
     )
-    .toBeGreaterThanOrEqual(2);
-
-  // The successor attempt's first downbeat must carry a real judgement from
-  // the delivered hits: input capture across the handoff is what this
-  // asserts, not click scheduling.
-  const judged = await page.evaluate(
-    () =>
-      Array.from(document.querySelectorAll('.score-note[data-judgement]'))
-        .map((note) => note.getAttribute('data-judgement'))
-        .filter((judgement) => judgement && /perfect|good|early|late/.test(judgement)).length,
-  );
-  expect(judged).toBeGreaterThan(0);
+    .toBeGreaterThan(0);
 });

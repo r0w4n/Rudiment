@@ -1007,8 +1007,13 @@ const audio = {
     this.activeRun.boundaryPerf=this.perfAt(boundaryAudioTime);
     // An adopted run must not reset the running transport's tempo to its own
     // initial value while the previous attempt's final beats are still
-    // sounding: its tempo takes effect exactly at the musical boundary.
-    if(adopt)transport.bpm.setValueAtTime(initialBpm,boundaryAudioTime);
+    // sounding: its tempo takes effect exactly at its first downbeat - the
+    // adopted boundary (countBeats) - whose scheduled audio time comes from
+    // the same segment story as this run's own boundary below. Scheduling at
+    // this run's END instead would let the previous attempt's tempo run one
+    // bar into this attempt, shifting every later boundary's scheduled time
+    // away from the audible grid.
+    if(adopt)transport.bpm.setValueAtTime(initialBpm,transportStart+transportSecondsAtBeat(countBeats,this.activeRun.tempoSegments));
     for(const change of tempoMap){
       if(change.beat<=offset)continue;
       const at=countBeats+change.beat-offset;
