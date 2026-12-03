@@ -111,8 +111,11 @@ const metronomeSampleFiles = {
 // ride and pedal hi-hat exist only as three source zones, so their top zone
 // repeats the hardest recording. tom2 (mid tom) uses four velocity layers
 // from Karoryfer Samples' Gogodze Phu Vol II middle tom; see ATTRIBUTION.md.
+// The kick stays a single layer: the original deterministic synthesised thud
+// (regenerate with scripts/generate-kick-sample.mjs), restored after the
+// acoustic Virtuosity kick layers were rejected in audition (issue 140).
 const drumLayerFiles = {
-  kick: ['audio/kick-soft.wav', 'audio/kick-medium.wav', 'audio/kick-hard.wav', 'audio/kick-accent.wav'],
+  kick: ['audio/kick.wav'],
   closed_hat: ['audio/closed-hat-soft.wav', 'audio/closed-hat-medium.wav', 'audio/closed-hat-hard.wav', 'audio/closed-hat-accent.wav'],
   open_hat: ['audio/open-hat-soft.wav', 'audio/open-hat-medium.wav', 'audio/open-hat-hard.wav', 'audio/open-hat-accent.wav'],
   pedal_hat: ['audio/pedal-hat-soft.wav', 'audio/pedal-hat-medium.wav', 'audio/pedal-hat-hard.wav', 'audio/pedal-hat-hard.wav'],

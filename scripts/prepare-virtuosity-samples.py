@@ -15,8 +15,12 @@ SRC = Path(os.environ.get('VIRTUOSITY_SOURCE_DIR', '/tmp/opencode/vd'))
 OUT = Path(__file__).resolve().parent.parent / 'web' / 'public' / 'audio'
 
 # instrument: (source stem per layer, max seconds, target peak, layer numbers)
+# The kick is deliberately absent: its bundled sample is the original
+# deterministic synthesised thud (scripts/generate-kick-sample.mjs), restored
+# after the acoustic Virtuosity kick was rejected in audition (issue 140). Do
+# not reintroduce a kick entry here — that would silently overwrite
+# web/public/audio/kick.wav with recordings the user rejected.
 INSTRUMENTS = {
-    'kick':       ('kick_vl{v}',      1.2, .85, [1, 2, 3, 4]),
     'closed-hat': ('hh_closed_vl{v}', 0.35, .8, [1, 2, 3, 4]),
     'open-hat':   ('hh_open_vl{v}',   2.5, .8, [1, 2, 3, 4]),
     'pedal-hat':  ('hh_pedal_vl{v}',  0.35, .8, [1, 2, 3, 3]),
