@@ -1,6 +1,6 @@
 import { expandLibraryFilters, FILTERS_TOGGLE_NAME, test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 
 async function setTempo(page: Page, value: string) {
   await page.locator('#visual-metronome').click();
@@ -1374,49 +1374,59 @@ test('a run with no drum input never shows hit circles',async({page})=>{
   await expect(page.locator('.missed-note-marker')).toHaveCount(0);
 });
 
-test('every built-in catalogue entry matches the versioned manifest when engraved', async ({ page }) => {
-  await page.goto('/');
-  const manifest = JSON.parse(await readFile('web/public/exercises/rudiments/manifest.json', 'utf8')) as {schema_version:number;exercises:Array<{
-      id:string;
-      title:string;
-      meter:string;
-      bars:number;
-      starting_bpm:number;
-      note_count:number;
-    }>};
-  expect(manifest.schema_version).toBe(1);
-  expect(manifest.exercises).toHaveLength(70);
-  const trigger = page.locator('#midi-library-trigger');
-  await trigger.click();
-  const dialog = page.getByRole('dialog', { name: 'MIDI library' });
-  await expect(dialog.locator('.bundled-entry')).toHaveCount(70);
-  await page.keyboard.press('Tab');
-  await expect.poll(() => page.evaluate(() => document.querySelector('#midi-library-dialog')?.contains(document.activeElement) ?? false)).toBe(true);
-  await dialog.getByRole('button', { name: 'Close MIDI library' }).click();
+// The 70-entry engraving walk performs real engraving work for the whole
+// catalogue, which fills most of a single test's 30 s budget on its own; under
+// fully-parallel CI load it was killed at the last entry (PR #135). Split the
+// manifest across sibling chunk tests so each keeps a wide timing margin while
+// every entry still receives the identical per-entry assertions.
+const manifest = JSON.parse(readFileSync('web/public/exercises/rudiments/manifest.json', 'utf8')) as {schema_version:number;exercises:Array<{
+    id:string;
+    title:string;
+    meter:string;
+    bars:number;
+    starting_bpm:number;
+    note_count:number;
+  }>};
+const ENGRAVE_CHUNK_SIZE = 10;
 
-  for (const piece of manifest.exercises) {
+for (let engraveChunkStart = 0; engraveChunkStart < manifest.exercises.length; engraveChunkStart += ENGRAVE_CHUNK_SIZE) {
+  const engraveChunk = manifest.exercises.slice(engraveChunkStart, engraveChunkStart + ENGRAVE_CHUNK_SIZE);
+  test(`every built-in catalogue entry matches the versioned manifest when engraved (entries ${engraveChunkStart + 1}-${engraveChunkStart + engraveChunk.length})`, async ({ page }) => {
+    await page.goto('/');
+    expect(manifest.schema_version).toBe(1);
+    expect(manifest.exercises).toHaveLength(70);
+    const trigger = page.locator('#midi-library-trigger');
     await trigger.click();
-    // Locate by the engraved stable title rather than the manifest index:
-    // the library presents PAS rudiments in learning order (issue 122).
-    const titles = await dialog.locator('.bundled-entry strong').allTextContents();
-    const index = titles.findIndex((title) => title.trim() === piece.title);
-    expect(index, `catalogued entry "${piece.title}" is displayed`).toBeGreaterThanOrEqual(0);
-    const entry = dialog.locator('.bundled-entry').nth(index);
-    await expect(entry.locator('strong')).toHaveText(piece.title);
-    await entry.locator('.library-load').click();
-    await expect(page.locator('.exercise-heading strong')).toHaveText(piece.title);
-    await expect(page.locator('#metronome-popover').getByLabel('Tempo in BPM')).toHaveValue(String(piece.starting_bpm));
-    // The manifest counts note events. Simultaneous onsets (kick under snare)
-    // engrave as one chord note group, so groups are fewer than events; every
-    // note event still owns exactly one engraved notehead.
-    await expect(page.locator('.score-note .vf-notehead')).toHaveCount(piece.note_count);
-    await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count', String(piece.bars));
-    await expect(page.locator('#notation svg')).toHaveAttribute('data-bars-per-line', '1');
-    await expect(page.locator('#notation')).toContainText('R');
-    await expect(page.locator('#notation')).toContainText('L');
-    await expect(page.locator('.warning-row')).toHaveCount(0);
-  }
-});
+    const dialog = page.getByRole('dialog', { name: 'MIDI library' });
+    await expect(dialog.locator('.bundled-entry')).toHaveCount(70);
+    await page.keyboard.press('Tab');
+    await expect.poll(() => page.evaluate(() => document.querySelector('#midi-library-dialog')?.contains(document.activeElement) ?? false)).toBe(true);
+    await dialog.getByRole('button', { name: 'Close MIDI library' }).click();
+
+    for (const piece of engraveChunk) {
+      await trigger.click();
+      // Locate by the engraved stable title rather than the manifest index:
+      // the library presents PAS rudiments in learning order (issue 122).
+      const titles = await dialog.locator('.bundled-entry strong').allTextContents();
+      const index = titles.findIndex((title) => title.trim() === piece.title);
+      expect(index, `catalogued entry "${piece.title}" is displayed`).toBeGreaterThanOrEqual(0);
+      const entry = dialog.locator('.bundled-entry').nth(index);
+      await expect(entry.locator('strong')).toHaveText(piece.title);
+      await entry.locator('.library-load').click();
+      await expect(page.locator('.exercise-heading strong')).toHaveText(piece.title);
+      await expect(page.locator('#metronome-popover').getByLabel('Tempo in BPM')).toHaveValue(String(piece.starting_bpm));
+      // The manifest counts note events. Simultaneous onsets (kick under snare)
+      // engrave as one chord note group, so groups are fewer than events; every
+      // note event still owns exactly one engraved notehead.
+      await expect(page.locator('.score-note .vf-notehead')).toHaveCount(piece.note_count);
+      await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count', String(piece.bars));
+      await expect(page.locator('#notation svg')).toHaveAttribute('data-bars-per-line', '1');
+      await expect(page.locator('#notation')).toContainText('R');
+      await expect(page.locator('#notation')).toContainText('L');
+      await expect(page.locator('.warning-row')).toHaveCount(0);
+    }
+  });
+}
 
 test('built-in and personal MIDI import paths remain distinct and broken files explain failure', async ({ page }) => {
   await page.goto('/');
