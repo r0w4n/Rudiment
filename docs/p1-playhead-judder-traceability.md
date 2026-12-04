@@ -143,3 +143,60 @@ tree and all passed; the per-issue focused tests listed in the matrix were run
 as part of their originating PRs and are recorded there. Relative performance
 comparisons are diagnostic-only in this environment (macOS/arm64 checked-in
 baseline vs Linux/x64 runner); absolute budgets were enforced and passed.
+
+## Beat-dot pulse investigation, 3 December 2026
+
+**Physical iPad verification of the candidate is pending.** In desktop WebKit, entering and leaving the beat dot's 180 ms scale effect caused repeated paints well outside the metronome. Keeping the existing neutral transform applied on either side of the pulse removed those extra large-tile paints. The lights, pulse, glow and needle retain their original appearance and scheduled times.
+
+### iPad baseline
+
+The reporter supplied paired Safari timeline exports with screenshots disabled. Each window starts at its first recorded rendering frame and lasts 15 seconds. Both contain 901 frame starts. Percentiles use the 900 successive intervals. A near-full paint has an axis-aligned quad extent of at least 95% of 1180 × 688.
+
+| Visuals | Paints/s | Near-full paints/s (count) | Interval p95 / p99 / max, ms | Clusters over 1.5× median refresh |
+| --- | ---: | ---: | ---: | ---: |
+| Off | 29.80 | 0.20 (3) | 18.85 / 20.96 / 27.02 | 1 |
+| On | 39.47 | 2.20 (33) | 20.00 / 23.07 / 38.64 | 3 |
+
+With visuals on, 30 near-full paints fell near 0.09 and 0.91 seconds modulo one second from capture start. Across a second boundary the two phases are about 183 ms apart. All 30 shared a frame with a small paint in the same header region (quad origin x = 400–540, y = 15–70, extent under 4,000 square pixels). Three additional paints occurred at 3.938, 7.938 and 11.938 seconds. The exports have no scheduled-beat markers or playhead coordinates. The spacing is consistent with the pulse length, but these traces alone cannot identify the element, place the paints on a precise musical subdivision, or establish what reached the display.
+
+### Desktop isolation
+
+The following captures compared baseline commit `9fe8d0b` with the pulse candidate on that same base. The controls used the same default Single Paradiddle exercise, Notation, 120 BPM, sixteenths, click on, no MIDI input, 1180 × 688 viewport and macOS arm64 Playwright WebKit 27.2. Each 4.5-second trace followed a separate unrecorded sampling window. Counters and screenshot capture were off. Values are paints per second. The tile column counts repeat paints of the same 512 × 512 top-left tile, which repainted alongside other score-area tiles. No single quad crossed the iPad near-full threshold in these windows.
+
+| Channels | All paints/s, baseline → candidate | Large tile paints/s, baseline → candidate |
+| --- | ---: | ---: |
+| Off | 56.89 → 57.11 | 0.44 → 0.44 |
+| Lights | 63.33 → 63.33 | 0.44 → 0.44 |
+| Pulses | 90.22 → 59.11 | 4.44 → 0.44 |
+| Needle | 57.11 → 57.33 | 0.44 → 0.44 |
+| All | 93.56 → 65.33 | 4.44 → 0.44 |
+
+In the all-on baseline, tile paints repeated shortly after the scheduled beat and again around 200 ms after it. Removing the glow while retaining scale left 20 tile paints. Retaining glow alone yielded two. Promoting the dot strip added a fifteenth metronome layer and still produced 20 tile paints. A 3D transform variant also produced 20. Changing **only** the scale animation's fill mode to `both` produced two. This keeps its existing `scale(1)` keyframes effective during lookahead and after the effect finishes. The existing stop and disable paths cancel it. The needle, highlight, shadows, overflow and ancestor stacking contexts needed no changes.
+
+The transport frame commits the playhead before metronome label bookkeeping and defers the scoring/UI tick. At sixteenths the previous bridge also rewrote the accessible name 36 times in 4.5 seconds despite only nine beat changes. The candidate wrote it nine times. Beat/step and pulse timestamps now use the existing performance-counter switch. These housekeeping changes were measured separately from the fill-only control.
+
+### Repeated 15-second desktop captures
+
+A longer 30-bar exercise (Performance Medium) kept playback moving throughout these windows. Notation, 60 BPM, quarters, click on and no MIDI were held constant. The later all-on pair reversed build order. Frame intervals below are rAF callback intervals from the existing frame-metrics analysis.
+
+| Build and channels | All paints/s | Large tile paints/s (count) | p95 / p99 / max, ms | Clusters |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline, off | 32.07 | 0.27 (4) | 18 / 18 / 24 | 0 |
+| Candidate, off | 32.00 | 0.27 (4) | 18 / 18 / 26 | 2 |
+| Baseline, all, first | 51.47 | 2.20 (33) | 18 / 18 / 23 | 0 |
+| Candidate, all, first | 36.60 | 0.33 (5) | 18 / 18 / 26 | 1 |
+| Candidate, all, repeat | 36.73 | 0.33 (5) | 18 / 18 / 19 | 0 |
+| Baseline, all, repeat | 52.67 | 2.27 (34) | 18 / 18 / 26 | 2 |
+
+The five-channel matrix also ran on Highway at 120 BPM, eighths and click off. In 4.5 seconds all-on tile paints fell from 61 to 49. Pulses alone fell from 54 to 36. Highway already painted that tile 38 and 36 times in the respective visual-off controls. These counts include the moving Highway renderer.
+
+A separate six-second, counters-on Notation run at 120 BPM and sixteenths paired the diagnostic playhead beat with the audio beat using the existing frame-metrics analysis. The maximum frame-to-frame change in their difference was 0.006 beats on each build, with zero flagged stalls or jumps. Among the 48 intervals crossing subdivision boundaries, p95 was 0.0022 beats on baseline and 0.0038 on the candidate. Away from boundaries both were 0.0022. One such run per build cannot establish a device trajectory improvement.
+
+### Compare on iPad
+
+1. Open the deployed baseline and the PR preview in separate Safari tabs on the same iPad. Confirm bridge builds `20261202-1` and `20261203-1` in diagnostics. Set the same exercise, bars, orientation, tempo, subdivision and click settings in both tabs. Start with the reporter's reproduction. Use a run long enough to cover warm-up plus 15 seconds of steady playback.
+2. Leave both the reference overlay and performance counters off. Compare normal playback without recording, alternating the tab order. In Settings → Diagnostics, switch beat lights, sweep needle and beat pulses independently. Try all off, each alone and all on. Record which beat or sub-beat shows a hitch, direction of playhead motion, and whether it repeats on the same bar.
+3. Repeat matched all-off and all-on captures at least twice per build. In Safari Web Inspector record Rendering Frames and Layout & Rendering, with Screenshots disabled. For the first 15 seconds from the first frame start, report paint events/s, near-full paints/s, p95/p99/max frame-start intervals and clusters over 1.5× each run's median. Match device refresh setting, viewport and zoom. Record perceived motion separately.
+4. In a separate diagnostic run, enable performance counters and correlate `data-pulse` and `data-scheduled-at` with beat-dot animation start times, playhead position and audio beat. Use the existing playhead debug CSV for a trajectory comparison. Repeat with 60 and 120 BPM, quarter/eighth/sixteenth subdivisions, both views, click on/off and the physical MIDI kit connected/disconnected. Check count-in, tempo change, loop boundary, pause/resume, reset and hit feedback. Compare matched runs within each configuration.
+
+A device pass requires both smooth perceived playback with all channels and a repeatable reduction of near-full paints toward the visual-off baseline. Rendering-frame timestamps and DOM trajectory measurements cannot establish display presentation or physical MIDI latency.

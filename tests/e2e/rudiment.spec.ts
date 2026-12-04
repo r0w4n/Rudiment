@@ -377,6 +377,7 @@ test('BPM can be replaced directly without partial values being clamped mid-entr
 });
 
 test('visual metronome pulses from the audible transport clock and marks the downbeat', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');

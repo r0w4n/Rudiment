@@ -46,7 +46,7 @@ test('sweep needle never snaps back to centre between beats', async ({ page }) =
     const rect = sweep.getBoundingClientRect();
     const centre = rect.left + rect.width / 2;
     const waitRunning = () => {
-      if (!root.getAttribute('data-beat')) { requestAnimationFrame(waitRunning); return; }
+      if (!root.getAttribute('aria-label')?.includes('beat ')) { requestAnimationFrame(waitRunning); return; }
       // Skip the audio warm-up window: the very first scheduled beat can
       // straddle the AudioContext's cold start, which is unrelated to the
       // steady-state needle motion this test verifies.
@@ -122,6 +122,7 @@ test('needle keeps sweeping after a resize invalidates the cached sweep', async 
 });
 
 test('beat dot pulses arm exactly on integer beats under sixteenth subdivision', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
   await startPractice(page, { bpm: '120', subdivision: '4' });
   const result = await page.evaluate(() => new Promise(resolve => {
     const root = document.querySelector('#visual-metronome') as HTMLElement;
@@ -157,6 +158,7 @@ test('beat dot pulses arm exactly on integer beats under sixteenth subdivision',
 });
 
 test('current-dot highlight is pre-armed at the scheduled beat', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
   await startPractice(page, { bpm: '120' });
   const result = await page.evaluate(() => new Promise(resolve => {
     const root = document.querySelector('#visual-metronome') as HTMLElement;
@@ -219,4 +221,36 @@ test('needle traversal follows the exercise tempo map',async({page})=>{
     Number(needle.getAnimations()[0]?.effect?.getTiming().duration));
   await expect.poll(duration).toBeCloseTo(500,0);
   await expect.poll(duration).toBeCloseTo(60000/180,0);
+});
+
+test('pulse holds its neutral transform between beats and releases it on pause', async ({ page }) => {
+  await startPractice(page, { bpm: '120', subdivision: '4' });
+  const dot = page.locator('.visual-metronome-beats i').first();
+  await expect.poll(() => dot.evaluate(element => {
+    const animation = element.getAnimations()[0];
+    return animation?.playState === 'finished'
+      && animation.effect?.getComputedTiming().progress === 1
+      && getComputedStyle(element).transform === 'matrix(1, 0, 0, 1, 0, 0)';
+  })).toBe(true);
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect.poll(() => dot.evaluate(element => element.getAnimations().length)).toBe(0);
+  await expect(dot).toHaveCSS('transform', 'none');
+});
+
+test('sixteenths only change the accessible label on beat boundaries in normal playback', async ({ page }) => {
+  await startPractice(page, { bpm: '120', subdivision: '4' });
+  const metronome = page.locator('#visual-metronome');
+  await expect(metronome).toHaveAttribute('aria-label', /PLAY, beat/);
+  const labels = await metronome.evaluate(root => new Promise<string[]>(resolve => {
+    const changes: string[] = [];
+    const observer = new MutationObserver(records => {
+      for (const record of records) changes.push(record.oldValue ?? '');
+      if (changes.length >= 4) { observer.disconnect(); resolve(changes); }
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ['aria-label'], attributeOldValue: true });
+  }));
+  expect(new Set(labels.slice(0, 4)).size).toBe(4);
+  for (const name of ['data-beat', 'data-step', 'data-pulse', 'data-scheduled-at']) {
+    expect(await metronome.getAttribute(name)).toBeNull();
+  }
 });
