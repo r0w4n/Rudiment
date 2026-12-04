@@ -520,6 +520,46 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_misclassification_never_changes_timing_judgement() {
+        use crate::{
+            Articulation, ExpectedHit, Hand, InputSource, Instrument, Judgement, ObservedHit,
+        };
+        // Two on-time strokes with wildly different velocities. Timing and
+        // instrument scoring must be identical regardless of force.
+        let expected = [ExpectedHit {
+            id: "n0".into(),
+            tick: 0,
+            beat: 0.0,
+            notation_beat: 0.0,
+            raw_duration_ticks: None,
+            notation_duration_beats: 0.25,
+            instrument: Instrument::Snare,
+            articulation: Articulation::Center,
+            velocity: 110,
+            accent: true,
+            grace: false,
+            hand: Hand::R,
+            channel: 9,
+            note: 38,
+        }];
+        for velocity in [1u8, 60, 127] {
+            let observed = [ObservedHit {
+                timestamp_ms: 0.0,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Center,
+                velocity,
+                source: InputSource::Midi,
+                raw_note: Some(38),
+                raw_channel: Some(9),
+            }];
+            let summary = crate::score_session(&expected, &observed, 60.0, 0.0, 0.0);
+            assert_eq!(summary.results.len(), 1, "velocity {velocity}");
+            assert_eq!(summary.results[0].judgement, Judgement::Perfect);
+            assert!(!summary.results[0].missed);
+        }
+    }
+
+    #[test]
     fn simultaneous_and_multiple_pads_calibrate_independently() {
         let mut snare = CalibrationBuilder::new();
         let mut kick = CalibrationBuilder::new();
