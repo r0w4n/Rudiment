@@ -2857,6 +2857,18 @@ fn App() -> impl IntoView {
     // waiting for the placeholder successor's boundary.
     let pending_launch: PendingLaunchSlot = Rc::new(RefCell::new(None));
     let pending_launch_for_launch = pending_launch.clone();
+    // One-bar filler scope for an assessment attempt's placeholder successor
+    // (issue 158): the assessment handoff cannot launch the decided attempt
+    // (its results are still incomplete), so it retains the ledger and hands
+    // the boundary to a one-bar filler at the current tempo; launch_run
+    // consumes this override for that launch only, so the attempt that
+    // replaces the filler keeps the decided scope.
+    let filler_sequence_slot: Rc<RefCell<Option<Arc<BarSequence>>>> =
+        Rc::new(RefCell::new(None));
+    // Whether the running placeholder successor is an assessment filler
+    // instead of the decided attempt, so the drained summary's decision
+    // always replaces it instead of confirming the filler (issue 158).
+    let placeholder_is_filler: Rc<Cell<bool>> = Rc::new(Cell::new(false));
     let start_holder: StartSlot = Rc::new(RefCell::new(None));
     let bar_sequence = Memo::new(move |_| {
         let bars = adaptive_bars.get().unwrap_or_else(|| selected_bars.get());
@@ -3388,7 +3400,10 @@ fn App() -> impl IntoView {
     let launch_holder: LaunchSlot = Rc::new(RefCell::new(None));
     let adaptive_advance_holder_for_launch = adaptive_advance_holder.clone();
     let adaptive_session_for_launch = adaptive_session_active;
+    let filler_sequence_slot_for_launch = filler_sequence_slot.clone();
+    let filler_active_for_launch = placeholder_is_filler.clone();
     let launch_run: LaunchRun = {
+        let filler_active_for_handoff = filler_active_for_launch.clone();
         let finish_run = finish_run.clone();
         let frame_holder = frame_holder.clone();
         let done_holder = done_holder.clone();
@@ -3421,8 +3436,28 @@ fn App() -> impl IntoView {
             let current_exercise = exercise.get_untracked();
             let bar_beats = beats_per_bar(&current_exercise);
             let exercise_length = exercise_beats(&current_exercise);
-            let sequence = bar_sequence.get_untracked();
+            // An assessment placeholder successor (issue 158) is a one-bar
+            // filler scope; launch_run consumes the override so the attempt
+            // that replaces the filler keeps the decided scope.
+            let sequence = filler_sequence_slot_for_launch
+                .borrow_mut()
+                .take()
+                .unwrap_or_else(|| bar_sequence.get_untracked());
             let range_start = sequence.origin;
+            // One-bar filler scope for an assessment placeholder successor
+            // (issue 158): the attempt's own first bar, so the assessment's
+            // musical boundary hands off into a filler bar at the current
+            // tempo and the drained decision replaces the filler at the
+            // filler's own boundary handoff.
+            let filler_sequence_for_handoff = Arc::new(BarSequence::new(
+                &current_exercise,
+                &[(range_start / bar_beats).floor() as usize],
+            ));
+            let filler_expected_for_handoff = Arc::new(expanded_sequence_hits(
+                &current_exercise,
+                &filler_sequence_for_handoff,
+                1,
+            ));
             let configured_loops = if loops.get_untracked() == 0 {
                 CONTINUOUS_LOOP_CHUNK
             } else {
@@ -3934,6 +3969,9 @@ fn App() -> impl IntoView {
             let adaptive_controller_for_handoff = adaptive_controller_for_handoff.clone();
             let pending_launch_for_handoff = pending_launch_for_handoff.clone();
             let start_holder_for_handoff = start_holder_for_handoff.clone();
+            let filler_sequence_for_handoff = filler_sequence_for_handoff.clone();
+            let filler_expected_for_handoff = filler_expected_for_handoff.clone();
+            let filler_slot_for_handoff = filler_sequence_slot_for_launch.clone();
             let handoff = Closure::wrap(Box::new(move || {
                 if run_generation.get_untracked() != generation {
                     return;
@@ -3963,40 +4001,29 @@ fn App() -> impl IntoView {
                 match results_complete {
                     Some(0) => {}
                     Some(_) => {
-                        // Full-sheet assessment transitions complete through
-                        // the normal done path regardless of the configured
-                        // count-in (issue 158 review): the handoff prepares
-                        // no seamless successor, the attempt keeps playing
-                        // through its scoring tail (the bridge extends the
-                        // click grid past the boundary), and done fires once
-                        // the scoring tail has passed, where the summary is
-                        // complete before the adaptive decision. Launching a
-                        // placeholder successor here would keep a Count-in
-                        // Off assessment playing an entire unscored full
-                        // sheet and apply a decided tempo or scope change one
-                        // full sheet late.
+                        // Incomplete results at the handoff (issue 158):
+                        // retain this attempt's ledger with event ownership
+                        // through its actual end and matching tail, and hand
+                        // the musical boundary to a seamless placeholder
+                        // successor so consecutive downbeats stay gap-free.
+                        // The successor's transport frames drive the retained
+                        // ledger's drain; when its summary lands, the
+                        // adaptive decision either confirms this successor
+                        // (same repeat) or defers the changed attempt to this
+                        // successor's own boundary handoff. For a full-sheet
+                        // assessment the placeholder is a one-bar filler at
+                        // the current tempo: launching the whole sheet again
+                        // would keep a Count-in Off assessment playing an
+                        // entire unscored playthrough, while the drained
+                        // summary lands within one bar and the decided
+                        // attempt replaces the filler exactly at the
+                        // filler's own musical boundary.
                         let assessment_phase = adaptive_controller_for_handoff
                             .borrow()
                             .as_ref()
                             .is_some_and(|controller| {
                                 controller.phase() == AdaptivePhase::Assessment
                             });
-                        if assessment_phase {
-                            return;
-                        }
-                        // Retain this attempt's ledger across the boundary
-                        // and launch a seamless placeholder successor at the
-                        // current tempo and scope, so consecutive downbeats
-                        // stay gap-free. The successor's transport frames
-                        // drive the retained ledger's drain; when its summary
-                        // lands, the adaptive decision either confirms this
-                        // successor (same repeat) or replaces it.
-                        // Never overwrite an occupied drain slot (issue 158
-                        // review): a retained ledger still present here means
-                        // its attempt never completed on the transport
-                        // frames. If its results are already settled, finish
-                        // it and hand its decision to the controller first;
-                        // otherwise the summary cannot be completed reliably.
                         let stalled_ledger = drain_for_handoff.borrow_mut().take();
                         if let Some(mut ledger) = stalled_ledger {
                             if ledger.scorer.unsettled_expected() == 0 {
@@ -4045,6 +4072,16 @@ fn App() -> impl IntoView {
                             origin_ms: run_start_ms_for_handoff.get_untracked(),
                             scorer,
                         });
+                        // An assessment placeholder is the one-bar filler;
+                        // any other placeholder already is the decided scope
+                        // repeat (issue 158). The drained decision confirms
+                        // only a non-filler placeholder.
+                        filler_active_for_handoff.set(assessment_phase);
+                        if assessment_phase {
+                            *filler_slot_for_handoff.borrow_mut() =
+                                Some(filler_sequence_for_handoff.clone());
+                            run_expected.set(filler_expected_for_handoff.clone());
+                        }
                         run_generation.set(generation + 1);
                         if let Some(launch) = launch_for_handoff.borrow().as_ref().cloned() {
                             launch(offset, 0.0, true, true);
@@ -4133,6 +4170,8 @@ fn App() -> impl IntoView {
     let presenter_for_pause = presenter.clone();
     let drain_for_pause = drain_slot.clone();
     let pending_launch_for_pause = pending_launch.clone();
+    let filler_slot_for_pause = filler_sequence_slot.clone();
+    let filler_active_for_pause = placeholder_is_filler.clone();
     let pause_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         // A pause stops the transport frames that drive a retained boundary
@@ -4141,6 +4180,10 @@ fn App() -> impl IntoView {
         // is a user-initiated stop: the attempt ends without a decision.
         drain_for_pause.borrow_mut().take();
         pending_launch_for_pause.borrow_mut().take();
+        // The filler scope belongs to the paused handoff chain; drop it with
+        // the rest so the resumed run cannot inherit it (issue 158).
+        filler_slot_for_pause.borrow_mut().take();
+        filler_active_for_pause.set(false);
         let current_phase = phase.get_untracked();
         let audio_position = current_audio_beat();
         let mut position = if current_phase == "starting" || !audio_position.is_finite() {
@@ -4385,9 +4428,15 @@ fn App() -> impl IntoView {
         let drain_for_start = drain_slot.clone();
         let pending_launch_for_start = pending_launch.clone();
         let presenter_for_start = presenter.clone();
+        let filler_slot_for_start = filler_sequence_slot.clone();
+        let filler_active_for_start = placeholder_is_filler.clone();
         Rc::new(move |count_bars, continue_transport| {
             result_modal_open.set(false);
             selection_changed.set(false);
+            // A decided attempt launch replaces any assessment filler
+            // placeholder (issue 158).
+            filler_slot_for_start.borrow_mut().take();
+            filler_active_for_start.set(false);
             if adaptive_mode.get_untracked() {
                 let current_phase = adaptive_controller_for_start
                     .borrow()
@@ -4488,6 +4537,7 @@ fn App() -> impl IntoView {
         let adaptive_status_signal = adaptive_status;
         let adaptive_session_signal = adaptive_session_active;
         let pending_launch_for_advance = pending_launch.clone();
+        let filler_active_for_advance = placeholder_is_filler.clone();
         Rc::new(move |summary: SessionSummary, placeholder_running: bool| {
             let mut controller_ref = controller.borrow_mut();
             let Some(controller) = controller_ref.as_mut() else {
@@ -4552,7 +4602,13 @@ fn App() -> impl IntoView {
             // replaces it with a fresh clock at the upcoming attempt's
             // parameters.
             if placeholder_running && count_bars == 0 {
-                if (decision.bpm - current_bpm).abs() < 0.000_001
+                // A non-filler placeholder already is the decided attempt
+                // when the decision repeats it at the same tempo and scope;
+                // an assessment filler never is (issue 158): the decided
+                // attempt replaces the filler at the filler's own boundary
+                // handoff.
+                if !filler_active_for_advance.get()
+                    && (decision.bpm - current_bpm).abs() < 0.000_001
                     && decision.bars == performed_for_placeholder
                 {
                     // The running placeholder already is the decided attempt.

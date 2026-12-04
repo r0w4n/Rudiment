@@ -237,14 +237,15 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
   // Hit every scheduled beat of the successor attempts at its actual audible
   // time and keep polling until one of those hits carries a real judgement.
   // The click schedule carries each beat's exact scheduled performance time;
-  // an entry is dispatched only once its time has arrived, and the hit
-  // carries that time as its timestamp, so strikes are delivered as real-time
-  // hits rather than early hits with future timestamps (issue 158 review).
-  // The successor attempt's first downbeat is dispatched right at the
-  // boundary, so this still asserts the boundary ownership policy (issue
-  // 127/158): the hit is scored on the successor attempt, neither lost to a
-  // closed nor retained ledger nor double-counted, while input capture
-  // continues across adopted attempts.
+  // an entry is dispatched only once its time has arrived (within one poll
+  // interval plus slack, never early and never from a long-past attempt's
+  // backlog), and the hit carries that time as its timestamp, so strikes are
+  // delivered as real-time hits rather than early hits with future
+  // timestamps (issue 158 review). The successor attempt's first downbeat is
+  // dispatched right at the boundary, so this still asserts the boundary
+  // ownership policy (issue 127/158): the hit is scored on the successor
+  // attempt, neither lost to a closed nor retained ledger nor
+  // double-counted, while input capture continues across adopted attempts.
   await expect
     .poll(
       async () => {
@@ -262,13 +263,19 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
             // assertions above pin consecutive downbeats one bar apart), so
             // the successor's own beats are 0..3; later entries belong to
             // the next attempt's first bar and are not this attempt's notes.
+            // Only beats that became due recently are dispatched: selecting
+            // the two oldest due entries instead would keep re-selecting a
+            // stale backlog from earlier attempts whose dedup keys are
+            // already recorded, so no current beat would ever be dispatched
+            // and no judgement could ever appear.
             const upcoming = diagnostics.metronomeClickSchedule
               .filter(
                 (entry) =>
                   Number.isInteger(entry.beat) &&
                   entry.beat >= 0 &&
                   entry.beat < 4 &&
-                  entry.performanceTime <= now,
+                  entry.performanceTime <= now &&
+                  now - entry.performanceTime <= 150,
               )
               .sort((a, b) => a.performanceTime - b.performanceTime)
               .slice(0, 2);
