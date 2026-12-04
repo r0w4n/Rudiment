@@ -670,8 +670,18 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .metronome-context .metronome-popover{left:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
   .library-current-file-heading{flex-wrap:wrap;gap:4px 10px}
 }
+@media(max-width:383px){
+  /* Five 44px workspace buttons (view toggle, Learning Paths, library,
+     stats, settings; 228px at the ≤340px gap or 256px otherwise) leave the
+     metronome's middle grid column only (W − 308)px wide below 384px, too
+     narrow for the 76px sweep-plus-beats trigger. The decorative sweep
+     yields there and the beat dots alone carry the pulse, keeping every
+     workspace touch target at 44px. */
+  .metronome-anchor>.visual-metronome{width:max-content;grid-template-columns:1fr}
+  .metronome-anchor>.visual-metronome .visual-metronome-sweep{display:none}
+}
 @media(max-width:340px){
-  /* Four 44px workspace buttons plus the metronome only separate without
+  /* Five 44px workspace buttons plus the metronome only separate without
      overlap below ~345px if the header spends its padding and gaps more
      sparingly; touch targets keep their 44px minimum. The `.score-meta>`
      prefix outranks the shared `.score-meta>div` 9px gap token. */
