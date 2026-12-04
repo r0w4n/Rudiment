@@ -71,6 +71,7 @@ test('the three controls stay on one row without clipping at narrow mobile portr
         const bounds = button.getBoundingClientRect();
         return {
           top: bounds.top,
+          left: bounds.left,
           right: bounds.right,
           width: bounds.width,
           height: bounds.height,
@@ -102,7 +103,13 @@ test('the three controls stay on one row without clipping at narrow mobile portr
         size.width + 1,
       );
     }
-    const [restart, adaptive, start] = layout.buttons;
+    const [restart, start, adaptive] = layout.buttons;
+    // Issue 168: Adaptive sits immediately to the right of Play/Resume,
+    // compact rather than to the left of the other playback controls.
+    expect(
+      adaptive.left,
+      `${size.name}: Adaptive follows the primary action`,
+    ).toBeGreaterThan(start.left);
     expect(start.width, `${size.name}: primary action stays prominent`).toBeGreaterThan(
       adaptive.width,
     );

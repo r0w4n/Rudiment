@@ -89,11 +89,13 @@ test('first-use workspace renders real notation and lifecycle controls', async (
     const bounds=element.getBoundingClientRect(),style=getComputedStyle(element);
     return {width:bounds.width,height:bounds.height,background:style.backgroundColor,border:style.border,borderRadius:style.borderRadius};
   }));
-  expect(topbarButtons).toHaveLength(4);
+  expect(topbarButtons).toHaveLength(5);
   expect(topbarButtons[1]).toEqual(topbarButtons[0]);
   expect(topbarButtons[2]).toEqual(topbarButtons[0]);
-  // The musical view toggle (#100) shares the workspace icon-button tokens too.
+  // The Learning Paths trigger (#166) shares the workspace icon-button
+  // tokens with its neighbours.
   expect(topbarButtons[3]).toEqual(topbarButtons[0]);
+  expect(topbarButtons[4]).toEqual(topbarButtons[0]);
   await expect(page.getByRole('button',{name:'Play snare hit'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:/Preview Acoustic snare/})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Connect MIDI drums'})).toHaveCount(0);
@@ -3462,6 +3464,7 @@ test('score header actions fit and preserve control order at mobile and desktop 
     const layout=await page.locator('.score-meta').evaluate((meta,width)=>{
       const controls=[
         meta.querySelector<HTMLElement>('#view-toggle')!,
+        meta.querySelector<HTMLElement>('#learning-paths-trigger')!,
         meta.querySelector<HTMLElement>('#midi-library-trigger')!,
         meta.querySelector<HTMLElement>('#stats-trigger')!,
         meta.querySelector<HTMLElement>('.settings-trigger')!,
@@ -3476,7 +3479,7 @@ test('score header actions fit and preserve control order at mobile and desktop 
         order:controls.map(box=>box.left),
         centerYs:controls.map(box=>(box.top+box.bottom)/2),
         sizes:controls.map(box=>[box.width,box.height]),
-        sourceOrder:[...meta.querySelectorAll('#midi-library-trigger,#stats-trigger,.settings-trigger,#view-toggle')]
+        sourceOrder:[...meta.querySelectorAll('#midi-library-trigger,#learning-paths-trigger,#stats-trigger,.settings-trigger,#view-toggle')]
           .map(element=>element.getAttribute('aria-label')),
         separatedFromMetronome:Math.max(...controls.map(box=>box.right))<=metronome.left||metronome.right<=Math.min(...controls.map(box=>box.left)),
       };
@@ -3486,10 +3489,10 @@ test('score header actions fit and preserve control order at mobile and desktop 
     expect(layout.controlsFit,`${width}px clips a score header control`).toBe(true);
     expect(layout.controlsOverlap,`${width}px overlaps score header controls`).toBe(false);
     expect(layout.separatedFromMetronome,`${width}px overlaps the metronome`).toBe(true);
-    expect(layout.sourceOrder).toEqual(['Switch to Highway','MIDI library · 70 exercises','Stats','Open settings']);
+    expect(layout.sourceOrder).toEqual(['Switch to Highway','Learning Paths','MIDI library · 70 exercises','Stats','Open settings']);
     expect(layout.order,`${width}px changes score header control order`).toEqual([...layout.order].sort((a,b)=>a-b));
     expect(Math.max(...layout.centerYs)-Math.min(...layout.centerYs),`${width}px unnecessarily wraps score header controls`).toBeLessThanOrEqual(1);
-    expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44],[44,44]]);
+    expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44],[44,44],[44,44]]);
   }
 });
 

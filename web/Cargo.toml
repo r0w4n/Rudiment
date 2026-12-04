@@ -15,9 +15,9 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 console_error_panic_hook = "0.1"
 web-sys = { version = "0.3", features = [
-  "Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlSelectElement",
+  "Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlSelectElement", "DomRect", "DomRectReadOnly",
   "File", "FileList", "Event", "KeyboardEvent", "DragEvent", "DataTransfer", "VisibilityState", "Performance",
   "HtmlDetailsElement"
 ] }
-lucide-leptos = { version = "3.63.0", features = ["accessibility", "account", "arrows", "charts", "files", "math", "multimedia", "time"] }
+lucide-leptos = { version = "3.63.0", features = ["accessibility", "account", "arrows", "charts", "files", "math", "multimedia", "navigation", "time"] }
 

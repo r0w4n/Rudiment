@@ -5,9 +5,9 @@ import { test, expect } from './fixtures';
 // phantom button beneath Reset is restored with its original meaning, and the
 // contextual adaptive training status is restored in the same area, replacing
 // the key while an adaptive session owns the run. Both occupy the fourth
-// transport column beside the Start button; the Start track was narrowed so
-// the slot fits the same row instead of auto-placing into a clipped implicit
-// second row of the fixed-height transport grid.
+// transport column beside the compact Adaptive toggle that follows the Start
+// button (issue 168); the slot fits the same row instead of auto-placing into
+// a clipped implicit second row of the fixed-height transport grid.
 
 const legend = (page: Page) => page.getByLabel('Timing feedback key');
 const status = (page: Page) => page.locator('.adaptive-status');

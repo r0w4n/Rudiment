@@ -1,7 +1,7 @@
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
-    ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Play, RotateCcw,
+    ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Play, RotateCcw, Route,
     Settings as SettingsIcon, Star, TrendingUp, X,
 };
 use rudiment_core::adaptive::{
@@ -28,6 +28,13 @@ use std::{
 };
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
+
+/// Learning Paths domain/data layer (issue 165): pure path definitions and
+/// selectors over the canonical built-in catalogue and saved performance
+/// history. Stage 2 (navigation UI) will consume its public selectors, so the
+/// domain surface is deliberately dormant (unused) until that stage lands.
+#[allow(dead_code)]
+mod learning_paths;
 
 type FrameCallback = Closure<dyn FnMut(f64, f64, f64)>;
 type DoneCallback = Closure<dyn FnMut()>;
@@ -681,6 +688,7 @@ struct Settings {
     auto_show_statistics: Option<bool>,
     adaptive: Option<AdaptiveSettings>,
     selected_track: Option<usize>,
+    learning_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2278,6 +2286,85 @@ fn focus_library_close() {
     }
 }
 
+fn restore_learning_paths_focus() {
+    if let Some(button) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id("learning-paths-trigger"))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = button.focus();
+    }
+}
+
+fn focus_learning_paths_close() {
+    let callback = Closure::once_into_js(|| {
+        if let Some(button) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.get_element_by_id("learning-paths-close"))
+            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = button.focus();
+        }
+    });
+    if let Some(window) = web_sys::window() {
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
+}
+
+/// Loads a canonical built-in exercise chosen from a learning path through the
+/// exact same shared bundle-loading mechanism the library uses, closing the
+/// learning-paths modal without starting playback (issue 166).
+fn load_bundled_path_step(
+    exercise_id: &'static str,
+    learning_paths_open: RwSignal<bool>,
+    learning_paths_detail: RwSignal<bool>,
+) {
+    learning_paths_open.set(false);
+    learning_paths_detail.set(false);
+    restore_learning_paths_focus();
+    let url = format!("public/exercises/rudiments/{exercise_id}.mid");
+    let title = learning_paths::catalogue_entry(exercise_id)
+        .map(|entry| entry.title.clone())
+        .unwrap_or_else(|| exercise_id.to_string());
+    let display_name = format!("{title}.mid");
+    load_bundled_from_library(&url, &display_name, exercise_id);
+}
+
+/// Brings one roadmap step into view inside the learning-paths modal after the
+/// modal has rendered, without scrolling the page behind the modal: only the
+/// modal's own scroll container is moved, mirroring `scrollIntoView(nearest)`.
+fn scroll_learning_path_step_into_view(position: usize) {
+    let callback = Closure::once_into_js(move || {
+        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+            return;
+        };
+        let Some(list) = document
+            .get_element_by_id("learning-path-step-list")
+            .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
+        else {
+            return;
+        };
+        let Some(step) = document
+            .get_element_by_id(&format!("learning-path-step-{position}"))
+            .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
+        else {
+            return;
+        };
+        let list_rect = list.get_bounding_client_rect();
+        let step_rect = step.get_bounding_client_rect();
+        let top = step_rect.top() - list_rect.top() + list.scroll_top() as f64;
+        let bottom = top + step_rect.height();
+        if top < list.scroll_top() as f64 {
+            list.set_scroll_top(top.round() as i32);
+        } else if bottom > list.scroll_top() as f64 + list.client_height() as f64 {
+            list.set_scroll_top((bottom - list.client_height() as f64).round() as i32);
+        }
+    });
+    if let Some(window) = web_sys::window() {
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
+}
+
 fn focus_import_delete(hash: String) {
     let callback = Closure::once_into_js(move || {
         if let Some(button) = web_sys::window()
@@ -2890,6 +2977,12 @@ fn App() -> impl IntoView {
     let settings_open = RwSignal::new(false);
     let stats_open = RwSignal::new(false);
     let library_open = RwSignal::new(false);
+    // Learning paths (issue 166): the modal opens on the overview of every
+    // committed path; opening one path's roadmap selects it and the retained
+    // choice persists in the existing settings store.
+    let learning_paths_open = RwSignal::new(false);
+    let learning_paths_detail = RwSignal::new(false);
+    let selected_learning_path = RwSignal::new(String::from("foundations"));
     let pending_import_delete = RwSignal::new(None::<(String, String)>);
     let pending_clear_history = RwSignal::new(false);
     let pending_reset_settings = RwSignal::new(false);
@@ -3009,6 +3102,26 @@ fn App() -> impl IntoView {
     Effect::new(move |_| {
         if library_open.get() {
             library_filters_expanded.set(false);
+        }
+    });
+    // Whenever a path roadmap opens (first open, reopen, or a different path),
+    // the first not-yet-3-star step in path order is brought into view. The
+    // scroll fires once per open/path change and reads the history untracked,
+    // so later performances and manual browsing inside the open modal never
+    // move the list behind the reader (issue 166).
+    Effect::new(move |_| {
+        if learning_paths_open.get() && learning_paths_detail.get() {
+            let path_id = selected_learning_path.get_untracked();
+            let next = learning_paths::next_recommended_step(&path_id, &history.get_untracked());
+            if let Some(position) = next.map(|step| step.position) {
+                scroll_learning_path_step_into_view(position);
+            }
+        }
+    });
+    // Closing the modal always returns to the path overview.
+    Effect::new(move |_| {
+        if !learning_paths_open.get() {
+            learning_paths_detail.set(false);
         }
     });
     // Playhead-smoothness diagnostics: session-only switches seeded from the
@@ -3211,6 +3324,7 @@ fn App() -> impl IntoView {
         auto_show_statistics: Some(auto_show_statistics.get()),
         adaptive: Some(adaptive_settings.get()),
         selected_track: Some(exercise.get().selected_track),
+        learning_path: Some(selected_learning_path.get()),
     });
 
     let save_current_settings: Rc<dyn Fn()> = {
@@ -4298,6 +4412,11 @@ fn App() -> impl IntoView {
                 restore_stats_focus();
                 return;
             }
+            if learning_paths_open.get_untracked() {
+                learning_paths_open.set(false);
+                restore_learning_paths_focus();
+                return;
+            }
             if !calibration_targets.get_untracked().is_empty() {
                 let targets = calibration_targets.get_untracked();
                 let used = calibration_errors.get_untracked().len();
@@ -4940,6 +5059,12 @@ fn App() -> impl IntoView {
                     if let Some(v) = saved.adaptive {
                         adaptive_settings.set(v);
                     }
+                    if let Some(v) = saved
+                        .learning_path
+                        .filter(|v| learning_paths::path(v).is_some())
+                    {
+                        selected_learning_path.set(v);
+                    }
                     if let Some(mut bars) = saved.selected_bars {
                         bars.sort_unstable();
                         bars.dedup();
@@ -5113,6 +5238,33 @@ fn App() -> impl IntoView {
                 _ => {}
             }
             return;
+        }
+        if learning_paths_open.get_untracked() {
+            match event.key().to_lowercase().as_str() {
+                "escape" => {
+                    event.prevent_default();
+                    learning_paths_open.set(false);
+                    restore_learning_paths_focus();
+                    return;
+                }
+                "tab" => {
+                    // Focus can sit on the page body after a programmatic blur;
+                    // keep navigation inside the open modal here as well.
+                    if !event.default_prevented() {
+                        trap_dialog_tab(&event, "#learning-paths-dialog");
+                    }
+                    return;
+                }
+                // Swallow transport shortcuts so browsing paths never starts a
+                // run or restarts playback behind the modal.
+                "j" => {}
+                " " if keyboard_targets_control(&event) => return,
+                " " | "r" => {
+                    event.prevent_default();
+                    return;
+                }
+                _ => return,
+            }
         }
         if library_open.get_untracked() {
             if event.key() == "Escape" {
@@ -5357,6 +5509,7 @@ fn App() -> impl IntoView {
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">
                   <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
+                  <button id="learning-paths-trigger" class="stats-trigger" type="button" aria-label="Learning Paths" title="Learning paths" aria-haspopup="dialog" aria-expanded=move || learning_paths_open.get().to_string() on:click=move |_|{learning_paths_open.set(true);focus_learning_paths_close();}><Route size=19/></button>
                   <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
                     pending_import_delete.set(None);
                     library_open.set(true);
@@ -5452,15 +5605,13 @@ fn App() -> impl IntoView {
             <section class="practice-controls">
               <div class="transport">
                 <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
-                <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum or press J to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum or press J to start Start practice")}else{String::from("Start practice Hit your drum or press J to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum or press J to start"</small></button>
+                <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
               // The adaptive status replaces the timing key while an adaptive
               // session owns the run, and the key returns when the session
               // ends. Both occupy the fourth transport column beside the
-              // Start button, as in the original layout; the Start track was
-              // narrowed so this slot fits instead of auto-placing into a
-              // clipped implicit second row that overflowed beneath the
-              // Restart control (issues 144 and 150).
+              // compact Adaptive toggle, which now sits immediately to the
+              // right of the Start button (issue 168).
               {move || if adaptive_session_active.get(){adaptive_status.get().map(|status|view!{<p class="adaptive-status" role="status">{format!("{} · {}", status.phase.label(), status.explanation)}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
               {move || if adaptive_session_active.get(){().into_any()}else{view!{
                 <aside class="timing-key" aria-label="Timing feedback key">
@@ -5701,6 +5852,118 @@ fn App() -> impl IntoView {
                     }}).collect_view().into_any()
                   }}
                 </ol>
+              </section>
+            </div>
+          }.into_any()
+        }else{().into_any()}}
+
+        {move || if learning_paths_open.get(){
+          view!{
+            <div class="stats-backdrop" on:click=move |_|{learning_paths_open.set(false);restore_learning_paths_focus();}>
+              <section id="learning-paths-dialog" class="stats-modal learning-paths-modal" role="dialog" aria-modal="true" aria-labelledby="learning-paths-title" on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
+                match event.key().as_str(){
+                  "Escape"=>{event.prevent_default();learning_paths_open.set(false);restore_learning_paths_focus();},
+                  "Tab"=>trap_dialog_tab(&event,"#learning-paths-dialog"),
+                  _=>{},
+                }
+              }>
+                <div class="stats-modal-header">
+                  <div><span class="eyebrow">"LEARNING PATHS"</span><h2 id="learning-paths-title">"Learning paths"</h2></div>
+                  <button id="learning-paths-close" autofocus=true aria-label="Close learning paths" on:click=move |_|{learning_paths_open.set(false);restore_learning_paths_focus();}><X size=20/></button>
+                </div>
+                {move || if learning_paths_detail.get(){
+                  let path_id=selected_learning_path.get();
+                  let Some(definition)=learning_paths::path(&path_id) else {return ().into_any()};
+                  let history_value=history.get();
+                  let steps=learning_paths::path_steps(&path_id).unwrap_or_default();
+                  let next=learning_paths::next_recommended_step(&path_id,&history_value);
+                  let complete=learning_paths::path_complete(&path_id,&history_value);
+                  let progress=learning_paths::path_progress(&path_id,&history_value);
+                  view!{
+                    <div class="learning-path-detail">
+                      <button class="learning-path-back" aria-label="Back to all learning paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
+                      <h3>{definition.title}</h3>
+                      <p class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</p>
+                      {if complete{view!{<p class="learning-path-complete" role="status">"Every step in this path has earned three gold stars. Replay any step to improve, or start again from the top."</p>}.into_any()}else{().into_any()}}
+                      <div id="learning-path-step-list" class="learning-path-steps" aria-label="Path roadmap">
+                        {definition.stages.iter().enumerate().map(|(stage_index,stage)|{
+                          let stage_title=stage.title;
+                          view!{
+                            <section class="learning-path-stage">
+                              <h4>{stage_title}</h4>
+                              {steps.iter().filter(|step|step.stage_index==stage_index).filter_map(|step|{
+                                let entry=learning_paths::catalogue_entry(step.exercise_id)?;
+                                let status=learning_paths::step_status(step,&history_value);
+                                let recommended=next.as_ref().is_some_and(|next|next.position==step.position);
+                                let step_id=format!("learning-path-step-{}",step.position);
+                                let stars=match status{learning_paths::StepStatus::Attempted{best_stars}=>best_stars,learning_paths::StepStatus::Completed=>3,_=>0};
+                                let class=match status{
+                                  learning_paths::StepStatus::Completed=>"learning-path-step completed",
+                                  learning_paths::StepStatus::Attempted{..}=>"learning-path-step in-progress",
+                                  _=>"learning-path-step",
+                                };
+                                let class=if recommended{format!("{class} recommended")}else{class.to_string()};
+                                let status_label=match status{
+                                  learning_paths::StepStatus::Completed=>"Completed",
+                                  learning_paths::StepStatus::Attempted{..}=>"In progress",
+                                  _=>"Not attempted",
+                                };
+                                let meta=match step.pas_number{Some(number)=>format!("\u{b7} PAS {number}"),None=>String::new()};
+                                let label=match status{
+                                  learning_paths::StepStatus::Completed=>format!("{}: completed, best result 3 of 3 gold stars",entry.title),
+                                  learning_paths::StepStatus::Attempted{best_stars}=>format!("{}: in progress, best result {best_stars} of 3 gold stars",entry.title),
+                                  _=>format!("{}: not attempted",entry.title),
+                                };
+                                let label=if recommended{format!("{label}, up next")}else{label};
+                                let load_exercise=step.exercise_id;
+                                Some(view!{
+                                  <button id=step_id class=class type="button" aria-current=if recommended{"true"}else{"false"} aria-label=label.clone() title=label.clone() on:click=move |_|load_bundled_path_step(load_exercise,learning_paths_open,learning_paths_detail)>
+                                    <span class="learning-path-step-head"><strong>{entry.title.clone()}</strong>
+                                      {if recommended{view!{<span class="learning-path-recommended" aria-hidden="true">"Up next"</span>}.into_any()}else{().into_any()}}
+                                    </span>
+                                    <small>{format!("{}{}",entry.difficulty.label(),if meta.is_empty(){String::new()}else{format!(" {meta}")})}</small>
+                                    <span class="learning-path-stars" aria-hidden="true">
+                                      {(0..3).map(|index|view!{<Star size=13 fill=if index<stars{"currentColor"}else{"none"}/>}).collect_view()}
+                                    </span>
+                                    <span class="learning-path-status">{status_label}</span>
+                                  </button>
+                                })}).collect_view()}
+                            </section>
+                          }
+                        }).collect_view()}
+                      </div>
+                      <footer class="learning-path-footer">
+                        {if let Some(next_step)=next{
+                          let load_exercise=next_step.exercise_id;
+                          let title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
+                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_exercise,learning_paths_open,learning_paths_detail)>{format!("Practise {title}")}</button>}.into_any()
+                        }else if let Some(first)=steps.first(){
+                          let load_exercise=first.exercise_id;
+                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_exercise,learning_paths_open,learning_paths_detail)>"Replay from the start"</button>}.into_any()
+                        }else{().into_any()}}
+                      </footer>
+                    </div>
+                  }.into_any()
+                }else{
+                  view!{
+                    <div class="learning-path-overview">
+                      {learning_paths::learning_paths().iter().map(|definition|{
+                        let path_id=definition.id;
+                        view!{
+                          <article class="learning-path-card">
+                            <h3>{definition.title}</h3>
+                            <p>{definition.description}</p>
+                            <div class="learning-path-card-meta">
+                              {move || {let progress=learning_paths::path_progress(path_id,&history.get());view!{<span class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</span>}.into_any()}}
+                              {move || {let percent=learning_paths::path_progress(path_id,&history.get()).map(|progress|progress.percent).unwrap_or(0.0);view!{<span class="learning-path-bar" aria-hidden="true"><i style=move || format!("width:{:.0}%",percent)></i></span>}.into_any()}}
+                            </div>
+                            <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{selected_learning_path.set(path_id.to_string());learning_paths_detail.set(true);}>"Continue"</button>
+                          </article>
+                        }
+                      }).collect_view()}
+                    </div>
+                  }.into_any()
+                }}
               </section>
             </div>
           }.into_any()
