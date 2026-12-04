@@ -29,6 +29,13 @@ use std::{
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
+/// Learning Paths domain/data layer (issue 165): pure path definitions and
+/// selectors over the canonical built-in catalogue and saved performance
+/// history. Stage 2 (navigation UI) will consume its public selectors, so the
+/// domain surface is deliberately dormant (unused) until that stage lands.
+#[allow(dead_code)]
+mod learning_paths;
+
 type FrameCallback = Closure<dyn FnMut(f64, f64, f64)>;
 type DoneCallback = Closure<dyn FnMut()>;
 type CallbackSlot<T> = Rc<RefCell<Option<T>>>;
