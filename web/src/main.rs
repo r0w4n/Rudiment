@@ -3546,9 +3546,8 @@ fn App() -> impl IntoView {
                     let Some(mut ledger) = drain_for_frame.borrow_mut().take() else {
                         return;
                     };
-                    let watermark = now
-                        - latency_ms.get_untracked().max(0.0)
-                        - SCORING_DELIVERY_GRACE_MS;
+                    let watermark =
+                        now - latency_ms.get_untracked().max(0.0) - SCORING_DELIVERY_GRACE_MS;
                     let mut scoring_error = None;
                     let mut drained = false;
                     match ledger.scorer.advance_event_time(watermark) {
@@ -3939,7 +3938,9 @@ fn App() -> impl IntoView {
                 if let Some(count_bars) = pending_launch_for_handoff.borrow_mut().take() {
                     run_generation.set(generation + 1);
                     if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
-                        spawn_local(async move { start(count_bars, count_bars == 0); });
+                        spawn_local(async move {
+                            start(count_bars, count_bars == 0);
+                        });
                     }
                     return;
                 }
@@ -3964,7 +3965,8 @@ fn App() -> impl IntoView {
                             .as_ref()
                             .is_some_and(|controller| {
                                 controller.phase() == AdaptivePhase::Assessment
-                            }) && count_in_for_handoff.get_untracked() > 0;
+                            })
+                            && count_in_for_handoff.get_untracked() > 0;
                         if assessment_with_count_in {
                             return;
                         }
@@ -4637,9 +4639,7 @@ fn App() -> impl IntoView {
                     let mut drain = drain_for_hit.borrow_mut();
                     match drain.as_mut() {
                         Some(ledger)
-                            if ledger
-                                .scorer
-                                .can_attribute(calibrated_ms, event.instrument) =>
+                            if ledger.scorer.can_attribute(calibrated_ms, event.instrument) =>
                         {
                             Some(
                                 ledger
