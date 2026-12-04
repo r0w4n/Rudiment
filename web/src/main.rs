@@ -3387,6 +3387,8 @@ fn App() -> impl IntoView {
         let presenter_frame = presenter.clone();
         let drain_slot_for_launch = drain_slot.clone();
         let drain_slot_for_handoff = drain_slot.clone();
+        let adaptive_controller_for_handoff = adaptive_controller.clone();
+        let count_in_for_handoff = count_in;
         Rc::new(move |offset, count_beats, immediate, continuation| {
             // Claim the run before any callback registration: a stale
             // callback from the replaced run can already be queued (the
@@ -3561,7 +3563,14 @@ fn App() -> impl IntoView {
                                     Err(error) => scoring_error = Some(error),
                                 }
                             }
-                            drained = ledger.scorer.unsettled_expected() == 0;
+                            drained = ledger.scorer.unsettled_expected() == 0
+                                // The decision must not fire before the
+                                // attempt's musical boundary: a placeholder
+                                // successor keeps the grid gap-free through
+                                // the boundary, and replacing it earlier
+                                // would pull the next downbeat ahead of the
+                                // bar it belongs to.
+                                && beat >= offset - 0.000_001;
                         }
                         Err(error) => scoring_error = Some(error),
                     }
@@ -3899,6 +3908,8 @@ fn App() -> impl IntoView {
             let drain_for_handoff = drain_slot_for_handoff.clone();
             let launch_for_handoff = launch_holder.clone();
             let run_start_ms_for_handoff = run_start_ms;
+            let adaptive_controller_for_handoff = adaptive_controller_for_handoff.clone();
+            let count_in_for_handoff = count_in_for_handoff;
             let handoff = Closure::wrap(Box::new(move || {
                 if run_generation.get_untracked() != generation {
                     return;
@@ -3913,6 +3924,24 @@ fn App() -> impl IntoView {
                 match results_complete {
                     Some(0) => {}
                     Some(_) => {
+                        // Full-sheet assessment transitions with a configured
+                        // count-in restart the clock at the upcoming attempt's
+                        // tempo regardless of the decision, so the handoff
+                        // prepares no seamless successor here: the attempt
+                        // keeps playing through its scoring tail (the bridge
+                        // extends the click grid past the boundary) and
+                        // completes through its normal done path, which
+                        // finalises a complete summary before the adaptive
+                        // decision - no placeholder run appears.
+                        let assessment_with_count_in = adaptive_controller_for_handoff
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|controller| {
+                                controller.phase() == AdaptivePhase::Assessment
+                            }) && count_in_for_handoff.get_untracked() > 0;
+                        if assessment_with_count_in {
+                            return;
+                        }
                         // Retain this attempt's ledger across the boundary
                         // and launch a seamless placeholder successor at the
                         // current tempo and scope, so consecutive downbeats
