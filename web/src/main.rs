@@ -3436,8 +3436,12 @@ fn App() -> impl IntoView {
                 scoring_for_launch.borrow_mut().take();
                 // A fresh (non-resumed) run invalidates any retained ledger
                 // from a previous attempt: its boundary drain no longer has a
-                // transport frame owner.
-                drain_slot_for_launch.borrow_mut().take();
+                // transport frame owner. A seamless continuation keeps it: the
+                // retained ledger belongs to the attempt that just handed off
+                // and this launch is its placeholder successor (issue 158).
+                if !continuation {
+                    drain_slot_for_launch.borrow_mut().take();
+                }
             }
             active_segment_start.set(segment_start);
             let tempo_map =
