@@ -4302,6 +4302,33 @@ fn App() -> impl IntoView {
     };
     *start_holder.borrow_mut() = Some(start_new_run.clone());
 
+    // Restart (issue 169): with Adaptive Mode off, Restart restores the
+    // exercise's original tempo (from the loaded exercise or imported MIDI)
+    // before relaunching, so a BPM reached during adaptive training does not
+    // persist once that training is disabled. With Adaptive Mode on, Restart
+    // keeps the current BPM so the active session resumes its established
+    // adaptive progression.
+    let reset_for_restart = reset_run.clone();
+    let start_for_restart = start_new_run.clone();
+    let restart_run: Rc<dyn Fn()> = Rc::new(move || {
+        reset_for_restart();
+        if !adaptive_mode.get_untracked() {
+            bpm.set(
+                exercise
+                    .get_untracked()
+                    .tempo_bpm
+                    .clamp(TEMPO_MIN, TEMPO_MAX)
+                    .round(),
+            );
+        }
+        input_mode.set(if selected_midi.get_untracked().is_some() {
+            InputSource::Midi
+        } else {
+            InputSource::Demo
+        });
+        start_for_restart(count_in.get_untracked(), false);
+    });
+
     let adaptive_advance = {
         let start = start_new_run.clone();
         let controller = adaptive_controller.clone();
@@ -5604,7 +5631,7 @@ fn App() -> impl IntoView {
             </section>
             <section class="practice-controls">
               <div class="transport">
-                <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let reset=reset_run.clone();let start=start_new_run.clone();move |_|{reset();input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
+                <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let restart=restart_run.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum or press J to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum or press J to start Start practice")}else{String::from("Start practice Hit your drum or press J to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum or press J to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
               // The adaptive status replaces the timing key while an adaptive
