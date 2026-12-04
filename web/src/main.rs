@@ -689,6 +689,7 @@ struct Settings {
     adaptive: Option<AdaptiveSettings>,
     selected_track: Option<usize>,
     learning_path: Option<String>,
+    active_pathway: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2315,17 +2316,21 @@ fn focus_learning_paths_close() {
 /// exact same shared bundle-loading mechanism the library uses, closing the
 /// learning-paths modal without starting playback (issue 166). The initiating
 /// path is recorded so the result dialog can show path context (issue 167).
+/// Issue 180: loading a step also keeps that pathway as the active context, so
+/// the highlighted trigger and roadmap survive practising individual exercises.
 fn load_bundled_path_step(
     path_id: &'static str,
     exercise_id: &'static str,
     learning_paths_open: RwSignal<bool>,
     learning_paths_detail: RwSignal<bool>,
     pending_path_load: RwSignal<Option<String>>,
+    active_pathway: RwSignal<Option<String>>,
 ) {
     learning_paths_open.set(false);
     learning_paths_detail.set(false);
     restore_learning_paths_focus();
     pending_path_load.set(Some(path_id.to_string()));
+    active_pathway.set(Some(path_id.to_string()));
     let url = format!("public/exercises/rudiments/{exercise_id}.mid");
     let title = learning_paths::catalogue_entry(exercise_id)
         .map(|entry| entry.title.clone())
@@ -2992,6 +2997,13 @@ fn App() -> impl IntoView {
     // learning-path context shown in the result dialog after a path-initiated
     // performance, and it is replaced whenever another exercise is loaded.
     let learning_path_origin: RwSignal<Option<String>> = RwSignal::new(None);
+    // Issue 180: the pathway the learner is currently following. Selecting a
+    // pathway (or loading one of its steps) enters this active context, which
+    // highlights the learning-paths trigger and makes it reopen that pathway's
+    // roadmap directly. Only the explicit "Exit Pathway" action clears it, and
+    // it never deletes saved pathway progress. Persisted through the existing
+    // settings store so the active context survives ordinary navigation.
+    let active_pathway: RwSignal<Option<String>> = RwSignal::new(None);
     // Handed from the modal's load action to the shared MIDI file callback
     // (which may resolve asynchronously) so exactly the load it initiated is
     // tagged with the originating path. A signal keeps the handoff copyable
@@ -3339,6 +3351,7 @@ fn App() -> impl IntoView {
         adaptive: Some(adaptive_settings.get()),
         selected_track: Some(exercise.get().selected_track),
         learning_path: Some(selected_learning_path.get()),
+        active_pathway: active_pathway.get(),
     });
 
     let save_current_settings: Rc<dyn Fn()> = {
@@ -5113,6 +5126,14 @@ fn App() -> impl IntoView {
                     {
                         selected_learning_path.set(v);
                     }
+                    // Issue 180: the active pathway resumes with the retained
+                    // settings; retired IDs fall back to no active pathway.
+                    if let Some(v) = saved
+                        .active_pathway
+                        .filter(|v| learning_paths::path(v).is_some())
+                    {
+                        active_pathway.set(Some(v));
+                    }
                     if let Some(mut bars) = saved.selected_bars {
                         bars.sort_unstable();
                         bars.dedup();
@@ -5557,7 +5578,17 @@ fn App() -> impl IntoView {
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">
                   <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
-                  <button id="learning-paths-trigger" class="stats-trigger" type="button" aria-label="Learning Paths" title="Learning paths" aria-haspopup="dialog" aria-expanded=move || learning_paths_open.get().to_string() on:click=move |_|{learning_paths_open.set(true);focus_learning_paths_close();}><Route size=19/></button>
+                  <button id="learning-paths-trigger" class=move || if active_pathway.get().is_some(){"stats-trigger pathway-active"}else{"stats-trigger"} type="button" aria-label=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning Paths".to_string()) title=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning paths".to_string()) aria-haspopup="dialog" aria-expanded=move || learning_paths_open.get().to_string() on:click=move |_|{
+                    // Issue 180: while a pathway is active, the highlighted
+                    // trigger reopens that pathway's roadmap directly; without
+                    // one it opens the overview as before.
+                    if let Some(path_id)=active_pathway.get_untracked(){
+                      selected_learning_path.set(path_id);
+                      learning_paths_detail.set(true);
+                    }
+                    learning_paths_open.set(true);
+                    focus_learning_paths_close();
+                  }><Route size=19/></button>
                   <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
                     pending_import_delete.set(None);
                     library_open.set(true);
@@ -5675,7 +5706,7 @@ fn App() -> impl IntoView {
                       <aside class="learning-path-result" aria-label="Learning path progress">
                         <span class="learning-path-result-path">{definition.title}</span>
                         <p role="status">{status}</p>
-                        <button on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>{action}</button>
+                        <button on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>{action}</button>
                       </aside>
                     }.into_any()
                   }else{
@@ -5966,13 +5997,33 @@ fn App() -> impl IntoView {
                   let path_id=selected_learning_path.get();
                   let Some(definition)=learning_paths::path(&path_id) else {return ().into_any()};
                   let history_value=history.get();
+                  // Issue 180: the exercise currently loaded in the workspace is
+                  // marked in the roadmap when it belongs to this pathway.
+                  let current_exercise_id=exercise.get().id;
                   let steps=learning_paths::path_steps(&path_id).unwrap_or_default();
                   let next=learning_paths::next_recommended_step(&path_id,&history_value);
                   let complete=learning_paths::path_complete(&path_id,&history_value);
                   let progress=learning_paths::path_progress(&path_id,&history_value);
                   view!{
                     <div class="learning-path-detail">
-                      <button class="learning-path-back" aria-label="Back to all learning paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
+                      <div class="learning-path-detail-head">
+                        <button class="learning-path-back" aria-label="Back to all learning paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
+                        {if active_pathway.get().as_deref()==Some(path_id.as_str()){
+                          // Issue 180: the unambiguous exit action. It clears the
+                          // active pathway context (highlight, direct roadmap
+                          // reopen and result-dialog context) and returns to
+                          // standalone practice; saved pathway progress in the
+                          // performance history is never touched.
+                          let exit_title=definition.title;
+                          view!{<button class="learning-path-exit" aria-label=format!("Exit Pathway · {exit_title}") on:click=move |_|{
+                            active_pathway.set(None);
+                            learning_path_origin.set(None);
+                            learning_paths_open.set(false);
+                            learning_paths_detail.set(false);
+                            restore_learning_paths_focus();
+                          }>"Exit Pathway"</button>}.into_any()
+                        }else{().into_any()}}
+                      </div>
                       <h3>{definition.title}</h3>
                       <p class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</p>
                       {if complete{view!{<p class="learning-path-complete" role="status">"Every step in this path has earned three gold stars. Replay any step to improve, or start again from the top."</p>}.into_any()}else{().into_any()}}
@@ -5986,6 +6037,7 @@ fn App() -> impl IntoView {
                                 let entry=learning_paths::catalogue_entry(step.exercise_id)?;
                                 let status=learning_paths::step_status(step,&history_value);
                                 let recommended=next.as_ref().is_some_and(|next|next.position==step.position);
+                                let is_current=step.exercise_id==current_exercise_id;
                                 let step_id=format!("learning-path-step-{}",step.position);
                                 let stars=match status{learning_paths::StepStatus::Attempted{best_stars}=>best_stars,learning_paths::StepStatus::Completed=>3,_=>0};
                                 let class=match status{
@@ -5994,6 +6046,7 @@ fn App() -> impl IntoView {
                                   _=>"learning-path-step",
                                 };
                                 let class=if recommended{format!("{class} recommended")}else{class.to_string()};
+                                let class=if is_current{format!("{class} current")}else{class};
                                 let status_label=match status{
                                   learning_paths::StepStatus::Completed=>"Completed",
                                   learning_paths::StepStatus::Attempted{..}=>"In progress",
@@ -6006,12 +6059,14 @@ fn App() -> impl IntoView {
                                   _=>format!("{}: not attempted",entry.title),
                                 };
                                 let label=if recommended{format!("{label}, up next")}else{label};
+                                let label=if is_current{format!("{label}, currently loaded in the workspace")}else{label};
                                 let load_exercise=step.exercise_id;
                                 let load_path=step.path_id;
                                 Some(view!{
-                                  <button id=step_id class=class type="button" aria-current=if recommended{"true"}else{"false"} aria-label=label.clone() title=label.clone() on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>
+                                  <button id=step_id class=class type="button" aria-current=if recommended{"true"}else{"false"} aria-label=label.clone() title=label.clone() on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>
                                     <span class="learning-path-step-head"><strong>{entry.title.clone()}</strong>
                                       {if recommended{view!{<span class="learning-path-recommended" aria-hidden="true">"Up next"</span>}.into_any()}else{().into_any()}}
+                                      {if is_current{view!{<span class="learning-path-current" aria-hidden="true">"Current"</span>}.into_any()}else{().into_any()}}
                                     </span>
                                     <small>{format!("{}{}",entry.difficulty.label(),if meta.is_empty(){String::new()}else{format!(" {meta}")})}</small>
                                     <span class="learning-path-stars" aria-hidden="true">
@@ -6029,11 +6084,11 @@ fn App() -> impl IntoView {
                           let load_path=next_step.path_id;
                           let load_exercise=next_step.exercise_id;
                           let title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
-                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>{format!("Practise {title}")}</button>}.into_any()
+                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>{format!("Practise {title}")}</button>}.into_any()
                         }else if let Some(first)=steps.first(){
                           let load_path=first.path_id;
                           let load_exercise=first.exercise_id;
-                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>"Replay from the start"</button>}.into_any()
+                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>"Replay from the start"</button>}.into_any()
                         }else{().into_any()}}
                       </footer>
                     </div>
@@ -6051,7 +6106,7 @@ fn App() -> impl IntoView {
                               {move || {let progress=learning_paths::path_progress(path_id,&history.get());view!{<span class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</span>}.into_any()}}
                               {move || {let percent=learning_paths::path_progress(path_id,&history.get()).map(|progress|progress.percent).unwrap_or(0.0);view!{<span class="learning-path-bar" aria-hidden="true"><i style=move || format!("width:{:.0}%",percent)></i></span>}.into_any()}}
                             </div>
-                            <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{selected_learning_path.set(path_id.to_string());learning_paths_detail.set(true);}>"Continue"</button>
+                            <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{selected_learning_path.set(path_id.to_string());active_pathway.set(Some(path_id.to_string()));learning_paths_detail.set(true);}>"Continue"</button>
                           </article>
                         }
                       }).collect_view()}
@@ -7863,5 +7918,31 @@ mod tests {
         let entries = diagnostics_entries_from_ring(&ring);
         assert!(entries[0].line.contains("velocity 112"));
         assert!(entries[1].line.contains("velocity 7"));
+    }
+
+    #[test]
+    fn active_pathway_round_trips_through_the_settings_store() {
+        // Issue 180: the active pathway context persists through the existing
+        // camelCase settings store alongside the retained path selection, so it
+        // survives ordinary navigation and a reload without a second store.
+        let saved = Settings {
+            active_pathway: Some("pas-40".into()),
+            ..Settings::default()
+        };
+        let value = serde_json::to_value(&saved).unwrap();
+        assert_eq!(value["activePathway"], "pas-40");
+        let restored: Settings = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.active_pathway.as_deref(), Some("pas-40"));
+
+        // Older stores without the field restore to no active pathway, and
+        // exiting writes the cleared value back the same way.
+        let cleared: Settings = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(cleared.active_pathway, None);
+        let cleared_value = serde_json::to_value(&Settings {
+            active_pathway: None,
+            ..Settings::default()
+        })
+        .unwrap();
+        assert_eq!(cleared_value["activePathway"], serde_json::Value::Null);
     }
 }
