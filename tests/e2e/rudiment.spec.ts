@@ -199,13 +199,19 @@ test('Restart clears painted note feedback', async ({ page }) => {
   // exact painted count here races the transport; assert feedback appeared.
   await expect(page.locator('.score-note[data-judgement]').first()).toBeVisible();
   await page.getByRole('button', { name: /Restart/ }).click();
+  // Issue 169: Restart with Adaptive Mode off restores the exercise's original
+  // 60 BPM, so this test's configured two-bar count-in now takes 8 s at 60 BPM
+  // instead of 2 s at the 240 BPM set above. The playhead appears as soon as
+  // that count-in finishes, so the wait below is the count-in arithmetic, not
+  // slack masking slow playback.
+  await expect(page.locator('#visual-metronome')).toContainText('60 BPM');
   // Restart immediately begins a fresh count-in: old feedback is cleared and
   // the replaced run does not keep painting.
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(0);
   await expect(page.locator('.live-assessment')).toHaveCount(0);
-  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/, { timeout: 6_000 });
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/, { timeout: 10_000 });
   await page.getByRole('button', { name: /Pause/ }).click();
 });
 
@@ -3555,4 +3561,63 @@ test('long scores scroll inside their panel while all practice controls remain o
     scoreScrollsInternally:(document.querySelector('#notation') as HTMLElement).scrollHeight>(document.querySelector('#notation') as HTMLElement).clientHeight,
   }));
   expect(layout).toEqual({pageFits:true,controls:true,scoreScrollsInternally:true});
+});
+
+// Issue 169: Restart with Adaptive Mode off restores the exercise's original
+// tempo (the loaded exercise's or imported MIDI's own BPM) instead of keeping
+// a BPM reached during adaptive training. Restart with Adaptive Mode on keeps
+// the existing behaviour: the current adaptive activity resumes at its BPM.
+async function disableCountInForRestartTempo(page: Page) {
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+}
+
+test('Restart after adaptive training restores the original exercise tempo (issue 169)', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.goto('/');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  await disableCountInForRestartTempo(page);
+
+  // A fast tempo keeps the failing assessment attempt short and makes the
+  // engine's first bar-practice tempo deterministic (0.7 × 240 = 168 BPM).
+  await setTempo(page, '240');
+
+  // Run an adaptive session and let the engine lower the tempo: play nothing
+  // so the full-sheet assessment fails and guided bar practice starts lower.
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect
+    .poll(async () => page.locator('.visual-metronome-label').textContent(), {
+      timeout: 120_000,
+      intervals: [1_000],
+    })
+    .toBe('168 BPM');
+  await expect(page.locator('.adaptive-status')).toContainText('Bar practice');
+
+  // Disabling adaptive training keeps the adapted tempo ...
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('168 BPM');
+
+  // ... but Restart restores the exercise's original tempo and starts over.
+  await page.getByRole('button', { name: /Restart/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+});
+
+test('Restart with Adaptive Mode already off consistently restores the original tempo (issue 169)', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  await disableCountInForRestartTempo(page);
+
+  for (let round = 0; round < 2; round += 1) {
+    // Change the tempo between restarts so each Restart must actively
+    // restore the exercise's original BPM, not merely keep the label.
+    await setTempo(page, '90');
+    await page.getByRole('button', { name: /Restart/ }).click();
+    await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+    await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  }
 });
