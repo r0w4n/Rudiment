@@ -234,17 +234,17 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  // Hit every upcoming scheduled beat of the successor attempts and keep
-  // polling until one of those hits carries a real judgement. The click
-  // schedule carries each beat's exact scheduled performance time, so a
-  // dispatched hit's timestamp lands exactly on the expected note time
-  // regardless of the tempo the adaptive engine chose for that attempt.
-  // Each successor's beat-0 entry is scheduled at the boundary handoff, so
-  // dispatching it on first sight delivers the hit while the previous
-  // attempt is still sounding - across the handoff. This asserts the
-  // boundary ownership policy (issue 127): the hit must be scored on the
-  // successor attempt, neither lost to the closed ledger nor double-counted,
-  // while input capture continues across adopted attempts.
+  // Hit every scheduled beat of the successor attempts at its actual audible
+  // time and keep polling until one of those hits carries a real judgement.
+  // The click schedule carries each beat's exact scheduled performance time;
+  // an entry is dispatched only once its time has arrived, and the hit
+  // carries that time as its timestamp, so strikes are delivered as real-time
+  // hits rather than early hits with future timestamps (issue 158 review).
+  // The successor attempt's first downbeat is dispatched right at the
+  // boundary, so this still asserts the boundary ownership policy (issue
+  // 127/158): the hit is scored on the successor attempt, neither lost to a
+  // closed nor retained ledger nor double-counted, while input capture
+  // continues across adopted attempts.
   await expect
     .poll(
       async () => {
@@ -268,7 +268,7 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
                   Number.isInteger(entry.beat) &&
                   entry.beat >= 0 &&
                   entry.beat < 4 &&
-                  entry.performanceTime >= now - 15,
+                  entry.performanceTime <= now,
               )
               .sort((a, b) => a.performanceTime - b.performanceTime)
               .slice(0, 2);
@@ -284,7 +284,7 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
             .filter((judgement) => judgement && /perfect|good|early|late/.test(judgement)).length;
         });
       },
-      { timeout: 40_000, intervals: [120] },
+      { timeout: 40_000, intervals: [40] },
     )
     .toBeGreaterThan(0);
 });
