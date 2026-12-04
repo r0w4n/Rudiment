@@ -2313,15 +2313,19 @@ fn focus_learning_paths_close() {
 
 /// Loads a canonical built-in exercise chosen from a learning path through the
 /// exact same shared bundle-loading mechanism the library uses, closing the
-/// learning-paths modal without starting playback (issue 166).
+/// learning-paths modal without starting playback (issue 166). The initiating
+/// path is recorded so the result dialog can show path context (issue 167).
 fn load_bundled_path_step(
+    path_id: &'static str,
     exercise_id: &'static str,
     learning_paths_open: RwSignal<bool>,
     learning_paths_detail: RwSignal<bool>,
+    pending_path_load: RwSignal<Option<String>>,
 ) {
     learning_paths_open.set(false);
     learning_paths_detail.set(false);
     restore_learning_paths_focus();
+    pending_path_load.set(Some(path_id.to_string()));
     let url = format!("public/exercises/rudiments/{exercise_id}.mid");
     let title = learning_paths::catalogue_entry(exercise_id)
         .map(|entry| entry.title.clone())
@@ -2983,6 +2987,16 @@ fn App() -> impl IntoView {
     let learning_paths_open = RwSignal::new(false);
     let learning_paths_detail = RwSignal::new(false);
     let selected_learning_path = RwSignal::new(String::from("foundations"));
+    // Issue 167: the path whose roadmap loaded the exercise that is currently
+    // in the workspace. Session-only state (never persisted): it drives the
+    // learning-path context shown in the result dialog after a path-initiated
+    // performance, and it is replaced whenever another exercise is loaded.
+    let learning_path_origin: RwSignal<Option<String>> = RwSignal::new(None);
+    // Handed from the modal's load action to the shared MIDI file callback
+    // (which may resolve asynchronously) so exactly the load it initiated is
+    // tagged with the originating path. A signal keeps the handoff copyable
+    // into view closures like every other piece of shared app state here.
+    let pending_path_load: RwSignal<Option<String>> = RwSignal::new(None);
     let pending_import_delete = RwSignal::new(None::<(String, String)>);
     let pending_clear_history = RwSignal::new(false);
     let pending_reset_settings = RwSignal::new(false);
@@ -4549,12 +4563,19 @@ fn App() -> impl IntoView {
     let save_for_file = save_current_settings.clone();
     let scoring_for_file = scoring_engine.clone();
     let presenter_for_file = presenter.clone();
+    // Issue 167: the file callback consumes the pending path tag set by the
+    // learning-paths load action, so exactly the load it initiated carries the
+    // originating path and any other load (library, import, restore) clears it.
+    let path_origin_for_file = learning_path_origin;
     let file_callback: Rc<MidiFileCallback> = Rc::new(Closure::wrap(Box::new(
         move |bytes: Uint8Array,
               name: String,
               error: String,
               save_to_library: JsValue,
               builtin_id: String| {
+            let initiated_path = pending_path_load.get_untracked();
+            pending_path_load.set(None);
+            path_origin_for_file.set(initiated_path);
             if library_open.get_untracked() {
                 pending_import_delete.set(None);
                 library_open.set(false);
@@ -5597,6 +5618,49 @@ fn App() -> impl IntoView {
                     </svg>
                   }.into_any()}).unwrap_or_else(||().into_any())}
                 </section>
+                {move || {
+                  // Issue 167: unobtrusive learning-path context for a fresh,
+                  // path-initiated performance. It never replaces the result
+                  // cards and never forces a new exercise; historical results
+                  // opened from the statistics dialog keep their own view.
+                  let Some(session)=displayed_result.get() else {return ().into_any()};
+                  if historical_result.get().is_some(){return ().into_any()};
+                  let Some(path_id)=learning_path_origin.get() else {return ().into_any()};
+                  let Some(definition)=learning_paths::path(&path_id) else {return ().into_any()};
+                  let history_value=history.get();
+                  let stars=learning_paths::best_gold_stars(&session.exercise_id,&history_value);
+                  let progress=learning_paths::path_progress(&path_id,&history_value);
+                  let next=learning_paths::next_recommended_step(&path_id,&history_value);
+                  let status=match progress{
+                    Some(progress)=>format!("Best result {stars} of 3 gold stars \u{b7} {} of {} steps complete",progress.completed_steps,progress.total_steps),
+                    None=>format!("Best result {stars} of 3 gold stars"),
+                  };
+                  if let Some(next_step)=next{
+                    let load_path=next_step.path_id;
+                    let load_exercise=next_step.exercise_id;
+                    let next_title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
+                    let action=if load_exercise==session.exercise_id{
+                      format!("Continue path \u{b7} {next_title}")
+                    }else{
+                      format!("Next exercise \u{b7} {next_title}")
+                    };
+                    view!{
+                      <aside class="learning-path-result" aria-label="Learning path progress">
+                        <span class="learning-path-result-path">{definition.title}</span>
+                        <p role="status">{status}</p>
+                        <button on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>{action}</button>
+                      </aside>
+                    }.into_any()
+                  }else{
+                    view!{
+                      <aside class="learning-path-result" aria-label="Learning path progress">
+                        <span class="learning-path-result-path">{definition.title}</span>
+                        <p role="status">{format!("{status} \u{b7} path complete")}</p>
+                        <button on:click=move |_|{result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);learning_paths_detail.set(true);learning_paths_open.set(true);focus_learning_paths_close();}>"Open learning paths"</button>
+                      </aside>
+                    }.into_any()
+                  }
+                }}
                 </div>
                 <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click=move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open)>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();move |_|{result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(count_in.get_untracked(),false);}}>"Perform again"</button></div></footer>
                 </section>
@@ -5918,8 +5982,9 @@ fn App() -> impl IntoView {
                                 };
                                 let label=if recommended{format!("{label}, up next")}else{label};
                                 let load_exercise=step.exercise_id;
+                                let load_path=step.path_id;
                                 Some(view!{
-                                  <button id=step_id class=class type="button" aria-current=if recommended{"true"}else{"false"} aria-label=label.clone() title=label.clone() on:click=move |_|load_bundled_path_step(load_exercise,learning_paths_open,learning_paths_detail)>
+                                  <button id=step_id class=class type="button" aria-current=if recommended{"true"}else{"false"} aria-label=label.clone() title=label.clone() on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>
                                     <span class="learning-path-step-head"><strong>{entry.title.clone()}</strong>
                                       {if recommended{view!{<span class="learning-path-recommended" aria-hidden="true">"Up next"</span>}.into_any()}else{().into_any()}}
                                     </span>
@@ -5936,12 +6001,14 @@ fn App() -> impl IntoView {
                       </div>
                       <footer class="learning-path-footer">
                         {if let Some(next_step)=next{
+                          let load_path=next_step.path_id;
                           let load_exercise=next_step.exercise_id;
                           let title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
-                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_exercise,learning_paths_open,learning_paths_detail)>{format!("Practise {title}")}</button>}.into_any()
+                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>{format!("Practise {title}")}</button>}.into_any()
                         }else if let Some(first)=steps.first(){
+                          let load_path=first.path_id;
                           let load_exercise=first.exercise_id;
-                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_exercise,learning_paths_open,learning_paths_detail)>"Replay from the start"</button>}.into_any()
+                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>"Replay from the start"</button>}.into_any()
                         }else{().into_any()}}
                       </footer>
                     </div>
