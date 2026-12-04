@@ -4509,6 +4509,93 @@ mod tests {
     }
 
     #[test]
+    fn v4_retained_ledger_rejects_late_delivery_behind_its_watermark() {
+        // Issue 158 review: a boundary hit that arrives within the matching
+        // window but behind the settled watermark is a late delivery and must
+        // route to the successor ledger instead of reopening a settled
+        // decision.
+        let expected = dense_expected(16, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(3_740.0).unwrap();
+        // Exactly at the watermark: still attributable (the inclusive
+        // watermark boundary guards only deliveries strictly behind it).
+        assert!(scorer.can_attribute(3_740.0, Instrument::Snare));
+        // Once the watermark moves past the final target, a hit at that
+        // target is a late delivery: no longer attributable, and it must not
+        // reopen or double-count the still-unconfirmed note.
+        scorer.advance_event_time(3_751.0).unwrap();
+        assert!(!scorer.can_attribute(3_750.9, Instrument::Snare));
+        assert!(matches!(
+            scorer.observe(obs(3_750.9, Instrument::Snare), 3_750.9),
+            Err(IncrementalScoringError::LateDelivery { .. })
+        ));
+        // The unconfirmed note stays a single decision: missed at finish.
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 15);
+        assert_eq!(summary.missed, 1);
+    }
+
+    #[test]
+    fn v4_retained_ledger_accepts_a_valid_late_boundary_hit() {
+        // Issue 158 review: valid late delivery across the retained ledger.
+        // The final hit arrives 40 ms after its target - within the matching
+        // window, before the miss frontier - and must still be counted.
+        let expected = dense_expected(16, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(3_740.0).unwrap();
+        assert!(scorer.can_attribute(3_790.0, Instrument::Snare));
+        scorer
+            .observe(obs(3_790.0, Instrument::Snare), 3_790.0)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 16);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.results[15].judgement, Judgement::Good);
+    }
+
+    #[test]
+    fn v4_retained_ledger_routes_boundary_hits_by_instrument_identity() {
+        // Issue 158 review: attribution matches by expected identity, so a
+        // foreign instrument at the boundary is not consumed by the retained
+        // ledger even inside the window, while the expected instrument is.
+        let mut expected = dense_expected(16, 250.0);
+        expected[15].instrument = Instrument::Kick;
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(3_740.0).unwrap();
+        // A snare strike at the final kick's target cannot match it and is
+        // left for the successor ledger to classify as an extra.
+        assert!(!scorer.can_attribute(3_750.9, Instrument::Snare));
+        // The expected kick inside the same window is attributable.
+        assert!(scorer.can_attribute(3_750.9, Instrument::Kick));
+        scorer
+            .observe(obs(3_750.9, Instrument::Kick), 3_750.9)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 16);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+    }
+
+    #[test]
     fn v4_projects_unmatched_hits_before_confirming_them() {
         let mut future = dense_expected(1, 100.0);
         future[0].beat = 1.0;

@@ -2856,6 +2856,7 @@ fn App() -> impl IntoView {
     // Deferred changed-attempt launch (issue 158); empty while no decision is
     // waiting for the placeholder successor's boundary.
     let pending_launch: PendingLaunchSlot = Rc::new(RefCell::new(None));
+    let pending_launch_for_launch = pending_launch.clone();
     let start_holder: StartSlot = Rc::new(RefCell::new(None));
     let bar_sequence = Memo::new(move |_| {
         let bars = adaptive_bars.get().unwrap_or_else(|| selected_bars.get());
@@ -3397,7 +3398,6 @@ fn App() -> impl IntoView {
         let drain_slot_for_launch = drain_slot.clone();
         let drain_slot_for_handoff = drain_slot.clone();
         let adaptive_controller_for_handoff = adaptive_controller.clone();
-        let count_in_for_handoff = count_in;
         let pending_launch_for_handoff = pending_launch.clone();
         let start_holder_for_handoff = start_holder.clone();
         Rc::new(move |offset, count_beats, immediate, continuation| {
@@ -3505,6 +3505,7 @@ fn App() -> impl IntoView {
             let frame_sequence = sequence.clone();
             let last_scoring_revision = Cell::new(u64::MAX);
             let drain_for_frame = drain_slot_for_launch.clone();
+            let pending_launch_for_frame = pending_launch_for_launch.clone();
             let advance_holder_for_drain = adaptive_advance_holder_for_launch.clone();
             // One presenter clone per run: the frame and done closures own it
             // for the lifetime of the run.
@@ -3733,21 +3734,33 @@ fn App() -> impl IntoView {
                                     judgement.iteration.is_none_or(|value| value >= iteration)
                                 });
                             }
+                            // While a decided successor launch is deferred to
+                            // the placeholder's own boundary (issue 158
+                            // review), the placeholder's filler bar is
+                            // unscored by design: its judgements would be
+                            // shown for one bar and then erased by the
+                            // decided attempt's start, so they are not
+                            // merged.
+                            let deferred_filler_bar = pending_launch_for_frame.borrow().is_some();
                             // Keyed merge into the authoritative projection;
                             // the serialized commit below is the only
                             // presentation work for this frame.
-                            presenter_frame.merge(update, |visible| {
-                                if !repeat_enabled {
-                                    let iteration = visible_loop_index.get_untracked();
-                                    let before = visible.len();
-                                    visible.retain(|judgement| {
-                                        judgement.iteration.is_none_or(|value| value == iteration)
-                                    });
-                                    before != visible.len()
-                                } else {
-                                    false
-                                }
-                            });
+                            if !deferred_filler_bar {
+                                presenter_frame.merge(update, |visible| {
+                                    if !repeat_enabled {
+                                        let iteration = visible_loop_index.get_untracked();
+                                        let before = visible.len();
+                                        visible.retain(|judgement| {
+                                            judgement
+                                                .iteration
+                                                .is_none_or(|value| value == iteration)
+                                        });
+                                        before != visible.len()
+                                    } else {
+                                        false
+                                    }
+                                });
+                            }
                         }
                         Ok(None) => {}
                         Err(error) => {
@@ -3919,7 +3932,6 @@ fn App() -> impl IntoView {
             let launch_for_handoff = launch_holder.clone();
             let run_start_ms_for_handoff = run_start_ms;
             let adaptive_controller_for_handoff = adaptive_controller_for_handoff.clone();
-            let count_in_for_handoff = count_in_for_handoff;
             let pending_launch_for_handoff = pending_launch_for_handoff.clone();
             let start_holder_for_handoff = start_holder_for_handoff.clone();
             let handoff = Closure::wrap(Box::new(move || {
@@ -3951,23 +3963,25 @@ fn App() -> impl IntoView {
                 match results_complete {
                     Some(0) => {}
                     Some(_) => {
-                        // Full-sheet assessment transitions with a configured
-                        // count-in restart the clock at the upcoming attempt's
-                        // tempo regardless of the decision, so the handoff
-                        // prepares no seamless successor here: the attempt
-                        // keeps playing through its scoring tail (the bridge
-                        // extends the click grid past the boundary) and
-                        // completes through its normal done path, which
-                        // finalises a complete summary before the adaptive
-                        // decision - no placeholder run appears.
-                        let assessment_with_count_in = adaptive_controller_for_handoff
+                        // Full-sheet assessment transitions complete through
+                        // the normal done path regardless of the configured
+                        // count-in (issue 158 review): the handoff prepares
+                        // no seamless successor, the attempt keeps playing
+                        // through its scoring tail (the bridge extends the
+                        // click grid past the boundary), and done fires once
+                        // the scoring tail has passed, where the summary is
+                        // complete before the adaptive decision. Launching a
+                        // placeholder successor here would keep a Count-in
+                        // Off assessment playing an entire unscored full
+                        // sheet and apply a decided tempo or scope change one
+                        // full sheet late.
+                        let assessment_phase = adaptive_controller_for_handoff
                             .borrow()
                             .as_ref()
                             .is_some_and(|controller| {
                                 controller.phase() == AdaptivePhase::Assessment
-                            })
-                            && count_in_for_handoff.get_untracked() > 0;
-                        if assessment_with_count_in {
+                            });
+                        if assessment_phase {
                             return;
                         }
                         // Retain this attempt's ledger across the boundary
@@ -3977,6 +3991,50 @@ fn App() -> impl IntoView {
                         // drive the retained ledger's drain; when its summary
                         // lands, the adaptive decision either confirms this
                         // successor (same repeat) or replaces it.
+                        // Never overwrite an occupied drain slot (issue 158
+                        // review): a retained ledger still present here means
+                        // its attempt never completed on the transport
+                        // frames. If its results are already settled, finish
+                        // it and hand its decision to the controller first;
+                        // otherwise the summary cannot be completed reliably.
+                        let stalled_ledger = drain_for_handoff.borrow_mut().take();
+                        if let Some(mut ledger) = stalled_ledger {
+                            if ledger.scorer.unsettled_expected() == 0 {
+                                match ledger.scorer.finish() {
+                                    Ok(summary) => {
+                                        let advance =
+                                            advance_holder_for_handoff.borrow().as_ref().cloned();
+                                        if let Some(advance) = advance {
+                                            advance(summary, true);
+                                        }
+                                    }
+                                    Err(error) => {
+                                        phase.set("error".into());
+                                        import_error.set(Some(format!(
+                                            "Scoring could not finish the adaptive attempt safely: {error}"
+                                        )));
+                                        run_generation.set(generation + 1);
+                                        stop_audio();
+                                        return;
+                                    }
+                                }
+                            } else {
+                                phase.set("error".into());
+                                import_error.set(Some(
+                                    "A previous adaptive attempt never completed its scoring tail."
+                                        .into(),
+                                ));
+                                run_generation.set(generation + 1);
+                                stop_audio();
+                                return;
+                            }
+                            // A completed session stops the transport; no
+                            // placeholder successor may be launched for it.
+                            if !adaptive_session_active.get_untracked() {
+                                run_generation.set(generation + 1);
+                                return;
+                            }
+                        }
                         observed.set(vec![]);
                         presenter_for_handoff.replace(vec![]);
                         live_matched_expected.set(HashSet::new());
@@ -4525,6 +4583,7 @@ fn App() -> impl IntoView {
     let start_for_hit = start_new_run.clone();
     let scoring_for_hit = scoring_engine.clone();
     let drain_for_hit = drain_slot.clone();
+    let pending_launch_for_hit = pending_launch.clone();
     let presenter_hit = presenter.clone();
     let hit_input: HitInput = Rc::new(
         move |timestamp, instrument, articulation, velocity, source, raw_note, raw_channel| {
@@ -4641,18 +4700,23 @@ fn App() -> impl IntoView {
                         Some(ledger)
                             if ledger.scorer.can_attribute(calibrated_ms, event.instrument) =>
                         {
-                            Some(
-                                ledger
-                                    .scorer
-                                    .observe(event.clone(), calibrated_ms)
-                                    .and_then(|_| ledger.scorer.take_feedback_update()),
-                            )
+                            let origin_ms = ledger.origin_ms;
+                            let result = ledger
+                                .scorer
+                                .observe(event.clone(), calibrated_ms)
+                                .and_then(|_| ledger.scorer.take_feedback_update());
+                            // Drain-routed results are timed against the
+                            // retained attempt's own origin (issue 158
+                            // review): building their live feedback on the
+                            // successor's origin would misplace the boundary
+                            // hit's marker and iteration.
+                            Some((result, origin_ms))
                         }
                         _ => None,
                     }
                 };
                 match drain_routed {
-                    Some(result) => result,
+                    Some((result, origin_ms)) => (result, Some(origin_ms)),
                     None => {
                         let mut scoring = scoring_for_hit.borrow_mut();
                         let Some(scorer) = scoring.as_mut() else {
@@ -4664,21 +4728,24 @@ fn App() -> impl IntoView {
                             stop_audio();
                             return;
                         };
-                        scorer
-                            .observe(event.clone(), calibrated_ms)
-                            .and_then(|_| scorer.take_feedback_update())
+                        (
+                            scorer
+                                .observe(event.clone(), calibrated_ms)
+                                .and_then(|_| scorer.take_feedback_update()),
+                            None,
+                        )
                     }
                 }
             };
             match scoring_result {
-                Ok(feedback) => {
+                (Ok(feedback), drain_origin_ms) => {
                     observed.update(|items| items.push(event));
                     let mut update = live_feedback_from_scoring(
                         &feedback,
                         &sequence,
                         scoring_bpm,
                         &tempo_map,
-                        session_start,
+                        drain_origin_ms.unwrap_or(session_start),
                         latency_ms.get_untracked(),
                     );
                     if !repeat_bar_until_good.get_untracked() {
@@ -4692,6 +4759,14 @@ fn App() -> impl IntoView {
                     // no whole-projection comparison and no serialization.
                     // Changed entries are serialized once, at the next visual
                     // commit (transport frame feedback turn or pause flush).
+                    // While a decided successor launch is deferred to the
+                    // placeholder's own boundary (issue 158 review), the
+                    // placeholder's filler bar is unscored by design: its
+                    // judgements would be visible for one bar and then erased
+                    // by the decided attempt's start, so they are not merged.
+                    if pending_launch_for_hit.borrow().is_some() {
+                        return;
+                    }
                     presenter_hit.merge(update, |visible| {
                         if !repeat_bar_until_good.get_untracked() {
                             let iteration = visible_loop_index.get_untracked();
@@ -4705,7 +4780,7 @@ fn App() -> impl IntoView {
                         }
                     });
                 }
-                Err(error) => {
+                (Err(error), _) => {
                     set_practice_active(false);
                     phase.set("error".into());
                     import_error.set(Some(format!(
