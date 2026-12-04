@@ -387,10 +387,14 @@ mod tests {
     fn uniform_full_force_cannot_pass_a_mixed_accent_ghost_exercise() {
         let pad = calibrated(20, 110).unwrap();
         let thresholds = DynamicsThresholds::default();
-        let outcomes: Vec<DynamicOutcome> = [DynamicIntent::Accent, DynamicIntent::Tap, DynamicIntent::Ghost]
-            .iter()
-            .map(|intent| assess(127, *intent, Some(&pad), &thresholds))
-            .collect();
+        let outcomes: Vec<DynamicOutcome> = [
+            DynamicIntent::Accent,
+            DynamicIntent::Tap,
+            DynamicIntent::Ghost,
+        ]
+        .iter()
+        .map(|intent| assess(127, *intent, Some(&pad), &thresholds))
+        .collect();
         let summary = summarize(&outcomes);
         assert!(!summary.meets_strict_mastery());
         assert!(summary.failed >= 1);
