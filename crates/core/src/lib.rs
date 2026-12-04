@@ -1059,6 +1059,33 @@ impl IncrementalScorer {
         self.revision
     }
 
+    /// Number of expected notes whose decision frontier has not yet passed
+    /// the settled watermark, so their results can still change.
+    ///
+    /// A seamless playback handoff (issue 158) must not finalize an attempt
+    /// whose remaining notes have not been settled yet: it retains this
+    /// ledger and only acts on its summary once this count reaches zero.
+    pub fn unsettled_expected(&self) -> usize {
+        self.expected.iter().filter(|item| !item.confirmed).count()
+    }
+
+    /// Whether an incoming hit at `calibrated_ms` can still be attributed to
+    /// this attempt by event time: some unconfirmed expected note of the same
+    /// instrument has a matching window covering the hit, and the time is not
+    /// behind the settled watermark. Boundary hits are routed by this
+    /// expected identity, so each hit is counted exactly once by the ledger
+    /// that can actually match it.
+    pub fn can_attribute(&self, calibrated_ms: f64, instrument: Instrument) -> bool {
+        let match_ms = self.config.boundaries().2;
+        calibrated_ms.is_finite()
+            && calibrated_ms + 0.000_001 >= self.watermark_ms
+            && self.expected.iter().any(|item| {
+                !item.confirmed
+                    && item.hit.instrument == instrument
+                    && (calibrated_ms - item.target_ms).abs() <= match_ms + 0.000_001
+            })
+    }
+
     pub fn observe(
         &mut self,
         hit: ObservedHit,
@@ -4444,6 +4471,41 @@ mod tests {
             IncrementalScoringError::LateDelivery { .. }
         ));
         assert_eq!(scorer.summary().missed, 1);
+    }
+
+    #[test]
+    fn v4_retained_ledger_attributes_a_boundary_hit_after_the_handoff() {
+        // Issue 158: one 4/4 bar of 16 snare sixteenths at 60 BPM. A seamless
+        // handoff fires 260 ms before the boundary - before the final note's
+        // target - so the previous attempt's ledger must still attribute that
+        // correctly timed hit after the handoff, and the handoff must not act
+        // on results that are not complete yet.
+        let expected = dense_expected(16, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        // Handoff watermark: 260 ms before the boundary.
+        scorer.advance_event_time(3_740.0).unwrap();
+        assert_eq!(scorer.unsettled_expected(), 1);
+        // The final hit arrives 0.9 ms after its target, after the handoff:
+        // the retained ledger owns it by its covering matching window.
+        assert!(scorer.can_attribute(3_750.9, Instrument::Snare));
+        scorer
+            .observe(obs(3_750.9, Instrument::Snare), 3_750.9)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 16);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.score, Some(100.0));
+        // Once every expected note is settled, the retained ledger owns
+        // nothing more: later hits route to the successor ledger.
+        assert_eq!(scorer.unsettled_expected(), 0);
+        assert!(!scorer.can_attribute(3_950.0, Instrument::Snare));
     }
 
     #[test]
