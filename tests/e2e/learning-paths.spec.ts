@@ -9,6 +9,59 @@ import { test, expect } from './fixtures';
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
+// Seeds one scored session per entry with an explicit score, so 0/1/2/3-star
+// boundary cases can be staged against the recommendation rule (issue 167).
+async function seedScoredSteps(page: import('@playwright/test').Page, entries: Array<[string, number]>) {
+  await page.addInitScript((pairs: Array<[string, number]>) => {
+    if (localStorage.getItem('rudiment-learning-paths-stars-seeded')) return;
+    localStorage.setItem('rudiment-learning-paths-stars-seeded', 'true');
+    const request = indexedDB.open('rudiment', 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
+      if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction(['sessions'], 'readwrite');
+      const store = transaction.objectStore('sessions');
+      pairs.forEach(([exerciseId, score], index) => {
+        store.put({
+          id: `star-seed-${index}`,
+          endedAt: `2026-01-01T00:00:${String(index + 1).padStart(2, '0')}Z`,
+          exerciseId,
+          exerciseTitle: exerciseId,
+          exerciseHash: '',
+          bpm: 60,
+          inputMode: 'demo',
+          scoringVersion: 'v4',
+          toleranceMs: 35,
+          latencyMs: 0,
+          summary: {
+            score,
+            matched: 1,
+            expected: 1,
+            missed: 0,
+            extras: 0,
+            wrong_instrument: 0,
+            mean_abs_error_ms: null,
+            signed_mean_error_ms: null,
+            timing_consistency_ms: null,
+            scoring_version: 'v4',
+            results: [],
+          },
+          observed: [],
+          schemaVersion: 1,
+          mode: 'performance',
+        });
+      });
+      transaction.oncomplete = () => db.close();
+    };
+  }, entries);
+}
+
 // The first ten Foundations steps in path order (issue 165 definitions).
 const COMPLETED_FOUNDATIONS_STEPS = [
   'f01_singles_quarters',
@@ -250,4 +303,130 @@ test('a fully completed path shows an all-complete state with a replay option an
   await modal.getByRole('button', { name: 'Replay from the start' }).click();
   await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
   await expect(page.locator('.exercise-heading')).toContainText('Singles - quarters');
+});
+
+// Issue 167 (stage 3 of #164): the complete journey — open path, load the
+// recommended step, complete a scored performance, and return to the path with
+// refreshed context — without changing the existing results view or scoring.
+test('a path-initiated performance adds path context and a next action to the result dialog', async ({ page }) => {
+  await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+
+  // Load the recommended step from the roadmap; the workspace stays idle
+  // (no autoplay) and no path context exists before a performance.
+  const modal = await openLearningPaths(page);
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  await page.getByRole('button', { name: /^Practise Basic groove - quarters$/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Basic groove - quarters');
+  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+
+  // Complete a scored Performance attempt with the existing controls.
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await page.evaluate(async () => {
+    await new Promise(resolve => setTimeout(resolve, 165));
+    for (let i = 0; i < 32; i++) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 125));
+    }
+  });
+  const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
+  await expect(resultDialog).toBeVisible({ timeout: 15000 });
+
+  // Unobtrusive path context beside the untouched result cards: the path
+  // name, the refreshed best stars and overall progress, and one clearly
+  // labelled next action.
+  const context = resultDialog.locator('.learning-path-result');
+  await expect(context).toBeVisible();
+  await expect(context).toContainText('Foundations → Advanced');
+  await expect(context).toContainText(/Best result \d of 3 gold stars · \d+ of 30 steps complete/);
+  const nextAction = context.getByRole('button');
+  await expect(nextAction).toHaveCount(1);
+  await expect(nextAction).toHaveAccessibleName(/^(Next exercise|Continue path) · /);
+  // The added context stays accessible in place.
+  await expect
+    .poll(async () => {
+      const results = await new AxeBuilder({ page }).include('.learning-path-result').withTags(wcagTags).analyze();
+      return results.violations.map((violation) => violation.id);
+    })
+    .toEqual([]);
+  await expect(resultDialog.locator('.score-summary-card')).toBeVisible();
+  await expect(resultDialog.locator('.progress-chart')).toBeVisible();
+
+  // The action loads the recommended exercise into the normal workspace
+  // without autoplay; the completed run stays saved in the history. A run
+  // below three stars keeps the same step, so the action may load either the
+  // next exercise or the same one again — both are valid per the star rule.
+  const nextLabel = (await nextAction.textContent()) ?? '';
+  const target = nextLabel.replace(/^(Next exercise|Continue path) · /, '').trim();
+  await nextAction.click();
+  await expect(resultDialog).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText(target);
+  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length))
+    .toBe(COMPLETED_FOUNDATIONS_STEPS.length + 1);
+
+  // Historical results opened from the statistics dialog keep the established
+  // view: the path context belongs to a fresh, path-initiated run only.
+  await page.getByRole('button', { name: 'Stats' }).click();
+  const historyDialog = page.getByRole('dialog', { name: 'Performance history' });
+  await historyDialog.locator('.stats-session').first().click();
+  const historical = page.getByRole('dialog', { name: 'Session Complete' });
+  await expect(historical).toBeVisible();
+  await expect(historical.locator('.learning-path-result')).toHaveCount(0);
+  await expect(historical.locator('.score-summary-card')).toBeVisible();
+});
+
+test('the recommendation advances only after a three-star best and lower scores keep the current step', async ({ page }) => {
+  // A 2-star best on the current step must not advance the recommendation...
+  await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
+  await seedScoredSteps(page, [['f14_basic_groove_quarters', 80]]);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  await openFoundationsRoadmap(page);
+  await expect(page.locator('.learning-path-step.recommended')).toContainText('Basic groove - quarters');
+
+  // ...while recording a three-star historical best moves it to the next step.
+  await page.evaluate(async () => {
+    await (window as any).rudiment.saveSession({
+      id: 'upgrade-best',
+      endedAt: '2026-02-01T00:00:00Z',
+      exerciseId: 'f14_basic_groove_quarters',
+      exerciseTitle: 'Basic groove - quarters',
+      exerciseHash: '',
+      bpm: 60,
+      inputMode: 'demo',
+      scoringVersion: 'v4',
+      toleranceMs: 35,
+      latencyMs: 0,
+      summary: {
+        score: 99,
+        matched: 1,
+        expected: 1,
+        missed: 0,
+        extras: 0,
+        wrong_instrument: 0,
+        mean_abs_error_ms: null,
+        signed_mean_error_ms: null,
+        timing_consistency_ms: null,
+        scoring_version: 'v4',
+        results: [],
+      },
+      observed: [],
+      schemaVersion: 1,
+      mode: 'performance',
+    });
+  });
+  await page.reload();
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  await openFoundationsRoadmap(page);
+  await expect(page.locator('.learning-path-step.recommended')).toContainText('Basic groove - eighths');
 });

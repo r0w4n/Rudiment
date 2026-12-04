@@ -109,6 +109,26 @@ Shared exercises (e.g. `single-paradiddle` in Foundations, or the same PAS
 entry reached from both paths in stage 2) derive the same best score from the
 same history and contribute independently to each path's progress.
 
+## Stage 3 integration (issue 167)
+
+Stage 3 wires the selectors into the result dialog without touching the
+scoring engine or the results view itself:
+
+- `load_bundled_path_step` records the originating path in a session-only
+  `learning_path_origin` signal via the `pending_path_load` handoff; any other
+  exercise load (library, import, restore) clears it, so only path-initiated
+  runs carry path context.
+- A fresh performance launched from a path adds an unobtrusive
+  `.learning-path-result` aside to the result dialog: the path title, the
+  best-ever gold stars and path progress (recomputed live from the saved
+  history), and one labelled action — **Next exercise** when the
+  recommendation advanced, **Continue path** when the same exercise is still
+  recommended (best below three stars), or **Open learning paths** when the
+  path is complete. The result cards, chart and saved history are untouched.
+- Historical results opened from the statistics dialog never show the
+  context; the recommendation rule itself lives entirely in the stage-1
+  selectors (first step with a sub-three-star best).
+
 ## Tests
 
 `cargo test -p rudiment-web --locked learning_paths` (14 tests) covers:
@@ -118,3 +138,10 @@ numbering preserved, initial user, 0/1/2/3-star boundary, recommendation
 position with later attempts, weaker subsequent performances, all-complete,
 unknown path/retired IDs, missing/aborted/stale-version/foreign records, and
 shared-exercise identity across paths.
+
+`npx playwright test tests/e2e/learning-paths.spec.ts` additionally covers the
+integrated journey (issue 167): path-initiated performance shows path context
+and a next action that loads the recommended exercise without autoplay and
+preserves the saved run, historical results show no context, and the
+recommendation advances only after a three-star best (a 2-star best keeps the
+current step).

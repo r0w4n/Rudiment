@@ -111,6 +111,30 @@ played.
 
 ![The MIDI library dialog listing built-in exercises with difficulty, type and instrument metadata, search and filters, favourites and MIDI import](docs/screenshots/exercise-library.png)
 
+### Learning paths
+
+The **Learning Paths** button (next to the library icon in the top bar) offers
+two curated progressions that reuse the same exercises and scoring as the
+library: **Foundations → Advanced** (every fundamentals, groove and routine
+exercise in a teaching order) and **PAS 40** (all 40 PAS rudiments in the
+Vic Firth/John Wooton learning sequence). Opening a path highlights and scrolls
+to the first exercise whose best-ever saved result has **fewer than three gold
+stars**, and **Continue** loads it into the normal practice workspace without
+starting playback.
+
+A step counts as complete only when your best-ever saved performance of it
+earned **three gold stars**. A 0-, 1- or 2-star result keeps the recommendation
+on the same exercise, and a later weaker run never undoes an earlier three-star
+completion. After a performance that started from a path, the results dialog
+shows the path name, your refreshed best stars and path progress, and a
+**Next exercise / Continue path** action; exercises opened from the Library
+still update path progress automatically through their normal saved history.
+There is no locked progression — you can replay or skip ahead freely, and a
+fully completed path shows a completion state with a replay option. Progress
+lives only in this browser's local storage alongside your performance history,
+and imports that are not part of a built-in path never change path progress.
+
+
 ### 6. Read your feedback
 
 Hits light up the notation as you play: **green** for Perfect, **light green**
