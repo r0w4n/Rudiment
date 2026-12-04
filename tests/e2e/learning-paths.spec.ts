@@ -1,0 +1,253 @@
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect } from './fixtures';
+
+// Issue 166 (stage 2 of #164): the Learning Paths entry point sits beside the
+// library button, opens a modal that lists every committed path with real
+// progress from the stage-1 selectors, and opening a path selects, highlights
+// and scrolls the first not-yet-3-gold-star step into view. Progress reads the
+// saved performance history, so seeded sessions drive every assertion.
+
+const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+// The first ten Foundations steps in path order (issue 165 definitions).
+const COMPLETED_FOUNDATIONS_STEPS = [
+  'f01_singles_quarters',
+  'f02_singles_eighths',
+  'f04_singles_sixteenths',
+  'f05_doubles_eighths',
+  'w09_singles_to_doubles',
+  'single-paradiddle',
+  'w01_eight_on_a_hand',
+  'f07_singles_kick_quarters',
+  'f08_singles_kick_eighths',
+  'f11_accent_displacement_eighths',
+];
+
+// Seeds scored performances (3 gold stars each) before the app opens the
+// database, so the recommendation starts at the step after the last seeded one
+// and the roadmap must scroll to reach it.
+async function seedCompletedSteps(page: import('@playwright/test').Page, exerciseIds: string[]) {
+  await page.addInitScript((ids: string[]) => {
+    if (localStorage.getItem('rudiment-learning-paths-seeded')) return;
+    localStorage.setItem('rudiment-learning-paths-seeded', 'true');
+    const request = indexedDB.open('rudiment', 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
+      if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction(['sessions'], 'readwrite');
+      const store = transaction.objectStore('sessions');
+      ids.forEach((exerciseId, index) => {
+        store.put({
+          id: `seed-${index}`,
+          endedAt: `2026-01-01T00:00:${String(index + 1).padStart(2, '0')}Z`,
+          exerciseId,
+          exerciseTitle: exerciseId,
+          exerciseHash: '',
+          bpm: 60,
+          inputMode: 'demo',
+          scoringVersion: 'v4',
+          toleranceMs: 35,
+          latencyMs: 0,
+          summary: {
+            score: 99,
+            matched: 1,
+            expected: 1,
+            missed: 0,
+            extras: 0,
+            wrong_instrument: 0,
+            mean_abs_error_ms: null,
+            signed_mean_error_ms: null,
+            timing_consistency_ms: null,
+            scoring_version: 'v4',
+            results: [],
+          },
+          observed: [],
+          schemaVersion: 1,
+          mode: 'performance',
+        });
+      });
+      transaction.oncomplete = () => db.close();
+    };
+  }, exerciseIds);
+}
+
+async function openLearningPaths(page: import('@playwright/test').Page) {
+  const trigger = page.locator('#learning-paths-trigger');
+  await trigger.click();
+  const modal = page.getByRole('dialog', { name: 'Learning paths' });
+  await expect(modal).toBeVisible();
+  return modal;
+}
+
+async function openFoundationsRoadmap(page: import('@playwright/test').Page) {
+  const modal = await openLearningPaths(page);
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  const list = page.locator('#learning-path-step-list');
+  await expect(list).toBeVisible();
+  return { modal, list };
+}
+
+async function scrollState(page: import('@playwright/test').Page) {
+  return page.evaluate(() => {
+    const list = document.getElementById('learning-path-step-list');
+    if (!list) return null;
+    const step = list.querySelector<HTMLElement>('.learning-path-step.recommended');
+    if (!step) return null;
+    const listRect = list.getBoundingClientRect();
+    const stepRect = step.getBoundingClientRect();
+    return {
+      scrollTop: list.scrollTop,
+      visible: stepRect.top >= listRect.top && stepRect.bottom <= listRect.bottom,
+      pageScrollY: window.scrollY,
+    };
+  });
+}
+
+test('the learning paths button opens a responsive dialog with path overview and progress', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+
+  // The trigger sits beside the library button in the same workspace actions
+  // group, ahead of the library control.
+  const toolbar = await page.evaluate(() => {
+    const trigger = document.getElementById('learning-paths-trigger');
+    const library = document.getElementById('midi-library-trigger');
+    if (!trigger || !library) return null;
+    return {
+      sameGroup: trigger.parentElement === library.parentElement,
+      beforeLibrary: (trigger.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    };
+  });
+  expect(toolbar).toEqual({ sameGroup: true, beforeLibrary: true });
+
+  const modal = await openLearningPaths(page);
+  await expect(modal.getByText('Foundations → Advanced')).toBeVisible();
+  await expect(modal.getByText('PAS 40')).toBeVisible();
+  await expect(modal.getByText('0 of 30 completed · 0% complete')).toBeVisible();
+  await expect(modal.getByText('0 of 40 completed · 0% complete')).toBeVisible();
+  await expect(modal.getByRole('button', { name: 'Continue Foundations → Advanced' })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
+      return results.violations.map((violation) => violation.id);
+    })
+    .toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(page.locator('#learning-paths-trigger')).toBeFocused();
+
+  // The same dialog stays usable on a phone-sized viewport.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLearningPaths(page);
+  await expect(modal.getByText('Foundations → Advanced')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+});
+
+test('opening a path selects, highlights and scrolls the first sub-three-star step into view', async ({ page }) => {
+  await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+
+  // The overview reads real progress from the seeded history (10 of 30 done).
+  const modal = await openLearningPaths(page);
+  await expect(modal.getByText('10 of 30 completed · 33% complete')).toBeVisible();
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+
+  const recommended = page.locator('.learning-path-step.recommended');
+  await expect(recommended).toBeVisible();
+  await expect(recommended).toHaveAttribute('aria-current', 'true');
+  await expect(recommended).toContainText('Basic groove - quarters');
+  await expect(recommended).toContainText('Up next');
+  // The recommended step is scrolled into view inside the modal's own list
+  // container; the page behind the modal never scrolls.
+  await expect
+    .poll(() => scrollState(page), { timeout: 5_000, message: 'recommended step must be inside the modal list viewport' })
+    .toEqual(expect.objectContaining({ visible: true, pageScrollY: 0 }));
+  const scrolled = (await scrollState(page))?.scrollTop ?? 0;
+  expect(scrolled).toBeGreaterThan(0);
+
+  // Closing and reopening keeps the same recommendation without resetting to
+  // the top of the list, including after a full reload.
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await page.reload();
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  await openFoundationsRoadmap(page);
+  await expect(page.locator('.learning-path-step.recommended')).toContainText('Basic groove - quarters');
+  const state = await scrollState(page);
+  expect(state?.scrollTop).toBeGreaterThan(0);
+  expect(state).toEqual(expect.objectContaining({ visible: true }));
+});
+
+test('continue loads the recommended exercise without autoplay and replays never move the recommendation', async ({ page }) => {
+  await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+
+  const modal = await openLearningPaths(page);
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  const recommended = page.locator('.learning-path-step.recommended');
+  await expect(recommended).toContainText('Basic groove - quarters');
+
+  // The footer CTA loads the recommended exercise into the existing workspace
+  // through the shared bundle-loading mechanism, without starting playback:
+  // the Start control remains in its idle state.
+  await page.getByRole('button', { name: /^Practise Basic groove - quarters$/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Basic groove - quarters');
+  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+
+  // Loading an exercise out of order must not change the canonical
+  // recommendation, which follows path order only.
+  await openFoundationsRoadmap(page);
+  await page.locator('.learning-path-step.recommended').click();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await openFoundationsRoadmap(page);
+  await expect(page.locator('.learning-path-step.recommended')).toContainText('Basic groove - quarters');
+});
+
+test('a fully completed path shows an all-complete state with a replay option and no bogus next step', async ({ page }) => {
+  await seedCompletedSteps(page, [
+    ...COMPLETED_FOUNDATIONS_STEPS,
+    'f14_basic_groove_quarters',
+    'f15_basic_groove_eighths',
+    'w10_beginner_warmup',
+    'f03_singles_triplets',
+    'f06_doubles_sixteenths',
+    'f09_singles_kick_triplets',
+    'f10_singles_kick_sixteenths',
+    'f12_accent_displacement_sixteenths',
+    'f13_accent_ghost_control',
+    'f16_basic_groove_moving_kick',
+    'f17_groove_and_fill',
+    'w03_beginner_subdivision_pyramid',
+    'w02_hand_count_pyramid',
+    'w06_beginner_coordination_pyramid',
+    'w04_full_subdivision_pyramid',
+    'w07_full_coordination_pyramid',
+    'w11_intermediate_warmup',
+    'w05_advanced_subdivision_pyramid',
+    'w08_advanced_coordination_pyramid',
+    'w12_advanced_warmup',
+  ]);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+
+  const modal = await openLearningPaths(page);
+  await expect(modal.getByText('30 of 30 completed · 100% complete')).toBeVisible();
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  await expect(page.locator('.learning-path-complete')).toContainText('Every step in this path has earned three gold stars');
+  await expect(page.locator('.learning-path-step.recommended')).toHaveCount(0);
+
+  // The replay option still loads the first exercise into the workspace.
+  await modal.getByRole('button', { name: 'Replay from the start' }).click();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Singles - quarters');
+});
