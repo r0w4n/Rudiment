@@ -88,6 +88,9 @@ jobs:
       caller_workflow: opencode-ai-task.yml
       automation_pr_author: central-ai-publisher[bot]
       approved_base_branch: main
+      # Explicitly opt in to Central's owner-authorised Dependabot revision gate.
+      # The gate still verifies the owner comment, PR provenance, and head SHA.
+      dependabot_revision_enabled: true
       dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
       # Run Rudiment's local setup action. It installs and verifies the
       # development environment without redundantly compiling the application.
