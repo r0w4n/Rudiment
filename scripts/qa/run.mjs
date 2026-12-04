@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -158,18 +158,31 @@ for (const name of selected) {
 
   const checkStarted = Date.now();
   console.log(`RUN  ${check.label}`);
-  const execution = spawnSync(check.command, check.args, {
-    cwd: process.cwd(),
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      CI: process.env.CI ?? '1',
-      FORCE_COLOR: '0',
-      ...(name === 'browser' || name === 'a11y' ? { RUDIMENT_E2E_SKIP_BUILD: '1' } : {}),
-    },
-    maxBuffer: 50 * 1024 * 1024,
+  // Stream subprocess output live (visible in CI while long checks run) and
+  // accumulate the same text for the per-check log file.
+  const execution = await new Promise((resolve) => {
+    const child = spawn(check.command, check.args, {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        CI: process.env.CI ?? '1',
+        FORCE_COLOR: '0',
+        ...(name === 'browser' || name === 'a11y' ? { RUDIMENT_E2E_SKIP_BUILD: '1' } : {}),
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let collected = '';
+    const forward = (chunk) => {
+      const text = chunk.toString();
+      collected += text;
+      process.stdout.write(text);
+    };
+    child.stdout?.on('data', forward);
+    child.stderr?.on('data', forward);
+    child.on('error', (error) => resolve({ status: null, error, output: collected }));
+    child.on('close', (status) => resolve({ status, error: null, output: collected }));
   });
-  const output = `${execution.stdout ?? ''}${execution.stderr ?? ''}`;
+  const output = execution.output;
   const logPath = path.join(logDirectory, `${name}.log`);
   await writeFile(logPath, output);
   const passed = execution.status === 0 && !execution.error;

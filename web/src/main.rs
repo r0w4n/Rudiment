@@ -530,6 +530,8 @@ extern "C" {
     fn stop_audio();
     #[wasm_bindgen(js_namespace = rudiment, js_name = currentAudioBeat)]
     fn current_audio_beat() -> f64;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = settledAudioBeat)]
+    fn settled_audio_beat() -> f64;
     #[wasm_bindgen(js_namespace = rudiment, js_name = audioOutputRunning)]
     fn audio_output_running() -> bool;
     #[wasm_bindgen(js_namespace = rudiment, js_name = bindPresentationSnapshot)]
@@ -3774,14 +3776,30 @@ fn App() -> impl IntoView {
         set_practice_active(false);
         let current_phase = phase.get_untracked();
         let audio_position = current_audio_beat();
-        let position = if current_phase == "starting" || !audio_position.is_finite() {
+        let mut position = if current_phase == "starting" || !audio_position.is_finite() {
             progress.get_untracked()
         } else {
             audio_position
         };
+        stop_audio();
+        // Adopt the settled pause position the teardown recorded. The live
+        // transport read above is taken before the teardown, whose scoring-tick
+        // flush and output-timestamp re-correlation can let the beat advance
+        // (or the read jump) by a few milliseconds afterwards. The bridge's
+        // stop() computes the final lastBeat that the resume grid, the
+        // presentation freeze and the audio diagnostics all expose, so reusing
+        // it keeps the resumed run on the same integer step boundary the
+        // paused state displays: pausing a few milliseconds before a beat
+        // resumes on that beat's step instead of straddling the boundary with
+        // a shifted accent pattern.
+        if position.is_finite() && current_phase != "starting" {
+            let settled = settled_audio_beat();
+            if settled.is_finite() {
+                position = settled;
+            }
+        }
         progress.set(position);
         timeline_beat.set(position);
-        stop_audio();
         // Set the resume marker only after the audio teardown: stop_audio()
         // settles any pending deferred scoring tick synchronously, and that
         // tick runs the transport frame's resume-rebase branch. If the
