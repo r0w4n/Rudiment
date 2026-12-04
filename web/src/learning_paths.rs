@@ -58,7 +58,7 @@ pub struct LearningPathDefinition {
     pub id: &'static str,
     pub title: &'static str,
     pub description: &'static str,
-    stages: Vec<LearningStageDefinition>,
+    pub stages: Vec<LearningStageDefinition>,
 }
 
 /// One named stage (group) of a path, in practice order.
