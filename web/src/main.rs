@@ -50,6 +50,11 @@ struct DrainLedger {
     last_revision: Cell<u64>,
 }
 type DrainSlot = Rc<RefCell<Option<DrainLedger>>>;
+/// A decided attempt whose launch was deferred to the running placeholder's
+/// own boundary handoff (issue 158): adopting there keeps consecutive
+/// downbeats gap-free and applies the decision at a clean musical boundary.
+/// The value is the deferred attempt's count-in bar count.
+type PendingLaunchSlot = Rc<RefCell<Option<u8>>>;
 
 thread_local! {
     static ADAPTIVE_SAVE: RefCell<Option<Rc<dyn Fn()>>> = RefCell::new(None);
@@ -2848,6 +2853,10 @@ fn App() -> impl IntoView {
     // Retained previous attempt ledger across the adaptive handoff (issue
     // 158); empty whenever no attempt is draining across a boundary.
     let drain_slot: DrainSlot = Rc::new(RefCell::new(None));
+    // Deferred changed-attempt launch (issue 158); empty while no decision is
+    // waiting for the placeholder successor's boundary.
+    let pending_launch: PendingLaunchSlot = Rc::new(RefCell::new(None));
+    let start_holder: StartSlot = Rc::new(RefCell::new(None));
     let bar_sequence = Memo::new(move |_| {
         let bars = adaptive_bars.get().unwrap_or_else(|| selected_bars.get());
         Arc::new(BarSequence::new(&exercise.get(), &bars))
@@ -3389,6 +3398,8 @@ fn App() -> impl IntoView {
         let drain_slot_for_handoff = drain_slot.clone();
         let adaptive_controller_for_handoff = adaptive_controller.clone();
         let count_in_for_handoff = count_in;
+        let pending_launch_for_handoff = pending_launch.clone();
+        let start_holder_for_handoff = start_holder.clone();
         Rc::new(move |offset, count_beats, immediate, continuation| {
             // Claim the run before any callback registration: a stale
             // callback from the replaced run can already be queued (the
@@ -3910,11 +3921,26 @@ fn App() -> impl IntoView {
             let run_start_ms_for_handoff = run_start_ms;
             let adaptive_controller_for_handoff = adaptive_controller_for_handoff.clone();
             let count_in_for_handoff = count_in_for_handoff;
+            let pending_launch_for_handoff = pending_launch_for_handoff.clone();
+            let start_holder_for_handoff = start_holder_for_handoff.clone();
             let handoff = Closure::wrap(Box::new(move || {
                 if run_generation.get_untracked() != generation {
                     return;
                 }
                 if !adaptive_session_active.get_untracked() {
+                    return;
+                }
+                // Deferred changed attempt (issue 158): a boundary drain whose
+                // decision changed the next attempt deferred its launch to
+                // this handoff. Execute it here, where the still-running
+                // transport adopts the decided attempt exactly at the musical
+                // boundary, and this placeholder run's filler bar ends
+                // unscored by design.
+                if let Some(count_bars) = pending_launch_for_handoff.borrow_mut().take() {
+                    run_generation.set(generation + 1);
+                    if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
+                        spawn_local(async move { start(count_bars, count_bars == 0); });
+                    }
                     return;
                 }
                 let results_complete = scoring_for_handoff
@@ -4046,6 +4072,7 @@ fn App() -> impl IntoView {
 
     let presenter_for_pause = presenter.clone();
     let drain_for_pause = drain_slot.clone();
+    let pending_launch_for_pause = pending_launch.clone();
     let pause_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         // A pause stops the transport frames that drive a retained boundary
@@ -4053,6 +4080,7 @@ fn App() -> impl IntoView {
         // an ledger nobody advances. Pausing inside the two-frame drain window
         // is a user-initiated stop: the attempt ends without a decision.
         drain_for_pause.borrow_mut().take();
+        pending_launch_for_pause.borrow_mut().take();
         let current_phase = phase.get_untracked();
         let audio_position = current_audio_beat();
         let mut position = if current_phase == "starting" || !audio_position.is_finite() {
@@ -4098,7 +4126,6 @@ fn App() -> impl IntoView {
         flush_score_feedback();
         phase.set("paused".into());
     });
-    let start_holder: StartSlot = Rc::new(RefCell::new(None));
     let resume_run: Rc<dyn Fn()> = {
         let launch = launch_run.clone();
         let start_holder = start_holder.clone();
@@ -4131,6 +4158,7 @@ fn App() -> impl IntoView {
     // the session, so no stale timers or scheduled transitions survive.
     let adaptive_controller_for_toggle = adaptive_controller.clone();
     let drain_for_toggle = drain_slot.clone();
+    let pending_launch_for_toggle = pending_launch.clone();
     let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
         let enable = !adaptive_mode.get_untracked();
         adaptive_mode.set(enable);
@@ -4142,10 +4170,12 @@ fn App() -> impl IntoView {
         adaptive_status.set(None);
         adaptive_controller_for_toggle.borrow_mut().take();
         drain_for_toggle.borrow_mut().take();
+        pending_launch_for_toggle.borrow_mut().take();
     });
 
     let scoring_for_reset = scoring_engine.clone();
     let drain_for_reset = drain_slot.clone();
+    let pending_launch_for_reset = pending_launch.clone();
     let presenter_for_reset = presenter.clone();
     let reset_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
@@ -4162,6 +4192,7 @@ fn App() -> impl IntoView {
         repeat_attempt_summaries.set(vec![]);
         scoring_for_reset.borrow_mut().take();
         drain_for_reset.borrow_mut().take();
+        pending_launch_for_reset.borrow_mut().take();
         presenter_for_reset.replace(vec![]);
         live_matched_expected.set(HashSet::new());
         result.set(None);
@@ -4178,6 +4209,7 @@ fn App() -> impl IntoView {
 
     let scoring_for_navigation = scoring_engine.clone();
     let drain_for_navigation = drain_slot.clone();
+    let pending_launch_for_navigation = pending_launch.clone();
     let presenter_for_navigation = presenter.clone();
     let stop_for_navigation: Rc<dyn Fn()> = Rc::new(move || {
         if matches!(
@@ -4198,6 +4230,7 @@ fn App() -> impl IntoView {
             repeat_attempt_summaries.set(vec![]);
             scoring_for_navigation.borrow_mut().take();
             drain_for_navigation.borrow_mut().take();
+            pending_launch_for_navigation.borrow_mut().take();
             presenter_for_navigation.replace(vec![]);
             live_matched_expected.set(HashSet::new());
             result.set(None);
@@ -4290,6 +4323,7 @@ fn App() -> impl IntoView {
         let launch = launch_run.clone();
         let scoring_for_start = scoring_engine.clone();
         let drain_for_start = drain_slot.clone();
+        let pending_launch_for_start = pending_launch.clone();
         let presenter_for_start = presenter.clone();
         Rc::new(move |count_bars, continue_transport| {
             result_modal_open.set(false);
@@ -4366,6 +4400,7 @@ fn App() -> impl IntoView {
             repeat_attempt_summaries.set(vec![]);
             scoring_for_start.borrow_mut().take();
             drain_for_start.borrow_mut().take();
+            pending_launch_for_start.borrow_mut().take();
             presenter_for_start.replace(vec![]);
             live_matched_expected.set(HashSet::new());
             result.set(None);
@@ -4392,6 +4427,7 @@ fn App() -> impl IntoView {
         let adaptive_bars_signal = adaptive_bars;
         let adaptive_status_signal = adaptive_status;
         let adaptive_session_signal = adaptive_session_active;
+        let pending_launch_for_advance = pending_launch.clone();
         Rc::new(move |summary: SessionSummary, placeholder_running: bool| {
             let mut controller_ref = controller.borrow_mut();
             let Some(controller) = controller_ref.as_mut() else {
@@ -4455,11 +4491,20 @@ fn App() -> impl IntoView {
             // different outcome (tempo or scope change, configured count-in)
             // replaces it with a fresh clock at the upcoming attempt's
             // parameters.
-            if placeholder_running
-                && count_bars == 0
-                && (decision.bpm - current_bpm).abs() < 0.000_001
-                && decision.bars == performed_for_placeholder
-            {
+            if placeholder_running && count_bars == 0 {
+                if (decision.bpm - current_bpm).abs() < 0.000_001
+                    && decision.bars == performed_for_placeholder
+                {
+                    // The running placeholder already is the decided attempt.
+                    return;
+                }
+                // The decision changed the upcoming attempt (tempo or scope).
+                // Launching it immediately would restart the clock mid-bar and
+                // pull its first downbeat ahead of the bar grid; instead defer
+                // the launch to the placeholder's own boundary handoff, where
+                // the still-running transport adopts the decided attempt
+                // exactly at the musical boundary.
+                *pending_launch_for_advance.borrow_mut() = Some(count_bars);
                 return;
             }
             spawn_local(async move {
@@ -4467,10 +4512,8 @@ fn App() -> impl IntoView {
                 // transport so a repeated bar continues seamlessly at the
                 // musical boundary (issue 127); full-sheet attempts (issue
                 // 131) restart with the configured count-in at the upcoming
-                // attempt's tempo. A placeholder replacement restarts the
-                // clock because the successor attempt must begin at its own
-                // first downbeat, not at the placeholder's next boundary.
-                start(count_bars, count_bars == 0 && !placeholder_running);
+                // attempt's tempo.
+                start(count_bars, count_bars == 0);
             });
         })
     };
