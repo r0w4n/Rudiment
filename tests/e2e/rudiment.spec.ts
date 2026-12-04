@@ -199,13 +199,19 @@ test('Restart clears painted note feedback', async ({ page }) => {
   // exact painted count here races the transport; assert feedback appeared.
   await expect(page.locator('.score-note[data-judgement]').first()).toBeVisible();
   await page.getByRole('button', { name: /Restart/ }).click();
+  // Issue 169: Restart with Adaptive Mode off restores the exercise's original
+  // 60 BPM, so this test's configured two-bar count-in now takes 8 s at 60 BPM
+  // instead of 2 s at the 240 BPM set above. The playhead appears as soon as
+  // that count-in finishes, so the wait below is the count-in arithmetic, not
+  // slack masking slow playback.
+  await expect(page.locator('#visual-metronome')).toContainText('60 BPM');
   // Restart immediately begins a fresh count-in: old feedback is cleared and
   // the replaced run does not keep painting.
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(0);
   await expect(page.locator('.live-assessment')).toHaveCount(0);
-  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/, { timeout: 6_000 });
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/, { timeout: 10_000 });
   await page.getByRole('button', { name: /Pause/ }).click();
 });
 
