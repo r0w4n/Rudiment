@@ -13,7 +13,7 @@ const bridgeUrl = document.currentScript?.src || document.querySelector('script[
 const publicAsset = path => new URL(path, bridgeUrl).toString();
 // Build identity for the diagnostic drawer and HUD. Bump together with the
 // bridge cache-busting query in web/index.html.
-const BRIDGE_BUILD='20261202-1';
+const BRIDGE_BUILD='20261203-1';
 // Session-only diagnostic switches for the playhead-smoothness investigation.
 // URL parameters seed them so existing links and browser tests keep working;
 // the Settings drawer toggles them at runtime so iPad experiments do not
@@ -251,11 +251,10 @@ window.addEventListener('resize',()=>{visualMetronome.needle=null;});
 // as the audible click, so there is no independent visual timer to drift.
 // The pulse animations are PRE-ARMED at schedule time (the transport knows
 // each beat ~100 ms ahead): each dot's animation and its glow child get a
-// future WAAPI startTime and run on the compositor, so the beat moment itself
-// carries no style writes, paints or animation restarts - the main thread
-// only records the data-pulse timing attributes the metronome e2e observes.
+// future WAAPI startTime. The transport frame observes pulse timestamps only
+// while performance counters are enabled.
 const visualMetronome = {
-  pending: [], lastStep: null, lastArmedStep: null, lastDisplayBeat: null,
+  pending: [], lastStep: null, lastDiagnosticStep: null, lastArmedStep: null, lastDisplayBeat: null,
   // Cached root handle. The F16 audit found the metronome ran a
   // document.getElementById query inside every animation frame (render), every
   // scheduled even beat (armNeedle) and every pulse observation (pulse) - all
@@ -279,9 +278,8 @@ const visualMetronome = {
     if(!(diagnostics.metronomeVisual||diagnostics.metronomeNeedle||diagnostics.metronomePulses))return;
     const step=Math.round(beat*Math.max(1,subdivision));
     const event={performanceTime,beat,meter:Math.max(1,Math.round(meter)),step};
-    // The pending queue is the pulse observation channel only, so it is
-    // pushed and drained under the pulse switch alone.
-    if(diagnostics.metronomePulses)this.pending.push(event);
+    // Visual arming is independent of the optional timestamp observation queue.
+    if(diagnostics.metronomePulses&&performanceProfile.enabled)this.pending.push(event);
     if(step!==this.lastArmedStep){
       this.lastArmedStep=step;
       // Only integer beats arm the per-beat visuals. Subdivision steps must
@@ -319,7 +317,7 @@ const visualMetronome = {
   armNeedle(performanceTime,beatMs){
     const root=this.metronomeRoot();if(!root)return;
     // Needle-only bisection mode still highlights the needle colour.
-    root.classList.add('active');
+    if(!root.classList.contains('active'))root.classList.add('active');
     if(!this.needle||!this.needle.isConnected||!this.needleAnimation){
       this.needle=root.querySelector('.visual-metronome-sweep i');
       const sweep=root.querySelector('.visual-metronome-sweep');
@@ -352,12 +350,14 @@ const visualMetronome = {
     // One animation per dot, re-used by seeking: a future startTime discards
     // any in-flight iteration and starts the keyframes exactly at the beat's
     // output time on the animation timeline.
+    // Keep the neutral transform applied during lookahead and after the pulse.
+    // Dropping the transform effect at these boundaries repaints distant tiles in WebKit.
     if(!dot.pulseAnimation){
       dot.pulseAnimation=dot.animate([
         {transform:'scale(1)'},
         {transform:index===0?'scale(1.9)':'scale(1.65)'},
         {transform:'scale(1)'}
-      ],{duration:180,easing:'cubic-bezier(.2,.8,.2,1)'});
+      ],{duration:180,easing:'cubic-bezier(.2,.8,.2,1)',fill:'both'});
     }
     dot.pulseAnimation.startTime=event.performanceTime;
     // The glow is a permanently-mounted child with a static shadow; fading
@@ -408,34 +408,28 @@ const visualMetronome = {
   pulse(event){
     const root=this.metronomeRoot();if(!root)return;
     performanceProfile.record('metronome_visual_jitter_ms',performance.now()-event.performanceTime);
-    // Observation channel only: the visual pulse was pre-armed at schedule
-    // time and runs on the compositor, so the beat moment carries no style
-    // or animation work - just these style-free data attributes the
-    // visual-metronome e2e uses as its scheduled-vs-observed timing channel.
+    // Publish scheduled and observed timing for profiling and browser tests.
     root.dataset.pulse=String(event.step);root.dataset.scheduledAt=String(event.performanceTime);
   },
   render(beat,meter,subdivision,now){
-    if(!(diagnostics.metronomeVisual||diagnostics.metronomeNeedle||diagnostics.metronomePulses))return;
-    const root=this.metronomeRoot();if(!root)return;
-    meter=Math.max(1,Math.round(meter));subdivision=Math.max(1,subdivision);
-    const whole=Math.floor(beat);
-    const beatInBar=((whole%meter)+meter)%meter;
-    const step=Math.floor(beat*subdivision);
-    // The needle is NOT written here: it is a compositor-driven WAAPI
-    // animation re-armed at every even scheduled beat (see schedule/
-    // armNeedle), so beat lights add zero per-frame main-thread work. The
-    // displayed labels and the current-dot highlight belong to the MASTER
-    // beat-lights switch; needle-only and pulses-only modes show their
-    // element alone for the on-device bisection.
     if(diagnostics.metronomeVisual){
+      const root=this.metronomeRoot();if(!root)return;
+      meter=Math.max(1,Math.round(meter));
+      const count=beat<0,beatInBar=((Math.floor(beat)%meter)+meter)%meter;
       const last=this.lastDisplayBeat;
-      if(!last||last.count!==beat<0||last.beatInBar!==beatInBar||last.step!==step||last.meter!==meter){
-        this.lastDisplayBeat={count:beat<0,beatInBar,step,meter};
-        root.classList.add('active');root.classList.toggle('count-in',beat<0);
-        root.dataset.beat=String(beatInBar+1);root.dataset.step=String(step);
-        // The current-dot highlight is pre-armed at schedule time (armLights);
-        // only the non-painting label/aria bookkeeping stays on the frame.
-        root.setAttribute('aria-label',`Metronome settings, ${beat<0?'COUNT IN':'PLAY'}, beat ${beatInBar+1} of ${meter}`);
+      if(!last||last.count!==count||last.beatInBar!==beatInBar||last.meter!==meter){
+        this.lastDisplayBeat={count,beatInBar,meter};
+        if(!last)root.classList.add('active');
+        if(!last||last.count!==count)root.classList.toggle('count-in',count);
+        root.setAttribute('aria-label',`Metronome settings, ${count?'COUNT IN':'PLAY'}, beat ${beatInBar+1} of ${meter}`);
+      }
+      if(performanceProfile.enabled){
+        const step=Math.floor(beat*Math.max(1,subdivision));
+        if(step!==this.lastDiagnosticStep){
+          this.lastDiagnosticStep=step;
+          root.dataset.step=String(step);
+          if(root.dataset.beat!==String(beatInBar+1))root.dataset.beat=String(beatInBar+1);
+        }
       }
     }
     while(diagnostics.metronomePulses&&this.pending.length&&this.pending[0].performanceTime<=now+8){
@@ -450,7 +444,7 @@ const visualMetronome = {
     const root=this.metronomeRoot();if(!root)return;
     root.classList.remove('count-in');
     if(!diagnostics.metronomeNeedle)root.classList.remove('active');
-    this.lastDisplayBeat=null;
+    this.lastDisplayBeat=null;this.lastDiagnosticStep=null;
     delete root.dataset.beat;delete root.dataset.step;
     if(this.dots)this.dots.forEach(dot=>{
       dot.classList.remove('current');
@@ -460,7 +454,7 @@ const visualMetronome = {
     root.setAttribute('aria-label','Metronome settings');
   },
   stop(){
-    this.pending.length=0;this.lastStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;this.needle=null;this.needleDuration=0;
+    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;this.needle=null;this.needleDuration=0;
     const root=this.metronomeRoot();if(!root)return;
     root.classList.remove('active','count-in');
     // The needle animation is compositor-driven; cancel it so the needle
@@ -1700,6 +1694,12 @@ function setDiagnostic(name,value){
   }
   if(name==='perfCounters'){
     performanceProfile.enabled=diagnostics.perfCounters;
+    if(!performanceProfile.enabled){
+      visualMetronome.pending.length=0;
+      visualMetronome.lastDiagnosticStep=null;
+      const root=visualMetronome.metronomeRoot();
+      if(root){delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;}
+    }
     // The hidden playhead line is not written while its mirror is disabled;
     // force its geometry to re-mirror on the next updateScore when the
     // channel is re-enabled mid-session.
