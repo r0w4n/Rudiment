@@ -58,8 +58,9 @@ function twoBarMidi(): Buffer {
 
 const statusText = (page: Page) => () => page.locator('.adaptive-status').textContent();
 
-// Plays one guided bar through the keyboard input. Every guided bar runs
-// without a count-in and covers exactly four quarter-note beats. Adopted
+// Plays one guided bar through the keyboard input. With the count-in disabled
+// for this test every guided bar runs without a count-in and covers exactly
+// four quarter-note beats. Adopted
 // successor attempts keep the transport rolling, so `currentAudioBeat`
 // reports the absolute exercise beat: guided bar `bar` occupies
 // `[bar*4, bar*4+4)`.

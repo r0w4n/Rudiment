@@ -2,8 +2,11 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 
 // Issue 131: every full-sheet adaptive attempt must begin with the normal
-// count-in at the tempo of the upcoming attempt, while the single-bar looping
-// phase keeps running continuously without a count-in between repetitions.
+// count-in at the tempo of the upcoming attempt. Issue 194: whenever the
+// adaptive engine changes the tempo — an increase or a decrease, including a
+// change that coincides with entry into single-bar remediation — the next
+// attempt also begins with one count-in at the new BPM, while unchanged-tempo
+// single-bar repetitions keep running continuously without a count-in.
 //
 // The driver imports a one-bar MIDI of four quarter notes so each adaptive
 // transition is short and the beats of the run are trivially playable through
@@ -93,6 +96,60 @@ async function playBar(page: Page, { extra = false } = {}) {
   }, extra);
 }
 
+// Measures the transport beat rate (beats per second) after the recorded
+// cursor, from the first logged sample at or after `fromBeat` up to `toBeat`,
+// using a least-squares fit over the audio-clock beats. The window stops at
+// the first time gap or backwards jump so it never spans two runs. Used to
+// verify that the transport — and with it the metronome, playhead and scoring
+// clock — actually runs at the new BPM once a post-change count-in finishes.
+async function beatRateBetween(
+  page: Page,
+  cursor: { index: number },
+  fromBeat: number,
+  toBeat: number,
+): Promise<number> {
+  let rate = Number.NaN;
+  await expect
+    .poll(async () => {
+      const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
+      const start = log.findIndex(
+        (entry, index) => index > cursor.index && entry.active && entry.beat !== null && (entry.beat as number) >= fromBeat,
+      );
+      if (start < 0) return false;
+      const windowed: Sample[] = [];
+      for (let i = start; i < log.length; i += 1) {
+        const entry = log[i];
+        const previous = windowed[windowed.length - 1];
+        if (
+          !entry.active ||
+          entry.beat === null ||
+          (previous && ((entry.beat as number) < (previous.beat as number) || entry.t - previous.t > 250))
+        ) {
+          break;
+        }
+        windowed.push(entry);
+        if ((entry.beat as number) >= toBeat) break;
+      }
+      if (!windowed.some((entry) => (entry.beat as number) >= toBeat) || windowed.length < 8) return false;
+      const origin = windowed[0].t;
+      const xs = windowed.map((entry) => (entry.t - origin) / 1000);
+      const ys = windowed.map((entry) => entry.beat as number);
+      const meanX = xs.reduce((total, value) => total + value, 0) / xs.length;
+      const meanY = ys.reduce((total, value) => total + value, 0) / ys.length;
+      let covariance = 0;
+      let variance = 0;
+      for (let i = 0; i < xs.length; i += 1) {
+        covariance += (xs[i] - meanX) * (ys[i] - meanY);
+        variance += (xs[i] - meanX) ** 2;
+      }
+      if (variance <= 0) return false;
+      rate = covariance / variance;
+      return true;
+    }, { timeout: 30_000, intervals: [100, 250] })
+    .toBe(true);
+  return rate;
+}
+
 // Minimal SMF: one bar of 4/4 quarter notes (snare, channel 10) at 120 BPM.
 function oneBarMidi(): Buffer {
   const ppq = 480;
@@ -128,7 +185,7 @@ function oneBarMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-test('full-sheet adaptive attempts keep the count-in and single-bar loops run without one', async ({ page }) => {
+test('adaptive tempo changes count in at the new BPM and unchanged bar repeats stay continuous', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/');
   await installBeatRecorder(page);
@@ -156,32 +213,61 @@ test('full-sheet adaptive attempts keep the count-in and single-bar loops run wi
   expect(repeatStart, 'same-tempo full-sheet repeat begins with a count-in').toBeLessThan(START_THRESHOLD);
   await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
 
-  // Clean pass without extras: the tempo increases and the next full-sheet
-  // attempt starts with a count-in at the new BPM.
+  // Clean pass without extras: the tempo increases, the status line announces
+  // the new BPM (issue 194) and the next full-sheet attempt starts with a
+  // count-in at that tempo.
   await playBar(page);
   const increasedStart = await nextRunStart(page, cursor);
   expect(increasedStart, 'full-sheet attempt at an increased tempo begins with a count-in').toBeLessThan(
     START_THRESHOLD,
   );
+  await expect(page.locator('.adaptive-status')).toContainText('increasing to 130 BPM');
   await expect(page.locator('.visual-metronome-label')).toHaveText('130 BPM');
 
   // A missed full-sheet attempt slows down and enters single-bar practice:
-  // the guided bar starts immediately, without a count-in.
+  // the tempo change and the remediation entry share one count-in at the new
+  // tempo (issue 194), announced by the status line.
   const barPracticeStart = await nextRunStart(page, cursor);
-  expect(barPracticeStart, 'entering single-bar practice needs no count-in').toBeGreaterThanOrEqual(
+  expect(barPracticeStart, 'entering remediation at a reduced tempo begins with one count-in').toBeLessThan(
     START_THRESHOLD,
   );
+  await expect(page.locator('.adaptive-status')).toContainText('reducing tempo by 30% to 91 BPM');
   await expect(page.locator('.visual-metronome-label')).toHaveText('91 BPM');
 
-  // Failing the bar repeats it, again without a count-in.
+  // Failing the bar repeats it at the unchanged tempo, continuously and
+  // without a count-in.
   const barRepeatStart = await nextRunStart(page, cursor);
-  expect(barRepeatStart, 'single-bar repetitions continue without a count-in').toBeGreaterThanOrEqual(
+  expect(barRepeatStart, 'unchanged-tempo bar repetitions continue without a count-in').toBeGreaterThanOrEqual(
+    START_THRESHOLD,
+  );
+  const secondRepeatStart = await nextRunStart(page, cursor);
+  expect(secondRepeatStart, 'the next unchanged-tempo repeat also runs without a count-in').toBeGreaterThanOrEqual(
     START_THRESHOLD,
   );
 
-  // Passing the bar returns to the full sheet, which keeps the count-in.
+  // Three consecutive failures reduce the tempo during remediation: the next
+  // remedial bar begins with a count-in at the new BPM, the status line
+  // announces it and the transport advances at that tempo after the count-in.
+  const slowedStart = await nextRunStart(page, cursor);
+  expect(slowedStart, 'a tempo decrease during remediation begins with a count-in').toBeLessThan(
+    START_THRESHOLD,
+  );
+  await expect(page.locator('.adaptive-status')).toContainText('reducing to 86 BPM');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('86 BPM');
+  const rate = await beatRateBetween(page, cursor, 0.3, 3.3);
+  expect(rate, 'beats after the count-in advance at the new 86 BPM').toBeGreaterThan((86 * 0.94) / 60);
+  expect(rate, 'beats after the count-in advance at the new 86 BPM').toBeLessThan((86 * 1.06) / 60);
+
+  // The bar repeats again at the unchanged new tempo without another count-in.
+  const slowedRepeatStart = await nextRunStart(page, cursor);
+  expect(slowedRepeatStart, 'repeats at the unchanged new tempo stay continuous').toBeGreaterThanOrEqual(
+    START_THRESHOLD,
+  );
+
+  // Passing the bar returns to the full sheet, which keeps the count-in at
+  // the current tempo.
   await playBar(page);
   const returnStart = await nextRunStart(page, cursor);
   expect(returnStart, 'returning from single-bar practice begins with a count-in').toBeLessThan(START_THRESHOLD);
-  await expect(page.locator('.visual-metronome-label')).toHaveText('91 BPM');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('86 BPM');
 });

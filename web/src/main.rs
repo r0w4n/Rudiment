@@ -725,13 +725,28 @@ impl AdaptiveStatus {
 ///
 /// Every full-sheet assessment attempt begins with the configured count-in at
 /// the upcoming attempt's tempo — the initial attempt, same-tempo repeats,
-/// tempo changes and the return from single-bar practice. Only the single-bar
-/// looping phase continues without a count-in so focused repetitions remain
-/// continuous.
-fn adaptive_count_in_bars(phase: AdaptivePhase, configured_bars: u8) -> u8 {
-    match phase {
+/// tempo changes and the return from single-bar practice (issue 131). A tempo
+/// change decided during single-bar practice also starts the next remedial
+/// bar with the configured count-in at the new tempo so the player can
+/// establish it before the next notes arrive (issue 194); when such a change
+/// coincides with entry into remediation or another transition that already
+/// requires a count-in, that one count-in serves both. Only unchanged-tempo
+/// single-bar repetitions continue seamlessly without a count-in so focused
+/// repetitions remain continuous.
+fn adaptive_count_in_bars(decision: &AdaptiveDecision, configured_bars: u8) -> u8 {
+    match decision.phase {
         AdaptivePhase::Assessment => configured_bars,
-        AdaptivePhase::BarPractice | AdaptivePhase::Inactive | AdaptivePhase::Completed => 0,
+        AdaptivePhase::BarPractice => match decision.action {
+            // Only these actions imply an actual tempo change: both the
+            // clamped reductions and unchanged repeats use `Repeat`, and
+            // passing a bar never raises the tempo.
+            AdaptiveAction::IncreaseTempo | AdaptiveAction::ReduceTempo => configured_bars,
+            AdaptiveAction::Start
+            | AdaptiveAction::Repeat
+            | AdaptiveAction::AdvanceBar
+            | AdaptiveAction::BeginAssessment => 0,
+        },
+        AdaptivePhase::Inactive | AdaptivePhase::Completed => 0,
     }
 }
 
@@ -4416,10 +4431,12 @@ fn App() -> impl IntoView {
             let start = start.clone();
             // Full-sheet attempts (the initial assessment, repeats, tempo
             // changes and the return from bar practice) always begin with the
-            // configured count-in at the upcoming attempt's tempo. Only the
-            // single-bar looping phase continues seamlessly without a
-            // count-in so focused repetitions stay continuous.
-            let count_bars = adaptive_count_in_bars(decision.phase, count_in.get_untracked());
+            // configured count-in at the upcoming attempt's tempo. A tempo
+            // change during the single-bar looping phase also counts in at
+            // the new tempo (issue 194); only unchanged-tempo bar repetitions
+            // continue seamlessly without a count-in so focused repetitions
+            // stay continuous.
+            let count_bars = adaptive_count_in_bars(&decision, count_in.get_untracked());
             spawn_local(async move {
                 // An adaptive successor attempt adopts the still-running
                 // transport so a repeated bar continues seamlessly at the
@@ -6304,12 +6321,10 @@ mod tests {
     }
 
     #[test]
-    fn adaptive_full_sheet_attempts_count_in_and_single_bar_loops_do_not() {
+    fn adaptive_attempts_count_in_on_full_sheets_and_tempo_changes() {
         // The configured count-in applies to every full-sheet assessment
-        // attempt and never to the single-bar looping phase.
-        assert_eq!(adaptive_count_in_bars(AdaptivePhase::Assessment, 2), 2);
-        assert_eq!(adaptive_count_in_bars(AdaptivePhase::BarPractice, 2), 0);
-
+        // attempt and to a tempo change decided during single-bar practice
+        // (issue 194). Unchanged-tempo single-bar repetitions never count in.
         let expected = two_note_bar();
         let clean_attempt = score_session_with_tempo_map(
             &expected,
@@ -6342,33 +6357,49 @@ mod tests {
         let decision = controller.start();
         assert_eq!(decision.phase, AdaptivePhase::Assessment);
         assert_eq!(decision.action, AdaptiveAction::Start);
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+        assert_eq!(adaptive_count_in_bars(&decision, 2), 2);
 
         // A completely missed full-sheet attempt slows down and enters
-        // single-bar practice; that looping phase runs without a count-in.
+        // single-bar practice: the tempo change and the remediation entry
+        // share one count-in at the new tempo instead of two.
         let decision = controller.observe(&attempt(&empty_attempt));
         assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 0);
+        assert_eq!(decision.action, AdaptiveAction::ReduceTempo);
+        assert_eq!(decision.bpm, 42.0);
+        assert_eq!(adaptive_count_in_bars(&decision, 2), 2);
 
-        // Failing the bar repeats it without a count-in.
+        // Failing the bar at an unchanged tempo repeats it without a count-in.
         let decision = controller.observe(&attempt(&empty_attempt));
         assert_eq!(decision.phase, AdaptivePhase::BarPractice);
         assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 0);
+        assert_eq!(adaptive_count_in_bars(&decision, 2), 0);
+
+        let decision = controller.observe(&attempt(&empty_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(adaptive_count_in_bars(&decision, 2), 0);
+
+        // Three consecutive failures reduce the tempo during remediation: the
+        // next remedial bar begins with a count-in at the new BPM.
+        let decision = controller.observe(&attempt(&empty_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.action, AdaptiveAction::ReduceTempo);
+        assert_eq!(decision.bpm, 37.0);
+        assert_eq!(adaptive_count_in_bars(&decision, 2), 2);
 
         // Passing the bar returns to the full sheet with a count-in.
         let decision = controller.observe(&attempt(&clean_attempt));
         assert_eq!(decision.phase, AdaptivePhase::Assessment);
         assert_eq!(decision.action, AdaptiveAction::BeginAssessment);
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+        assert_eq!(adaptive_count_in_bars(&decision, 2), 2);
 
         // A clean full-sheet pass raises the tempo; the next attempt at the
         // new BPM still has a count-in.
         let decision = controller.observe(&attempt(&clean_attempt));
         assert_eq!(decision.phase, AdaptivePhase::Assessment);
         assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
-        assert_eq!(decision.bpm, 52.0);
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+        assert_eq!(decision.bpm, 47.0);
+        assert_eq!(adaptive_count_in_bars(&decision, 2), 2);
 
         // Repeating the full sheet at the same tempo (100% with extra hits)
         // keeps the count-in.
@@ -6385,7 +6416,11 @@ mod tests {
         assert_eq!(decision.phase, AdaptivePhase::Assessment);
         assert_eq!(decision.action, AdaptiveAction::Repeat);
         assert_eq!(decision.bpm, controller.current_bpm());
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+        assert_eq!(adaptive_count_in_bars(&decision, 2), 2);
+
+        // With the count-in turned off, no transition counts in, not even a
+        // tempo change: the configured count-in bars remain authoritative.
+        assert_eq!(adaptive_count_in_bars(&decision, 0), 0);
     }
 
     fn observed_at(timestamp_ms: f64) -> ObservedHit {
