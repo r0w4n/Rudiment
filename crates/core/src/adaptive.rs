@@ -501,7 +501,9 @@ impl AdaptiveController {
             AdaptivePhase::Assessment | AdaptivePhase::Reassessment => {
                 self.on_standard_assessment(accuracy, previous, genuine_defects)
             }
-            AdaptivePhase::Consolidation => self.on_consolidation(accuracy, previous, genuine_defects),
+            AdaptivePhase::Consolidation => {
+                self.on_consolidation(accuracy, previous, genuine_defects)
+            }
             AdaptivePhase::Acceleration => {
                 self.on_acceleration(accuracy, previous, decline, genuine_defects)
             }
@@ -1393,8 +1395,15 @@ mod tests {
         controller.start();
         // 13 of 16 notes Perfect/Good ≈ 81%? Use 10 of 16 ≈ 63%… keep exact:
         // 10 of 16 = 62.5% → 10% reduction: 80 → 72, bar practice.
-        let decision =
-            controller.observe(&assessment_attempt(&[0, 1, 2, 3], 80.0, &counts4(), 4.0, 10, 0, 0));
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            10,
+            0,
+            0,
+        ));
         assert_eq!(decision.bpm, 72.0);
         assert_eq!(decision.phase, AdaptivePhase::BarPractice);
         // Passing every bar never raises the tempo and ends in consolidation.
@@ -1457,13 +1466,11 @@ mod tests {
         for _ in 0..40 {
             let bpm = controller.current_bpm();
             let decision = controller.observe(&solid(bpm));
-            if decision.phase == AdaptivePhase::Assessment
-                || decision.phase == AdaptivePhase::Reassessment
-            {
-                if decision.explanation.contains("no tempo progress yet") {
-                    plateau = Some(decision);
-                    break;
-                }
+            let plateau_phase = decision.phase == AdaptivePhase::Assessment
+                || decision.phase == AdaptivePhase::Reassessment;
+            if plateau_phase && decision.explanation.contains("no tempo progress yet") {
+                plateau = Some(decision);
+                break;
             }
         }
         let decision = plateau.expect("the cycle must plateau with a factual indication");
