@@ -58,3 +58,28 @@ added.
 attempt accuracy, previous and upcoming tempo and improvement facts. No
 praise, confetti or modals; transient feedback clears on reset/restart/
 exit as before.
+
+### Transition announcement (splash)
+
+Whenever the next attempt keeps the configured count-in, a brief,
+centrally positioned factual splash (`.adaptive-splash` over the score
+card) shows the upcoming phase and tempo ("Consolidation · 72 BPM") and,
+for whole-selection attempts, the completed attempt's accuracy at the
+previous tempo plus a comparable improvement in percentage points
+("94% accuracy at 72 BPM (+3 pp)"). Guided bar attempts keep the factual
+explanation instead of an accuracy figure, so bar and full-piece scopes
+stay distinguishable.
+
+- The improvement delta is reported only when the previous full-piece
+  attempt ran at the same tempo under the same fixed standard
+  (`AdaptiveDecision.improvement_points`); unlike scopes or tempos are
+  never compared, and a delta that rounds to zero is omitted.
+- The splash exists only while the count-in precedes the upcoming attempt
+  (`adaptive_count_in_bars` > 0). Unchanged-tempo repetitions without a
+  count-in stay uninterrupted and rely on the status line. The splash
+  clears the moment the transport starts running, is paused or the session
+  stops, so it never obscures playing notes and never adds playback delay.
+- It is non-interactive (`pointer-events: none`), announces through
+  `role="status"`, uses restrained typography and shell accent tokens, and
+  its opacity entrance is flattened by the global
+  `prefers-reduced-motion` rule.
