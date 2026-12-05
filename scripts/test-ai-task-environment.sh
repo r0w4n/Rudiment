@@ -99,3 +99,38 @@ grep -q 'run: npm run qa:security$' "$security"
 grep -q 'run: npm run qa:security$' "$root/.github/workflows/pages.yml"
 
 echo 'PASS: generic AI implementation, revision, remediation routing and feedback use trusted Central orchestration; Rudiment owns setup, checks and preview regeneration'
+
+# Independent review recovery is a trusted default-branch workflow, not a PR
+# comment event or an application-code change.
+review_router="$root/.github/workflows/adversarial-review.yml"
+review_recovery="$root/.github/workflows/ai-review-reconciliation.yml"
+grep -q 'workflow_dispatch:' "$review_router"
+grep -qF "github.event.sender.login == 'github-actions[bot]'" "$review_router"
+grep -qF 'github.event.inputs.pr_number' "$review_router"
+grep -q 'expected_head:' "$review_router"
+grep -q 'expected_base:' "$review_router"
+grep -q 'reservation_id:' "$review_router"
+grep -q 'schedule:' "$review_recovery"
+grep -q 'workflow_dispatch:' "$review_recovery"
+grep -qF "cron: '2-59/5 * * * *'" "$review_recovery"
+grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/reconcile-review\.yml@(main|[0-9a-f]{40})$' "$review_recovery"
+grep -q 'actions: write' "$review_recovery"
+! grep -q 'secrets:' "$review_recovery"
+! grep -q 'contents: write' "$review_recovery"
+test "$(grep 'required_checks:' "$review_router" | sed 's/^[[:space:]]*//')" = "$(grep 'required_checks:' "$review_recovery" | sed 's/^[[:space:]]*//')"
+echo 'PASS: independent reconciliation, trusted dispatch and mandatory checks are configured'
+
+# PR-open registration is intentionally a native job, not a nested reusable
+# review chain. It checks out only the trusted central repository.
+review_start="$root/.github/workflows/ai-review-start.yml"
+grep -q 'pull_request_target:' "$review_start"
+grep -q 'types: \[opened, ready_for_review, reopened\]' "$review_start"
+! grep -q 'pull_request_target:' "$review_router"
+grep -qF 'repository: r0w4n/central-ai-workflow' "$review_start"
+grep -q 'ref: main' "$review_start"
+grep -q 'persist-credentials: false' "$review_start"
+grep -q 'actions: write' "$review_start"
+! grep -q 'contents: write' "$review_start"
+! grep -q 'secrets:' "$review_start"
+! grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/' "$review_start"
+echo 'PASS: immediate PR registration is isolated from nested review workflow startup'
