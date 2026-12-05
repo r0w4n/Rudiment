@@ -18,7 +18,7 @@ Rust tests cover SMF parsing, absolute tick conversion, metadata, lyric ambiguit
 
 ## Demo checklist (no hardware)
 
-1. Open `http://127.0.0.1:5173` in Chrome. Confirm Single Paradiddle, 60 BPM, Demo input and “Hit your drum or press J to start” are visible.
+1. Open `http://127.0.0.1:5173` in Chrome. Confirm Single Paradiddle, 60 BPM, Demo input and “Hit your drum to start” are visible.
 2. Start practice to unlock browser audio; confirm the count-in and exercise click sound.
 3. Start. Confirm four accented count-in clicks at 60 BPM, then the playhead begins at bar 1 and follows the notation.
 4. Press `J` for demo snare hits. Confirm signed Perfect/Good/Early/Late feedback, all five timing counts in the live strip, completion summary and Statistics dialog, and audible velocity-sensitive snare playback.

@@ -71,8 +71,8 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   await expect(page.locator('.topbar .status-pill')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Import MIDI'})).toHaveCount(0);
   const startButton=page.getByRole('button',{name:/Start practice/});
-  await expect(startButton.locator('.start-instruction')).toHaveText('Hit your drum or press J to start');
-  await expect(page.getByText('Hit your drum or press J to start',{exact:true})).toHaveCount(1);
+  await expect(startButton.locator('.start-instruction')).toHaveText('Hit your drum to start');
+  await expect(page.getByText('Hit your drum to start',{exact:true})).toHaveCount(1);
   const statsButton=page.getByRole('button',{name:'Stats'});
   await expect(statsButton).toBeVisible();
   await expect(statsButton.locator('svg')).toHaveCount(1);
