@@ -546,3 +546,58 @@ test('the roadmap shows the current exercise, and exiting clears the context but
   await expect(modal.getByRole('button', { name: 'Exit Pathway · Foundations → Advanced' })).toBeVisible();
   await expect(trigger).toHaveClass(/pathway-active/);
 });
+
+// Issue 180: the active pathway context must also work on mobile and iPad:
+// the highlighted trigger, the roadmap header (back beside the unambiguous
+// exit action) and the step badges all fit their narrow modal without
+// horizontal overflow, and exiting returns to the standalone workspace.
+test('the active pathway context fits and works on narrow mobile and iPad viewports', async ({ page }) => {
+  for (const [width, height] of [
+    [390, 844],
+    [768, 1024],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await expect(page.locator('.score-note').first()).toBeVisible();
+
+    // Entering a pathway highlights the trigger on the narrow viewport too.
+    const trigger = page.locator('#learning-paths-trigger');
+    await expect(trigger).not.toHaveClass(/pathway-active/);
+    const modal = await openLearningPaths(page);
+    await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+    await expect(trigger).toHaveClass(/pathway-active/);
+
+    // Loading the first step marks it as current; the roadmap header wraps the
+    // back control beside the exit action and the badges stay inside the modal.
+    await page.getByRole('button', { name: /^Practise Singles - quarters$/ }).click();
+    await expect(page.locator('.exercise-heading')).toContainText('Singles - quarters');
+    await expect(trigger).toHaveClass(/pathway-active/);
+    await trigger.click();
+    await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeVisible();
+    await expect(page.locator('.learning-path-step.current')).toContainText('Singles - quarters');
+    const exit = modal.getByRole('button', { name: 'Exit Pathway · Foundations → Advanced' });
+    await expect(exit).toBeVisible();
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const dialog = document.querySelector('#learning-paths-dialog');
+          return {
+            documentOverflow: document.documentElement.scrollWidth > window.innerWidth,
+            modalOverflow: dialog ? dialog.scrollWidth > dialog.clientWidth : true,
+          };
+        }),
+      )
+      .toEqual({ documentOverflow: false, modalOverflow: false });
+
+    // Exiting still clears the context on the narrow viewport, leaving the
+    // loaded exercise as standalone practice. Wait for the debounced settings
+    // save to commit before the next viewport reloads the persisted state.
+    await exit.click();
+    await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+    await expect(trigger).not.toHaveClass(/pathway-active/);
+    await expect(page.locator('.exercise-heading')).toContainText('Singles - quarters');
+    await expect
+      .poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSettings())).activePathway)
+      .toBeFalsy();
+  }
+});
