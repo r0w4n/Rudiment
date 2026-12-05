@@ -1,11 +1,13 @@
-# AI pull request reviews: checks and isolated previews
+# AI pull request reviews: checks and preview deployments
 
 This repository runs an AI-assisted development flow: an authorised issue
 labelled `ai-task` is implemented by OpenCode through the reusable workflow in
 `r0w4n/central-ai-workflow` (pinned by commit SHA in
 `.github/workflows/opencode-ai-task.yml`), published as a ready-for-review
 pull request, checked automatically by the existing repository workflows, and
-previewed in the browser through an isolated GitHub Pages deployment.
+previewed in the browser through a separate GitHub Pages deployment (see the
+preview isolation model for the browser-origin boundary this does and does
+not provide).
 Authorised review feedback can be sent back to OpenCode on that same PR; the
 resulting commit reruns the same checks and replaces the existing preview.
 
@@ -27,7 +29,9 @@ Merging stays a manual action in every case. Nothing in this flow pushes to
    production build and relative asset paths, publishes the bundle to the
    preview repository's Pages site at
    `https://r0w4n.github.io/Rudiment-previews/pr-<number>/`, and adds a single
-   sticky "Rudiment preview" comment with the URL. New commits replace the
+   sticky "Rudiment preview" comment with the URL. This URL still shares the
+   production browser origin; it is scheduled to move to a distinct origin
+   (see the preview isolation model). New commits replace the
    same preview URL; closing or merging the PR removes the preview and retires
    the comment.
 4. Required status checks (see "Branch protection" below) block merging while
@@ -151,6 +155,12 @@ jobs. Untrusted pull requests remain confined to GitHub's branch cache scope.
 
 ## Preview isolation model
 
+Publishing isolation protects credentials and the production deployment.
+Browser-origin isolation protects a reviewer's local data. They are separate
+concerns and are documented separately here.
+
+### Publishing isolation (implemented)
+
 - The `build` job checks out the PR commit and executes untrusted PR code
   with **no secrets and read-only permissions**. Its only output is the
   `dist/` bundle artifact, which the publish stage treats strictly as data
@@ -159,9 +169,55 @@ jobs. Untrusted pull requests remain confined to GitHub's branch cache scope.
   GitHub App installation token scoped to `r0w4n/Rudiment-previews` contents
   only, and push the bundle under `pr-<number>/` on that repository's
   `gh-pages` branch. Other previews live side by side under their own paths.
-- Previews can never overwrite production: they are plain files in a
-  different repository's Pages site, while production Rudiment is deployed
-  from `main` via `actions/deploy-pages` in `.github/workflows/pages.yml`.
+- Previews can never overwrite the production deployment: they are plain
+  files in a different repository's Pages site, while production Rudiment is
+  deployed from `main` via `actions/deploy-pages` in
+  `.github/workflows/pages.yml`.
+
+### Browser-origin isolation (required; not yet satisfied)
+
+Repository names and URL paths are **not** browser security boundaries.
+`https://r0w4n.github.io/Rudiment/` and
+`https://r0w4n.github.io/Rudiment-previews/pr-<number>/` share the single
+origin `https://r0w4n.github.io`, so until previews are served from a
+distinct origin, unreviewed preview JavaScript executes in the production
+app's browser security origin. IndexedDB (the `rudiment` database holding
+`sessions`, `settings`, `imports` and `profiles`) and local storage are
+partitioned per origin, not per path, and permission grants — including Web
+MIDI device access — are remembered per origin. A preview opened in the same
+browser profile can therefore read, overwrite or delete production practice
+data, remembered devices and settings without any additional prompt, and can
+reuse production's origin-scoped Web MIDI permission. This breaks the
+boundary between reviewing untrusted PR code and using the production app;
+it does not require an Actions-token leak or a merge to `main`.
+
+The required correction (tracked in issue #161; the workflow edit must be
+made by the trusted owner, because automation must never edit its own
+publication workflow) is:
+
+1. Serve untrusted previews from an origin distinct from production — for
+   example a preview repository owned by a dedicated account or organisation
+   (whose Pages host is `<owner>.github.io`, a different host from
+   `r0w4n.github.io`), or an appropriately configured custom domain on the
+   preview repository's Pages site.
+2. Update the publication URLs in `.github/workflows/ai-pr-preview.yml`
+   (`PREVIEWS_REPOSITORY`, `PREVIEW_BASE_URL`, the App token's
+   `owner`/`repositories`, and the sticky comment text) and the preview
+   repository configuration together, keeping the existing job, token and
+   artifact protections unchanged.
+3. Remove or migrate every preview that still executes on the production
+   origin (existing `pr-<number>/` directories on the current site), so no
+   live URL keeps running unreviewed code there.
+4. Verify in a fresh automated browser context that preview JavaScript
+   cannot read or mutate production-seeded MIDI imports, practice history,
+   settings and mappings through IndexedDB or local storage, and that Web
+   MIDI permission prompts are issued for the new origin instead of reusing
+   production's grant.
+
+A per-preview database-name prefix could prevent accidental collisions, but
+it cannot secure this boundary: arbitrary preview JavaScript can still open
+the production database by its known name. Only serving previews from a
+different origin does.
 
 ## One-time configuration
 
@@ -175,9 +231,18 @@ performed by workflow YAML.
    - Grant repository permissions: **Contents: Read and write**, **Pull
      requests: Read and write**. No account permissions, no webhooks.
    - Note the **App ID** and download the private key (PKCS#8 PEM).
-2. **Install the App** on `r0w4n/Rudiment` and `r0w4n/Rudiment-previews`.
-3. **Create the preview repository** `r0w4n/Rudiment-previews` (public). The
-   preview workflow creates the `gh-pages` branch automatically on first
+2. **Install the App** on `r0w4n/Rudiment` and on the preview repository
+   chosen in step 3.
+3. **Create the preview repository** `Rudiment-previews` (public) **under an
+   owner that keeps its Pages site on a browser origin distinct from
+   production** (see the preview isolation model). Creating it under `r0w4n`
+   would share the `https://r0w4n.github.io` origin with the production app,
+   which is exactly the boundary issue #161 requires correcting; prefer a
+   dedicated account or organisation, or a dedicated custom domain, and keep
+   `PREVIEWS_REPOSITORY`, `PREVIEW_BASE_URL` and the App token's
+   `owner`/`repositories` in `.github/workflows/ai-pr-preview.yml` consistent
+   with that choice. The preview workflow creates the `gh-pages` branch
+   automatically on first
    deployment; alternatively push an orphan `gh-pages` branch with a
    `.nojekyll` file. Then enable **Settings > Pages > Build and deployment >
    Deploy from a branch: `gh-pages` / root**.
