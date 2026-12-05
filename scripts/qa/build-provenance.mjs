@@ -8,19 +8,52 @@ const marker = path.resolve('dist/.rudiment-build.json');
 // override the checkout (or a separate clean worktree) inspected here.
 const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
 
+// Only demonstrably non-build inputs are excluded; every other tracked or
+// untracked file is fingerprinted, so an unknown or unexpected input still
+// invalidates the build (fail closed). Changing one of these patterns must be
+// justified against the build inputs (fixtures generation, bundler, Trunk):
+// they cover test-only specs and harnesses, CI configuration, documentation
+// and generated QA diagnostics. None of them participate in `npm run build`
+// (fixtures + esbuild bundle + `trunk build --release --locked=true`).
+const NON_BUILD_INPUTS = [
+  /^tests\//, // Playwright specs, unit tests, reference engravings
+  /^\.github\//, // CI workflows, actions and templates
+  /^docs\//, // documentation
+  /^[^/]+\.md$/, // root-level documentation
+  /^playwright\.config\.ts$/, // test-runner configuration
+  /^scripts\/qa\//, // QA tooling (including this fingerprint)
+  /^scripts\/performance\//, // performance harness
+  /^(quality-results|performance-results|test-results)\//, // generated diagnostics
+  /^dist\/\.rudiment-build\.json$/, // this fingerprint's own marker
+];
+
+const isNonBuildInput = (file) => NON_BUILD_INPUTS.some((pattern) => pattern.test(file));
+
 async function sourceFingerprint() {
-  const hash = createHash('sha256');
   const git = (...args) => execFileSync('git', args, { encoding: 'buffer', env: gitEnv });
-  hash.update(git('rev-parse', 'HEAD'));
-  hash.update(git('diff', '--binary', 'HEAD', '--'));
+  const tracked = git('ls-files', '-z').toString().split('\0').filter(Boolean).sort();
   const untracked = git('ls-files', '--others', '--exclude-standard', '-z')
     .toString()
     .split('\0')
     .filter(Boolean)
     .sort();
-  for (const file of untracked) {
-    hash.update(file);
-    hash.update(await readFile(file));
+  const hash = createHash('sha256');
+  const digest = (value) => hash.update(value).update('\0');
+  for (const file of [...tracked, ...untracked]) {
+    if (isNonBuildInput(file)) continue;
+    digest(`path:${file}`);
+    let content;
+    try {
+      content = await readFile(file);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        digest('deleted'); // tracked deletion (or untracked file removed meanwhile)
+        continue;
+      }
+      throw error;
+    }
+    digest(content.length.toString(16)); // length guard keeps contents unambiguous
+    digest(content);
   }
   return hash.digest('hex');
 }
@@ -60,9 +93,28 @@ export async function verifyBuild() {
     const current = { source: await sourceFingerprint(), outputs: await builtOutputs() };
     if (JSON.stringify(recorded) !== JSON.stringify(current)) throw new Error('build inputs or outputs changed');
   } catch (error) {
-    throw new Error(`Playwright requires a fresh production build: ${error.message}. Run npm run build.`, {
+    throw new Error(`A fresh production build is required: ${error.message}. Run npm run build.`, {
       cause: error,
     });
+  }
+}
+
+async function ensureBuild() {
+  const skipBuild = process.env.RUDIMENT_E2E_SKIP_BUILD === '1';
+  try {
+    await verifyBuild();
+    console.log(
+      `Reusing verified production build (${skipBuild ? 'strict skip-build' : 'inputs and outputs unchanged'}).`,
+    );
+  } catch (error) {
+    if (skipBuild) throw error; // stale or missing assets must fail, never silently pass
+    console.log(`Rebuilding production assets: ${error.message}`);
+    try {
+      execFileSync('npm', ['run', 'build'], { stdio: 'inherit' });
+    } catch (buildError) {
+      const status = typeof buildError.status === 'number' ? buildError.status : 'unknown';
+      throw new Error(`Production build failed with exit status ${status}.`, { cause: buildError });
+    }
   }
 }
 
@@ -75,7 +127,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
     );
   } else if (mode === 'verify') {
     await verifyBuild();
+  } else if (mode === 'ensure') {
+    await ensureBuild();
   } else {
-    throw new Error('Expected record or verify');
+    throw new Error('Expected record, verify or ensure');
   }
 }

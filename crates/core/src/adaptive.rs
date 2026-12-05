@@ -536,9 +536,14 @@ impl AdaptiveController {
     /// Accuracy counts for a whole-piece attempt: Perfect/Good matches,
     /// expected-note misses and erroneous extra hits. Results belonging to
     /// bars outside the performed selection do not count.
+    ///
+    /// The real scorer emits wrong-instrument hits without an expected id or
+    /// beat and records them in the summary's `wrong_instrument` counter.
+    /// Like the unattributed extras counter, they occurred inside the
+    /// performed attempt, so they count globally and block a clean pass.
     fn assess(&self, performed: &[usize], summary: &SessionSummary) -> AssessmentVerdict {
         let mut good = 0usize;
-        let mut extras = summary.extras;
+        let extras = summary.extras + summary.wrong_instrument;
         let total: usize = self
             .original_bars
             .iter()
@@ -558,7 +563,6 @@ impl AdaptiveController {
             match result.judgement {
                 Judgement::Perfect | Judgement::Good => good += 1,
                 Judgement::Missed => {}
-                Judgement::WrongInstrument => extras += 1,
                 _ => {}
             }
         }
@@ -570,10 +574,15 @@ impl AdaptiveController {
     }
 
     /// Per-bar (matched, missed, wrong-instrument) counts for bar practice.
+    ///
+    /// The real scorer emits wrong-instrument hits without an expected id or
+    /// beat. A bar-practice attempt covers exactly one bar and its summary
+    /// contains only that attempt's events, so every wrong-instrument event
+    /// in the summary belongs to the performed bar. The summary's
+    /// `wrong_instrument` counter is the authoritative count.
     fn bar_counts(&self, bar: usize, summary: &SessionSummary) -> (usize, usize, usize) {
         let mut matched = 0usize;
         let mut missed = 0usize;
-        let mut wrong_instrument = 0usize;
         for result in &summary.results {
             let Some(beat) = result.expected_beat else {
                 continue;
@@ -589,11 +598,10 @@ impl AdaptiveController {
                     matched += 1
                 }
                 Judgement::Missed => missed += 1,
-                Judgement::WrongInstrument => wrong_instrument += 1,
                 _ => {}
             }
         }
-        (matched, missed, wrong_instrument)
+        (matched, missed, summary.wrong_instrument)
     }
 
     fn increase(&self, bpm: f64) -> f64 {
@@ -707,6 +715,28 @@ mod tests {
             instrument: crate::Instrument::Snare,
             midi_note: None,
             judgement: Judgement::Extra,
+            excellent: false,
+            note_score: 0.0,
+            missed: false,
+        }
+    }
+
+    /// A wrong-instrument hit exactly as the production scorer emits it: no
+    /// expected id or beat, the raw observed timestamps and the offending
+    /// instrument. Bar `bar_beats` positions the raw timestamp for ownership
+    /// scenarios.
+    fn wrong_instrument_hit(bar_beats: f64) -> HitResult {
+        HitResult {
+            expected_id: None,
+            expected_beat: None,
+            expected_timestamp_ms: None,
+            observed_ms: Some(bar_beats * 1_000.0),
+            actual_timestamp_ms: Some(bar_beats * 1_000.0),
+            error_ms: None,
+            window_ms: 100.0,
+            instrument: crate::Instrument::Kick,
+            midi_note: Some(36),
+            judgement: Judgement::WrongInstrument,
             excellent: false,
             note_score: 0.0,
             missed: false,
@@ -1016,15 +1046,19 @@ mod tests {
             decision.explanation,
             "100% accuracy but extra hits — repeating at 90 BPM."
         );
-        // Wrong-instrument hits also block the clean pass.
-        let mut results: Vec<HitResult> = (0..4usize)
+        // A real scorer wrong-instrument hit — no expected id or beat — also
+        // blocks the clean pass.
+        let results: Vec<HitResult> = (0..4usize)
             .flat_map(|bar| (0..4).map(move |index| hit(bar, index, Judgement::Perfect, 4.0)))
+            .chain(std::iter::once(wrong_instrument_hit(0.5)))
             .collect();
-        results[0].judgement = Judgement::WrongInstrument;
-        results[0].missed = false;
         let decision = controller.observe(&attempt(&[0, 1, 2, 3], 90.0, results, 0));
         assert_eq!(decision.action, AdaptiveAction::Repeat);
         assert_eq!(decision.bpm, 90.0);
+        assert_eq!(
+            decision.explanation,
+            "100% accuracy but extra hits — repeating at 90 BPM."
+        );
     }
 
     #[test]
@@ -1069,19 +1103,20 @@ mod tests {
             decision.explanation,
             "Bar 1: missed note — repeating at 76 BPM."
         );
-        // Wrong-instrument hits do not satisfy expected notes either.
+        // A real scorer wrong-instrument hit during a guided bar attempt does
+        // not satisfy expected notes either; the expected snare still matches,
+        // but the invalid kick strike fails the bar.
         let results = (0..4usize)
-            .map(|index| {
-                if index == 1 {
-                    hit(0, index, Judgement::WrongInstrument, 4.0)
-                } else {
-                    hit(0, index, Judgement::Perfect, 4.0)
-                }
-            })
+            .map(|index| hit(0, index, Judgement::Perfect, 4.0))
+            .chain(std::iter::once(wrong_instrument_hit(0.5)))
             .collect();
         let decision = controller.observe(&attempt(&[0], 76.0, results, 0));
         assert_eq!(decision.action, AdaptiveAction::Repeat);
         assert_eq!(decision.bars, vec![0]);
+        assert_eq!(
+            decision.explanation,
+            "Bar 1: wrong instrument — repeating at 76 BPM."
+        );
     }
 
     #[test]
@@ -1433,5 +1468,195 @@ mod tests {
         let decision = controller.observe(&attempt(&[0, 1, 2, 3], 80.0, Vec::new(), 0));
         assert_eq!(decision.phase, AdaptivePhase::BarPractice);
         assert_eq!(decision.bpm, 56.0);
+    }
+
+    /// Snare quarter notes in one 4/4 bar at the bar's original piece
+    /// position, exactly as the playback layer expands an attempt.
+    fn snare_quarters(bar: usize, bar_beats: f64) -> Vec<crate::ExpectedHit> {
+        (0..4usize)
+            .map(|index| crate::ExpectedHit {
+                id: format!("bar-{bar}-note-{index}"),
+                tick: 0,
+                beat: bar as f64 * bar_beats + index as f64,
+                notation_beat: bar as f64 * bar_beats + index as f64,
+                raw_duration_ticks: Some(120),
+                notation_duration_beats: 1.0,
+                instrument: crate::Instrument::Snare,
+                articulation: crate::Articulation::Center,
+                velocity: 100,
+                accent: false,
+                grace: false,
+                hand: crate::Hand::Unknown,
+                channel: 9,
+                note: 38,
+            })
+            .collect()
+    }
+
+    fn observed_kit(instrument: crate::Instrument, timestamp_ms: f64) -> crate::ObservedHit {
+        crate::ObservedHit {
+            timestamp_ms,
+            instrument,
+            articulation: crate::Articulation::Center,
+            velocity: 100,
+            source: crate::InputSource::Midi,
+            raw_note: None,
+            raw_channel: Some(9),
+        }
+    }
+
+    /// The production scorer summary for one bar attempt where every
+    /// expected snare was hit perfectly and an additional wrong kick pad
+    /// struck simultaneously with each onset.
+    fn wrong_kick_attempt_summary(bar: usize, bar_beats: f64, bpm: f64) -> SessionSummary {
+        let expected = snare_quarters(bar, bar_beats);
+        let beat_ms = 60_000.0 / bpm;
+        let mut observed = Vec::new();
+        for index in 0..4usize {
+            let onset = (bar as f64 * bar_beats + index as f64) * beat_ms;
+            observed.push(observed_kit(crate::Instrument::Snare, onset + 25.0));
+            observed.push(observed_kit(crate::Instrument::Kick, onset + 25.0));
+        }
+        // The playback latency shifts raw timestamps; the scorer calibrates
+        // them before classification.
+        crate::score_session(&expected, &observed, bpm, 0.0, 25.0)
+    }
+
+    #[test]
+    fn real_scorer_wrong_instrument_hits_block_a_clean_full_piece_pass() {
+        let summary = wrong_kick_attempt_summary(0, 4.0, 60.0);
+        assert_eq!(summary.matched, 4, "every expected snare matched");
+        assert_eq!(summary.wrong_instrument, 4, "every kick strike was invalid");
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.score, Some(50.0));
+
+        let mut controller =
+            AdaptiveController::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![4], 4.0);
+        controller.start();
+        let decision = controller.observe(&AdaptiveAttempt {
+            summary,
+            performed_bars: vec![0],
+            current_bpm: 60.0,
+        });
+        assert_eq!(decision.phase, AdaptivePhase::Assessment);
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(decision.bpm, 60.0);
+        assert_eq!(
+            decision.explanation,
+            "100% accuracy but extra hits — repeating at 60 BPM."
+        );
+
+        // The identical attempt without the wrong kicks is a genuine clean
+        // pass and raises the tempo, so the block above is caused by them.
+        let expected = snare_quarters(0, 4.0);
+        let observed: Vec<crate::ObservedHit> = (0..4usize)
+            .map(|index| observed_kit(crate::Instrument::Snare, index as f64 * 1_000.0))
+            .collect();
+        let clean = crate::score_session(&expected, &observed, 60.0, 0.0, 0.0);
+        assert_eq!(clean.wrong_instrument, 0);
+        let decision = controller.observe(&AdaptiveAttempt {
+            summary: clean,
+            performed_bars: vec![0],
+            current_bpm: 60.0,
+        });
+        assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
+        assert_eq!(decision.bpm, 70.0);
+    }
+
+    #[test]
+    fn real_scorer_boundary_wrong_instrument_event_still_counts() {
+        let expected = snare_quarters(0, 4.0);
+        let mut observed = Vec::new();
+        for index in 0..4usize {
+            let onset = index as f64 * 1_000.0;
+            observed.push(observed_kit(crate::Instrument::Snare, onset));
+            // Exactly at the match-window edge the scorer still classifies
+            // the kick as a wrong-instrument hit.
+            observed.push(observed_kit(crate::Instrument::Kick, onset + 100.0));
+        }
+        let summary = crate::score_session(&expected, &observed, 60.0, 0.0, 0.0);
+        assert_eq!(summary.matched, 4);
+        assert_eq!(summary.wrong_instrument, 4);
+
+        let mut controller =
+            AdaptiveController::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![4], 4.0);
+        controller.start();
+        let decision = controller.observe(&AdaptiveAttempt {
+            summary,
+            performed_bars: vec![0],
+            current_bpm: 60.0,
+        });
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+    }
+
+    #[test]
+    fn real_scorer_wrong_instrument_hits_fail_guided_bars_and_slow_down() {
+        // Noncontiguous selection of bars 1 and 3 of a four-bar piece.
+        let mut controller = AdaptiveController::new(
+            AdaptiveSettings::default(),
+            60.0,
+            vec![1, 3],
+            4,
+            vec![4, 4, 4, 4],
+            4.0,
+        );
+        controller.start();
+        // A failing whole-selection assessment enters bar practice on the
+        // first selected bar.
+        let decision =
+            controller.observe(&assessment_attempt(&[1, 3], 60.0, &counts4(), 4.0, 0, 0, 8));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.bars, vec![1]);
+        assert_eq!(decision.bpm, 42.0);
+
+        // Real scorer summaries for the guided bar-1 attempt: every expected
+        // snare matched, plus four simultaneous wrong kick strikes. Ordinary
+        // unattributed extras would not fail a guided bar; wrong-instrument
+        // hits always do.
+        let summary = wrong_kick_attempt_summary(1, 4.0, 60.0);
+        assert_eq!(summary.matched, 4);
+        assert_eq!(summary.wrong_instrument, 4);
+        let decision = controller.observe(&AdaptiveAttempt {
+            summary,
+            performed_bars: vec![1],
+            current_bpm: 42.0,
+        });
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(decision.bars, vec![1]);
+        assert_eq!(decision.bpm, 42.0);
+        assert_eq!(
+            decision.explanation,
+            "Bar 2: wrong instrument — repeating at 42 BPM."
+        );
+
+        // Consecutive wrong-instrument failures still trigger the configured
+        // slowdown after three attempts.
+        for attempt_number in 1..=3usize {
+            let decision = controller.observe(&AdaptiveAttempt {
+                summary: wrong_kick_attempt_summary(1, 4.0, 60.0),
+                performed_bars: vec![1],
+                current_bpm: controller.current_bpm(),
+            });
+            match attempt_number {
+                1 => {
+                    assert_eq!(decision.action, AdaptiveAction::Repeat);
+                    assert_eq!(decision.bpm, 42.0);
+                }
+                2 => {
+                    assert_eq!(decision.action, AdaptiveAction::ReduceTempo);
+                    assert_eq!(decision.bpm, 37.0);
+                    assert_eq!(
+                        decision.explanation,
+                        "Bar 2: 3 failed attempts — reducing to 37 BPM."
+                    );
+                }
+                // The counter reset after the reduction, so the next group of
+                // failures needs its own three attempts.
+                _ => {
+                    assert_eq!(decision.action, AdaptiveAction::Repeat);
+                    assert_eq!(decision.bpm, 37.0);
+                }
+            }
+        }
     }
 }

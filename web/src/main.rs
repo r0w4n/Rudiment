@@ -584,6 +584,8 @@ extern "C" {
     fn render_score(exercise: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = setSelectedBars)]
     fn set_selected_bars(bars: JsValue);
+    #[wasm_bindgen(js_namespace = rudiment, js_name = setAdaptiveFocusBar)]
+    fn set_adaptive_focus_bar(bar: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = bindScoreSelection)]
     fn bind_score_selection(callback: &Function);
     #[wasm_bindgen(js_namespace = rudiment, js_name = scrollScoreToBeat)]
@@ -689,6 +691,7 @@ struct Settings {
     adaptive: Option<AdaptiveSettings>,
     selected_track: Option<usize>,
     learning_path: Option<String>,
+    active_pathway: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -722,13 +725,45 @@ impl AdaptiveStatus {
 ///
 /// Every full-sheet assessment attempt begins with the configured count-in at
 /// the upcoming attempt's tempo — the initial attempt, same-tempo repeats,
-/// tempo changes and the return from single-bar practice. Only the single-bar
-/// looping phase continues without a count-in so focused repetitions remain
-/// continuous.
-fn adaptive_count_in_bars(phase: AdaptivePhase, configured_bars: u8) -> u8 {
-    match phase {
+/// tempo changes and the return from single-bar practice (issue 131). A tempo
+/// change decided during single-bar practice also starts the next remedial
+/// bar with the configured count-in at the new tempo so the player can
+/// establish it before the next notes arrive (issue 194); when such a change
+/// coincides with entry into remediation or another transition that already
+/// requires a count-in, that one count-in serves both (issue 193). Entering
+/// remediation after a completed full-sheet attempt at an unchanged BPM — the
+/// reduction was clamped to the supported floor, so the decision reports a
+/// plain repeat — still counts in once before the first remedial bar. Only
+/// unchanged-tempo repetitions within remediation continue seamlessly without
+/// a count-in so focused repetitions remain continuous.
+///
+/// `previous_phase` is the controller phase the completed attempt was
+/// performed in, captured before the controller observed it: it distinguishes
+/// a full-sheet-to-remediation transition from repeats inside remediation.
+fn adaptive_count_in_bars(
+    decision: &AdaptiveDecision,
+    previous_phase: AdaptivePhase,
+    configured_bars: u8,
+) -> u8 {
+    match decision.phase {
         AdaptivePhase::Assessment => configured_bars,
-        AdaptivePhase::BarPractice | AdaptivePhase::Inactive | AdaptivePhase::Completed => 0,
+        AdaptivePhase::BarPractice => match decision.action {
+            // Only these actions imply an actual tempo change: both the
+            // clamped reductions and unchanged repeats use `Repeat`, and
+            // passing a bar never raises the tempo.
+            AdaptiveAction::IncreaseTempo | AdaptiveAction::ReduceTempo => configured_bars,
+            // A clamped entry into remediation after a full-sheet attempt
+            // keeps the tempo but still prepares the player for the first
+            // remedial bar with the one count-in (issue 193).
+            AdaptiveAction::Repeat if previous_phase == AdaptivePhase::Assessment => {
+                configured_bars
+            }
+            AdaptiveAction::Start
+            | AdaptiveAction::Repeat
+            | AdaptiveAction::AdvanceBar
+            | AdaptiveAction::BeginAssessment => 0,
+        },
+        AdaptivePhase::Inactive | AdaptivePhase::Completed => 0,
     }
 }
 
@@ -2315,17 +2350,21 @@ fn focus_learning_paths_close() {
 /// exact same shared bundle-loading mechanism the library uses, closing the
 /// learning-paths modal without starting playback (issue 166). The initiating
 /// path is recorded so the result dialog can show path context (issue 167).
+/// Issue 180: loading a step also keeps that pathway as the active context, so
+/// the highlighted trigger and roadmap survive practising individual exercises.
 fn load_bundled_path_step(
     path_id: &'static str,
     exercise_id: &'static str,
     learning_paths_open: RwSignal<bool>,
     learning_paths_detail: RwSignal<bool>,
     pending_path_load: RwSignal<Option<String>>,
+    active_pathway: RwSignal<Option<String>>,
 ) {
     learning_paths_open.set(false);
     learning_paths_detail.set(false);
     restore_learning_paths_focus();
     pending_path_load.set(Some(path_id.to_string()));
+    active_pathway.set(Some(path_id.to_string()));
     let url = format!("public/exercises/rudiments/{exercise_id}.mid");
     let title = learning_paths::catalogue_entry(exercise_id)
         .map(|entry| entry.title.clone())
@@ -2992,6 +3031,13 @@ fn App() -> impl IntoView {
     // learning-path context shown in the result dialog after a path-initiated
     // performance, and it is replaced whenever another exercise is loaded.
     let learning_path_origin: RwSignal<Option<String>> = RwSignal::new(None);
+    // Issue 180: the pathway the learner is currently following. Selecting a
+    // pathway (or loading one of its steps) enters this active context, which
+    // highlights the learning-paths trigger and makes it reopen that pathway's
+    // roadmap directly. Only the explicit "Exit Pathway" action clears it, and
+    // it never deletes saved pathway progress. Persisted through the existing
+    // settings store so the active context survives ordinary navigation.
+    let active_pathway: RwSignal<Option<String>> = RwSignal::new(None);
     // Handed from the modal's load action to the shared MIDI file callback
     // (which may resolve asynchronously) so exactly the load it initiated is
     // tagged with the originating path. A signal keeps the handoff copyable
@@ -3339,6 +3385,7 @@ fn App() -> impl IntoView {
         adaptive: Some(adaptive_settings.get()),
         selected_track: Some(exercise.get().selected_track),
         learning_path: Some(selected_learning_path.get()),
+        active_pathway: active_pathway.get(),
     });
 
     let save_current_settings: Rc<dyn Fn()> = {
@@ -4360,6 +4407,11 @@ fn App() -> impl IntoView {
             };
             let performed = bar_sequence.get_untracked().bars.clone();
             let current_bpm = bpm_signal.get_untracked();
+            // The controller phase before `observe` is the phase the completed
+            // attempt was performed in; it distinguishes a full-sheet attempt
+            // ending in remediation entry (issue 193) from a repeat inside
+            // remediation.
+            let previous_phase = controller.phase();
             let decision = controller.observe(&AdaptiveAttempt {
                 summary: summary.clone(),
                 performed_bars: performed,
@@ -4401,10 +4453,15 @@ fn App() -> impl IntoView {
             let start = start.clone();
             // Full-sheet attempts (the initial assessment, repeats, tempo
             // changes and the return from bar practice) always begin with the
-            // configured count-in at the upcoming attempt's tempo. Only the
-            // single-bar looping phase continues seamlessly without a
-            // count-in so focused repetitions stay continuous.
-            let count_bars = adaptive_count_in_bars(decision.phase, count_in.get_untracked());
+            // configured count-in at the upcoming attempt's tempo. A tempo
+            // change during the single-bar looping phase also counts in at
+            // the new tempo (issue 194), and so does the unchanged-tempo
+            // entry into remediation after a full-sheet attempt (issue 193);
+            // only unchanged-tempo bar repetitions inside remediation
+            // continue seamlessly without a count-in so focused repetitions
+            // stay continuous.
+            let count_bars =
+                adaptive_count_in_bars(&decision, previous_phase, count_in.get_untracked());
             spawn_local(async move {
                 // An adaptive successor attempt adopts the still-running
                 // transport so a repeated bar continues seamlessly at the
@@ -4590,6 +4647,7 @@ fn App() -> impl IntoView {
     let save_for_file = save_current_settings.clone();
     let scoring_for_file = scoring_engine.clone();
     let presenter_for_file = presenter.clone();
+    let adaptive_controller_for_path = adaptive_controller.clone();
     // Issue 167: the file callback consumes the pending path tag set by the
     // learning-paths load action, so exactly the load it initiated carries the
     // originating path and any other load (library, import, restore) clears it.
@@ -4602,7 +4660,7 @@ fn App() -> impl IntoView {
               builtin_id: String| {
             let initiated_path = pending_path_load.get_untracked();
             pending_path_load.set(None);
-            path_origin_for_file.set(initiated_path);
+            path_origin_for_file.set(initiated_path.clone());
             if library_open.get_untracked() {
                 pending_import_delete.set(None);
                 library_open.set(false);
@@ -4704,7 +4762,28 @@ fn App() -> impl IntoView {
                     }
                     context_popup.set(None);
                     selection_changed.set(false);
-                    if let Some((hash, start, end)) = pending_legacy_selection.get_untracked()
+                    if initiated_path.is_some() {
+                        // Issue 196: a pathway-initiated load (entry or
+                        // advancement) must start from a standard, full-sheet,
+                        // single-pass attempt: Adaptive Learning and any active
+                        // remediation state from the previous exercise are
+                        // dropped, every bar of the exercise is selected and
+                        // exactly one loop is configured. The same signals feed
+                        // the transport controls and the playback launch, so
+                        // the controls and the underlying practice state agree.
+                        // Loads not initiated by a pathway (library, imports,
+                        // restores) keep the existing settings, and merely
+                        // opening or browsing the picker never resets anything.
+                        adaptive_mode.set(false);
+                        adaptive_session_active.set(false);
+                        adaptive_bars.set(None);
+                        adaptive_status.set(None);
+                        adaptive_controller_for_path.borrow_mut().take();
+                        selected_bars.set(vec![]);
+                        loops.set(1);
+                        visible_loop_index.set(0);
+                    } else if let Some((hash, start, end)) =
+                        pending_legacy_selection.get_untracked()
                         && hash == parsed.content_hash
                     {
                         selected_bars.set(legacy_selected_bars(&parsed, start, end));
@@ -4918,6 +4997,28 @@ fn App() -> impl IntoView {
             set_selected_bars(value);
         }
     });
+    // Adaptive remediation focus (issue 195): while adaptive training guides
+    // single-bar practice, the notation emphasises the active remediation bar
+    // and subdues every other bar, including completed and upcoming ones.
+    // Full-sheet assessment phases, an inactive or ended session, exiting
+    // adaptive mode and stopping the exercise all clear the focus, so the
+    // whole sheet returns to normal contrast. The active bar stays in view
+    // through the existing attempt-start scrolling; no second clock,
+    // scheduler or scroll mechanism is involved here.
+    Effect::new(move |_| {
+        let session_active = adaptive_session_active.get();
+        let focus = adaptive_status
+            .get()
+            .filter(|status| {
+                session_active
+                    && status.phase == AdaptivePhase::BarPractice
+                    && status.bars.len() == 1
+            })
+            .and_then(|status| status.bars.first().copied());
+        if let Ok(value) = json_compatible(&focus) {
+            set_adaptive_focus_bar(value);
+        }
+    });
     {
         let callback = midi_callback.clone();
         spawn_local(async move {
@@ -5112,6 +5213,14 @@ fn App() -> impl IntoView {
                         .filter(|v| learning_paths::path(v).is_some())
                     {
                         selected_learning_path.set(v);
+                    }
+                    // Issue 180: the active pathway resumes with the retained
+                    // settings; retired IDs fall back to no active pathway.
+                    if let Some(v) = saved
+                        .active_pathway
+                        .filter(|v| learning_paths::path(v).is_some())
+                    {
+                        active_pathway.set(Some(v));
                     }
                     if let Some(mut bars) = saved.selected_bars {
                         bars.sort_unstable();
@@ -5557,7 +5666,17 @@ fn App() -> impl IntoView {
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">
                   <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
-                  <button id="learning-paths-trigger" class="stats-trigger" type="button" aria-label="Learning Paths" title="Learning paths" aria-haspopup="dialog" aria-expanded=move || learning_paths_open.get().to_string() on:click=move |_|{learning_paths_open.set(true);focus_learning_paths_close();}><Route size=19/></button>
+                  <button id="learning-paths-trigger" class=move || if active_pathway.get().is_some(){"stats-trigger pathway-active"}else{"stats-trigger"} type="button" aria-label=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning Paths".to_string()) title=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning paths".to_string()) aria-haspopup="dialog" aria-expanded=move || learning_paths_open.get().to_string() aria-pressed=move || active_pathway.get().is_some().to_string() on:click=move |_|{
+                    // Issue 180: while a pathway is active, the highlighted
+                    // trigger reopens that pathway's roadmap directly; without
+                    // one it opens the overview as before.
+                    if let Some(path_id)=active_pathway.get_untracked(){
+                      selected_learning_path.set(path_id);
+                      learning_paths_detail.set(true);
+                    }
+                    learning_paths_open.set(true);
+                    focus_learning_paths_close();
+                  }><Route size=19/></button>
                   <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
                     pending_import_delete.set(None);
                     library_open.set(true);
@@ -5675,7 +5794,7 @@ fn App() -> impl IntoView {
                       <aside class="learning-path-result" aria-label="Learning path progress">
                         <span class="learning-path-result-path">{definition.title}</span>
                         <p role="status">{status}</p>
-                        <button on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>{action}</button>
+                        <button on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>{action}</button>
                       </aside>
                     }.into_any()
                   }else{
@@ -5966,13 +6085,33 @@ fn App() -> impl IntoView {
                   let path_id=selected_learning_path.get();
                   let Some(definition)=learning_paths::path(&path_id) else {return ().into_any()};
                   let history_value=history.get();
+                  // Issue 180: the exercise currently loaded in the workspace is
+                  // marked in the roadmap when it belongs to this pathway.
+                  let current_exercise_id=exercise.get().id;
                   let steps=learning_paths::path_steps(&path_id).unwrap_or_default();
                   let next=learning_paths::next_recommended_step(&path_id,&history_value);
                   let complete=learning_paths::path_complete(&path_id,&history_value);
                   let progress=learning_paths::path_progress(&path_id,&history_value);
                   view!{
                     <div class="learning-path-detail">
-                      <button class="learning-path-back" aria-label="Back to all learning paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
+                      <div class="learning-path-detail-head">
+                        <button class="learning-path-back" aria-label="Back to all learning paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
+                        {if active_pathway.get().as_deref()==Some(path_id.as_str()){
+                          // Issue 180: the unambiguous exit action. It clears the
+                          // active pathway context (highlight, direct roadmap
+                          // reopen and result-dialog context) and returns to
+                          // standalone practice; saved pathway progress in the
+                          // performance history is never touched.
+                          let exit_title=definition.title;
+                          view!{<button class="learning-path-exit" aria-label=format!("Exit Pathway · {exit_title}") on:click=move |_|{
+                            active_pathway.set(None);
+                            learning_path_origin.set(None);
+                            learning_paths_open.set(false);
+                            learning_paths_detail.set(false);
+                            restore_learning_paths_focus();
+                          }>"Exit Pathway"</button>}.into_any()
+                        }else{().into_any()}}
+                      </div>
                       <h3>{definition.title}</h3>
                       <p class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</p>
                       {if complete{view!{<p class="learning-path-complete" role="status">"Every step in this path has earned three gold stars. Replay any step to improve, or start again from the top."</p>}.into_any()}else{().into_any()}}
@@ -5986,6 +6125,7 @@ fn App() -> impl IntoView {
                                 let entry=learning_paths::catalogue_entry(step.exercise_id)?;
                                 let status=learning_paths::step_status(step,&history_value);
                                 let recommended=next.as_ref().is_some_and(|next|next.position==step.position);
+                                let is_current=step.exercise_id==current_exercise_id;
                                 let step_id=format!("learning-path-step-{}",step.position);
                                 let stars=match status{learning_paths::StepStatus::Attempted{best_stars}=>best_stars,learning_paths::StepStatus::Completed=>3,_=>0};
                                 let class=match status{
@@ -5994,6 +6134,7 @@ fn App() -> impl IntoView {
                                   _=>"learning-path-step",
                                 };
                                 let class=if recommended{format!("{class} recommended")}else{class.to_string()};
+                                let class=if is_current{format!("{class} current")}else{class};
                                 let status_label=match status{
                                   learning_paths::StepStatus::Completed=>"Completed",
                                   learning_paths::StepStatus::Attempted{..}=>"In progress",
@@ -6006,12 +6147,14 @@ fn App() -> impl IntoView {
                                   _=>format!("{}: not attempted",entry.title),
                                 };
                                 let label=if recommended{format!("{label}, up next")}else{label};
+                                let label=if is_current{format!("{label}, currently loaded in the workspace")}else{label};
                                 let load_exercise=step.exercise_id;
                                 let load_path=step.path_id;
                                 Some(view!{
-                                  <button id=step_id class=class type="button" aria-current=if recommended{"true"}else{"false"} aria-label=label.clone() title=label.clone() on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>
+                                  <button id=step_id class=class type="button" aria-current=if recommended{"true"}else{"false"} aria-label=label.clone() title=label.clone() on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>
                                     <span class="learning-path-step-head"><strong>{entry.title.clone()}</strong>
                                       {if recommended{view!{<span class="learning-path-recommended" aria-hidden="true">"Up next"</span>}.into_any()}else{().into_any()}}
+                                      {if is_current{view!{<span class="learning-path-current" aria-hidden="true">"Current"</span>}.into_any()}else{().into_any()}}
                                     </span>
                                     <small>{format!("{}{}",entry.difficulty.label(),if meta.is_empty(){String::new()}else{format!(" {meta}")})}</small>
                                     <span class="learning-path-stars" aria-hidden="true">
@@ -6029,11 +6172,11 @@ fn App() -> impl IntoView {
                           let load_path=next_step.path_id;
                           let load_exercise=next_step.exercise_id;
                           let title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
-                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>{format!("Practise {title}")}</button>}.into_any()
+                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>{format!("Practise {title}")}</button>}.into_any()
                         }else if let Some(first)=steps.first(){
                           let load_path=first.path_id;
                           let load_exercise=first.exercise_id;
-                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load)>"Replay from the start"</button>}.into_any()
+                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>"Replay from the start"</button>}.into_any()
                         }else{().into_any()}}
                       </footer>
                     </div>
@@ -6051,7 +6194,7 @@ fn App() -> impl IntoView {
                               {move || {let progress=learning_paths::path_progress(path_id,&history.get());view!{<span class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</span>}.into_any()}}
                               {move || {let percent=learning_paths::path_progress(path_id,&history.get()).map(|progress|progress.percent).unwrap_or(0.0);view!{<span class="learning-path-bar" aria-hidden="true"><i style=move || format!("width:{:.0}%",percent)></i></span>}.into_any()}}
                             </div>
-                            <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{selected_learning_path.set(path_id.to_string());learning_paths_detail.set(true);}>"Continue"</button>
+                            <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{selected_learning_path.set(path_id.to_string());active_pathway.set(Some(path_id.to_string()));learning_paths_detail.set(true);}>"Continue"</button>
                           </article>
                         }
                       }).collect_view()}
@@ -6225,12 +6368,10 @@ mod tests {
     }
 
     #[test]
-    fn adaptive_full_sheet_attempts_count_in_and_single_bar_loops_do_not() {
+    fn adaptive_attempts_count_in_on_full_sheets_and_tempo_changes() {
         // The configured count-in applies to every full-sheet assessment
-        // attempt and never to the single-bar looping phase.
-        assert_eq!(adaptive_count_in_bars(AdaptivePhase::Assessment, 2), 2);
-        assert_eq!(adaptive_count_in_bars(AdaptivePhase::BarPractice, 2), 0);
-
+        // attempt and to a tempo change decided during single-bar practice
+        // (issue 194). Unchanged-tempo single-bar repetitions never count in.
         let expected = two_note_bar();
         let clean_attempt = score_session_with_tempo_map(
             &expected,
@@ -6260,36 +6401,59 @@ mod tests {
             AdaptiveController::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 2.0);
 
         // The initial full-sheet attempt has a count-in.
+        let previous = controller.phase();
         let decision = controller.start();
         assert_eq!(decision.phase, AdaptivePhase::Assessment);
         assert_eq!(decision.action, AdaptiveAction::Start);
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
         // A completely missed full-sheet attempt slows down and enters
-        // single-bar practice; that looping phase runs without a count-in.
+        // single-bar practice: the tempo change and the remediation entry
+        // share one count-in at the new tempo instead of two.
+        let previous = controller.phase();
         let decision = controller.observe(&attempt(&empty_attempt));
         assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 0);
+        assert_eq!(decision.action, AdaptiveAction::ReduceTempo);
+        assert_eq!(decision.bpm, 42.0);
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
-        // Failing the bar repeats it without a count-in.
+        // Failing the bar at an unchanged tempo repeats it without a count-in.
+        let previous = controller.phase();
         let decision = controller.observe(&attempt(&empty_attempt));
         assert_eq!(decision.phase, AdaptivePhase::BarPractice);
         assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 0);
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 0);
+
+        let previous = controller.phase();
+        let decision = controller.observe(&attempt(&empty_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 0);
+
+        // Three consecutive failures reduce the tempo during remediation: the
+        // next remedial bar begins with a count-in at the new BPM.
+        let previous = controller.phase();
+        let decision = controller.observe(&attempt(&empty_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.action, AdaptiveAction::ReduceTempo);
+        assert_eq!(decision.bpm, 37.0);
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
         // Passing the bar returns to the full sheet with a count-in.
+        let previous = controller.phase();
         let decision = controller.observe(&attempt(&clean_attempt));
         assert_eq!(decision.phase, AdaptivePhase::Assessment);
         assert_eq!(decision.action, AdaptiveAction::BeginAssessment);
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
         // A clean full-sheet pass raises the tempo; the next attempt at the
         // new BPM still has a count-in.
+        let previous = controller.phase();
         let decision = controller.observe(&attempt(&clean_attempt));
         assert_eq!(decision.phase, AdaptivePhase::Assessment);
         assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
-        assert_eq!(decision.bpm, 52.0);
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+        assert_eq!(decision.bpm, 47.0);
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
         // Repeating the full sheet at the same tempo (100% with extra hits)
         // keeps the count-in.
@@ -6302,11 +6466,76 @@ mod tests {
             ScoringConfig::default(),
             &[],
         );
+        let previous = controller.phase();
         let decision = controller.observe(&attempt(&extras_attempt));
         assert_eq!(decision.phase, AdaptivePhase::Assessment);
         assert_eq!(decision.action, AdaptiveAction::Repeat);
         assert_eq!(decision.bpm, controller.current_bpm());
-        assert_eq!(adaptive_count_in_bars(decision.phase, 2), 2);
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
+
+        // With the count-in turned off, no transition counts in, not even a
+        // tempo change: the configured count-in bars remain authoritative.
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 0), 0);
+    }
+
+    #[test]
+    fn adaptive_clamped_remediation_entry_still_counts_in() {
+        // Issue 193: when a failed full-sheet assessment cannot reduce the
+        // tempo because it already sits at the supported floor, the decision
+        // reports a plain repeat in bar practice — yet entry into remediation
+        // still needs the one count-in before the first remedial bar.
+        // Subsequent unchanged-tempo remedial repeats stay continuous.
+        let expected = two_note_bar();
+        let empty_attempt = score_session_with_tempo_map(
+            &expected,
+            &[],
+            30.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let attempt = |summary: &SessionSummary| AdaptiveAttempt {
+            summary: summary.clone(),
+            performed_bars: vec![0],
+            current_bpm: 30.0,
+        };
+
+        // The exercise tempo equals the supported minimum, so the first
+        // failed full-sheet attempt cannot reduce the tempo.
+        let mut controller =
+            AdaptiveController::new(AdaptiveSettings::default(), 30.0, vec![0], 1, vec![2], 2.0);
+        let decision = controller.start();
+        assert_eq!(decision.phase, AdaptivePhase::Assessment);
+        assert_eq!(decision.bpm, 30.0);
+
+        // The clamped entry into remediation reports `Repeat` at the
+        // unchanged tempo but still counts in before the first remedial bar.
+        let previous = controller.phase();
+        let decision = controller.observe(&attempt(&empty_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(decision.bpm, 30.0);
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
+
+        // Repeating the same remedial bar at the unchanged tempo continues
+        // seamlessly without another count-in.
+        let previous = controller.phase();
+        let decision = controller.observe(&attempt(&empty_attempt));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(decision.bpm, 30.0);
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 0);
+
+        // The captured phase is the discriminator: the very same repeat
+        // decision counts in once when it follows a full-sheet attempt but
+        // not when it follows another remedial bar. With the count-in turned
+        // off, the configured bars remain authoritative and nothing counts in.
+        assert_eq!(
+            adaptive_count_in_bars(&decision, AdaptivePhase::Assessment, 2),
+            2
+        );
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 0), 0);
     }
 
     fn observed_at(timestamp_ms: f64) -> ObservedHit {
@@ -7863,5 +8092,31 @@ mod tests {
         let entries = diagnostics_entries_from_ring(&ring);
         assert!(entries[0].line.contains("velocity 112"));
         assert!(entries[1].line.contains("velocity 7"));
+    }
+
+    #[test]
+    fn active_pathway_round_trips_through_the_settings_store() {
+        // Issue 180: the active pathway context persists through the existing
+        // camelCase settings store alongside the retained path selection, so it
+        // survives ordinary navigation and a reload without a second store.
+        let saved = Settings {
+            active_pathway: Some("pas-40".into()),
+            ..Settings::default()
+        };
+        let value = serde_json::to_value(&saved).unwrap();
+        assert_eq!(value["activePathway"], "pas-40");
+        let restored: Settings = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.active_pathway.as_deref(), Some("pas-40"));
+
+        // Older stores without the field restore to no active pathway, and
+        // exiting writes the cleared value back the same way.
+        let cleared: Settings = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(cleared.active_pathway, None);
+        let cleared_value = serde_json::to_value(&Settings {
+            active_pathway: None,
+            ..Settings::default()
+        })
+        .unwrap();
+        assert_eq!(cleared_value["activePathway"], serde_json::Value::Null);
     }
 }

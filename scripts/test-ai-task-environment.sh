@@ -99,3 +99,41 @@ grep -q 'run: npm run qa:security$' "$security"
 grep -q 'run: npm run qa:security$' "$root/.github/workflows/pages.yml"
 
 echo 'PASS: generic AI implementation, revision, remediation routing and feedback use trusted Central orchestration; Rudiment owns setup, checks and preview regeneration'
+
+# Independent review recovery is a trusted default-branch workflow, not a PR
+# comment event or an application-code change.
+review_router="$root/.github/workflows/adversarial-review.yml"
+review_recovery="$root/.github/workflows/ai-review-reconciliation.yml"
+grep -q 'workflow_dispatch:' "$review_router"
+grep -qF "github.event.sender.login == 'github-actions[bot]'" "$review_router"
+grep -qF 'github.event.inputs.pr_number' "$review_router"
+grep -q 'expected_head:' "$review_router"
+grep -q 'expected_base:' "$review_router"
+grep -q 'reservation_id:' "$review_router"
+grep -q 'schedule:' "$review_recovery"
+grep -q 'workflow_dispatch:' "$review_recovery"
+grep -qF "cron: '2-59/5 * * * *'" "$review_recovery"
+grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/reconcile-review\.yml@(main|[0-9a-f]{40})$' "$review_recovery"
+grep -q 'actions: write' "$review_recovery"
+! grep -q 'secrets:' "$review_recovery"
+! grep -q 'contents: write' "$review_recovery"
+test "$(grep 'required_checks:' "$review_router" | sed 's/^[[:space:]]*//')" = "$(grep 'required_checks:' "$review_recovery" | sed 's/^[[:space:]]*//')"
+echo 'PASS: independent reconciliation, trusted dispatch and mandatory checks are configured'
+
+# A single default-branch metadata controller replaces the policy-blocked
+# registrar. CI completion and base pushes recover work without relying on cron.
+test ! -e "$root/.github/workflows/ai-review-start.yml"
+! grep -q 'pull_request_target:' "$review_router"
+! grep -q 'pull_request_target:' "$review_recovery"
+grep -q '^  workflow_run:$' "$review_recovery"
+grep -qF 'workflows: [Quality assurance, Performance regression checks, CodeQL static security analysis]' "$review_recovery"
+grep -qF 'types: [completed]' "$review_recovery"
+grep -q '^  push:$' "$review_recovery"
+grep -qF 'branches: [main]' "$review_recovery"
+grep -qF 'types: [opened, synchronize, reopened, ready_for_review]' "$quality"
+# Discovery and execution must use the same immutable central release.
+review_pin="$(sed -nE 's|.*reconcile-review\.yml@([0-9a-f]{40})$|\1|p' "$review_recovery")"
+test "${#review_pin}" -eq 40
+test "$(grep -cF "@$review_pin" "$review_router")" -eq 2
+! grep -q 'checkout\|download-artifact\|restore.*cache' "$review_recovery"
+echo 'PASS: CI/base events wake one trusted controller, draft promotion runs CI, and review callers share an immutable pin'
