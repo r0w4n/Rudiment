@@ -19,7 +19,7 @@ jobs:
       issues: read
       actions: write
       checks: read
-    uses: r0w4n/central-ai-workflow/.github/workflows/reconcile-review.yml@f761bbca29708a37e9efb170c993192b7d781312
+    uses: r0w4n/central-ai-workflow/.github/workflows/reconcile-review.yml@a79718655d8972f8fef6434ff48892c80a909ea1
     with:
       automation_pr_author: central-ai-publisher[bot]
       approved_base: ${{ github.event.repository.default_branch }}
