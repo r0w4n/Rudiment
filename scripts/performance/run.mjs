@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { analyzeFrameSamples, estimateRefreshMs } from './frame-metrics.mjs';
+import { verifyBuild } from '../qa/build-provenance.mjs';
 
 const argument=(name,fallback)=>{const index=process.argv.indexOf(name);return index>=0?process.argv[index+1]:fallback;};
 const flag=name=>process.argv.includes(name);
@@ -33,6 +34,7 @@ async function waitForServer(url,timeout=15_000){
 }
 
 const server=spawn('python3',['-m','http.server','4183','--bind','127.0.0.1','--directory','dist'],{stdio:'ignore'});
+try{await verifyBuild();}catch(error){server.kill('SIGTERM');throw new Error(`Performance measurement requires a verified production build: ${error.message}`,{cause:error});}
 try{await waitForServer(baseURL);}catch(error){server.kill('SIGTERM');throw error;}
 
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-precise-memory-info']});
