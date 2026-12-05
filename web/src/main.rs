@@ -483,6 +483,13 @@ const TEMPO_MAX: f64 = 250.0;
 /// keep 1 BPM precision.
 const TEMPO_SLIDER_SNAP: f64 = 5.0;
 const RESULT_DISMISS_GRACE_MS: f64 = 500.0;
+/// Issue 181: the short, visible automatic-advancement countdown shown in the
+/// results modal after a three-star pathway result. The manual "Next exercise"
+/// action is available immediately and never has to wait for it.
+const PATH_ADVANCE_COUNTDOWN_MS: f64 = 5000.0;
+/// Tick interval of the visible countdown; fast enough to render whole
+/// seconds smoothly without doing meaningful per-tick work.
+const PATH_ADVANCE_TICK_MS: i32 = 200;
 const SCORING_DELIVERY_GRACE_MS: f64 = 32.0;
 const SCORING_TAIL_MS: f64 = 2.0 * DEFAULT_MATCH_MS + SCORING_DELIVERY_GRACE_MS + 2.0;
 const LIVE_UNMATCHED_FEEDBACK_LIMIT: usize = 256;
@@ -2553,7 +2560,12 @@ fn dismiss_result(
     result_dismiss_after_ms: RwSignal<f64>,
     historical_result: RwSignal<Option<SessionRecord>>,
     stats_open: RwSignal<bool>,
+    cancel_path_advance: &Rc<dyn Fn()>,
 ) {
+    // Issue 181: any dismissal also disarms a pending automatic pathway
+    // advancement; a countdown must never load an exercise behind the
+    // player's back after the results modal has gone.
+    cancel_path_advance();
     result_modal_open.set(false);
     result_dismiss_after_ms.set(f64::INFINITY);
     if historical_result.get_untracked().is_some() {
@@ -2563,6 +2575,64 @@ fn dismiss_result(
     } else {
         clear_score_feedback();
         restore_result_focus();
+    }
+}
+
+/// Shared holder for a self-rechaining `setTimeout` callback closure.
+type TimeoutClosureHolder = Rc<RefCell<Option<Closure<dyn Fn()>>>>;
+
+/// Issue 181: drives the automatic-advancement countdown armed for a
+/// three-star pathway result. The chain ticks the visible remaining seconds
+/// and fires the shared advancement exactly once when the deadline passes.
+/// `token`/`generation` are the cancellation mechanism: any manual selection,
+/// pause, dismissal or new exercise load bumps the token, so a pending tick
+/// sees a superseded generation and stops without firing — the countdown and
+/// the manual action can therefore never advance twice.
+fn schedule_path_advance_tick(
+    deadline_ms: f64,
+    generation: u64,
+    token: Rc<Cell<u64>>,
+    remaining: RwSignal<Option<f64>>,
+    fire: Rc<dyn Fn()>,
+) {
+    let holder: TimeoutClosureHolder = Rc::new(RefCell::new(None));
+    let tick: Closure<dyn Fn()> = {
+        let holder = holder.clone();
+        let fire = fire.clone();
+        Closure::new(move || {
+            if token.get() != generation {
+                return;
+            }
+            let now = performance_now_ms();
+            if now >= deadline_ms {
+                remaining.set(None);
+                fire();
+                return;
+            }
+            remaining.set(Some((deadline_ms - now) / 1000.0));
+            if let Some(window) = web_sys::window() {
+                let callback = holder
+                    .borrow()
+                    .as_ref()
+                    .map(|closure| closure.as_ref().unchecked_ref::<Function>().clone());
+                if let Some(callback) = callback {
+                    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+                        &callback,
+                        PATH_ADVANCE_TICK_MS,
+                    );
+                }
+            }
+        })
+    };
+    *holder.borrow_mut() = Some(tick);
+    if let Some(window) = web_sys::window() {
+        let callback = holder
+            .borrow()
+            .as_ref()
+            .map(|closure| closure.as_ref().unchecked_ref::<Function>().clone());
+        if let Some(callback) = callback {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&callback, 0);
+        }
     }
 }
 
@@ -3204,6 +3274,120 @@ fn App() -> impl IntoView {
     let diagnostic_run_invalid = RwSignal::new(false);
     let result_modal_open = RwSignal::new(false);
     let result_dismiss_after_ms = RwSignal::new(f64::INFINITY);
+    // Issue 181: automatic-advancement countdown state for a three-star
+    // pathway result. The results modal arms a short, visible countdown that
+    // loads the next pathway step when it expires; the manual "Next exercise"
+    // action shares the same advancement entry point and is available
+    // immediately. `path_advance_token` is the cancellation generation:
+    // dismissing the modal, pausing, cancelling, loading any other exercise
+    // or selecting the manual action bumps it, so a pending timer tick stops
+    // without firing and the action and the countdown can never advance twice.
+    let path_advance_token: Rc<Cell<u64>> = Rc::new(Cell::new(0));
+    let path_advance_target: RwSignal<Option<(&'static str, &'static str)>> = RwSignal::new(None);
+    let path_advance_deadline: RwSignal<Option<f64>> = RwSignal::new(None);
+    let path_advance_paused: RwSignal<bool> = RwSignal::new(false);
+    let path_advance_remaining: RwSignal<Option<f64>> = RwSignal::new(None);
+
+    let cancel_path_advance: Rc<dyn Fn()> = {
+        let token = path_advance_token.clone();
+        Rc::new(move || {
+            token.set(token.get() + 1);
+            path_advance_target.set(None);
+            path_advance_deadline.set(None);
+            path_advance_paused.set(false);
+            path_advance_remaining.set(None);
+        })
+    };
+    // The single advancement entry point shared by the manual "Next exercise"
+    // action and the countdown expiry: it dismisses the results modal and
+    // loads the next step through the exact pathway load mechanism, which
+    // re-asserts the active pathway and applies the issue 196 practice
+    // initialisation (adaptive off, full bar selection, single pass).
+    let fire_path_advance: Rc<dyn Fn()> = {
+        let cancel = cancel_path_advance.clone();
+        Rc::new(move || {
+            let Some((path_id, exercise_id)) = path_advance_target.get_untracked() else {
+                return;
+            };
+            // Exactly one advancement: bumping the token here supersedes a
+            // racing countdown tick, and the guard keeps an already-dismissed
+            // modal from advancing anything.
+            cancel();
+            if !result_modal_open.get_untracked() {
+                return;
+            }
+            dismiss_result(
+                result_modal_open,
+                result_dismiss_after_ms,
+                historical_result,
+                stats_open,
+                &cancel,
+            );
+            load_bundled_path_step(
+                path_id,
+                exercise_id,
+                learning_paths_open,
+                learning_paths_detail,
+                pending_path_load,
+                active_pathway,
+            );
+        })
+    };
+    // Arms (or re-arms, after a resume) the countdown chain at `delay_ms`.
+    let start_path_advance: Rc<dyn Fn(f64)> = {
+        let token = path_advance_token.clone();
+        let fire = fire_path_advance.clone();
+        Rc::new(move |delay_ms: f64| {
+            let delay_ms = delay_ms.max(0.0);
+            token.set(token.get() + 1);
+            let generation = token.get();
+            let deadline = performance_now_ms() + delay_ms;
+            path_advance_deadline.set(Some(deadline));
+            path_advance_paused.set(false);
+            path_advance_remaining.set(Some(delay_ms / 1000.0));
+            schedule_path_advance_tick(
+                deadline,
+                generation,
+                token.clone(),
+                path_advance_remaining,
+                fire.clone(),
+            );
+        })
+    };
+    // Pausing stops the ticking chain by bumping the generation and freezes
+    // the visible remaining time; the manual action stays available and the
+    // countdown can be resumed or cancelled.
+    let pause_path_advance: Rc<dyn Fn()> = {
+        let token = path_advance_token.clone();
+        Rc::new(move || {
+            if path_advance_deadline.get_untracked().is_some()
+                && !path_advance_paused.get_untracked()
+            {
+                token.set(token.get() + 1);
+                path_advance_paused.set(true);
+                if let Some(deadline) = path_advance_deadline.get_untracked() {
+                    path_advance_remaining
+                        .set(Some(((deadline - performance_now_ms()) / 1000.0).max(0.0)));
+                }
+            }
+        })
+    };
+    let resume_path_advance: Rc<dyn Fn()> = {
+        let start = start_path_advance.clone();
+        let fire = fire_path_advance.clone();
+        Rc::new(move || {
+            if !path_advance_paused.get_untracked() {
+                return;
+            }
+            let remaining = path_advance_remaining.get_untracked().unwrap_or(0.0);
+            path_advance_paused.set(false);
+            if remaining <= 0.0 {
+                fire();
+            } else {
+                start(remaining * 1000.0);
+            }
+        })
+    };
     let auto_show_statistics = RwSignal::new(true);
     let welcome = RwSignal::new(true);
     // Dedicated first-run onboarding page. It is open from the first paint
@@ -3440,6 +3624,10 @@ fn App() -> impl IntoView {
     }
 
     let scoring_for_finish = scoring_engine.clone();
+    // Issue 181: the finish handler arms (or cancels) the pathway advancement
+    // countdown; the Rc handles are cloned for the closure.
+    let cancel_for_finish = cancel_path_advance.clone();
+    let start_for_finish = start_path_advance.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         phase.set("finishing".into());
@@ -3513,6 +3701,9 @@ fn App() -> impl IntoView {
             });
         }
         history.update(|items| items.push(current.clone()));
+        // Issue 181: the fresh three-star check must read the just-finished
+        // record before it is moved into the result signal.
+        let fresh_stars = performance_rating(&current.summary).stars;
         result.set(Some(current));
         phase.set("complete".into());
         if auto_show_statistics.get_untracked() {
@@ -3524,8 +3715,27 @@ fn App() -> impl IntoView {
             );
             result_modal_open.set(true);
             focus_result_close();
+            // Issue 181: a three-star performance inside the pathway that
+            // initiated the run arms the short, visible automatic-advancement
+            // countdown next to the immediately available manual action. Any
+            // lower result, a finished path and every non-path performance
+            // never arm it, so failed attempts cannot advance; progress was
+            // saved exactly once by the store above and is untouched here.
+            let history_value = history.get_untracked();
+            let next_step = learning_path_origin.get_untracked().and_then(|path_id| {
+                learning_paths::next_recommended_step(&path_id, &history_value)
+            });
+            if fresh_stars == 3
+                && let Some(step) = next_step
+            {
+                path_advance_target.set(Some((step.path_id, step.exercise_id)));
+                start_for_finish(PATH_ADVANCE_COUNTDOWN_MS);
+            } else {
+                cancel_for_finish();
+            }
         } else {
             result_dismiss_after_ms.set(f64::INFINITY);
+            cancel_for_finish();
         }
     });
 
@@ -4478,6 +4688,9 @@ fn App() -> impl IntoView {
     let start_for_hit = start_new_run.clone();
     let scoring_for_hit = scoring_engine.clone();
     let presenter_hit = presenter.clone();
+    // Issue 181: a drum hit that dismisses the results modal also disarms the
+    // pending automatic pathway advancement.
+    let cancel_for_hit = cancel_path_advance.clone();
     let hit_input: HitInput = Rc::new(
         move |timestamp, instrument, articulation, velocity, source, raw_note, raw_channel| {
             if result_modal_open.get_untracked() {
@@ -4487,6 +4700,7 @@ fn App() -> impl IntoView {
                         result_dismiss_after_ms,
                         historical_result,
                         stats_open,
+                        &cancel_for_hit,
                     );
                 }
                 return;
@@ -4652,6 +4866,9 @@ fn App() -> impl IntoView {
     // learning-paths load action, so exactly the load it initiated carries the
     // originating path and any other load (library, import, restore) clears it.
     let path_origin_for_file = learning_path_origin;
+    // Issue 181: any exercise load supersedes a pending automatic pathway
+    // advancement, so a countdown can never fire into a replaced exercise.
+    let cancel_for_file = cancel_path_advance.clone();
     let file_callback: Rc<MidiFileCallback> = Rc::new(Closure::wrap(Box::new(
         move |bytes: Uint8Array,
               name: String,
@@ -4661,6 +4878,7 @@ fn App() -> impl IntoView {
             let initiated_path = pending_path_load.get_untracked();
             pending_path_load.set(None);
             path_origin_for_file.set(initiated_path.clone());
+            cancel_for_file();
             if library_open.get_untracked() {
                 pending_import_delete.set(None);
                 library_open.set(false);
@@ -5364,6 +5582,9 @@ fn App() -> impl IntoView {
     }
     outside_context_popup.forget();
     let presenter_for_keys = presenter.clone();
+    // Issue 181: escaping the results modal also disarms the pending
+    // automatic pathway advancement.
+    let cancel_for_keys = cancel_path_advance.clone();
     let keyboard = Closure::wrap(Box::new(move |event: web_sys::KeyboardEvent| {
         // A held computer key generates synthetic keydown events at the OS
         // repeat interval. Those are not additional physical drum strikes and
@@ -5475,6 +5696,7 @@ fn App() -> impl IntoView {
                         result_dismiss_after_ms,
                         historical_result,
                         stats_open,
+                        &cancel_for_keys,
                     );
                     return;
                 }
@@ -5627,6 +5849,18 @@ fn App() -> impl IntoView {
     });
     let enter_practice_action = enter_practice.clone();
     let presenter_view = presenter.clone();
+    // Issue 181: handles for the results-modal view closures — the prominent
+    // manual "Next exercise" action and the visible countdown controls.
+    // StoredValues keep the non-Send closures usable inside reactive view
+    // blocks, mirroring the existing bar-selection pattern.
+    let fire_for_view = StoredValue::new_local(fire_path_advance.clone());
+    let pause_for_view = StoredValue::new_local(pause_path_advance.clone());
+    let resume_for_view = StoredValue::new_local(resume_path_advance.clone());
+    let cancel_for_view = StoredValue::new_local(cancel_path_advance.clone());
+    let cancel_for_backdrop = cancel_path_advance.clone();
+    let cancel_for_dialog = cancel_path_advance.clone();
+    let cancel_for_close = cancel_path_advance.clone();
+    let cancel_for_footer = cancel_path_advance.clone();
     view! {
       <section id="onboarding" class=move || if onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
         <div class="onboarding-card">
@@ -5724,17 +5958,17 @@ fn App() -> impl IntoView {
                   </div>
                 </div>
               </div>
-              <div class=move || if result_modal_open.get(){"result-backdrop"}else{"result-backdrop hidden"} on:click=move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open)>
+              <div class=move || if result_modal_open.get(){"result-backdrop"}else{"result-backdrop hidden"} on:click={let cancel=cancel_for_backdrop.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>
               <section id="result-dialog" class="stats-modal results-modal" role="dialog" aria-modal="true" aria-labelledby="result-title" on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
                   match event.key().as_str(){
-                    "Escape"=>{event.prevent_default();event.stop_propagation();dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open);},
+                    "Escape"=>{event.prevent_default();event.stop_propagation();{let cancel=cancel_for_dialog.clone();dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel);}},
                     "Tab"=>trap_dialog_tab(&event,"#result-dialog"),
                     _=>{},
                   }
                 }>
                 <header class="summary-header">
                   <div class="summary-title-group"><span class="summary-icon" aria-hidden="true">"R"</span><div><h2 id="result-title">"Session Complete"</h2><p>{move || displayed_result.get().map(|session|format!("{} · {:.0} BPM",session.exercise_title,session.bpm)).unwrap_or_default()}</p></div></div>
-                  <button id="result-modal-close" aria-label="Close session results" on:click=move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open)><X size=21/></button>
+                  <button id="result-modal-close" aria-label="Close session results" on:click={let cancel=cancel_for_close.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}><X size=21/></button>
                 </header>
                 <div class="summary-content">
                 <div class="summary-cards">
@@ -5781,20 +6015,42 @@ fn App() -> impl IntoView {
                     Some(progress)=>format!("Best result {stars} of 3 gold stars \u{b7} {} of {} steps complete",progress.completed_steps,progress.total_steps),
                     None=>format!("Best result {stars} of 3 gold stars"),
                   };
-                  if let Some(next_step)=next{
-                    let load_path=next_step.path_id;
-                    let load_exercise=next_step.exercise_id;
+                  // Issue 181: the progression action — and the visible
+                  // automatic-advancement countdown beside it — belongs to a
+                  // three-star result only. Anything below three stars keeps
+                  // the unobtrusive context and the established retry controls
+                  // without any next-exercise action or automatic advancement.
+                  if performance_rating(&session.summary).stars==3 && let Some(next_step)=next{
                     let next_title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
-                    let action=if load_exercise==session.exercise_id{
-                      format!("Continue path \u{b7} {next_title}")
-                    }else{
-                      format!("Next exercise \u{b7} {next_title}")
-                    };
+                    let fire=fire_for_view.get_value();
+                    let cancel=cancel_for_view.get_value();
                     view!{
                       <aside class="learning-path-result" aria-label="Learning path progress">
                         <span class="learning-path-result-path">{definition.title}</span>
                         <p role="status">{status}</p>
-                        <button on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>{action}</button>
+                        // The prominent manual action: immediately available,
+                        // never waiting for the countdown, and sharing the
+                        // single advancement entry point with it.
+                        <button class="learning-path-next" on:click=move |_|fire()>{format!("Next exercise \u{b7} {next_title}")}</button>
+                        <div class="learning-path-advance">
+                          {move || path_advance_remaining.get().map(|remaining|view!{
+                            <span class="learning-path-advance-countdown" role="timer">{format!("Advancing automatically in {} s",remaining.ceil() as u64)}</span>
+                          })}
+                          {move || {let pause=pause_for_view.get_value();let resume=resume_for_view.get_value();if path_advance_paused.get(){view!{
+                            <button class="learning-path-advance-control" aria-label="Resume automatic advancement" on:click=move |_|resume()>"Resume"</button>
+                          }.into_any()}else{view!{
+                            <button class="learning-path-advance-control" aria-label="Pause automatic advancement" on:click=move |_|pause()>"Pause"</button>
+                          }.into_any()}}}
+                          <button class="learning-path-advance-control" aria-label="Cancel automatic advancement" on:click=move |_|cancel()>"Cancel"</button>
+                        </div>
+                      </aside>
+                    }.into_any()
+                  }else if next.is_some(){
+                    // Below three stars: context only, no progression action.
+                    view!{
+                      <aside class="learning-path-result" aria-label="Learning path progress">
+                        <span class="learning-path-result-path">{definition.title}</span>
+                        <p role="status">{status}</p>
                       </aside>
                     }.into_any()
                   }else{
@@ -5808,7 +6064,7 @@ fn App() -> impl IntoView {
                   }
                 }}
                 </div>
-                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click=move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open)>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();move |_|{result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(count_in.get_untracked(),false);}}>"Perform again"</button></div></footer>
+                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(count_in.get_untracked(),false);}}>"Perform again"</button></div></footer>
                 </section>
               </div>
             </section>
