@@ -112,7 +112,10 @@
 .learning-path-step.in-progress .learning-path-status{color:#e2c56d}
 .learning-path-step .learning-path-status{grid-column:1;color:#8e9b94;font-size:10px;font-weight:700}
 .learning-path-step .learning-path-stars{grid-column:2;grid-row:1/3;display:inline-flex;gap:2px;color:#f6bd51}
-.learning-path-step .learning-path-stars svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* Issue 192: no CSS `fill` here — the per-icon `fill` attribute marks the
+   earned stars ("currentColor" gold) and must not be overridden, exactly as
+   the result view's summary stars are painted. */
+.learning-path-step .learning-path-stars svg{width:13px;height:13px;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .learning-path-step.recommended{border-color:#65b49e;background:#173024}
 .learning-path-step.current{border-color:#5b6f66}
 .learning-path-current{flex:0 0 auto;padding:2px 7px;border:1px solid #5b6f66;border-radius:999px;color:#cbd3cf;font-size:9px;font-weight:800}

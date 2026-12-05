@@ -547,6 +547,110 @@ test('the roadmap shows the current exercise, and exiting clears the context but
   await expect(trigger).toHaveClass(/pathway-active/);
 });
 
+// Issue 192: each roadmap step must paint its actual persisted best star
+// rating (0–3) with the same filled-star convention as the result view, and
+// the completion label must stay consistent with the painted stars. The
+// assertion reads the *computed* fill, not the attribute, so a stylesheet
+// override of the per-icon `fill` (the regression that hid every earned star)
+// fails the test. Progress comes from the same saved history as the library,
+// including ratings earned outside pathway mode.
+async function starFills(page: import('@playwright/test').Page, stepId: string) {
+  return page.evaluate((id) => {
+    const step = document.getElementById(id);
+    if (!step) return null;
+    return Array.from(step.querySelectorAll('.learning-path-stars svg'), (svg) => getComputedStyle(svg).fill);
+  }, stepId);
+}
+
+async function expectStarRating(page: import('@playwright/test').Page, position: number, filled: number) {
+  const fills = await starFills(page, `learning-path-step-${position}`);
+  expect(fills).not.toBeNull();
+  expect(fills).toHaveLength(3);
+  // Filled stars resolve `currentColor` to the gold star colour; unfilled
+  // stars stay transparent (`none`).
+  for (const [index, fill] of (fills as string[]).entries()) {
+    expect(fill === 'none', `star ${index + 1} of step ${position}`).toBe(index >= filled);
+  }
+}
+
+test('roadmap steps display their earned star rating consistently with the completion label', async ({ page }) => {
+  // Explicit best scores stage every star tier on the first Foundations steps:
+  // 99 → 3 gold stars (complete), 80 → 2, 55 → 1, 10 → 0 attempted, and the
+  // fifth step is never attempted.
+  await seedScoredSteps(page, [
+    ['f01_singles_quarters', 99],
+    ['f02_singles_eighths', 80],
+    ['f04_singles_sixteenths', 55],
+    ['f05_doubles_eighths', 10],
+  ]);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  await openFoundationsRoadmap(page);
+
+  // One, two and three earned stars paint the corresponding number of filled
+  // stars; attempted-but-unearned and unattempted steps stay fully unfilled.
+  await expectStarRating(page, 0, 3);
+  await expectStarRating(page, 1, 2);
+  await expectStarRating(page, 2, 1);
+  await expectStarRating(page, 3, 0);
+  await expectStarRating(page, 4, 0);
+
+  // The painted ratings agree with the completion labels: the three-star best
+  // is Completed while the 1- and 2-star bests are In progress, and every
+  // label names the same best result as the stars.
+  const step0 = page.locator('#learning-path-step-0');
+  await expect(step0).toContainText('Completed');
+  await expect(step0).toHaveAttribute('aria-label', /completed, best result 3 of 3 gold stars/);
+  const step1 = page.locator('#learning-path-step-1');
+  await expect(step1).toContainText('In progress');
+  await expect(step1).toHaveAttribute('aria-label', /in progress, best result 2 of 3 gold stars/);
+  const step2 = page.locator('#learning-path-step-2');
+  await expect(step2).toContainText('In progress');
+  await expect(step2).toHaveAttribute('aria-label', /in progress, best result 1 of 3 gold stars/);
+  const step4 = page.locator('#learning-path-step-4');
+  await expect(step4).toContainText('Not attempted');
+  await expect(step4).toHaveAttribute('aria-label', /not attempted/);
+
+  // An improved rating recorded outside pathway mode updates the roadmap
+  // stars and label, and the improvement persists across a reload.
+  await page.evaluate(async () => {
+    await (window as any).rudiment.saveSession({
+      id: 'improved-best',
+      endedAt: '2026-02-01T00:00:00Z',
+      exerciseId: 'f04_singles_sixteenths',
+      exerciseTitle: 'Singles - sixteenths',
+      exerciseHash: '',
+      bpm: 60,
+      inputMode: 'demo',
+      scoringVersion: 'v4',
+      toleranceMs: 35,
+      latencyMs: 0,
+      summary: {
+        score: 99,
+        matched: 1,
+        expected: 1,
+        missed: 0,
+        extras: 0,
+        wrong_instrument: 0,
+        mean_abs_error_ms: null,
+        signed_mean_error_ms: null,
+        timing_consistency_ms: null,
+        scoring_version: 'v4',
+        results: [],
+      },
+      observed: [],
+      schemaVersion: 1,
+      mode: 'performance',
+    });
+  });
+  await page.reload();
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  await openFoundationsRoadmap(page);
+  await expectStarRating(page, 2, 3);
+  await expect(page.locator('#learning-path-step-2')).toContainText('Completed');
+  await expect(page.locator('#learning-path-step-2')).toHaveAttribute('aria-label', /completed, best result 3 of 3 gold stars/);
+});
+
 // Issue 180: the active pathway context must also work on mobile and iPad:
 // the highlighted trigger, the roadmap header (back beside the unambiguous
 // exit action) and the step badges all fit their narrow modal without
