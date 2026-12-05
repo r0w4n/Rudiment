@@ -99,3 +99,23 @@ grep -q 'run: npm run qa:security$' "$security"
 grep -q 'run: npm run qa:security$' "$root/.github/workflows/pages.yml"
 
 echo 'PASS: generic AI implementation, revision, remediation routing and feedback use trusted Central orchestration; Rudiment owns setup, checks and preview regeneration'
+
+# Independent review recovery is a trusted default-branch workflow, not a PR
+# comment event or an application-code change.
+review_router="$root/.github/workflows/adversarial-review.yml"
+review_recovery="$root/.github/workflows/ai-review-reconciliation.yml"
+grep -q 'workflow_dispatch:' "$review_router"
+grep -qF "github.event.sender.login == 'github-actions[bot]'" "$review_router"
+grep -qF 'github.event.inputs.pr_number' "$review_router"
+grep -q 'expected_head:' "$review_router"
+grep -q 'expected_base:' "$review_router"
+grep -q 'reservation_id:' "$review_router"
+grep -q 'schedule:' "$review_recovery"
+grep -q 'workflow_dispatch:' "$review_recovery"
+grep -qF "cron: '2-59/5 * * * *'" "$review_recovery"
+grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/reconcile-review\.yml@(main|[0-9a-f]{40})$' "$review_recovery"
+grep -q 'actions: write' "$review_recovery"
+! grep -q 'secrets:' "$review_recovery"
+! grep -q 'contents: write' "$review_recovery"
+test "$(grep 'required_checks:' "$review_router" | sed 's/^[[:space:]]*//')" = "$(grep 'required_checks:' "$review_recovery" | sed 's/^[[:space:]]*//')"
+echo 'PASS: independent reconciliation, trusted dispatch and mandatory checks are configured'
