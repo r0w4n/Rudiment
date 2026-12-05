@@ -3301,7 +3301,12 @@ test('repeat-until-good setting persists and retries a failed bar', async ({ pag
 });
 
 test('single-bar repetition preserves the visible score and reuses its SVG', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
+  // The viewport must leave the notation panel shorter than the four engraved
+  // systems so the camera actually scrolls to the selected bar: since issue
+  // #214 removed the welcome banner the panel is taller, and at 720px height
+  // the whole score fits without any scroll, which would make the viewport
+  // preservation below trivially true.
+  await page.setViewportSize({ width: 1280, height: 640 });
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByLabel('Select bars').click();
