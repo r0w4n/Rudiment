@@ -213,5 +213,6 @@ test('sixteen semiquavers keep balanced spacing on one shared beat map', async (
     within(probes[1].x, (rows[0].heads[0] + rows[0].heads[1]) / 2, 3, 'playhead mid first subdivision');
     within(probes[2].x, (rows[0].heads[14] + rows[0].heads[15]) / 2, 3, 'playhead mid final subdivision');
     within(probes[3].x, rows[1].heads[0], 3, 'playhead on bar 2 beat 0');
-    within(probes[4].x, (rows[1].heads[0] + rows[1].heads[1]) / 2, 3, 'playhead mid subdivision in bar 2');  }
+    within(probes[4].x, (rows[1].heads[0] + rows[1].heads[1]) / 2, 3, 'playhead mid subdivision in bar 2');
+  }
 });
