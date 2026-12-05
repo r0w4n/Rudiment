@@ -2863,8 +2863,7 @@ fn App() -> impl IntoView {
     // the boundary to a one-bar filler at the current tempo; launch_run
     // consumes this override for that launch only, so the attempt that
     // replaces the filler keeps the decided scope.
-    let filler_sequence_slot: Rc<RefCell<Option<Arc<BarSequence>>>> =
-        Rc::new(RefCell::new(None));
+    let filler_sequence_slot: Rc<RefCell<Option<Arc<BarSequence>>>> = Rc::new(RefCell::new(None));
     // Whether the running placeholder successor is an assessment filler
     // instead of the decided attempt, so the drained summary's decision
     // always replaces it instead of confirming the filler (issue 158).
@@ -3403,7 +3402,6 @@ fn App() -> impl IntoView {
     let filler_sequence_slot_for_launch = filler_sequence_slot.clone();
     let filler_active_for_launch = placeholder_is_filler.clone();
     let launch_run: LaunchRun = {
-        let filler_active_for_handoff = filler_active_for_launch.clone();
         let finish_run = finish_run.clone();
         let frame_holder = frame_holder.clone();
         let done_holder = done_holder.clone();
@@ -3972,6 +3970,7 @@ fn App() -> impl IntoView {
             let filler_sequence_for_handoff = filler_sequence_for_handoff.clone();
             let filler_expected_for_handoff = filler_expected_for_handoff.clone();
             let filler_slot_for_handoff = filler_sequence_slot_for_launch.clone();
+            let filler_active_for_handoff = filler_active_for_launch.clone();
             let handoff = Closure::wrap(Box::new(move || {
                 if run_generation.get_untracked() != generation {
                     return;
