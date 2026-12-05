@@ -8,6 +8,9 @@ use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
     AdaptiveSettings,
 };
+use rudiment_core::precision::{
+    PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
+};
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, Exercise, ExpectedHit,
     IncrementalScorer, InputSource, Instrument, Judgement, MAX_MIDI_FILE_BYTES, MidiBinding,
@@ -46,6 +49,10 @@ type StartSlot = CallbackSlot<StartRun>;
 
 thread_local! {
     static ADAPTIVE_SAVE: RefCell<Option<Rc<dyn Fn()>>> = RefCell::new(None);
+    /// Component-scoped adaptive-precision tracker handle for closures that
+    /// cannot capture an `Rc` without losing `FnMut` (issue 209).
+    static PRECISION_RESET: RefCell<Option<Rc<RefCell<PrecisionTracker>>>> =
+        const { RefCell::new(None) };
 }
 
 fn save_adaptive_settings() {
@@ -699,6 +706,10 @@ struct Settings {
     selected_track: Option<usize>,
     learning_path: Option<String>,
     active_pathway: Option<String>,
+    /// Adaptive precision projection state (issue 209), schema-versioned in
+    /// `rudiment_core::precision`. Absent/invalid/legacy data falls back to
+    /// the cold-start default.
+    precision: Option<PrecisionState>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2075,7 +2086,41 @@ struct FeedbackPresenter {
     revision: Cell<u64>,
     /// Whether the projection changed since the last visual commit.
     dirty: Cell<bool>,
+    /// Optional display-only projection (adaptive precision, issue 209)
+    /// applied when the projection is serialized for feedback. It never
+    /// mutates the stored canonical judgements.
+    projector: FeedbackProjector,
 }
+
+/// Practice-only visible feedback projection for adaptive precision
+/// (issue 209). Applied only while Adaptive mode is on, and only to the
+/// display/feedback payloads: the canonical `SessionSummary`, scores, stars,
+/// high scores and progression always keep the fixed scoring. Matched
+/// in-window hits collapse Perfect/Good into a single visible Good within
+/// the current adaptive tolerance; everything else keeps its canonical
+/// judgement.
+fn project_live_for_display(entries: &[LiveJudgement], tolerance_ms: f64) -> Vec<LiveJudgement> {
+    entries
+        .iter()
+        .map(|entry| {
+            let mut projected = entry.clone();
+            projected.judgement = project_judgement(
+                entry.judgement,
+                entry.error_ms,
+                tolerance_ms,
+                DEFAULT_MATCH_MS,
+            );
+            // Perfect collapses into the combined Good category in the
+            // practice projection only.
+            if projected.judgement == Judgement::Good && entry.judgement == Judgement::Perfect {
+                projected.excellent = false;
+            }
+            projected
+        })
+        .collect()
+}
+
+type FeedbackProjector = RefCell<Option<Rc<dyn Fn(&[LiveJudgement]) -> Vec<LiveJudgement>>>>;
 
 impl FeedbackPresenter {
     fn new(live: RwSignal<Vec<LiveJudgement>>) -> Self {
@@ -2083,7 +2128,14 @@ impl FeedbackPresenter {
             live,
             revision: Cell::new(0),
             dirty: true.into(),
+            projector: RefCell::new(None),
         }
+    }
+
+    /// Install the adaptive-precision display projector (issue 209). Dormant
+    /// (identity) unless adaptive mode is on with a valid tolerance.
+    fn set_projector(&self, projector: impl Fn(&[LiveJudgement]) -> Vec<LiveJudgement> + 'static) {
+        *self.projector.borrow_mut() = Some(Rc::new(projector));
     }
 
     /// Replace the projection wholesale (loop, attempt and run resets keep
@@ -2124,7 +2176,11 @@ impl FeedbackPresenter {
         }
         self.dirty.set(false);
         let projection = self.live.read_untracked();
-        Some(serde_wasm_bindgen::to_value(&*projection).unwrap_or(JsValue::NULL))
+        let projection = match &*self.projector.borrow() {
+            Some(project) => project(&projection),
+            None => projection.clone(),
+        };
+        Some(serde_wasm_bindgen::to_value(&projection).unwrap_or(JsValue::NULL))
     }
 
     fn mark_dirty(&self) {
@@ -3030,6 +3086,12 @@ fn App() -> impl IntoView {
     let adaptive_original_bpm = RwSignal::new(60.0);
     let adaptive_original_loops = RwSignal::new(1u8);
     let adaptive_controller = Rc::new(RefCell::new(None::<AdaptiveController>));
+    // Adaptive precision projection (issue 209): persistent, robust timing
+    // capability estimate and practice-only Good tolerance. Canonical scoring
+    // is never affected; the tolerance only changes at whole-attempt
+    // boundaries and the displayed tolerance is frozen per attempt.
+    let precision_tracker = Rc::new(RefCell::new(PrecisionTracker::new()));
+    let precision_tolerance = RwSignal::new(DEFAULT_GOOD_MS);
     #[allow(clippy::type_complexity)]
     let adaptive_advance_holder: Rc<RefCell<Option<Rc<dyn Fn(SessionSummary)>>>> =
         Rc::new(RefCell::new(None));
@@ -3078,6 +3140,18 @@ fn App() -> impl IntoView {
     let live = RwSignal::new(Vec::<LiveJudgement>::new());
     // Keyed, revisioned presentation state over `live`: see FeedbackPresenter.
     let presenter = Rc::new(FeedbackPresenter::new(live));
+    {
+        // Adaptive precision: project the visible feedback to the combined
+        // Good category only while adaptive mode is on (issue 209). Standard
+        // practice/performance feedback is untouched.
+        presenter.set_projector(move |entries| {
+            if adaptive_mode.get_untracked() {
+                project_live_for_display(entries, precision_tolerance.get_untracked())
+            } else {
+                entries.to_vec()
+            }
+        });
+    }
     let live_matched_expected = RwSignal::new(HashSet::<String>::new());
     let input_mode = RwSignal::new(InputSource::Demo);
     let result = RwSignal::new(None::<SessionRecord>);
@@ -3481,10 +3555,18 @@ fn App() -> impl IntoView {
         })
     };
     let snapshot = Closure::wrap(Box::new(move || -> JsValue {
+        // Adaptive precision (issue 209): the highway presentation sees the
+        // same practice-only projection as the feedback; canonical state is
+        // untouched.
+        let judgements = if adaptive_mode.get_untracked() {
+            project_live_for_display(&live.get_untracked(), precision_tolerance.get_untracked())
+        } else {
+            live.get_untracked()
+        };
         json_compatible(&serde_json::json!({
             "exercise": presentation_exercise(&exercise.get_untracked()),
             "config": presentation_config(),
-            "judgements": live.get_untracked(),
+            "judgements": judgements,
         }))
         .unwrap_or(JsValue::NULL)
     }) as Box<dyn FnMut() -> JsValue>);
@@ -3519,7 +3601,11 @@ fn App() -> impl IntoView {
     Effect::new(move |_| {
         live.track();
         if presentation_active()
-            && let Ok(value) = json_compatible(&live.get_untracked())
+            && let Ok(value) = json_compatible(&if adaptive_mode.get_untracked() {
+                project_live_for_display(&live.get_untracked(), precision_tolerance.get_untracked())
+            } else {
+                live.get_untracked()
+            })
         {
             presentation_judgements(value);
         }
@@ -3540,6 +3626,7 @@ fn App() -> impl IntoView {
         }
     });
 
+    let precision_for_snapshot = precision_tracker.clone();
     let snapshot_settings: Rc<dyn Fn() -> Settings> = Rc::new(move || Settings {
         mode: Some(app_mode.get()),
         bpm: Some(bpm.get()),
@@ -3570,6 +3657,7 @@ fn App() -> impl IntoView {
         selected_track: Some(exercise.get().selected_track),
         learning_path: Some(selected_learning_path.get()),
         active_pathway: active_pathway.get(),
+        precision: Some(precision_for_snapshot.borrow().state().clone()),
     });
 
     let save_current_settings: Rc<dyn Fn()> = {
@@ -3582,6 +3670,9 @@ fn App() -> impl IntoView {
     };
     ADAPTIVE_SAVE.with(|cell| {
         *cell.borrow_mut() = Some(save_current_settings.clone());
+    });
+    PRECISION_RESET.with(|cell| {
+        *cell.borrow_mut() = Some(precision_tracker.clone());
     });
 
     // Safety net for persistence: re-reads every persisted setting, so any
@@ -3748,6 +3839,7 @@ fn App() -> impl IntoView {
     let launch_holder: LaunchSlot = Rc::new(RefCell::new(None));
     let adaptive_advance_holder_for_launch = adaptive_advance_holder.clone();
     let adaptive_session_for_launch = adaptive_session_active;
+    let precision_for_launch = precision_tracker.clone();
     let launch_run: LaunchRun = {
         let finish_run = finish_run.clone();
         let frame_holder = frame_holder.clone();
@@ -3858,6 +3950,7 @@ fn App() -> impl IntoView {
             let scoring_for_handoff = scoring_for_launch.clone();
             let presenter_for_handoff = presenter_done.clone();
             let advance_holder_for_handoff = adaptive_advance_holder_for_launch.clone();
+            let precision_for_done = precision_for_launch.clone();
             let frame = Closure::wrap(Box::new(move |beat: f64, now: f64, start: f64| {
                 // Tone can still deliver a frame callback that was already
                 // scheduled when the pause stopped the transport. A paused
@@ -4075,6 +4168,52 @@ fn App() -> impl IntoView {
                     live_matched_expected.set(HashSet::new());
                     clear_score_feedback_preserve_viewport();
                     scoring_for_done.borrow_mut().take();
+                    // Adaptive precision (issue 209): the completed attempt
+                    // updates the persistent practice-only tolerance at this
+                    // whole-attempt boundary, never mid-attempt. Missed,
+                    // wrong-instrument and extra hits contribute no timing
+                    // samples and gate the widening below.
+                    {
+                        let matched_errors: Vec<f64> = attempt_summary
+                            .results
+                            .iter()
+                            .filter_map(|result| {
+                                if result.expected_id.is_some()
+                                    && matches!(
+                                        result.judgement,
+                                        Judgement::Perfect
+                                            | Judgement::Good
+                                            | Judgement::OnTime
+                                            | Judgement::Early
+                                            | Judgement::Late
+                                    )
+                                {
+                                    result.error_ms
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        let current_exercise = exercise.get_untracked();
+                        let cap = context_cap_ms(
+                            &current_exercise.hits,
+                            bpm.get_untracked(),
+                            &current_exercise.tempo_map,
+                        );
+                        let outcome =
+                            precision_for_done
+                                .borrow_mut()
+                                .note_attempt(PrecisionAttempt {
+                                    matched_errors_ms: &matched_errors,
+                                    expected: attempt_summary.expected,
+                                    // Adaptive transitions change tempo between
+                                    // attempts, never inside one.
+                                    tempo_changed: false,
+                                    context_cap_ms: cap,
+                                });
+                        precision_tolerance.set(outcome.tolerance_ms);
+                        save_adaptive_settings();
+                    }
                     let advance = value.borrow().as_ref().cloned();
                     if let Some(advance) = advance {
                         advance(attempt_summary);
@@ -5469,6 +5608,14 @@ fn App() -> impl IntoView {
                     if let Some(v) = saved.excellent_ms {
                         excellent_ms.set(v);
                     }
+                    // Adaptive precision (issue 209): restore the persisted
+                    // capability state; absent, invalid or legacy data falls
+                    // back to the cold-start default inside `from_state`.
+                    if let Some(state) = saved.precision {
+                        let mut tracker = precision_tracker.borrow_mut();
+                        *tracker = PrecisionTracker::from_state(state);
+                        precision_tolerance.set(tracker.tolerance_ms());
+                    }
                     if let Some(v) = saved.snare_note {
                         snare_note.set(v);
                     }
@@ -6545,7 +6692,7 @@ fn App() -> impl IntoView {
                            pending_reset_settings.set(false);
                            let promise=reset_local_setup();
                            app_mode.set(AppMode::Practice);
-                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
+                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
                            spawn_local(async move{let _=JsFuture::from(promise).await;});
                          }>"Reset"</button>
                        </div>
