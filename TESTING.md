@@ -64,9 +64,19 @@ These steps require a real kit and must not be reported as passed from browser s
 8. Run eight-tap calibration against audible clicks, then move the manual offset in both directions and confirm signed timing feedback changes consistently.
 9. On a Pixel 8 Pro, verify the MIDI connection control is visible in portrait before connecting. Connect and confirm the first and subsequent strikes are audible with app monitoring enabled. Rotate to landscape and verify the header, complete four-bar score, feedback and transport remain visible without page scrolling; rotate back and repeat a short run.
 
+## Desktop Safari keyboard checklist (issue 212)
+
+Automated keyboard coverage for the practice Space shortcut runs on desktop Chrome only (`playwright.config.ts` declares a single `desktop-chrome` project), so the Safari portion of issue 212 needs a manual pass on desktop Safari. This matters because Safari leaves focus on `body` after a mouse click on a button instead of focusing the button, so its pointer-focus behaviour differs from Chrome even where the code path is shared. Headless WebKit on Linux is not Safari on macOS and may not be claimed as Safari verification.
+
+1. Open an exercise in desktop Safari. Click an ordinary practice control (for example the Adaptive toggle, the metronome trigger or the loop/bar popover trigger) and then press Space while idle. Confirm the practice shortcut runs — Start begins a run and the primary action becomes Pause — instead of the clicked control being activated a second time, that a single Space press performs only that one action, that holding Space does not repeat it, and that the page does not scroll.
+2. Tab to a control. Confirm the visible focus indicator is shown and that both Space and Enter activate the focused control natively, without also starting practice.
+3. Start a run, click Pause, and press Space to confirm Space-resume still works. While running or paused, clicking an ordinary control and pressing Space natively re-activates that control by design: the practice Space action only takes precedence when idle or complete. Confirm that documented behaviour holds.
+4. Confirm Space still types in the exercise search field and other text inputs, that the Statistics, Settings, MIDI library, learning paths and delete-confirmation dialogs keep their keyboard behaviour, and that existing shortcuts (demo `J` hits), MIDI input and mouse/touch interactions are unchanged.
+
 ## Test status for this checkout
 
 - Performed without hardware: production and repository-subpath builds, Rust suite, full Chromium suite, first-run layout, notation rendering, short-gate quarter-note import, sample decoding/independent voice allocation, count-in, moving playhead/autoscroll, per-note feedback, automatic result saving and reload persistence.
 - Browser-simulated only: permission denied/no-device, prior-authorisation auto-connect, hotplug/reconnect, persisted device mapping, Note On/Off, velocity-zero and CC filtering, rapid 40-strike audio scheduling, and Pixel 8 Pro portrait/landscape sizing with zero page overflow. Simulation is implementation evidence, not hardware acceptance or subjective listening evidence.
 - Awaiting physical hardware retest: every item in the physical checklist above, including Pixel 8 Pro USB-MIDI audio after permission, rotation behavior, subjective module latency and doubled-audio verification.
+- Awaiting manual desktop-Safari keyboard verification: Space after pointer interaction with an ordinary practice control and Tab-focused Space/Enter activation (issue 212). Automated keyboard coverage runs on desktop Chrome only; headless WebKit on Linux is not Safari on macOS.
 - Awaiting hosted deployment: GitHub Pages can only be confirmed after this checkout is pushed and its workflow is allowed to run. Local project-path asset verification is not a claim of a live deployment.
