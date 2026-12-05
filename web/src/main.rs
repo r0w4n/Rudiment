@@ -584,6 +584,8 @@ extern "C" {
     fn render_score(exercise: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = setSelectedBars)]
     fn set_selected_bars(bars: JsValue);
+    #[wasm_bindgen(js_namespace = rudiment, js_name = setAdaptiveFocusBar)]
+    fn set_adaptive_focus_bar(bar: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = bindScoreSelection)]
     fn bind_score_selection(callback: &Function);
     #[wasm_bindgen(js_namespace = rudiment, js_name = scrollScoreToBeat)]
@@ -4929,6 +4931,28 @@ fn App() -> impl IntoView {
         let _ = exercise.get();
         if let Ok(value) = json_compatible(&selected_bars.get()) {
             set_selected_bars(value);
+        }
+    });
+    // Adaptive remediation focus (issue 195): while adaptive training guides
+    // single-bar practice, the notation emphasises the active remediation bar
+    // and subdues every other bar, including completed and upcoming ones.
+    // Full-sheet assessment phases, an inactive or ended session, exiting
+    // adaptive mode and stopping the exercise all clear the focus, so the
+    // whole sheet returns to normal contrast. The active bar stays in view
+    // through the existing attempt-start scrolling; no second clock,
+    // scheduler or scroll mechanism is involved here.
+    Effect::new(move |_| {
+        let session_active = adaptive_session_active.get();
+        let focus = adaptive_status
+            .get()
+            .filter(|status| {
+                session_active
+                    && status.phase == AdaptivePhase::BarPractice
+                    && status.bars.len() == 1
+            })
+            .and_then(|status| status.bars.first().copied());
+        if let Ok(value) = json_compatible(&focus) {
+            set_adaptive_focus_bar(value);
         }
     });
     {
