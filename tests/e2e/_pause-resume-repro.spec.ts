@@ -21,11 +21,6 @@ test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
     };
   });
   await page.goto('/');
-  const dismiss = page.getByRole('button', { name: 'Got it, dismiss welcome hint' });
-  if (await dismiss.isVisible().catch(() => false)) {
-    await dismiss.click();
-    await page.evaluate(() => document.documentElement.scrollTo(0, 0));
-  }
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
