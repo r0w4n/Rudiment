@@ -4622,6 +4622,7 @@ fn App() -> impl IntoView {
     let save_for_file = save_current_settings.clone();
     let scoring_for_file = scoring_engine.clone();
     let presenter_for_file = presenter.clone();
+    let adaptive_controller_for_path = adaptive_controller.clone();
     // Issue 167: the file callback consumes the pending path tag set by the
     // learning-paths load action, so exactly the load it initiated carries the
     // originating path and any other load (library, import, restore) clears it.
@@ -4634,7 +4635,7 @@ fn App() -> impl IntoView {
               builtin_id: String| {
             let initiated_path = pending_path_load.get_untracked();
             pending_path_load.set(None);
-            path_origin_for_file.set(initiated_path);
+            path_origin_for_file.set(initiated_path.clone());
             if library_open.get_untracked() {
                 pending_import_delete.set(None);
                 library_open.set(false);
@@ -4736,7 +4737,28 @@ fn App() -> impl IntoView {
                     }
                     context_popup.set(None);
                     selection_changed.set(false);
-                    if let Some((hash, start, end)) = pending_legacy_selection.get_untracked()
+                    if initiated_path.is_some() {
+                        // Issue 196: a pathway-initiated load (entry or
+                        // advancement) must start from a standard, full-sheet,
+                        // single-pass attempt: Adaptive Learning and any active
+                        // remediation state from the previous exercise are
+                        // dropped, every bar of the exercise is selected and
+                        // exactly one loop is configured. The same signals feed
+                        // the transport controls and the playback launch, so
+                        // the controls and the underlying practice state agree.
+                        // Loads not initiated by a pathway (library, imports,
+                        // restores) keep the existing settings, and merely
+                        // opening or browsing the picker never resets anything.
+                        adaptive_mode.set(false);
+                        adaptive_session_active.set(false);
+                        adaptive_bars.set(None);
+                        adaptive_status.set(None);
+                        adaptive_controller_for_path.borrow_mut().take();
+                        selected_bars.set(vec![]);
+                        loops.set(1);
+                        visible_loop_index.set(0);
+                    } else if let Some((hash, start, end)) =
+                        pending_legacy_selection.get_untracked()
                         && hash == parsed.content_hash
                     {
                         selected_bars.set(legacy_selected_bars(&parsed, start, end));
@@ -5619,7 +5641,7 @@ fn App() -> impl IntoView {
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">
                   <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
-                  <button id="learning-paths-trigger" class=move || if active_pathway.get().is_some(){"stats-trigger pathway-active"}else{"stats-trigger"} type="button" aria-label=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning Paths".to_string()) title=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning paths".to_string()) aria-haspopup="dialog" aria-expanded=move || learning_paths_open.get().to_string() on:click=move |_|{
+                  <button id="learning-paths-trigger" class=move || if active_pathway.get().is_some(){"stats-trigger pathway-active"}else{"stats-trigger"} type="button" aria-label=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning Paths".to_string()) title=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning paths".to_string()) aria-haspopup="dialog" aria-expanded=move || learning_paths_open.get().to_string() aria-pressed=move || active_pathway.get().is_some().to_string() on:click=move |_|{
                     // Issue 180: while a pathway is active, the highlighted
                     // trigger reopens that pathway's roadmap directly; without
                     // one it opens the overview as before.

@@ -670,11 +670,20 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-meta>div.metronome-context{grid-column:2;grid-row:1;justify-self:center;display:flex;align-items:center;gap:6px;position:relative;z-index:20;overflow:visible;white-space:normal}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger{border-color:#d0cabd;background:#efe9dd;color:#48534d}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger:hover{border-color:#b7ad9c;background:#e7e0d2}
+/* Issue 196: the pathway-active treatment must stay visible inside the
+   score-actions group, whose theme rules above out-specify the shared
+   .stats-trigger.pathway-active tokens. The light score theme reuses the
+   established turquoise/green selected control treatment (loop options). */
+.score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger.pathway-active{border-color:#2c6255;background:#edf3ef;color:#2c6255}
+.score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger.pathway-active:hover{border-color:#244f42;background:#e2eee8}
 .score-card:not(.notation-dark):not(.highway-active) .score-actions .library-count{border-color:#efe9dd}
 /* The musical view toggle lives in the workspace action group with the
    library, stats and settings triggers, so it shares the `.score-actions`
    button tokens (8px radius and both score themes) with its neighbours. */
 .notation-dark .score-actions .stats-trigger,.highway-active .score-actions .stats-trigger{border-color:var(--line);background:#1a211e;color:#cbd3cf}
+/* Issue 196: dark score surfaces keep the shared turquoise pathway treatment. */
+.notation-dark .score-actions .stats-trigger.pathway-active,.highway-active .score-actions .stats-trigger.pathway-active{border-color:var(--teal);background:#173024;color:#8fd3ae}
+.notation-dark .score-actions .stats-trigger.pathway-active:hover,.highway-active .score-actions .stats-trigger.pathway-active:hover{border-color:#84dcc9;background:#1b3a2c}
 /* Dark score surfaces swallow the metronome's default faint outline, so the
    sweep border uses the dark-theme barline tone (~3.5:1 on the panel). */
 .notation-dark .visual-metronome-sweep,.highway-active .visual-metronome-sweep{border-color:var(--notation-barline,#5c776b)}

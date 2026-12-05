@@ -601,3 +601,145 @@ test('the active pathway context fits and works on narrow mobile and iPad viewpo
       .toBeFalsy();
   }
 });
+
+// Issue 196: entering a pathway (or advancing within one) must start from a
+// standard, full-sheet, single-pass attempt: Adaptive Learning off with no
+// remediation state, every bar selected and exactly one loop. Merely opening
+// the picker — or entering a roadmap without loading an exercise — never
+// resets the current practice settings or activates pathway mode.
+test('entering a pathway resets adaptive mode, partial bar selection and looping to a full-sheet single pass', async ({ page }) => {
+  await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+
+  // Stage stale practice state from an earlier session: Adaptive Learning on,
+  // a partial bar range and continuous looping.
+  const adaptive = page.getByRole('button', { name: 'Adaptive training' });
+  await adaptive.click();
+  await expect(adaptive).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 2', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await page.locator('#loop-control-trigger').click();
+  await page.locator('#loop-selection-popover').getByRole('button', { name: '∞ LOOPS' }).click();
+  await expect(page.locator('#loop-control-trigger')).toHaveText('1/∞ LOOPS');
+
+  // Opening the picker and entering the roadmap keeps every setting: the
+  // reset belongs to loading a pathway exercise, not to browsing.
+  const modal = await openLearningPaths(page);
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  await expect(page.locator('#learning-path-step-list')).toBeVisible();
+  await expect(adaptive).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#loop-control-trigger')).toHaveText('1/∞ LOOPS');
+
+  // Loading the pathway step initialises the standard attempt: Adaptive
+  // Learning disabled with its remediation state dropped, all bars selected
+  // and exactly one loop — in the controls and the underlying practice state.
+  await page.getByRole('button', { name: /^Practise Basic groove - quarters$/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Basic groove - quarters');
+  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#loop-control-trigger')).toHaveText('1/1 LOOPS');
+  // Full sheet plus a single pass is the "Start performance" configuration.
+  await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
+  await page.getByLabel('Select bars').click();
+  await expect(page.locator('#bar-selection-popover')).toContainText('All bars · Performance when played once');
+  await expect(page.getByLabel('Bar 2', { exact: true })).not.toBeChecked();
+  await expect
+    .poll(async () => {
+      const settings = await page.evaluate(() => (window as any).rudiment.loadSettings());
+      return { loops: settings.loops, bars: settings.selectedBars ?? [] };
+    })
+    .toEqual({ loops: 1, bars: [] });
+});
+
+// Issue 196: the same initialisation applies when the pathway advances to the
+// next exercise — a stale bar range and loop count changed during the previous
+// step's practice must not carry over. Roadmap step loads and the result
+// dialog's next action both advance through the same pathway load mechanism.
+test('pathway advancement initialises the next exercise as a full-sheet single pass', async ({ page }) => {
+  await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+
+  const modal = await openLearningPaths(page);
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  await page.getByRole('button', { name: /^Practise Basic groove - quarters$/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Basic groove - quarters');
+
+  // During pathway practice the learner selects a partial range and repeats.
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 2', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await page.locator('#loop-control-trigger').click();
+  await page.locator('#loop-selection-popover').getByRole('button', { name: '2 LOOPS' }).click();
+  await expect(page.locator('#loop-control-trigger')).toHaveText('1/2 LOOPS');
+
+  // Advancing to the next step of the followed pathway must start it from the
+  // standard attempt again: every bar selected and exactly one loop.
+  await page.locator('#learning-paths-trigger').click();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeVisible();
+  await page.locator('.learning-path-step', { hasText: 'Basic groove - eighths' }).click();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Basic groove - eighths');
+  await expect(page.locator('#loop-control-trigger')).toHaveText('1/1 LOOPS');
+  await page.getByLabel('Select bars').click();
+  await expect(page.locator('#bar-selection-popover')).toContainText('All bars · Performance when played once');
+  await expect(page.getByLabel('Bar 2', { exact: true })).not.toBeChecked();
+});
+
+// Issue 196: the turquoise/green active treatment must survive the score-theme
+// overrides that style the workspace action group, and the trigger must report
+// its active state accessibly while a pathway is followed — including between
+// exercises — returning to the inactive treatment on exit.
+test('the pathway trigger keeps its turquoise active treatment and reports it via aria-pressed', async ({ page }) => {
+  await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+
+  const trigger = page.locator('#learning-paths-trigger');
+  await expect(trigger).toHaveAttribute('aria-pressed', 'false');
+  // The dark notation theme is the default; the inactive treatment comes from
+  // the score-actions group tokens.
+  const inactiveColors = await trigger.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { border: style.borderColor, background: style.backgroundColor };
+  });
+  expect(inactiveColors).toEqual({ border: 'rgb(43, 51, 47)', background: 'rgb(26, 33, 30)' });
+
+  const modal = await openLearningPaths(page);
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  await expect(trigger).toHaveAttribute('aria-pressed', 'true');
+  await expect(trigger).toHaveClass(/pathway-active/);
+  // The shared turquoise pathway treatment survives the score-theme overrides.
+  await expect
+    .poll(async () =>
+      trigger.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { border: style.borderColor, background: style.backgroundColor };
+      }),
+    )
+    .toEqual({ border: 'rgb(114, 209, 189)', background: 'rgb(23, 48, 36)' });
+
+  // The active treatment persists between exercises.
+  await page.getByRole('button', { name: /^Practise Basic groove - quarters$/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-pressed', 'true');
+  await expect(trigger).toHaveClass(/pathway-active/);
+
+  // Exiting returns the trigger to its normal inactive appearance.
+  await trigger.click();
+  await modal.getByRole('button', { name: 'Exit Pathway · Foundations → Advanced' }).click();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-pressed', 'false');
+  await expect(trigger).not.toHaveClass(/pathway-active/);
+  await expect
+    .poll(async () =>
+      trigger.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { border: style.borderColor, background: style.backgroundColor };
+      }),
+    )
+    .toEqual({ border: 'rgb(43, 51, 47)', background: 'rgb(26, 33, 30)' });
+});
