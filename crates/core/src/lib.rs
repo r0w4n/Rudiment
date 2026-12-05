@@ -4596,6 +4596,96 @@ mod tests {
     }
 
     #[test]
+    fn v4_retained_ledger_routes_latency_calibrated_boundary_hits() {
+        // Issue 158 review: input latency calibration shifts every hit's
+        // authoritative event time backwards, so the retained ledger's
+        // matching window must be probed with the calibrated time - exactly
+        // as the web hit turn does - and not with the raw arrival timestamp.
+        // A boundary hit that arrives well after the handoff (and after the
+        // target plus the full matching window in raw time) is still a
+        // perfect on-time hit once calibrated, and it must be routed to the
+        // retained ledger, counted exactly once, and never misattributed by
+        // its raw time.
+        let expected = dense_expected(16, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(3_740.0).unwrap();
+        let latency_ms = 100.0;
+        // The raw Web MIDI timestamp is late by the latency shift; the
+        // calibrated event time is the hit's true time 0.9 ms after its
+        // target.
+        let raw_ms = 3_750.9 + latency_ms;
+        let calibrated_ms = raw_ms - latency_ms;
+        // Routing by the raw timestamp would miss the window entirely and
+        // hand the hit to the successor ledger, where it is an unusable
+        // early extra: the calibrated time is the only authoritative probe.
+        assert!(!scorer.can_attribute(raw_ms, Instrument::Snare));
+        assert!(scorer.can_attribute(calibrated_ms, Instrument::Snare));
+        scorer
+            .observe(obs(calibrated_ms, Instrument::Snare), calibrated_ms)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 16);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.results[15].judgement, Judgement::Perfect);
+        assert!(
+            (summary.results[15].error_ms.unwrap() - 0.9).abs() < 1e-6,
+            "calibrated error, not the raw arrival shift"
+        );
+    }
+
+    #[test]
+    fn v4_retained_ledger_survives_a_tempo_change_retime_across_the_boundary() {
+        // Issue 158 review: a tempo change while the previous attempt's
+        // ledger is still draining retimes the unconfirmed notes' targets on
+        // the new tempo. The retained ledger's boundary ownership must
+        // follow the retimed target: the final hit at its new tempo's true
+        // time stays attributable to the old ledger, is observed there
+        // against the retimed target, and still yields a complete clean
+        // summary.
+        let expected = dense_expected(16, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(3_740.0).unwrap();
+        // The tempo halves across the boundary: the unconfirmed final note's
+        // target moves from 3 750 ms to 7 500 ms, past the settled
+        // watermark.
+        let retimed_map = [TempoChange {
+            tick: 0,
+            beat: 0.0,
+            bpm: 30.0,
+        }];
+        // The web tempo change passes the new tempo together with a tempo
+        // map starting at that tempo, so the effective event tempo halves.
+        scorer.retime(30.0, &retimed_map);
+        assert_eq!(scorer.unsettled_expected(), 1);
+        // The retimed ledger still owns the boundary hit at the new target,
+        // and it rejects nothing: the hit inside the retimed window is a
+        // perfect on-time hit of the retained attempt.
+        assert!(scorer.can_attribute(7_500.9, Instrument::Snare));
+        assert!(!scorer.can_attribute(3_750.9, Instrument::Snare));
+        scorer
+            .observe(obs(7_500.9, Instrument::Snare), 7_500.9)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 16);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.results[15].judgement, Judgement::Perfect);
+    }
+
+    #[test]
     fn v4_projects_unmatched_hits_before_confirming_them() {
         let mut future = dense_expected(1, 100.0);
         future[0].beat = 1.0;

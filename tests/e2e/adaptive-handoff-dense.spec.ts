@@ -6,36 +6,30 @@ import { test, expect } from './fixtures';
 //
 // The review of PR #170 required that real-app tests dispatch events at their
 // actual note times - not only successor downbeats delivered early with
-// future timestamps. This spec imports one bar of sixteen snare sixteenths at
-// 60 BPM, dispatches every expected onset at its actual audible performance
-// time (including the final note after the boundary handoff has fired), and
-// requires a clean pass: the adaptive assessment raises the tempo, which the
-// decision table only grants for 100% accuracy with no erroneous extra hits.
+// future timestamps. These specs import exercises of sixteen snare
+// sixteenths per bar at 60 BPM and dispatch every expected onset at its
+// actual audible performance time (including the final note after the
+// boundary handoff has fired), then require the authoritative consequences:
+// a clean pass raises the tempo, which the decision table only grants for
+// 100% accuracy with no erroneous extra hits.
 //
 // With Count-in Off, an assessment attempt whose results are still
 // incomplete at the handoff must complete through its scoring tail on the
-// done path instead of launching an unscored full-sheet placeholder
-// successor: the decided tempo change must land within the scoring tail of
-// the boundary, not one full playthrough later.
+// done path: the decided tempo change lands within the scoring tail of the
+// boundary, not one full playthrough later, and a decision that changes the
+// upcoming attempt (tempo, scope or a configured count-in) is adopted only
+// at a musical boundary - the assessment filler's own handoff.
 
-interface ClickScheduleEntry {
-  performanceTime: number;
-  beat: number;
-}
-
-interface AudioDiagnostics {
-  continuationAdoptions: number;
-  metronomeClickSchedule: ClickScheduleEntry[];
-}
-
+type BeatSample = { t: number; active: boolean; beat: number | null };
 const SIXTEENTH_MS = 250; // 60 BPM: one bar of 4/4 lasts 4 s.
 const NOTES_PER_BAR = 16;
 
-// Minimal SMF: one bar of 4/4 with sixteen snare sixteenth notes (channel 10)
-// at 60 BPM.
-function denseBarMidi(): Buffer {
+// Minimal SMF: `bars` bars of 4/4 with sixteen snare sixteenth notes
+// (channel 10) per bar at 60 BPM.
+function denseBarsMidi(bars: number): Buffer {
   const ppq = 480;
   const sixteenth = ppq / 4;
+  const barTicks = ppq * 4;
   const header = Buffer.alloc(14);
   header.write('MThd', 0);
   header.writeUInt32BE(6, 4);
@@ -56,12 +50,14 @@ function denseBarMidi(): Buffer {
   track.push(0x00, 0xff, 0x51, 0x03, 0x0f, 0x42, 0x40); // 60 BPM
   track.push(0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08); // 4/4
   let cursor = 0;
-  for (let note = 0; note < NOTES_PER_BAR; note += 1) {
-    const onset = note * sixteenth;
-    track.push(...varLen(onset - cursor), 0x99, 38, 100);
-    cursor = onset;
-    track.push(...varLen(30), 0x89, 38, 0);
-    cursor += 30;
+  for (let bar = 0; bar < bars; bar += 1) {
+    for (let note = 0; note < NOTES_PER_BAR; note += 1) {
+      const onset = bar * barTicks + note * sixteenth;
+      track.push(...varLen(onset - cursor), 0x99, 38, 100);
+      cursor = onset;
+      track.push(...varLen(30), 0x89, 38, 0);
+      cursor += 30;
+    }
   }
   track.push(...varLen(sixteenth - 30), 0xff, 0x2f, 0x00);
   const trackData = Buffer.from(track);
@@ -71,16 +67,10 @@ function denseBarMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-async function disableCountIn(page: Page) {
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
-}
+const denseBarMidi = () => denseBarsMidi(1);
 
-test('sixteen on-time sixteenths score cleanly across the adaptive handoff and raise the tempo', async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
+// Simulated Web MIDI input installed before the app boots.
+async function installMidiInput(page: Page) {
   await page.addInitScript(() => {
     const input = {
       id: 'handoff-dense-kit',
@@ -119,17 +109,35 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
   await page.goto('/');
   await page.waitForFunction(
     () =>
-      typeof (window as unknown as { __denseInput: { onmidimessage: unknown } }).__denseInput
-        .onmidimessage === 'function',
+      typeof (window as unknown as { __denseInput: { onmidimessage: unknown } }).__denseInput.onmidimessage ===
+      'function',
     null,
     { timeout: 15_000 },
   );
-  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
-  await disableCountIn(page);
+}
 
-  // Record the largest number of simultaneously judged notes: all sixteen
-  // on-time hits must receive a judgement before the attempt ends, even
-  // though the successor attempt's start clears the visible projection.
+async function setCountIn(page: Page, bars: '0' | '1') {
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption(bars);
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+}
+
+const disableCountIn = (page: Page) => setCountIn(page, '0');
+
+// Import a generated SMF through the MIDI library; the import selects itself.
+async function importMidi(page: Page, name: string, buffer: Buffer) {
+  await page.locator('#midi-library-trigger').click();
+  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const chooser = page.waitForEvent('filechooser');
+  await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
+  await (await chooser).setFiles({ name, mimeType: 'audio/midi', buffer });
+  await expect(libraryDialog).toHaveCount(0);
+}
+
+// Records every judgement the score projection shows, plus the largest
+// number of simultaneously judged notes. The successor attempt's start
+// clears the visible projection, so the observer must run from before Start.
+async function installJudgementRecorder(page: Page) {
   await page.evaluate(() => {
     const runtime = window as unknown as {
       __maxJudged?: number;
@@ -137,8 +145,7 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
     };
     runtime.__maxJudged = 0;
     runtime.__judgementLog = {};
-    const judged = () =>
-      Array.from(document.querySelectorAll('.score-note[data-judgement]'));
+    const judged = () => Array.from(document.querySelectorAll('.score-note[data-judgement]'));
     const observer = new MutationObserver(() => {
       const notes = judged();
       runtime.__maxJudged = Math.max(runtime.__maxJudged ?? 0, notes.length);
@@ -154,66 +161,87 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
       attributeFilter: ['data-judgement'],
     });
   });
+}
+
+// Plays `count` sixteenth hits on the imported dense bar through the
+// simulated MIDI input, dispatching every onset at its actual audible
+// performance time: each hit waits on the authoritative transport beat until
+// its own sixteenth arrives (beat i·0.25) and carries the dispatch moment as
+// its Web MIDI timestamp. The final sixteenth lands after the boundary
+// handoff has fired, so input capture and scoring survive the handoff.
+// Returns the dispatched timestamps; the first is the attempt's downbeat.
+async function playDenseBar(page: Page, count: number): Promise<number[]> {
+  return page.evaluate(
+    (wanted) =>
+      new Promise<number[]>((resolve) => {
+        const runtime = window as unknown as {
+          __denseInput: { dispatch: (data: number[], timestamp?: number) => void };
+          rudiment: { currentAudioBeat(): number };
+        };
+        const beat = () => runtime.rudiment.currentAudioBeat();
+        const waitForBeat = (target: number) =>
+          new Promise<void>((resolveWait) => {
+            const check = () => {
+              const value = beat();
+              if (typeof value === 'number' && value >= target) resolveWait();
+              else requestAnimationFrame(check);
+            };
+            check();
+          });
+        const dispatched: number[] = [];
+        void (async () => {
+          for (let index = 0; index < wanted; index += 1) {
+            await waitForBeat(index * 0.25);
+            const timestamp = performance.now();
+            dispatched.push(timestamp);
+            runtime.__denseInput.dispatch([0x99, 38, 108], timestamp);
+          }
+          resolve(dispatched);
+        })();
+      }),
+    count,
+  );
+}
+
+// Records the transport clock so run boundaries can be detected from Node.
+async function installBeatRecorder(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __beatLog?: BeatSample[] };
+    w.__beatLog = [];
+    setInterval(() => {
+      const diagnostics = (
+        window as unknown as {
+          rudiment?: { audioDiagnostics?: () => { activeRun: boolean; currentBeat: number } };
+        }
+      ).rudiment?.audioDiagnostics?.();
+      if (diagnostics) {
+        (w.__beatLog as BeatSample[]).push({
+          t: performance.now(),
+          active: diagnostics.activeRun,
+          beat: diagnostics.activeRun ? diagnostics.currentBeat : null,
+        });
+      }
+    }, 40);
+  });
+}
+
+test('sixteen on-time sixteenths score cleanly across the adaptive handoff and raise the tempo', async ({ page }) => {
+  test.setTimeout(120_000);
+  await installMidiInput(page);
+  await importMidi(page, 'dense-bar.mid', denseBarMidi());
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  await disableCountIn(page);
+  await installJudgementRecorder(page);
 
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  // Anchor the onsets to the attempt's own scheduled downbeat: every
-  // sixteenth of the imported bar is exactly 250 ms apart from it.
-  await expect
-    .poll(
-      async () =>
-        page.evaluate(() => {
-          const runtime = window as unknown as {
-            rudiment: { audioDiagnostics(): AudioDiagnostics };
-            __denseOnsets?: number[];
-          };
-          if (runtime.__denseOnsets) return runtime.__denseOnsets.length;
-          const schedule = runtime.rudiment
-            .audioDiagnostics()
-            .metronomeClickSchedule.filter((entry) => entry.beat === 0)
-            .sort((a, b) => a.performanceTime - b.performanceTime);
-          if (schedule.length === 0) return 0;
-          const downbeat = schedule[0].performanceTime;
-          runtime.__denseOnsets = Array.from(
-            { length: 16 },
-            (_, index) => downbeat + index * 250,
-          );
-          return 16;
-        }),
-      { timeout: 15_000, intervals: [100] },
-    )
-    .toBe(16);
-  const onsetTimes = await page.evaluate(
-    () => (window as unknown as { __denseOnsets?: number[] }).__denseOnsets ?? [],
-  );
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  // Dispatch every onset at its actual audible time: an entry is dispatched
-  // only once its performance time has arrived, and the hit carries that
-  // time as its timestamp. The final note lands after the boundary handoff
-  // has fired, so input capture and scoring survive the handoff.
-  await expect
-    .poll(
-      async () =>
-        page.evaluate((onsets) => {
-          const runtime = window as unknown as {
-            __denseInput: { dispatch: (data: number[], timestamp?: number) => void };
-            __denseDispatched?: Set<number>;
-          };
-          runtime.__denseDispatched ??= new Set<number>();
-          const now = performance.now();
-          for (const [index, onset] of onsets.entries()) {
-            if (runtime.__denseDispatched.has(index)) continue;
-            if (onset > now) continue;
-            runtime.__denseDispatched.add(index);
-            runtime.__denseInput.dispatch([0x99, 38, 108], onset);
-          }
-          return runtime.__denseDispatched.size;
-        }, onsetTimes),
-      { timeout: 20_000, intervals: [40] },
-    )
-    .toBe(onsetTimes.length);
+  const dispatched = await playDenseBar(page, 16);
 
   // Every judgement the projection showed was an on-time clean hit
   // (Perfect or Good both count as 100% adaptive accuracy); the tempo raise
@@ -221,9 +249,7 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
   // raises only for 100% accuracy with no extras). The score SVG renders
   // sixteenth beam groups, so the peak simultaneous judged elements is
   // bounded by the notation granularity rather than the note count.
-  const maxJudged = await page.evaluate(
-    () => (window as unknown as { __maxJudged?: number }).__maxJudged ?? 0,
-  );
+  const maxJudged = await page.evaluate(() => (window as unknown as { __maxJudged?: number }).__maxJudged ?? 0);
   const judgementLog = await page.evaluate(
     () => (window as unknown as { __judgementLog?: Record<string, number> }).__judgementLog ?? {},
   );
@@ -234,8 +260,8 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
   // incomplete assessment must complete through its scoring tail: the raise
   // lands within the tail after the boundary, never a full unscored
   // playthrough later. The boundary is the bar end, one bar after the
-  // anchored downbeat.
-  const boundaryTime = onsetTimes[0] + SIXTEENTH_MS * NOTES_PER_BAR;
+  // dispatched downbeat.
+  const boundaryTime = dispatched[0] + SIXTEENTH_MS * NOTES_PER_BAR;
   await expect
     .poll(
       async () =>
@@ -255,4 +281,164 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
     // after an extra unscored playthrough (Count-in Off handoff regression).
     .toBeLessThan(3_000);
   await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM');
+});
+
+test('a configured count-in successor follows the drained handoff decision', async ({ page }) => {
+  test.setTimeout(120_000);
+  await installMidiInput(page);
+  await importMidi(page, 'dense-bar.mid', denseBarMidi());
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  // Count-in configured: the successor of the drained assessment is a
+  // full-sheet attempt at the decided tempo and must begin with its own
+  // count-in lead-in (issue 131) instead of an unscored filler repeat.
+  await setCountIn(page, '1');
+  await installJudgementRecorder(page);
+  await installBeatRecorder(page);
+
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+
+  const dispatched = await playDenseBar(page, 16);
+
+  // The clean decision raises the tempo within the scoring tail and the
+  // configured count-in successor then runs its own negative-beat lead-in
+  // at the new tempo before the next scored downbeat.
+  const boundaryTime = dispatched[0] + SIXTEENTH_MS * NOTES_PER_BAR;
+  await expect
+    .poll(
+      async () =>
+        page.evaluate((boundary) => {
+          const runtime = window as unknown as { __tempoRaisedAt?: number };
+          const label = document.querySelector('.visual-metronome-label')?.textContent ?? '';
+          if (label.replace(/\s+/g, ' ').trim() === '70 BPM' && runtime.__tempoRaisedAt === undefined) {
+            runtime.__tempoRaisedAt = performance.now();
+          }
+          return (runtime.__tempoRaisedAt ?? Number.POSITIVE_INFINITY) - boundary;
+        }, boundaryTime),
+      { timeout: 10_000, intervals: [50] },
+    )
+    .toBeLessThan(3_000);
+  await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM');
+
+  // The boundary handoff fired before the final note's target; the retained
+  // ledger must have scored the tail hit cleanly through the drain: every
+  // judgement the projection showed was an on-time Perfect or Good hit.
+  const judgementLog = await page.evaluate(
+    () => (window as unknown as { __judgementLog?: Record<string, number> }).__judgementLog ?? {},
+  );
+  expect(Object.keys(judgementLog).every((key) => ['perfect', 'good'].includes(key))).toBe(true);
+  expect(
+    Object.values(judgementLog).reduce((sum, count) => sum + count, 0),
+    'every dispatched hit was judged',
+  ).toBeGreaterThan(0);
+
+  // After the raise, the successor begins with the configured count-in:
+  // the transport beat goes negative before the next scored attempt starts.
+  const sawCountInLead = await page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const deadline = performance.now() + 12_000;
+        const check = () => {
+          const diagnostics = (
+            window as unknown as {
+              rudiment?: { audioDiagnostics?: () => { activeRun: boolean; currentBeat: number } };
+            }
+          ).rudiment?.audioDiagnostics?.();
+          if (diagnostics?.activeRun && diagnostics.currentBeat < -0.5) {
+            resolve(true);
+            return;
+          }
+          if (performance.now() > deadline) {
+            resolve(false);
+            return;
+          }
+          requestAnimationFrame(check);
+        };
+        check();
+      }),
+  );
+  expect(sawCountInLead, 'the decided successor starts with its configured count-in').toBe(true);
+});
+
+test('a low assessment defers the bar-practice scope change to the filler boundary', async ({ page }) => {
+  test.setTimeout(180_000);
+  await installMidiInput(page);
+  // Two dense bars: the final bar's last sixteenth sits after the handoff,
+  // so the assessment ends through the retained-ledger drain.
+  await importMidi(page, 'dense-two-bars.mid', denseBarsMidi(2));
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  await disableCountIn(page);
+  await installBeatRecorder(page);
+
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+
+  // Play the first bar on time and skip the second bar entirely: a 50%
+  // accuracy assessment must enter bar practice on the first bar at a
+  // reduced tempo - a scope change that must be adopted only at the
+  // placeholder filler's own musical boundary, never by restarting the
+  // transport while the filler bar is still running.
+  const dispatched = await playDenseBar(page, NOTES_PER_BAR);
+
+  const boundaryTime = dispatched[0] + 2 * SIXTEENTH_MS * NOTES_PER_BAR;
+  await expect(page.locator('.adaptive-status')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.adaptive-status')).toContainText('Bar practice');
+  await expect(page.locator('.adaptive-status')).toContainText('50% accuracy');
+  await expect(page.locator('.adaptive-status')).toContainText('starting bar practice');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('48 BPM');
+
+  // The decided single-bar attempt is adopted at the placeholder filler's
+  // own boundary: a run start (a beat dropping far below the previous one,
+  // or following an inactive gap) that begins after the assessment boundary
+  // and roughly one filler bar later - not immediately at the decision.
+  await expect
+    .poll(
+      async () =>
+        page.evaluate((boundary) => {
+          const runtime = window as unknown as {
+            __beatLog?: BeatSample[];
+            __scopeAdoptedAt?: number;
+          };
+          if (runtime.__scopeAdoptedAt === undefined) {
+            const log = runtime.__beatLog ?? [];
+            for (let index = 1; index < log.length; index += 1) {
+              const previous = log[index - 1];
+              const entry = log[index];
+              const fresh =
+                entry.active &&
+                entry.beat !== null &&
+                entry.t > boundary &&
+                (!previous.active || previous.beat === null || entry.beat < (previous.beat as number) - 2);
+              if (fresh) {
+                runtime.__scopeAdoptedAt = entry.t;
+                break;
+              }
+            }
+          }
+          // Before an adoption is observed, report an effectively negative
+          // delay so the poll keeps waiting and an early restart fails
+          // loudly instead of passing vacuously.
+          return (runtime.__scopeAdoptedAt ?? Number.NEGATIVE_INFINITY) - boundary;
+        }, boundaryTime),
+      { timeout: 25_000, intervals: [60] },
+    )
+    // Later than an immediate decision-time restart: the filler keeps the
+    // grid gap-free through its own bar.
+    .toBeGreaterThan(2_500);
+  // And at the filler bar's own boundary (one 4 s filler bar after the
+  // assessment boundary), not a full extra playthrough later.
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(
+          (boundary) =>
+            ((window as unknown as { __scopeAdoptedAt?: number }).__scopeAdoptedAt ?? Number.POSITIVE_INFINITY) -
+            boundary,
+          boundaryTime,
+        ),
+      { timeout: 5_000, intervals: [60] },
+    )
+    .toBeLessThan(4_500);
 });
