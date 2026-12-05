@@ -114,8 +114,9 @@ test('even subdivisions are evenly spaced and playhead-aligned in every bar', as
         // without distorting the bar's spacing.
         expect(row.timeSignatureRight, `time signature engraved in bar ${bar + 1}`).toBeGreaterThan(0);
         expect(row.heads[0] - 6 - row.timeSignatureRight, `clearance after the time signature in bar ${bar + 1}`).toBeGreaterThan(4);
-        // The final eighth keeps half a beat of space before the barline:
-        // tail == half of the beat-0..beat-3.5 onset span.
+        // The rhythmic grid is inset by one subdivision at each end of the
+        // rhythmic area: the final eighth keeps a full inter-note gap before
+        // the barline, matching the leading space after the header.
         const onsetSpan = row.heads[7] - row.heads[0];
         within(row.staveRight - row.heads[7], onsetSpan / 7, 3, `final-note space in bar ${bar + 1}`);
       });
@@ -165,4 +166,52 @@ test('mixed subdivisions and rests stay on the same beat-relative grid', async (
   within(second.restCentres[0], second.heads[0] - 2 * eighthGap, 3, 'leading rest on the grid');
   within(second.restCentres[1], second.heads[1] - 2 * eighthGap, 3, 'interior rest on the grid');
   expect(second.heads[0] - 6 - second.timeSignatureRight, 'clearance after the time signature in bar 2').toBeGreaterThan(4);
+});
+
+test('sixteen semiquavers keep balanced spacing on one shared beat map', async ({ page }) => {
+  await page.goto('/');
+  const sixteenth = 0.25;
+  const exercise = {
+    title: 'Semiquaver balance',
+    meter_numerator: 4,
+    meter_denominator: 4,
+    hits: [0, 1].flatMap((bar) => Array.from({ length: 16 }, (_, index) => hit(bar * 4 + index * sixteenth, sixteenth, index % 2 ? 'L' : 'R'))),
+  };
+
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 420, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    const { rows, probes } = await measure(page, exercise, [0, 0.125, 3.625, 4, 4.125]);
+    expect(rows.length, 'two 4/4 systems').toBe(2);
+    for (const [bar, row] of rows.entries()) {
+      await test.step(`viewport ${viewport.width}px, bar ${bar + 1}`, async () => {
+        expect(row.heads.length, `sixteen semiquavers in bar ${bar + 1}`).toBe(16);
+        const gaps = row.heads.slice(1).map((x, index) => x - row.heads[index]);
+        // Equal rhythmic subdivisions: identical centre-to-centre spacing
+        // within the bar, allowing only glyph-metrics jitter.
+        expect(Math.max(...gaps) - Math.min(...gaps), `even semiquaver spacing in bar ${bar + 1}`).toBeLessThanOrEqual(1.5);
+        const gap = (row.heads[15] - row.heads[0]) / 15;
+        // Balanced leading and trailing space, measured from the rhythmic
+        // area boundaries: the final semiquaver keeps a full inter-note gap
+        // before the closing barline, and the leading clearance after the
+        // time signature matches it (the header contributes only the stave's
+        // fixed glyph padding, so allow a small constant difference).
+        within(row.staveRight - row.heads[15], gap, 3, `final-note space in bar ${bar + 1}`);
+        expect(row.heads[0] - 6 - row.timeSignatureRight, `leading space in bar ${bar + 1}`)
+          .toBeGreaterThanOrEqual(gap - 6);
+        expect(row.heads[0] - 6 - row.timeSignatureRight, `balanced leading space in bar ${bar + 1}`)
+          .toBeLessThanOrEqual(row.staveRight - row.heads[15] + 12);
+      });
+    }
+    // Equivalent rhythmic positions align consistently across identically
+    // sized bars with matching headers.
+    within(rows[1].heads[0], rows[0].heads[0], 1, 'bars share the beat-relative origin');
+    within(rows[1].heads[15] - rows[1].heads[0], rows[0].heads[15] - rows[0].heads[0], 1.5, 'bars share the onset span');
+    // Shared visual coordinate mapping: the playhead passes through the
+    // engraved noteheads at their onsets and sits halfway between adjacent
+    // noteheads mid-subdivision, so it moves at the grid's constant speed.
+    within(probes[0].x, rows[0].heads[0], 3, 'playhead on bar 1 beat 0');
+    within(probes[1].x, (rows[0].heads[0] + rows[0].heads[1]) / 2, 3, 'playhead mid first subdivision');
+    within(probes[2].x, (rows[0].heads[14] + rows[0].heads[15]) / 2, 3, 'playhead mid final subdivision');
+    within(probes[3].x, rows[1].heads[0], 3, 'playhead on bar 2 beat 0');
+    within(probes[4].x, (rows[1].heads[0] + rows[1].heads[1]) / 2, 3, 'playhead mid subdivision in bar 2');  }
 });
