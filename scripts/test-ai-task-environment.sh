@@ -120,17 +120,20 @@ grep -q 'actions: write' "$review_recovery"
 test "$(grep 'required_checks:' "$review_router" | sed 's/^[[:space:]]*//')" = "$(grep 'required_checks:' "$review_recovery" | sed 's/^[[:space:]]*//')"
 echo 'PASS: independent reconciliation, trusted dispatch and mandatory checks are configured'
 
-# PR-open registration is intentionally a native job, not a nested reusable
-# review chain. It checks out only the trusted central repository.
-review_start="$root/.github/workflows/ai-review-start.yml"
-grep -q 'pull_request_target:' "$review_start"
-grep -q 'types: \[opened, ready_for_review, reopened\]' "$review_start"
+# A single default-branch metadata controller replaces the policy-blocked
+# registrar. CI completion and base pushes recover work without relying on cron.
+test ! -e "$root/.github/workflows/ai-review-start.yml"
 ! grep -q 'pull_request_target:' "$review_router"
-grep -qF 'repository: r0w4n/central-ai-workflow' "$review_start"
-grep -q 'ref: main' "$review_start"
-grep -q 'persist-credentials: false' "$review_start"
-grep -q 'actions: write' "$review_start"
-! grep -q 'contents: write' "$review_start"
-! grep -q 'secrets:' "$review_start"
-! grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/' "$review_start"
-echo 'PASS: immediate PR registration is isolated from nested review workflow startup'
+! grep -q 'pull_request_target:' "$review_recovery"
+grep -q '^  workflow_run:$' "$review_recovery"
+grep -qF 'workflows: [Quality assurance, Performance regression checks, CodeQL static security analysis]' "$review_recovery"
+grep -qF 'types: [completed]' "$review_recovery"
+grep -q '^  push:$' "$review_recovery"
+grep -qF 'branches: [main]' "$review_recovery"
+grep -qF 'types: [opened, synchronize, reopened, ready_for_review]' "$quality"
+# Discovery and execution must use the same immutable central release.
+review_pin="$(sed -nE 's|.*reconcile-review\.yml@([0-9a-f]{40})$|\1|p' "$review_recovery")"
+test "${#review_pin}" -eq 40
+test "$(grep -cF "@$review_pin" "$review_router")" -eq 2
+! grep -q 'checkout\|download-artifact\|restore.*cache' "$review_recovery"
+echo 'PASS: CI/base events wake one trusted controller, draft promotion runs CI, and review callers share an immutable pin'
