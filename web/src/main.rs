@@ -2561,6 +2561,9 @@ fn dismiss_result(
     }
 }
 
+/// Shared holder for a self-rechaining `setTimeout` callback closure.
+type TimeoutClosureHolder = Rc<RefCell<Option<Closure<dyn Fn()>>>>;
+
 /// Issue 181: drives the automatic-advancement countdown armed for a
 /// three-star pathway result. The chain ticks the visible remaining seconds
 /// and fires the shared advancement exactly once when the deadline passes.
@@ -2575,7 +2578,7 @@ fn schedule_path_advance_tick(
     remaining: RwSignal<Option<f64>>,
     fire: Rc<dyn Fn()>,
 ) {
-    let holder: Rc<RefCell<Option<Closure<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let holder: TimeoutClosureHolder = Rc::new(RefCell::new(None));
     let tick: Closure<dyn Fn()> = {
         let holder = holder.clone();
         let fire = fire.clone();
@@ -2611,8 +2614,7 @@ fn schedule_path_advance_tick(
             .as_ref()
             .map(|closure| closure.as_ref().unchecked_ref::<Function>().clone());
         if let Some(callback) = callback {
-            let _ =
-                window.set_timeout_with_callback_and_timeout_and_arguments_0(&callback, 0);
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&callback, 0);
         }
     }
 }
@@ -3264,8 +3266,7 @@ fn App() -> impl IntoView {
     // or selecting the manual action bumps it, so a pending timer tick stops
     // without firing and the action and the countdown can never advance twice.
     let path_advance_token: Rc<Cell<u64>> = Rc::new(Cell::new(0));
-    let path_advance_target: RwSignal<Option<(&'static str, &'static str)>> =
-        RwSignal::new(None);
+    let path_advance_target: RwSignal<Option<(&'static str, &'static str)>> = RwSignal::new(None);
     let path_advance_deadline: RwSignal<Option<f64>> = RwSignal::new(None);
     let path_advance_paused: RwSignal<bool> = RwSignal::new(false);
     let path_advance_remaining: RwSignal<Option<f64>> = RwSignal::new(None);
@@ -3287,14 +3288,6 @@ fn App() -> impl IntoView {
     // initialisation (adaptive off, full bar selection, single pass).
     let fire_path_advance: Rc<dyn Fn()> = {
         let cancel = cancel_path_advance.clone();
-        let result_modal_open = result_modal_open;
-        let result_dismiss_after_ms = result_dismiss_after_ms;
-        let historical_result = historical_result;
-        let stats_open = stats_open;
-        let learning_paths_open = learning_paths_open;
-        let learning_paths_detail = learning_paths_detail;
-        let pending_path_load = pending_path_load;
-        let active_pathway = active_pathway;
         Rc::new(move || {
             let Some((path_id, exercise_id)) = path_advance_target.get_untracked() else {
                 return;
@@ -3712,9 +3705,9 @@ fn App() -> impl IntoView {
             // never arm it, so failed attempts cannot advance; progress was
             // saved exactly once by the store above and is untouched here.
             let history_value = history.get_untracked();
-            let next_step = learning_path_origin
-                .get_untracked()
-                .and_then(|path_id| learning_paths::next_recommended_step(&path_id, &history_value));
+            let next_step = learning_path_origin.get_untracked().and_then(|path_id| {
+                learning_paths::next_recommended_step(&path_id, &history_value)
+            });
             if fresh_stars == 3
                 && let Some(step) = next_step
             {
