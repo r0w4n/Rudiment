@@ -119,3 +119,18 @@ grep -q 'actions: write' "$review_recovery"
 ! grep -q 'contents: write' "$review_recovery"
 test "$(grep 'required_checks:' "$review_router" | sed 's/^[[:space:]]*//')" = "$(grep 'required_checks:' "$review_recovery" | sed 's/^[[:space:]]*//')"
 echo 'PASS: independent reconciliation, trusted dispatch and mandatory checks are configured'
+
+# PR-open registration is intentionally a native job, not a nested reusable
+# review chain. It checks out only the trusted central repository.
+review_start="$root/.github/workflows/ai-review-start.yml"
+grep -q 'pull_request_target:' "$review_start"
+grep -q 'types: \[opened, ready_for_review, reopened\]' "$review_start"
+! grep -q 'pull_request_target:' "$review_router"
+grep -qF 'repository: r0w4n/central-ai-workflow' "$review_start"
+grep -q 'ref: main' "$review_start"
+grep -q 'persist-credentials: false' "$review_start"
+grep -q 'actions: write' "$review_start"
+! grep -q 'contents: write' "$review_start"
+! grep -q 'secrets:' "$review_start"
+! grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/' "$review_start"
+echo 'PASS: immediate PR registration is isolated from nested review workflow startup'
