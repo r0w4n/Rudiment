@@ -753,7 +753,11 @@ fn adaptive_count_in_bars(
     configured_bars: u8,
 ) -> u8 {
     match decision.phase {
-        AdaptivePhase::Assessment => configured_bars,
+        AdaptivePhase::Assessment
+        | AdaptivePhase::Reassessment
+        | AdaptivePhase::Consolidation
+        | AdaptivePhase::Acceleration
+        | AdaptivePhase::Deceleration => configured_bars,
         AdaptivePhase::BarPractice => match decision.action {
             // Only these actions imply an actual tempo change: both the
             // clamped reductions and unchanged repeats use `Repeat`, and
@@ -768,7 +772,9 @@ fn adaptive_count_in_bars(
             AdaptiveAction::Start
             | AdaptiveAction::Repeat
             | AdaptiveAction::AdvanceBar
-            | AdaptiveAction::BeginAssessment => 0,
+            | AdaptiveAction::BeginAssessment
+            | AdaptiveAction::BeginConsolidation
+            | AdaptiveAction::BeginReassessment => 0,
         },
         AdaptivePhase::Inactive | AdaptivePhase::Completed => 0,
     }
@@ -6695,11 +6701,11 @@ mod tests {
         assert_eq!(decision.bpm, 37.0);
         assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
-        // Passing the bar returns to the full sheet with a count-in.
+        // Passing the bar returns to whole-piece consolidation with a count-in.
         let previous = controller.phase();
         let decision = controller.observe(&attempt(&clean_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.action, AdaptiveAction::BeginAssessment);
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
         assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
         // A clean full-sheet pass raises the tempo; the next attempt at the

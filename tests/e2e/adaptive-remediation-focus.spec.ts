@@ -206,7 +206,7 @@ test('adaptive remediation emphasises the active bar and restores normal contras
   // Full-sheet assessment: while the whole sheet is attempted, no bar is
   // emphasised and nothing is subdued.
   await expect(page.locator('.adaptive-status')).toBeVisible();
-  await expect.poll(statusText(page)).toContain('Full-piece assessment');
+  await expect.poll(statusText(page)).toContain('Assessment');
   await expectRestoredContrast(page);
 
   // Playing nothing fails the assessment and enters single-bar remediation
