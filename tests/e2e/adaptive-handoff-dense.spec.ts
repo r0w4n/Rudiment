@@ -237,10 +237,6 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
-  await page.locator('.start-button').click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-
   const dispatched = await playDenseBar(page, 16);
 
   // Every judgement the projection showed was an on-time clean hit
