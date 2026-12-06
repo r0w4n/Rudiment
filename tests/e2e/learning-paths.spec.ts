@@ -309,10 +309,14 @@ test('a fully completed path shows an all-complete state with a replay option an
   await expect(page.locator('.exercise-heading')).toContainText('Singles - quarters');
 });
 
-// Issue 167 (stage 3 of #164): the complete journey — open path, load the
-// recommended step, complete a scored performance, and return to the path with
-// refreshed context — without changing the existing results view or scoring.
-test('a path-initiated performance adds path context and a next action to the result dialog', async ({ page }) => {
+// Issue 167 (stage 3 of #164) and issue 181: the complete journey — open path,
+// load the recommended step, complete a scored performance, and return to the
+// path with refreshed context — without changing the existing results view or
+// scoring. Issue 181: the progression action belongs to a three-star result
+// only, shown prominently with a visible, cancellable automatic-advancement
+// countdown; results below three stars keep the context and the established
+// retry controls without any next-exercise action or automatic advancement.
+test('a path-initiated performance adds path context, and only a three-star result offers progression', async ({ page }) => {
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -345,15 +349,11 @@ test('a path-initiated performance adds path context and a next action to the re
   await expect(resultDialog).toBeVisible({ timeout: 15000 });
 
   // Unobtrusive path context beside the untouched result cards: the path
-  // name, the refreshed best stars and overall progress, and one clearly
-  // labelled next action.
+  // name and the refreshed best stars and overall progress.
   const context = resultDialog.locator('.learning-path-result');
   await expect(context).toBeVisible();
   await expect(context).toContainText('Foundations → Advanced');
   await expect(context).toContainText(/Best result \d of 3 gold stars · \d+ of 30 steps complete/);
-  const nextAction = context.getByRole('button');
-  await expect(nextAction).toHaveCount(1);
-  await expect(nextAction).toHaveAccessibleName(/^(Next exercise|Continue path) · /);
   // The added context stays accessible in place.
   await expect
     .poll(async () => {
@@ -364,19 +364,45 @@ test('a path-initiated performance adds path context and a next action to the re
   await expect(resultDialog.locator('.score-summary-card')).toBeVisible();
   await expect(resultDialog.locator('.progress-chart')).toBeVisible();
 
-  // The action loads the recommended exercise into the normal workspace
-  // without autoplay; the completed run stays saved in the history. A run
-  // below three stars keeps the same step, so the action may load either the
-  // next exercise or the same one again — both are valid per the star rule.
-  const nextLabel = (await nextAction.textContent()) ?? '';
-  const target = nextLabel.replace(/^(Next exercise|Continue path) · /, '').trim();
-  await nextAction.click();
-  await expect(resultDialog).toBeHidden();
-  await expect(page.locator('.exercise-heading')).toContainText(target);
-  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length))
-    .toBe(COMPLETED_FOUNDATIONS_STEPS.length + 1);
+  // Issue 181: the stars of this very performance decide progression. The
+  // demo-scored run's exact tier depends on real input timing, so the test
+  // asserts the correct behaviour for whichever tier it produced.
+  const starsLabel = (await resultDialog.locator('.summary-stars').getAttribute('aria-label')) ?? '';
+  const savedCount = () => page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length);
+  if (/^3 of 3 gold stars/.test(starsLabel)) {
+    // Three stars: the prominent manual action and the visible countdown.
+    const nextAction = context.getByRole('button', { name: /^Next exercise · / });
+    await expect(nextAction).toBeVisible();
+    const target = ((await nextAction.textContent()) ?? '').replace(/^Next exercise · /, '').trim();
+    await expect(context.getByLabel('Pause automatic advancement')).toBeVisible();
+    const cancel = context.getByLabel('Cancel automatic advancement');
+    await expect(cancel).toBeVisible();
+    // Cancelling the automatic advancement keeps the manual action: the
+    // countdown disappears and the exercise never loads on its own.
+    await cancel.click();
+    await expect(context.locator('.learning-path-advance-countdown')).toHaveCount(0);
+    // Manual selection dismisses the modal and loads the next exercise of
+    // the same pathway without autoplay, with the completed run saved once.
+    await nextAction.click();
+    await expect(resultDialog).toBeHidden();
+    await expect(page.locator('.exercise-heading')).toContainText(target);
+    await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+    await expect
+      .poll(savedCount)
+      .toBe(COMPLETED_FOUNDATIONS_STEPS.length + 1);
+  } else {
+    // Below three stars: no progression action and no automatic advancement;
+    // the established retry controls remain and nothing advances on its own.
+    await expect(context.getByRole('button')).toHaveCount(0);
+    await expect(resultDialog.getByRole('button', { name: 'Perform again' })).toBeVisible();
+    await expect(context.locator('.learning-path-advance-countdown')).toHaveCount(0);
+    await expect
+      .poll(savedCount, { timeout: 8_000 })
+      .toBe(COMPLETED_FOUNDATIONS_STEPS.length + 1);
+    await resultDialog.getByRole('button', { name: 'Back to score' }).click();
+    await expect(resultDialog).toBeHidden();
+    await expect(page.locator('.exercise-heading')).toContainText('Basic groove - quarters');
+  }
 
   // Historical results opened from the statistics dialog keep the established
   // view: the path context belongs to a fresh, path-initiated run only.
@@ -388,6 +414,7 @@ test('a path-initiated performance adds path context and a next action to the re
   await expect(historical.locator('.learning-path-result')).toHaveCount(0);
   await expect(historical.locator('.score-summary-card')).toBeVisible();
 });
+
 
 test('the recommendation advances only after a three-star best and lower scores keep the current step', async ({ page }) => {
   // A 2-star best on the current step must not advance the recommendation...
@@ -545,6 +572,110 @@ test('the roadmap shows the current exercise, and exiting clears the context but
   await expect(page.locator('.learning-path-step.recommended')).toContainText('Basic groove - quarters');
   await expect(modal.getByRole('button', { name: 'Exit Pathway · Foundations → Advanced' })).toBeVisible();
   await expect(trigger).toHaveClass(/pathway-active/);
+});
+
+// Issue 192: each roadmap step must paint its actual persisted best star
+// rating (0–3) with the same filled-star convention as the result view, and
+// the completion label must stay consistent with the painted stars. The
+// assertion reads the *computed* fill, not the attribute, so a stylesheet
+// override of the per-icon `fill` (the regression that hid every earned star)
+// fails the test. Progress comes from the same saved history as the library,
+// including ratings earned outside pathway mode.
+async function starFills(page: import('@playwright/test').Page, stepId: string) {
+  return page.evaluate((id) => {
+    const step = document.getElementById(id);
+    if (!step) return null;
+    return Array.from(step.querySelectorAll('.learning-path-stars svg'), (svg) => getComputedStyle(svg).fill);
+  }, stepId);
+}
+
+async function expectStarRating(page: import('@playwright/test').Page, position: number, filled: number) {
+  const fills = await starFills(page, `learning-path-step-${position}`);
+  expect(fills).not.toBeNull();
+  expect(fills).toHaveLength(3);
+  // Filled stars resolve `currentColor` to the gold star colour; unfilled
+  // stars stay transparent (`none`).
+  for (const [index, fill] of (fills as string[]).entries()) {
+    expect(fill === 'none', `star ${index + 1} of step ${position}`).toBe(index >= filled);
+  }
+}
+
+test('roadmap steps display their earned star rating consistently with the completion label', async ({ page }) => {
+  // Explicit best scores stage every star tier on the first Foundations steps:
+  // 99 → 3 gold stars (complete), 80 → 2, 55 → 1, 10 → 0 attempted, and the
+  // fifth step is never attempted.
+  await seedScoredSteps(page, [
+    ['f01_singles_quarters', 99],
+    ['f02_singles_eighths', 80],
+    ['f04_singles_sixteenths', 55],
+    ['f05_doubles_eighths', 10],
+  ]);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  await openFoundationsRoadmap(page);
+
+  // One, two and three earned stars paint the corresponding number of filled
+  // stars; attempted-but-unearned and unattempted steps stay fully unfilled.
+  await expectStarRating(page, 0, 3);
+  await expectStarRating(page, 1, 2);
+  await expectStarRating(page, 2, 1);
+  await expectStarRating(page, 3, 0);
+  await expectStarRating(page, 4, 0);
+
+  // The painted ratings agree with the completion labels: the three-star best
+  // is Completed while the 1- and 2-star bests are In progress, and every
+  // label names the same best result as the stars.
+  const step0 = page.locator('#learning-path-step-0');
+  await expect(step0).toContainText('Completed');
+  await expect(step0).toHaveAttribute('aria-label', /completed, best result 3 of 3 gold stars/);
+  const step1 = page.locator('#learning-path-step-1');
+  await expect(step1).toContainText('In progress');
+  await expect(step1).toHaveAttribute('aria-label', /in progress, best result 2 of 3 gold stars/);
+  const step2 = page.locator('#learning-path-step-2');
+  await expect(step2).toContainText('In progress');
+  await expect(step2).toHaveAttribute('aria-label', /in progress, best result 1 of 3 gold stars/);
+  const step4 = page.locator('#learning-path-step-4');
+  await expect(step4).toContainText('Not attempted');
+  await expect(step4).toHaveAttribute('aria-label', /not attempted/);
+
+  // An improved rating recorded outside pathway mode updates the roadmap
+  // stars and label, and the improvement persists across a reload.
+  await page.evaluate(async () => {
+    await (window as any).rudiment.saveSession({
+      id: 'improved-best',
+      endedAt: '2026-02-01T00:00:00Z',
+      exerciseId: 'f04_singles_sixteenths',
+      exerciseTitle: 'Singles - sixteenths',
+      exerciseHash: '',
+      bpm: 60,
+      inputMode: 'demo',
+      scoringVersion: 'v4',
+      toleranceMs: 35,
+      latencyMs: 0,
+      summary: {
+        score: 99,
+        matched: 1,
+        expected: 1,
+        missed: 0,
+        extras: 0,
+        wrong_instrument: 0,
+        mean_abs_error_ms: null,
+        signed_mean_error_ms: null,
+        timing_consistency_ms: null,
+        scoring_version: 'v4',
+        results: [],
+      },
+      observed: [],
+      schemaVersion: 1,
+      mode: 'performance',
+    });
+  });
+  await page.reload();
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  await openFoundationsRoadmap(page);
+  await expectStarRating(page, 2, 3);
+  await expect(page.locator('#learning-path-step-2')).toContainText('Completed');
+  await expect(page.locator('#learning-path-step-2')).toHaveAttribute('aria-label', /completed, best result 3 of 3 gold stars/);
 });
 
 // Issue 180: the active pathway context must also work on mobile and iPad:

@@ -119,12 +119,19 @@ scoring engine or the results view itself:
   exercise load (library, import, restore) clears it, so only path-initiated
   runs carry path context.
 - A fresh performance launched from a path adds an unobtrusive
-  `.learning-path-result` aside to the result dialog: the path title, the
+  `.learning-path-result` aside to the result dialog: the path title and the
   best-ever gold stars and path progress (recomputed live from the saved
-  history), and one labelled action — **Next exercise** when the
-  recommendation advanced, **Continue path** when the same exercise is still
-  recommended (best below three stars), or **Open learning paths** when the
-  path is complete. The result cards, chart and saved history are untouched.
+  history). Issue 181: the progression action belongs to a three-star result
+  only — a prominent **Next exercise** action labelled with the next step's
+  name, beside a short, visible automatic-advancement countdown that can be
+  paused, resumed or cancelled. Both share one advancement entry point, so
+  selecting the manual action (immediately available, never waiting for the
+  countdown) and a countdown expiry can never advance twice. Results below
+  three stars show the context without any progression action or automatic
+  advancement, keeping the established retry controls, and **Open learning
+  paths** remains the action when the path is complete. The result cards,
+  chart and saved history are untouched; any dismissal or exercise load
+  disarms a pending countdown.
 - Historical results opened from the statistics dialog never show the
   context; the recommendation rule itself lives entirely in the stage-1
   selectors (first step with a sub-three-star best).
