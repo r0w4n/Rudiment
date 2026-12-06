@@ -666,6 +666,17 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    (the box is borderless and transparent, so this matches the previous
    row-below-the-transport placement) instead of a cramped fourth column. */
 @media(max-width:700px) and (orientation:portrait){.transport{height:auto}.adaptive-status{grid-column:1/-1}}
+/* The adaptive transition announcement (issue 208): a brief, restrained,
+   centrally positioned factual splash shown only during the count-in before
+   the upcoming attempt. It is non-interactive (pointer-events:none), never
+   blocks playback and is cleared when the transport runs; the global
+   prefers-reduced-motion rule flattens its opacity entrance. The dark
+   surface and teal heading reuse the shell's adaptive accent tokens so it
+   reads on both the paper score and the dark highway. */
+.adaptive-splash{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;gap:5px;padding:14px 22px;width:max-content;max-width:calc(100% - 24px);border:1px solid #31423a;border-radius:14px;background:#17221ee8;color:#e6efea;text-align:center;pointer-events:none;box-shadow:0 18px 44px #00000059;animation:adaptive-splash-in .22s ease-out;z-index:5}
+.adaptive-splash-heading{font:800 15px var(--font-ui);letter-spacing:.02em;color:#7ff0da}
+.adaptive-splash-detail{font:500 12px/1.45 var(--font-ui);color:#aebbb5}
+@keyframes adaptive-splash-in{from{opacity:0}to{opacity:1}}
 
 .drawer-scroll a.wide-button{display:inline-block;box-sizing:border-box;min-height:36px;border:1px solid #39453f;color:#c2cbc6;background:#1b211e;border-radius:9px;padding:9px 10px;font-size:11px;text-decoration:none;text-align:center}.drawer-scroll a.wide-button:hover{background:#222b27;border-color:#56665e}
 .playhead-debug-hud{position:fixed;left:10px;bottom:10px;z-index:40;max-width:70vw;padding:6px 9px;border-radius:8px;background:#101513d9;color:#cfe3da;font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;pointer-events:none}.playhead-debug-hud:empty{display:none}
