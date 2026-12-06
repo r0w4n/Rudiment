@@ -73,6 +73,16 @@ Automated keyboard coverage for the practice Space shortcut runs on desktop Chro
 3. Start a run, click Pause, and press Space to confirm Space-resume still works. While running or paused, clicking an ordinary control and pressing Space natively re-activates that control by design: the practice Space action only takes precedence when idle or complete. Confirm that documented behaviour holds.
 4. Confirm Space still types in the exercise search field and other text inputs, that the Statistics, Settings, MIDI library, learning paths and delete-confirmation dialogs keep their keyboard behaviour, and that existing shortcuts (demo `J` hits), MIDI input and mouse/touch interactions are unchanged.
 
+## iPad Safari screen wake-lock checklist (issue 244)
+
+Automated coverage for the Screen Wake Lock lifecycle runs in the `wake-lock.spec.ts` Chromium suite: acquisition while the exercise view is open, hold across start/pause phases, release on entering the library, reacquisition on re-entry and on returning to the foreground after backgrounding, no retry loop after a platform-initiated release, a denied lock that produces no unhandled errors and no own retries, and an unsupported browser that never touches the API. These tests stub `navigator.wakeLock`; they cannot establish device auto-lock behaviour, so the manual iPadOS checks below remain.
+
+1. On iPad Safari (HTTPS deployment or localhost) with Auto-Lock enabled at its shortest setting, open an exercise and leave it idle without touching the screen for longer than the configured timeout. Confirm the display stays awake while the exercise view is open, including while idle before starting, during count-in, during playback with MIDI drums, and while paused between attempts.
+2. Open the MIDI library over an open exercise, wait past the auto-lock timeout, and confirm the display may now dim and lock as usual. Close the library (or load an exercise from it) and confirm the wake lock is reacquired for the returned workspace without reloading.
+3. While an exercise is open, switch to another app or the home screen and return. Confirm practice state is unaffected (existing visibility policy) and the wake lock is reacquired, so the display stays awake again afterwards. Retry once with the app installed to the home screen as a web app.
+4. Work through a session that includes a count-in, an adaptive retry/consolidation transition, a pathway step change and the results screen with retry. Confirm the display never dims at any of these transitions while the exercise remains open.
+5. On a browser without the Screen Wake Lock API (for example iPad Firefox, if available), confirm practice, MIDI input and audio work normally with no console errors from the wake-lock code path.
+
 ## Test status for this checkout
 
 - Performed without hardware: production and repository-subpath builds, Rust suite, full Chromium suite, first-run layout, notation rendering, short-gate quarter-note import, sample decoding/independent voice allocation, count-in, moving playhead/autoscroll, per-note feedback, automatic result saving and reload persistence.
