@@ -38,6 +38,7 @@ jobs:
       required_checks: '["Code quality, unit tests, and build", "Browser correctness and accessibility", "fast", "CodeQL (javascript-typescript)", "CodeQL (rust)"]'
       setup: true
       sync_before_review: true
+      auto_merge: true
     secrets:
       OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
