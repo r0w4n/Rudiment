@@ -1,0 +1,196 @@
+import { test, expect } from './fixtures';
+import type { Page } from '@playwright/test';
+
+// Issue #238: the metronome tempo settings must show the selected exercise's
+// own default BPM, mark it on the tempo slider at its true position, indicate
+// when the current tempo matches it, and offer a one-click return to it. The
+// default must follow the loaded exercise (built-in or imported) and never
+// follow the current practice tempo.
+
+const TEMPO_MIN = 30;
+const TEMPO_MAX = 250;
+
+async function openMetronomePopover(page: Page) {
+  await page.locator('#visual-metronome').click();
+  await expect(page.getByRole('dialog', { name: 'Metronome' })).toBeVisible();
+  const popover = page.locator('#metronome-popover');
+  return {
+    popover,
+    slider: popover.getByLabel('Tempo slider'),
+    bpmInput: popover.getByLabel('Tempo in BPM'),
+    defaultReset: popover.locator('.tempo-default-reset'),
+    defaultTick: popover.locator('.tempo-default-tick'),
+  };
+}
+
+async function setTempoViaInput(page: Page, bpmInput: import('@playwright/test').Locator, value: string) {
+  await bpmInput.fill(value);
+  await expect(bpmInput).toHaveValue(value);
+}
+
+// Reads the tick's centre relative to the slider and compares it against the
+// native thumb's travel. Chrome does not expose a reliable native thumb width
+// via getComputedStyle (it echoes the input width), so values outside the
+// plausible thumb range fall back to the 18px inset the marker CSS assumes;
+// the tolerance absorbs the remaining thumb-metric variance.
+async function expectTickAtRatio(page: Page, slider: import('@playwright/test').Locator, defaultBpm: number, tolerancePx = 6) {
+  const ratio = (defaultBpm - TEMPO_MIN) / (TEMPO_MAX - TEMPO_MIN);
+  const info = await page.evaluate(([sliderSelector]) => {
+    const slider = document.querySelector<HTMLInputElement>(sliderSelector)!;
+    const tick = slider.closest('.tempo-slider-wrap')!.querySelector<HTMLElement>('.tempo-default-tick')!;
+    const parsed = parseFloat(getComputedStyle(slider, '::-webkit-slider-thumb').width);
+    const thumb = parsed && parsed >= 8 && parsed <= 40 ? parsed : 18;
+    const sliderBox = slider.getBoundingClientRect();
+    const tickBox = tick.getBoundingClientRect();
+    return { sliderX: sliderBox.x, sliderWidth: sliderBox.width, thumb, tickX: tickBox.x + tickBox.width / 2 };
+  }, ['#metronome-popover input.tempo-slider']);
+  const expected = info.sliderX + info.thumb / 2 + ratio * (info.sliderWidth - info.thumb);
+  expect(Math.abs(info.tickX - expected), `tick centre ${info.tickX} vs expected ${expected} for ${defaultBpm} BPM (${JSON.stringify(info)})`)
+    .toBeLessThanOrEqual(tolerancePx);
+}
+
+// Minimal SMF: 4 bars of 4/4 quarter notes (snare, channel 10) at 120 BPM, so
+// the exercise's own tempo differs from the built-ins' 60 BPM default.
+function fourBarMidiAt120(): Buffer {
+  const ppq = 480;
+  const header = Buffer.alloc(14);
+  header.write('MThd', 0);
+  header.writeUInt32BE(6, 4);
+  header.writeUInt16BE(0, 8);
+  header.writeUInt16BE(1, 10);
+  header.writeUInt16BE(ppq, 12);
+  const varLen = (value: number): number[] => {
+    if (value < 128) return [value];
+    const bytes = [value & 0x7f];
+    let rest = value >> 7;
+    while (rest > 0) { bytes.unshift((rest & 0x7f) | 0x80); rest >>= 7; }
+    return bytes;
+  };
+  const track: number[] = [];
+  track.push(0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20); // 120 BPM
+  track.push(0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08); // 4/4
+  let position = 0;
+  for (let beat = 0; beat < 16; beat += 1) {
+    const tick = beat * ppq;
+    track.push(...varLen(tick - position), 0x99, 38, 100);
+    track.push(...varLen(240), 0x89, 38, 0);
+    position = tick + 240;
+  }
+  track.push(...varLen(240), 0xff, 0x2f, 0x00);
+  const trackData = Buffer.from(track);
+  const trackHeader = Buffer.alloc(8);
+  trackHeader.write('MTrk', 0);
+  trackHeader.writeUInt32BE(trackData.length, 4);
+  return Buffer.concat([header, trackHeader, trackData]);
+}
+
+async function importMidiAt120(page: Page) {
+  await page.locator('#midi-library-trigger').click();
+  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  await expect(libraryDialog).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
+  await (await chooser).setFiles({ name: 'default-120.mid', mimeType: 'audio/midi', buffer: fourBarMidiAt120() });
+  await expect(libraryDialog).toHaveCount(0);
+}
+
+test('metronome settings show the exercise default separately from the current tempo', async ({ page }) => {
+  await page.goto('/');
+  const { slider, bpmInput, defaultReset, defaultTick } = await openMetronomePopover(page);
+  // The startup exercise defaults to 60 BPM and the current tempo matches it,
+  // so the label must state the match explicitly.
+  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+  await expect(defaultTick).toBeVisible();
+
+  await setTempoViaInput(page, bpmInput, '90');
+  await expect(slider).toHaveValue('90');
+  // Moving the current tempo rewrites the current value only: the default
+  // label and marker keep describing the exercise's own tempo.
+  await expect(defaultReset).toHaveText('Default: 60 BPM');
+  await expect(defaultTick).toBeVisible();
+  await expectTickAtRatio(page, slider, 60);
+});
+
+test('the default marker stays at the default position while the tempo changes', async ({ page }) => {
+  await page.goto('/');
+  const { slider, bpmInput, defaultTick } = await openMetronomePopover(page);
+  await expectTickAtRatio(page, slider, 60);
+  const before = await defaultTick.boundingBox();
+  await setTempoViaInput(page, bpmInput, '200');
+  await expect(slider).toHaveValue('200');
+  const after = await defaultTick.boundingBox();
+  expect(before).not.toBeNull();
+  expect(after).not.toBeNull();
+  expect(Math.abs(after!.x - before!.x), 'tick must not move with the current tempo').toBeLessThan(0.5);
+  await expectTickAtRatio(page, slider, 60);
+  await setTempoViaInput(page, bpmInput, '60');
+  await expect(defaultTick).toBeVisible();
+});
+
+test('the default control restores the exact default and neighbours stay selectable', async ({ page }) => {
+  await page.goto('/');
+  const { slider, bpmInput, defaultReset } = await openMetronomePopover(page);
+  await setTempoViaInput(page, bpmInput, '92');
+  await expect(defaultReset).toHaveText('Default: 60 BPM');
+  await defaultReset.click();
+  await expect(slider).toHaveValue('60');
+  await expect(bpmInput).toHaveValue('60');
+  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+
+  // Clicking the label is a full reset, not a snap that traps neighbours:
+  // adjacent 1 BPM values must remain reachable from the restored default.
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveValue('61');
+  await expect(bpmInput).toHaveValue('61');
+  await expect(defaultReset).toHaveText('Default: 60 BPM');
+});
+
+test('switching exercises updates the default marker and label, including imported MIDI', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await importMidiAt120(page);
+  const { slider, bpmInput, defaultReset } = await openMetronomePopover(page);
+  // A newly imported piece loads at its own tempo, so current and default
+  // start out matching and are labelled accordingly.
+  await expect(defaultReset).toHaveText('Default: 120 BPM (current)');
+  await expectTickAtRatio(page, slider, 120);
+
+  await setTempoViaInput(page, bpmInput, '90');
+  await expect(defaultReset).toHaveText('Default: 120 BPM');
+  await defaultReset.click();
+  await expect(slider).toHaveValue('120');
+  await expect(bpmInput).toHaveValue('120');
+  await expect(defaultReset).toHaveText('Default: 120 BPM (current)');
+
+  // Loading a built-in piece with a different own tempo updates the default
+  // again; the tempo is derived from the exercise, never from the practice
+  // tempo or a hard-coded value.
+  await page.evaluate(() =>
+    (window as unknown as { rudiment: { loadBundledFromLibrary: (...args: unknown[]) => Promise<void> } })
+      .rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas20_flam.mid', 'Flam'));
+  // Loading an exercise closes the metronome pop-up; reopen it and check the
+  // freshly derived default. The built-in piece loads at its own tempo, so
+  // current and default match.
+  let reopened = await openMetronomePopover(page);
+  await expect(reopened.defaultReset).toHaveText('Default: 60 BPM (current)');
+  await expect(reopened.slider).toHaveValue('60');
+  await expectTickAtRatio(page, reopened.slider, 60);
+});
+
+test('the settings drawer shows the same default indicator and reset', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const drawer = page.locator('#settings-dialog');
+  await expect(drawer).toBeVisible();
+  const defaultReset = drawer.locator('.tempo-default-reset');
+  const bpmInput = drawer.getByLabel('Tempo in BPM');
+  const slider = drawer.getByLabel('Tempo slider');
+  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+  await setTempoViaInput(page, bpmInput, '45');
+  await expect(defaultReset).toHaveText('Default: 60 BPM');
+  await defaultReset.click();
+  await expect(slider).toHaveValue('60');
+  await expect(bpmInput).toHaveValue('60');
+  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+});

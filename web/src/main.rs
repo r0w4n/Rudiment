@@ -489,6 +489,16 @@ const TEMPO_MAX: f64 = 250.0;
 /// Slider drags and taps snap to this grid; the -/+ buttons and typed values
 /// keep 1 BPM precision.
 const TEMPO_SLIDER_SNAP: f64 = 5.0;
+
+/// #238: the selected exercise's own tempo is the metronome default shown in
+/// the tempo settings. It is clamped and rounded exactly like the load path
+/// that seeds `bpm` from a loaded exercise, so the displayed default, its
+/// slider marker and the reset target always agree. Current practice or
+/// adaptive tempo changes never feed this value.
+fn default_tempo_of(exercise: &Exercise) -> f64 {
+    exercise.tempo_bpm.clamp(TEMPO_MIN, TEMPO_MAX).round()
+}
+
 const RESULT_DISMISS_GRACE_MS: f64 = 500.0;
 /// Issue 181: the short, visible automatic-advancement countdown shown in the
 /// results modal after a three-star pathway result. The manual "Next exercise"
@@ -2998,14 +3008,25 @@ fn TempoSlider(
     change_tempo: Rc<dyn Fn(f64)>,
     save: Rc<dyn Fn()>,
     bpm_display: NodeRef<leptos::html::Input>,
+    // #238: the selected exercise's default tempo, marked on the slider and
+    // offered as the reset target.
+    default_bpm: Memo<f64>,
     // Pointer drags and taps snap to `TEMPO_SLIDER_SNAP`; keyboard input keeps
     // 1 BPM steps so fine-adjusted values stay reachable on the slider itself.
     snap: bool,
 ) -> impl IntoView {
     let tempo_input = change_tempo.clone();
-    let tempo_commit = change_tempo;
+    let tempo_commit = change_tempo.clone();
     let save_input = save.clone();
-    let save_commit = save;
+    let save_commit = save.clone();
+    // #238: the exercise's default tempo is marked on the slider and the
+    // default label doubles as the reset control. The marker is reactive only
+    // in the loaded exercise (`default_bpm`), so changing, adapting or
+    // retiming the current tempo never moves or rewrites it. When the current
+    // tempo matches the default the label says so explicitly instead of
+    // relying on the marker's position or colour alone.
+    let reset_default = change_tempo.clone();
+    let save_default = save_input.clone();
     // The BPM value beside the slider must follow the thumb live. The reactive
     // `prop:value` bindings already track `bpm`, but dragging was observed
     // leaving displays stale (#18), so input/change events also mirror the
@@ -3036,8 +3057,21 @@ fn TempoSlider(
         }
     };
     let snap_commit = snap_input;
+    // #238: the exercise's default tempo is marked on the slider and the
+    // default label doubles as the reset control. The marker is reactive only
+    // in the loaded exercise (`default_bpm`), so changing, adapting or
+    // retiming the current tempo never moves or rewrites it. When the current
+    // tempo matches the default the label says so explicitly instead of
+    // relying on the marker's position or colour alone.
+    let at_default = move || bpm.get().round() == default_bpm.get();
     view! {
-      <input
+      <div class="tempo-slider-wrap">
+        <span
+          class="tempo-default-tick"
+          aria-hidden="true"
+          style=move || format!("--tempo-default-ratio:{:.6}", ((default_bpm.get()-TEMPO_MIN)/(TEMPO_MAX-TEMPO_MIN)).clamp(0.0,1.0))
+        ></span>
+        <input
         type="range"
         class="tempo-slider"
         aria-label="Tempo slider"
@@ -3068,6 +3102,19 @@ fn TempoSlider(
           input.set_value(&applied);mirror_display();save_commit();
         }
       />
+        <button
+          type="button"
+          class=move || if at_default(){"tempo-default-reset is-at-default"}else{"tempo-default-reset"}
+          title=move || format!("Set tempo to the exercise default of {:.0} BPM", default_bpm.get())
+          on:click=move |_|{reset_default(default_bpm.get_untracked());save_default();}
+        >
+          {move || if at_default(){
+            format!("Default: {:.0} BPM (current)", default_bpm.get())
+          }else{
+            format!("Default: {:.0} BPM", default_bpm.get())
+          }}
+        </button>
+      </div>
     }
 }
 
@@ -3081,6 +3128,7 @@ fn TempoControl(
     bpm: RwSignal<f64>,
     change_tempo: Rc<dyn Fn(f64)>,
     save: Rc<dyn Fn()>,
+    default_bpm: Memo<f64>,
     popup: bool,
 ) -> impl IntoView {
     let bpm_display = NodeRef::<leptos::html::Input>::new();
@@ -3112,7 +3160,7 @@ fn TempoControl(
                 on:click=move |_|{step_up(bpm.get_untracked()+1.0);save_up();}
               >"+"</button>
             </div>
-            <TempoSlider bpm=bpm change_tempo=slider_tempo save=slider_save bpm_display=bpm_display snap=true/>
+            <TempoSlider bpm=bpm change_tempo=slider_tempo save=slider_save bpm_display=bpm_display default_bpm=default_bpm snap=true/>
           </div>
         }
         .into_any()
@@ -3123,7 +3171,7 @@ fn TempoControl(
               <TempoNumberInput bpm=bpm change_tempo=change_tempo.clone() save=save.clone() bpm_display=bpm_display/>
               <span>"BPM"</span>
             </div>
-            <TempoSlider bpm=bpm change_tempo=change_tempo save=save bpm_display=bpm_display snap=false/>
+            <TempoSlider bpm=bpm change_tempo=change_tempo save=save bpm_display=bpm_display default_bpm=default_bpm snap=false/>
           </div>
         }
         .into_any()
@@ -3182,6 +3230,9 @@ fn MetronomeSettings(
     error: RwSignal<Option<String>>,
     change_tempo: Rc<dyn Fn(f64)>,
     save: Rc<dyn Fn()>,
+    // #238: the selected exercise's default tempo, shown and marked in both
+    // metronome settings surfaces.
+    default_bpm: Memo<f64>,
     // The metronome pop-up places the tempo control in its own full-width
     // section at the bottom; the Settings drawer keeps the compact field.
     popup: bool,
@@ -3191,13 +3242,13 @@ fn MetronomeSettings(
           <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
           <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
           <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
-          <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() popup=true/>
+          <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() default_bpm=default_bpm popup=true/>
         }
         .into_any()
     } else {
         view! {
           <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
-          <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() popup=false/>
+          <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() default_bpm=default_bpm popup=false/>
           <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
           <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
         }
@@ -3215,6 +3266,9 @@ fn App() -> impl IntoView {
     let restoring_import = RwSignal::new(false);
     let phase = RwSignal::new("idle".to_string());
     let bpm = RwSignal::new(60.0);
+    // #238: the metronome default tracks the loaded exercise's own tempo
+    // (built-in or imported), independent of the current practice tempo.
+    let default_bpm = Memo::new(move |_| default_tempo_of(&exercise.get()));
     let count_in = RwSignal::new(1u8);
     let subdivision = RwSignal::new(1u8);
     let timbre = RwSignal::new("woodblock".to_string());
@@ -6334,7 +6388,7 @@ fn App() -> impl IntoView {
                     </button>
                     <div id="metronome-popover" class=move || if context_popup.get()==Some(ContextPopup::Metronome){"bar-selection-popover metronome-popover"}else{"bar-selection-popover metronome-popover hidden"} role="dialog" aria-label="Metronome">
                       <div class="bar-selection-popover-head"><strong>"Metronome"</strong><button class="bar-selection-close" type="button" aria-label="Close metronome settings" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Metronome);}><X size=15/></button></div>
-                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() popup=true/>
+                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=true/>
                     </div>
                   </div>
                 </div>
@@ -6892,7 +6946,7 @@ fn App() -> impl IntoView {
               <label class="toggle-row"><span>"Dark notation"<small>"Use the dark score theme for written notation."</small></span><input type="checkbox" aria-label="Dark notation" prop:checked=move || notation_dark.get() on:change=move |event|{let dark=event_target_checked(&event);notation_dark.set(dark);save_notation_theme(dark);}/></label>
             </section>
             <section><h3>"Metronome"</h3>
-              <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() popup=false/>
+              <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=false/>
             </section>
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
             <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label></section>
@@ -7005,6 +7059,34 @@ fn App() -> impl IntoView {
 fn main() {
     console_error_panic_hook::set_once();
     mount_to_body(App);
+}
+
+#[cfg(test)]
+mod default_tempo_tests {
+    use super::*;
+
+    // #238: the metronome default comes from the exercise's own tempo and is
+    // clamped/rounded exactly like the load path that seeds `bpm`.
+    #[test]
+    fn default_tempo_reflects_the_exercise_tempo() {
+        assert_eq!(default_tempo_of(&paradiddle()), 60.0);
+    }
+
+    #[test]
+    fn default_tempo_is_rounded_to_a_whole_bpm() {
+        let mut exercise = paradiddle();
+        exercise.tempo_bpm = 72.4;
+        assert_eq!(default_tempo_of(&exercise), 72.0);
+    }
+
+    #[test]
+    fn default_tempo_stays_inside_the_selectable_range() {
+        let mut exercise = paradiddle();
+        exercise.tempo_bpm = 400.0;
+        assert_eq!(default_tempo_of(&exercise), TEMPO_MAX);
+        exercise.tempo_bpm = 5.0;
+        assert_eq!(default_tempo_of(&exercise), TEMPO_MIN);
+    }
 }
 
 #[cfg(test)]
