@@ -19,9 +19,14 @@ jobs:
       issues: read
       actions: write
       checks: read
-    uses: r0w4n/central-ai-workflow/.github/workflows/reconcile-review.yml@a79718655d8972f8fef6434ff48892c80a909ea1
+    uses: r0w4n/central-ai-workflow/.github/workflows/reconcile-review.yml@main
     with:
       automation_pr_author: central-ai-publisher[bot]
       approved_base: ${{ github.event.repository.default_branch }}
       required_checks: '["Code quality, unit tests, and build", "Browser correctness and accessibility", "fast", "CodeQL (javascript-typescript)", "CodeQL (rust)"]'
       review_router: adversarial-review.yml
+      sync_before_review: true
+      handover_recovery: true
+    secrets:
+      APP_ID: ${{ secrets.APP_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
