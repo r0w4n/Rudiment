@@ -1,4 +1,5 @@
 name: OpenCode AI task
+run-name: ${{ (github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && inputs.task_mode == 'implementation')) && format('AI task issue #{0}', github.event.issue.number || inputs.issue_number) || format('AI task PR #{0}', github.event.issue.number || inputs.pr_number) }}
 
 # Follow the central workflow's protected main branch so approved updates
 # are picked up by new runs without changing this caller.
