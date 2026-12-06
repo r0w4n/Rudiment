@@ -1,45 +1,30 @@
-name: Native issue pilot compile and review
+name: Native issue pilot credential preflight
 on:
   push:
     branches: ['poc/ai-native-issue']
 permissions:
   contents: read
 jobs:
-  compile:
+  preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 3
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - uses: github/gh-aw/actions/setup-cli@79cfc942b7f16ca851047a70edb151279523d6c6
-        with:
-          version: v1.4.6
-      - name: Check approved source and Codex release age
-        run: |
-          set -euo pipefail
-          test "$(git hash-object .github/workflows/gh-aw-ai-native-issue.md)" = b700a91dfe6b5223af67e8f563674e388b14d2e4
-          published="$(npm view @openai/codex time --json --registry=https://registry.npmjs.org | jq -er '."0.172.0"')"
-          test "$published" = "2026-11-24T00:09:39.503Z"
-          test "$(( $(date -u +%s) - $(date -u -d "$published" +%s) ))" -ge 259200
-          echo "Verified Codex release age: $published"
-      - name: Generate live-output lock for offline review, never execute
+      - name: Verify optional token configuration
         env:
-          GH_TOKEN: ${{ github.token }}
+          HAS_GO: ${{ secrets.OPENCODE_GO_API_KEY != '' }}
+          HAS_AW_PAT: ${{ secrets.GH_AW_GITHUB_TOKEN != '' }}
+          HAS_MCP_PAT: ${{ secrets.GH_AW_GITHUB_MCP_SERVER_TOKEN != '' }}
+          HAS_COPILOT_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN != '' }}
+          HAS_CI_TOKEN: ${{ secrets.GH_AW_CI_TRIGGER_TOKEN != '' }}
+          HAS_RUNTIME_OVERRIDE: ${{ vars.GH_AW_RUNTIME_FEATURES != '' }}
         run: |
           set -euo pipefail
-          # Owner authorized the separate draft-PR pilot and existing Go binding.
-          # Do not use --staged: the reviewed candidate must support real draft PR publication.
-          gh aw compile gh-aw-ai-native-issue --approve --strict --validate --shellcheck --models
-          lock=.github/workflows/gh-aw-ai-native-issue.lock.yml
-          test -s "$lock"
-          sha256sum "$lock"
-          git hash-object "$lock"
-          base64 -w 1024 "$lock" | awk '{printf "NATIVE_LOCK_%04d %s\n", NR, $0}'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: ai-native-issue-lock-review-only
-          path: .github/workflows/gh-aw-ai-native-issue.lock.yml
-          retention-days: 3
-          if-no-files-found: warn
+          echo "Go credential present: $HAS_GO"
+          echo "Optional AW/MCP/Copilot/CI credential presence: $HAS_AW_PAT/$HAS_MCP_PAT/$HAS_COPILOT_TOKEN/$HAS_CI_TOKEN"
+          echo "Runtime feature override present: $HAS_RUNTIME_OVERRIDE"
+          test "$HAS_GO" = true
+          test "$HAS_AW_PAT" = false
+          test "$HAS_MCP_PAT" = false
+          test "$HAS_COPILOT_TOKEN" = false
+          test "$HAS_CI_TOKEN" = false
+          test "$HAS_RUNTIME_OVERRIDE" = false
