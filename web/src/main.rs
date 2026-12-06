@@ -8,6 +8,9 @@ use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
     AdaptiveSettings,
 };
+use rudiment_core::precision::{
+    PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
+};
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, Exercise, ExpectedHit,
     IncrementalScorer, InputSource, Instrument, Judgement, MAX_MIDI_FILE_BYTES, MidiBinding,
@@ -46,6 +49,10 @@ type StartSlot = CallbackSlot<StartRun>;
 
 thread_local! {
     static ADAPTIVE_SAVE: RefCell<Option<Rc<dyn Fn()>>> = RefCell::new(None);
+    /// Component-scoped adaptive-precision tracker handle for closures that
+    /// cannot capture an `Rc` without losing `FnMut` (issue 209).
+    static PRECISION_RESET: RefCell<Option<Rc<RefCell<PrecisionTracker>>>> =
+        const { RefCell::new(None) };
 }
 
 fn save_adaptive_settings() {
@@ -699,6 +706,10 @@ struct Settings {
     selected_track: Option<usize>,
     learning_path: Option<String>,
     active_pathway: Option<String>,
+    /// Adaptive precision projection state (issue 209), schema-versioned in
+    /// `rudiment_core::precision`. Absent/invalid/legacy data falls back to
+    /// the cold-start default.
+    precision: Option<PrecisionState>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -711,6 +722,14 @@ struct AdaptiveStatus {
     stars: u8,
     explanation: String,
     completed: bool,
+    /// Accuracy of the just-completed attempt, reported only for
+    /// whole-selection attempts so bar and full-piece figures stay apart.
+    attempt_accuracy: Option<f64>,
+    /// Tempo the just-completed attempt was performed at.
+    attempt_bpm: f64,
+    /// Comparable improvement in percentage points versus the previous
+    /// full-piece attempt at the same tempo, when meaningful.
+    improvement_points: Option<f64>,
 }
 
 impl AdaptiveStatus {
@@ -724,7 +743,55 @@ impl AdaptiveStatus {
             stars: decision.stars,
             explanation: decision.explanation.clone(),
             completed: decision.completed,
+            attempt_accuracy: decision.attempt_accuracy,
+            attempt_bpm: decision.attempt_bpm,
+            improvement_points: decision.improvement_points,
         }
+    }
+}
+
+/// The brief centrally positioned phase announcement shown during the
+/// count-in before the upcoming adaptive attempt (issue 208). It carries the
+/// completed attempt's accuracy and tempo, the upcoming phase and tempo, and
+/// a comparable improvement when one exists — factual data only, no praise.
+#[derive(Debug, Clone, PartialEq)]
+struct AdaptiveSplash {
+    heading: String,
+    detail: String,
+}
+
+/// Whole-number BPM formatting for the announcement: "80" or "77.5".
+fn splash_bpm(value: f64) -> String {
+    if (value - value.round()).abs() < 0.05 {
+        format!("{:.0}", value.round())
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+impl AdaptiveSplash {
+    /// Build the announcement from the decision the controller returned for
+    /// a completed attempt: "Bar practice · 72 BPM" over
+    /// "65% accuracy at 80 BPM (+4 pp)" for whole-selection attempts, or the
+    /// factual explanation for guided bar attempts, which keeps bar and
+    /// full-piece scopes distinct.
+    fn from_status(status: &AdaptiveStatus) -> Self {
+        let heading = format!("{} · {} BPM", status.phase.label(), splash_bpm(status.bpm));
+        let detail = match status.attempt_accuracy {
+            Some(accuracy) => {
+                let mut detail = format!(
+                    "{:.0}% accuracy at {} BPM",
+                    accuracy,
+                    splash_bpm(status.attempt_bpm)
+                );
+                if let Some(delta) = status.improvement_points {
+                    detail.push_str(&format!(" ({delta:+.0} pp)"));
+                }
+                detail
+            }
+            None => status.explanation.clone(),
+        };
+        Self { heading, detail }
     }
 }
 
@@ -753,7 +820,11 @@ fn adaptive_count_in_bars(
     configured_bars: u8,
 ) -> u8 {
     match decision.phase {
-        AdaptivePhase::Assessment => configured_bars,
+        AdaptivePhase::Assessment
+        | AdaptivePhase::Reassessment
+        | AdaptivePhase::Consolidation
+        | AdaptivePhase::Acceleration
+        | AdaptivePhase::Deceleration => configured_bars,
         AdaptivePhase::BarPractice => match decision.action {
             // Only these actions imply an actual tempo change: both the
             // clamped reductions and unchanged repeats use `Repeat`, and
@@ -768,7 +839,9 @@ fn adaptive_count_in_bars(
             AdaptiveAction::Start
             | AdaptiveAction::Repeat
             | AdaptiveAction::AdvanceBar
-            | AdaptiveAction::BeginAssessment => 0,
+            | AdaptiveAction::BeginAssessment
+            | AdaptiveAction::BeginConsolidation
+            | AdaptiveAction::BeginReassessment => 0,
         },
         AdaptivePhase::Inactive | AdaptivePhase::Completed => 0,
     }
@@ -2075,7 +2148,41 @@ struct FeedbackPresenter {
     revision: Cell<u64>,
     /// Whether the projection changed since the last visual commit.
     dirty: Cell<bool>,
+    /// Optional display-only projection (adaptive precision, issue 209)
+    /// applied when the projection is serialized for feedback. It never
+    /// mutates the stored canonical judgements.
+    projector: FeedbackProjector,
 }
+
+/// Practice-only visible feedback projection for adaptive precision
+/// (issue 209). Applied only while Adaptive mode is on, and only to the
+/// display/feedback payloads: the canonical `SessionSummary`, scores, stars,
+/// high scores and progression always keep the fixed scoring. Matched
+/// in-window hits collapse Perfect/Good into a single visible Good within
+/// the current adaptive tolerance; everything else keeps its canonical
+/// judgement.
+fn project_live_for_display(entries: &[LiveJudgement], tolerance_ms: f64) -> Vec<LiveJudgement> {
+    entries
+        .iter()
+        .map(|entry| {
+            let mut projected = entry.clone();
+            projected.judgement = project_judgement(
+                entry.judgement,
+                entry.error_ms,
+                tolerance_ms,
+                DEFAULT_MATCH_MS,
+            );
+            // Perfect collapses into the combined Good category in the
+            // practice projection only.
+            if projected.judgement == Judgement::Good && entry.judgement == Judgement::Perfect {
+                projected.excellent = false;
+            }
+            projected
+        })
+        .collect()
+}
+
+type FeedbackProjector = RefCell<Option<Rc<dyn Fn(&[LiveJudgement]) -> Vec<LiveJudgement>>>>;
 
 impl FeedbackPresenter {
     fn new(live: RwSignal<Vec<LiveJudgement>>) -> Self {
@@ -2083,7 +2190,14 @@ impl FeedbackPresenter {
             live,
             revision: Cell::new(0),
             dirty: true.into(),
+            projector: RefCell::new(None),
         }
+    }
+
+    /// Install the adaptive-precision display projector (issue 209). Dormant
+    /// (identity) unless adaptive mode is on with a valid tolerance.
+    fn set_projector(&self, projector: impl Fn(&[LiveJudgement]) -> Vec<LiveJudgement> + 'static) {
+        *self.projector.borrow_mut() = Some(Rc::new(projector));
     }
 
     /// Replace the projection wholesale (loop, attempt and run resets keep
@@ -2124,7 +2238,11 @@ impl FeedbackPresenter {
         }
         self.dirty.set(false);
         let projection = self.live.read_untracked();
-        Some(serde_wasm_bindgen::to_value(&*projection).unwrap_or(JsValue::NULL))
+        let projection = match &*self.projector.borrow() {
+            Some(project) => project(&projection),
+            None => projection.clone(),
+        };
+        Some(serde_wasm_bindgen::to_value(&projection).unwrap_or(JsValue::NULL))
     }
 
     fn mark_dirty(&self) {
@@ -3026,10 +3144,26 @@ fn App() -> impl IntoView {
     let adaptive_session_active = RwSignal::new(false);
     let adaptive_bars = RwSignal::new(None::<Vec<usize>>);
     let adaptive_status = RwSignal::new(None::<AdaptiveStatus>);
+    // The brief phase announcement (issue 208), shown only while the
+    // configured count-in precedes the upcoming attempt and cleared the
+    // moment the transport starts running so it never obscures playing notes
+    // or adds playback delay.
+    let adaptive_splash = RwSignal::new(None::<AdaptiveSplash>);
     let adaptive_original_bars = RwSignal::new(Vec::<usize>::new());
     let adaptive_original_bpm = RwSignal::new(60.0);
     let adaptive_original_loops = RwSignal::new(1u8);
     let adaptive_controller = Rc::new(RefCell::new(None::<AdaptiveController>));
+    // Adaptive precision projection (issue 209): persistent, robust timing
+    // capability estimate and practice-only Good tolerance. Canonical scoring
+    // is never affected; the tolerance only changes at whole-attempt
+    // boundaries and the displayed tolerance is frozen per attempt.
+    let precision_tracker = Rc::new(RefCell::new(PrecisionTracker::new()));
+    let precision_tolerance = RwSignal::new(DEFAULT_GOOD_MS);
+    // Attempt-boundary tempo bookkeeping for adaptive precision: the
+    // tolerance never tightens on a boundary that follows a tempo change;
+    // it holds (subject to the safety cap) and is reassessed once the next
+    // attempt supplies comparable data at the same tempo.
+    let precision_last_attempt_bpm = Rc::new(Cell::new(Option::<f64>::None));
     #[allow(clippy::type_complexity)]
     let adaptive_advance_holder: Rc<RefCell<Option<Rc<dyn Fn(SessionSummary)>>>> =
         Rc::new(RefCell::new(None));
@@ -3078,6 +3212,18 @@ fn App() -> impl IntoView {
     let live = RwSignal::new(Vec::<LiveJudgement>::new());
     // Keyed, revisioned presentation state over `live`: see FeedbackPresenter.
     let presenter = Rc::new(FeedbackPresenter::new(live));
+    {
+        // Adaptive precision: project the visible feedback to the combined
+        // Good category only while adaptive mode is on (issue 209). Standard
+        // practice/performance feedback is untouched.
+        presenter.set_projector(move |entries| {
+            if adaptive_mode.get_untracked() {
+                project_live_for_display(entries, precision_tolerance.get_untracked())
+            } else {
+                entries.to_vec()
+            }
+        });
+    }
     let live_matched_expected = RwSignal::new(HashSet::<String>::new());
     let input_mode = RwSignal::new(InputSource::Demo);
     let result = RwSignal::new(None::<SessionRecord>);
@@ -3481,10 +3627,18 @@ fn App() -> impl IntoView {
         })
     };
     let snapshot = Closure::wrap(Box::new(move || -> JsValue {
+        // Adaptive precision (issue 209): the highway presentation sees the
+        // same practice-only projection as the feedback; canonical state is
+        // untouched.
+        let judgements = if adaptive_mode.get_untracked() {
+            project_live_for_display(&live.get_untracked(), precision_tolerance.get_untracked())
+        } else {
+            live.get_untracked()
+        };
         json_compatible(&serde_json::json!({
             "exercise": presentation_exercise(&exercise.get_untracked()),
             "config": presentation_config(),
-            "judgements": live.get_untracked(),
+            "judgements": judgements,
         }))
         .unwrap_or(JsValue::NULL)
     }) as Box<dyn FnMut() -> JsValue>);
@@ -3519,7 +3673,11 @@ fn App() -> impl IntoView {
     Effect::new(move |_| {
         live.track();
         if presentation_active()
-            && let Ok(value) = json_compatible(&live.get_untracked())
+            && let Ok(value) = json_compatible(&if adaptive_mode.get_untracked() {
+                project_live_for_display(&live.get_untracked(), precision_tolerance.get_untracked())
+            } else {
+                live.get_untracked()
+            })
         {
             presentation_judgements(value);
         }
@@ -3540,6 +3698,7 @@ fn App() -> impl IntoView {
         }
     });
 
+    let precision_for_snapshot = precision_tracker.clone();
     let snapshot_settings: Rc<dyn Fn() -> Settings> = Rc::new(move || Settings {
         mode: Some(app_mode.get()),
         bpm: Some(bpm.get()),
@@ -3570,6 +3729,7 @@ fn App() -> impl IntoView {
         selected_track: Some(exercise.get().selected_track),
         learning_path: Some(selected_learning_path.get()),
         active_pathway: active_pathway.get(),
+        precision: Some(precision_for_snapshot.borrow().state().clone()),
     });
 
     let save_current_settings: Rc<dyn Fn()> = {
@@ -3582,6 +3742,9 @@ fn App() -> impl IntoView {
     };
     ADAPTIVE_SAVE.with(|cell| {
         *cell.borrow_mut() = Some(save_current_settings.clone());
+    });
+    PRECISION_RESET.with(|cell| {
+        *cell.borrow_mut() = Some(precision_tracker.clone());
     });
 
     // Safety net for persistence: re-reads every persisted setting, so any
@@ -3748,6 +3911,8 @@ fn App() -> impl IntoView {
     let launch_holder: LaunchSlot = Rc::new(RefCell::new(None));
     let adaptive_advance_holder_for_launch = adaptive_advance_holder.clone();
     let adaptive_session_for_launch = adaptive_session_active;
+    let precision_for_launch = precision_tracker.clone();
+    let precision_last_bpm_for_launch = precision_last_attempt_bpm.clone();
     let launch_run: LaunchRun = {
         let finish_run = finish_run.clone();
         let frame_holder = frame_holder.clone();
@@ -3858,6 +4023,8 @@ fn App() -> impl IntoView {
             let scoring_for_handoff = scoring_for_launch.clone();
             let presenter_for_handoff = presenter_done.clone();
             let advance_holder_for_handoff = adaptive_advance_holder_for_launch.clone();
+            let precision_for_done = precision_for_launch.clone();
+            let precision_last_bpm_for_done = precision_last_bpm_for_launch.clone();
             let frame = Closure::wrap(Box::new(move |beat: f64, now: f64, start: f64| {
                 // Tone can still deliver a frame callback that was already
                 // scheduled when the pause stopped the transport. A paused
@@ -4075,6 +4242,60 @@ fn App() -> impl IntoView {
                     live_matched_expected.set(HashSet::new());
                     clear_score_feedback_preserve_viewport();
                     scoring_for_done.borrow_mut().take();
+                    // Adaptive precision (issue 209): the completed attempt
+                    // updates the persistent practice-only tolerance at this
+                    // whole-attempt boundary, never mid-attempt. Missed,
+                    // wrong-instrument and extra hits contribute no timing
+                    // samples and gate the widening below.
+                    {
+                        let matched_errors: Vec<f64> = attempt_summary
+                            .results
+                            .iter()
+                            .filter_map(|result| {
+                                if result.expected_id.is_some()
+                                    && matches!(
+                                        result.judgement,
+                                        Judgement::Perfect
+                                            | Judgement::Good
+                                            | Judgement::OnTime
+                                            | Judgement::Early
+                                            | Judgement::Late
+                                    )
+                                {
+                                    result.error_ms
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        let current_exercise = exercise.get_untracked();
+                        let cap = context_cap_ms(
+                            &current_exercise.hits,
+                            bpm.get_untracked(),
+                            &current_exercise.tempo_map,
+                        );
+                        // A boundary that follows a tempo change (adaptive
+                        // transition, manual control or a different exercise)
+                        // holds the prior tolerance instead of tightening on
+                        // not-yet-comparable data; the next attempt at the
+                        // same tempo reassesses normally.
+                        let current_bpm = bpm.get_untracked();
+                        let tempo_changed = precision_last_bpm_for_done
+                            .get()
+                            .is_some_and(|previous| (previous - current_bpm).abs() > f64::EPSILON);
+                        precision_last_bpm_for_done.set(Some(current_bpm));
+                        let outcome =
+                            precision_for_done
+                                .borrow_mut()
+                                .note_attempt(PrecisionAttempt {
+                                    matched_errors_ms: &matched_errors,
+                                    expected: attempt_summary.expected,
+                                    tempo_changed,
+                                    context_cap_ms: cap,
+                                });
+                        precision_tolerance.set(outcome.tolerance_ms);
+                        save_adaptive_settings();
+                    }
                     let advance = value.borrow().as_ref().cloned();
                     if let Some(advance) = advance {
                         advance(attempt_summary);
@@ -4519,6 +4740,14 @@ fn App() -> impl IntoView {
                     loops.set(1);
                     repeat_bar_until_good.set(false);
                     adaptive_status.set(Some(AdaptiveStatus::from_decision(&decision)));
+                    // The initial assessment announcement lives in the
+                    // count-in before the first attempt; without a configured
+                    // count-in there is no splash and the status line carries
+                    // the phase as before.
+                    if count_bars > 0 {
+                        let status = adaptive_status.get_untracked();
+                        adaptive_splash.set(status.as_ref().map(AdaptiveSplash::from_status));
+                    }
                 }
             }
             let current_exercise = exercise.get_untracked();
@@ -4606,6 +4835,7 @@ fn App() -> impl IntoView {
         let bpm_signal = bpm;
         let adaptive_bars_signal = adaptive_bars;
         let adaptive_status_signal = adaptive_status;
+        let adaptive_splash_signal = adaptive_splash;
         let adaptive_session_signal = adaptive_session_active;
         Rc::new(move |summary: SessionSummary| {
             let mut controller_ref = controller.borrow_mut();
@@ -4672,6 +4902,14 @@ fn App() -> impl IntoView {
             // stay continuous.
             let count_bars =
                 adaptive_count_in_bars(&decision, previous_phase, count_in.get_untracked());
+            // The transition announcement shows during the count-in before
+            // the upcoming attempt. Unchanged-tempo repetitions without a
+            // count-in stay uninterrupted: no splash, only the status line.
+            if count_bars > 0 {
+                adaptive_splash_signal.set(Some(AdaptiveSplash::from_status(
+                    &AdaptiveStatus::from_decision(&decision),
+                )));
+            }
             spawn_local(async move {
                 // An adaptive successor attempt adopts the still-running
                 // transport so a repeated bar continues seamlessly at the
@@ -5237,6 +5475,18 @@ fn App() -> impl IntoView {
             set_adaptive_focus_bar(value);
         }
     });
+    // The transition announcement (issue 208) lives only in the count-in
+    // before the upcoming attempt: it clears the moment the transport starts
+    // running, is paused or the session stops, so it never obscures playing
+    // notes or adds playback delay. Uninterrupted same-tempo repetitions
+    // without a count-in never show one — the status line carries the phase.
+    Effect::new(move |_| {
+        let session_active = adaptive_session_active.get();
+        let phase_name = phase.get();
+        if !session_active || !matches!(phase_name.as_str(), "count_in" | "starting") {
+            adaptive_splash.set(None);
+        }
+    });
     {
         let callback = midi_callback.clone();
         spawn_local(async move {
@@ -5468,6 +5718,14 @@ fn App() -> impl IntoView {
                     }
                     if let Some(v) = saved.excellent_ms {
                         excellent_ms.set(v);
+                    }
+                    // Adaptive precision (issue 209): restore the persisted
+                    // capability state; absent, invalid or legacy data falls
+                    // back to the cold-start default inside `from_state`.
+                    if let Some(state) = saved.precision {
+                        let mut tracker = precision_tracker.borrow_mut();
+                        *tracker = PrecisionTracker::from_state(state);
+                        precision_tolerance.set(tracker.tolerance_ms());
                     }
                     if let Some(v) = saved.snare_note {
                         snare_note.set(v);
@@ -5938,6 +6196,17 @@ fn App() -> impl IntoView {
                 <div id="highway-timeline" class="highway-timeline"></div>
                 <p id="highway-error" class="highway-error hidden" role="status"></p>
               </div>
+              // The brief centrally positioned phase announcement (issue 208):
+              // shown only during the count-in before the upcoming attempt,
+              // non-interactive and cleared when the transport runs. It never
+              // blocks input or playback; the existing status line keeps the
+              // current phase visible throughout.
+              {move || adaptive_splash.get().map(|splash| view!{
+                <aside class="adaptive-splash" role="status">
+                  <strong class="adaptive-splash-heading">{splash.heading}</strong>
+                  <span class="adaptive-splash-detail">{splash.detail}</span>
+                </aside>
+              })}
               <div class=move || if import_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().unwrap_or_default()}</div>
               <div class="position-row">
                 <div class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-control open"}else{"bar-selection-control"}>
@@ -6545,7 +6814,7 @@ fn App() -> impl IntoView {
                            pending_reset_settings.set(false);
                            let promise=reset_local_setup();
                            app_mode.set(AppMode::Practice);
-                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
+                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
                            spawn_local(async move{let _=JsFuture::from(promise).await;});
                          }>"Reset"</button>
                        </div>
@@ -6588,6 +6857,110 @@ fn App() -> impl IntoView {
 fn main() {
     console_error_panic_hook::set_once();
     mount_to_body(App);
+}
+
+#[cfg(test)]
+mod precision_projection_tests {
+    use super::*;
+
+    fn live(judgement: Judgement, error_ms: f64, excellent: bool) -> LiveJudgement {
+        LiveJudgement {
+            expected_id: Some("hit-0".into()),
+            iteration: Some(0),
+            expected_beat: Some(0.0),
+            actual_beat: Some(error_ms / 1000.0),
+            instrument: Instrument::Snare,
+            judgement,
+            error_ms,
+            excellent,
+            note_score: 100.0,
+            event_id: Some("event-0".into()),
+            confirmed: true,
+        }
+    }
+
+    fn one_projected(judgement: Judgement, error_ms: f64, tolerance: f64) -> LiveJudgement {
+        project_live_for_display(&[live(judgement, error_ms, true)], tolerance)
+            .into_iter()
+            .next()
+            .unwrap()
+    }
+
+    #[test]
+    fn adaptive_projection_collapses_perfect_and_good_into_single_visible_good() {
+        let tolerance = DEFAULT_GOOD_MS;
+        // Perfect (the "excellent" window) and Good both become the combined
+        // Good, and the Perfect/excellent styling is dropped in the practice
+        // projection only.
+        let perfect = one_projected(Judgement::Perfect, 10.0, tolerance);
+        assert_eq!(perfect.judgement, Judgement::Good);
+        assert!(!perfect.excellent);
+        assert_eq!(
+            one_projected(Judgement::Good, 45.0, tolerance).judgement,
+            Judgement::Good
+        );
+        assert_eq!(
+            one_projected(Judgement::OnTime, 30.0, tolerance).judgement,
+            Judgement::Good
+        );
+        // Outside the tolerance but inside the canonical match window the
+        // canonical Early/Late semantics survive by sign.
+        assert_eq!(
+            one_projected(Judgement::Good, 70.0, tolerance).judgement,
+            Judgement::Late
+        );
+        assert_eq!(
+            one_projected(Judgement::Good, -70.0, tolerance).judgement,
+            Judgement::Early
+        );
+        // A widened tolerance lifts canonical Early/Late into Good; a narrowed
+        // one pushes canonical Good out of the visible window again.
+        assert_eq!(
+            one_projected(Judgement::Late, 90.0, tolerance + 30.0).judgement,
+            Judgement::Good
+        );
+        assert_eq!(
+            one_projected(Judgement::Early, -90.0, tolerance + 30.0).judgement,
+            Judgement::Good
+        );
+    }
+
+    #[test]
+    fn adaptive_projection_leaves_unmatched_and_out_of_window_results_alone() {
+        let tolerance = DEFAULT_GOOD_MS;
+        // Missed, extra and wrong-instrument results are never relabelled and
+        // never become Good, whatever the tolerance says.
+        for (judgement, error) in [
+            (Judgement::Missed, 0.0),
+            (Judgement::Extra, 0.0),
+            (Judgement::WrongInstrument, 0.0),
+            (Judgement::Missed, 130.0),
+        ] {
+            let projected = one_projected(judgement, error, tolerance);
+            assert_eq!(projected.judgement, judgement, "{judgement:?} stays");
+            assert!(projected.excellent, "unmatched flags are untouched");
+        }
+    }
+
+    #[test]
+    fn adaptive_projection_never_mutates_the_canonical_entries() {
+        let tolerance = DEFAULT_GOOD_MS;
+        let canonical = vec![
+            live(Judgement::Perfect, 10.0, true),
+            live(Judgement::Good, 70.0, false),
+            live(Judgement::Missed, 0.0, false),
+        ];
+        let before = canonical.clone();
+        let projected = project_live_for_display(&canonical, tolerance);
+        assert_eq!(canonical, before, "canonical input is unchanged");
+        // The projection differs from the canonical judgements (Perfect and
+        // in-window Good become one visible Good) while the canonical values
+        // remain intact for scores, stars and progression.
+        assert_eq!(projected[0].judgement, Judgement::Good);
+        assert_eq!(canonical[0].judgement, Judgement::Perfect);
+        assert_eq!(canonical[1].judgement, Judgement::Good);
+        assert_eq!(canonical[2].judgement, Judgement::Missed);
+    }
 }
 
 #[cfg(test)]
@@ -6695,11 +7068,11 @@ mod tests {
         assert_eq!(decision.bpm, 37.0);
         assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
-        // Passing the bar returns to the full sheet with a count-in.
+        // Passing the bar returns to whole-piece consolidation with a count-in.
         let previous = controller.phase();
         let decision = controller.observe(&attempt(&clean_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.action, AdaptiveAction::BeginAssessment);
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
         assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
         // A clean full-sheet pass raises the tempo; the next attempt at the
@@ -6792,6 +7165,54 @@ mod tests {
             2
         );
         assert_eq!(adaptive_count_in_bars(&decision, previous, 0), 0);
+    }
+
+    /// The transition announcement (issue 208) reports the upcoming phase
+    /// and tempo, the completed whole-selection attempt's accuracy at the
+    /// previous tempo plus the comparable improvement, and keeps guided bar
+    /// attempts on their factual explanation so unlike scopes never compare.
+    #[test]
+    fn adaptive_splash_reports_accuracy_tempo_and_improvement() {
+        let status = AdaptiveStatus {
+            phase: AdaptivePhase::BarPractice,
+            action: AdaptiveAction::ReduceTempo,
+            bpm: 72.0,
+            target_bpm: 80.0,
+            bars: vec![0],
+            stars: 2,
+            explanation: "65% accuracy — reducing tempo by 10% to 72 BPM; starting bar practice."
+                .into(),
+            completed: false,
+            attempt_accuracy: Some(65.0),
+            attempt_bpm: 80.0,
+            improvement_points: Some(4.0),
+        };
+        let splash = AdaptiveSplash::from_status(&status);
+        assert_eq!(splash.heading, "Bar practice · 72 BPM");
+        assert_eq!(splash.detail, "65% accuracy at 80 BPM (+4 pp)");
+
+        // A guided bar attempt has no comparable full-piece accuracy: the
+        // announcement keeps the factual explanation and the scopes apart.
+        let status = AdaptiveStatus {
+            attempt_accuracy: None,
+            attempt_bpm: 72.0,
+            improvement_points: None,
+            explanation: "Bar 2: missed note — repeating at 72 BPM.".into(),
+            ..status
+        };
+        let splash = AdaptiveSplash::from_status(&status);
+        assert_eq!(splash.heading, "Bar practice · 72 BPM");
+        assert_eq!(splash.detail, "Bar 2: missed note — repeating at 72 BPM.");
+
+        // Fractional tempos keep their decimal in the heading.
+        let status = AdaptiveStatus {
+            bpm: 77.5,
+            ..status
+        };
+        assert_eq!(
+            AdaptiveSplash::from_status(&status).heading,
+            "Bar practice · 77.5 BPM"
+        );
     }
 
     fn observed_at(timestamp_ms: f64) -> ObservedHit {
