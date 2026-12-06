@@ -2,26 +2,36 @@
 
 This repository runs an AI-assisted development flow: an authorised issue
 labelled `ai-task` is implemented by OpenCode through the reusable workflow in
-`r0w4n/central-ai-workflow` (pinned by commit SHA in
-`.github/workflows/opencode-ai-task.yml`), published as a ready-for-review
-pull request, checked automatically by the existing repository workflows, and
-previewed in the browser through a separate GitHub Pages deployment (see the
-preview isolation model for the browser-origin boundary this does and does
-not provide).
+`r0w4n/central-ai-workflow` (`.github/workflows/opencode-ai-task.yml` follows
+the reviewed `main` branch of that workflow, so approved Central updates are
+picked up by new runs without changing this caller). The pull request is
+opened as a **draft**, checked automatically by the existing repository
+workflows, independently reviewed, and previewed in the browser through a
+separate GitHub Pages deployment (see the preview isolation model for the
+browser-origin boundary this does and does not provide). It becomes
+ready-for-review only after the trusted Central handover validates the exact
+reviewed head and the current requirements.
 Authorised review feedback can be sent back to OpenCode on that same PR; the
 resulting commit reruns the same checks and replaces the existing preview.
 
-Merging stays a manual action in every case. Nothing in this flow pushes to
-`main`, and the production GitHub Pages deployment
-(`.github/workflows/pages.yml`) is never touched by previews.
+A successful independent review together with every required check can lead
+to a guarded automatic squash merge of the same PR, but only when the caller
+opts in (`adversarial-review.yml` sets `auto_merge: true` for Central's
+bounded review). Holds and unresolved findings stop the flow for human
+action. Nothing in this flow writes to `main` except that guarded merge, and
+the production GitHub Pages deployment (`.github/workflows/pages.yml`) is
+never touched by previews.
 
 ## What runs automatically on an AI pull request
 
 1. `.github/workflows/opencode-ai-task.yml` turns the labelled issue into a
-   `ai/issue-<n>` branch and opens a **ready-for-review** PR (the caller sets
-   `draft: false`). The publication stage uses GitHub App credentials, so the
-   PR triggers this repository's own `pull_request` workflows without
-   GitHub's held-for-approval gate.
+   `ai/issue-<n>` branch and opens a **draft** PR. The publication stage uses
+   GitHub App credentials, so the PR triggers this repository's own
+   `pull_request` workflows without GitHub's held-for-approval gate. Central
+   owns the draft-to-ready lifecycle: after Rudiment's mandatory CI and the
+   independent review succeed on the exact head, the trusted handover
+   revalidates the reviewed head and the current requirements and only then
+   marks the PR ready for review.
 2. The existing PR workflows run automatically with no manual approval:
    `quality.yml`, `performance.yml`, `codeql.yml`, and `security.yml` when its
    dependency paths match, plus `.github/workflows/ai-pr-preview.yml`.
@@ -39,6 +49,28 @@ Merging stays a manual action in every case. Nothing in this flow pushes to
 
 Human-created pull requests keep their normal behaviour; the preview workflow
 only acts on same-repository branches named `ai/*`.
+
+## Draft lifecycle, independent review and guarded merge
+
+AI implementation pull requests start as drafts so unreviewed changes are
+never presented as ready. Rudiment's mandatory PR workflows run on the draft,
+and independent review is routed through
+`.github/workflows/adversarial-review.yml` to Central's bounded review, which
+synchronises the branch against `main` before reviewing. Central owns the
+draft-to-ready lifecycle: only after review validates the exact reviewed head
+against the current requirements does the trusted handover mark the pull
+request ready for review, which re-triggers the repository's `pull_request`
+workflows (so an interrupted promotion wakes independent review again).
+
+`.github/workflows/ai-branch-sync.yml` keeps `ai/issue-<n>` branches
+synchronised with `main` on pushes to `main`, on `ready_for_review` and on a
+schedule, so the reviewed head stays current through merge.
+
+When the caller opts in (`auto_merge: true`), a successful review together
+with all required checks on the exact reviewed head lets Central perform a
+guarded automatic squash merge of the same PR. Holds, unresolved review
+findings or any failing required check stop the flow for human action, and
+the automation never bypasses branch protection.
 
 ## Requesting an AI revision
 
@@ -120,9 +152,10 @@ episode), the corrective summary, workflow links and the final outcome. Failed
 attempts dispatch bounded automatic retries; manual revisions and automatic
 remediation share one per-PR queue, so competing agents are impossible. When
 the attempts are exhausted, Central escalates with actionable diagnostics and
-stops — human intervention is requested on the PR. Nothing is ever
-auto-approved or merged, and the owner is notified only when the PR is ready
-for review or needs intervention.
+stops — human intervention is requested on the PR. The remediation agent
+itself never auto-approves or merges; a merge can only follow the independent
+review path described above, and the owner is notified only when the PR is
+ready for review or needs intervention.
 
 AI pull requests that failed before this router existed are recovered with the
 router's manual dispatch: run **AI CI remediation router** with the PR number
@@ -272,7 +305,9 @@ active on `main`:
   established local merge-and-push integration flow keeps working; GitHub
   logs every bypass and the merge UI states it explicitly. The automation
   itself has no bypass: a failing required check blocks any automated merge,
-  and nothing in the automation merges (no `gh pr merge` anywhere).
+  including Central's guarded squash merge. The merge authority lives in
+  Central's bounded review workflow, opted in through
+  `adversarial-review.yml`, not in Rudiment's own workflows.
 
 ## Failure modes
 
