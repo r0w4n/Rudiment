@@ -54,6 +54,11 @@ const checks = {
       'tests/e2e/metronome-tempo-display.spec.ts',
       'tests/e2e/adaptive-continuity.spec.ts',
       'tests/e2e/learning-paths.spec.ts',
+      // Issue 158: real-app handoff coverage must run in the executed browser
+      // suite - dense on-time scoring across the boundary, deferred
+      // scope/tempo adoption and the configured count-in successor.
+      'tests/e2e/adaptive-handoff-dense.spec.ts',
+      'tests/e2e/adaptive-count-in.spec.ts',
       'tests/e2e/presentation.spec.ts',
       '--output=test-results/browser',
     ],

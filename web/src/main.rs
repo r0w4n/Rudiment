@@ -46,6 +46,25 @@ type LaunchRun = Rc<dyn Fn(f64, f64, bool, bool)>;
 type LaunchSlot = Rc<RefCell<Option<LaunchRun>>>;
 type StartRun = Rc<dyn Fn(u8, bool)>;
 type StartSlot = CallbackSlot<StartRun>;
+/// Adaptive advance: consumes one completed attempt; the flag reports that a
+/// seamless placeholder successor is already running (issue 158 drain path).
+type AdaptiveAdvance = Rc<dyn Fn(SessionSummary, bool)>;
+type AdvanceSlot = Rc<RefCell<Option<AdaptiveAdvance>>>;
+/// A previous adaptive attempt's scoring ledger retained across the seamless
+/// handoff (issue 158): its results are not complete at the handoff, so it
+/// keeps event ownership through the boundary and drains on the successor's
+/// transport frames. `origin_ms` is the retained attempt's scoring origin.
+struct DrainLedger {
+    scorer: IncrementalScorer,
+    origin_ms: f64,
+    last_revision: Cell<u64>,
+}
+type DrainSlot = Rc<RefCell<Option<DrainLedger>>>;
+/// A decided attempt whose launch was deferred to the running placeholder's
+/// own boundary handoff (issue 158): adopting there keeps consecutive
+/// downbeats gap-free and applies the decision at a clean musical boundary.
+/// The value is the deferred attempt's count-in bar count.
+type PendingLaunchSlot = Rc<RefCell<Option<u8>>>;
 
 thread_local! {
     static ADAPTIVE_SAVE: RefCell<Option<Rc<dyn Fn()>>> = RefCell::new(None);
@@ -3164,9 +3183,26 @@ fn App() -> impl IntoView {
     // it holds (subject to the safety cap) and is reassessed once the next
     // attempt supplies comparable data at the same tempo.
     let precision_last_attempt_bpm = Rc::new(Cell::new(Option::<f64>::None));
-    #[allow(clippy::type_complexity)]
-    let adaptive_advance_holder: Rc<RefCell<Option<Rc<dyn Fn(SessionSummary)>>>> =
-        Rc::new(RefCell::new(None));
+    let adaptive_advance_holder: AdvanceSlot = Rc::new(RefCell::new(None));
+    // Retained previous attempt ledger across the adaptive handoff (issue
+    // 158); empty whenever no attempt is draining across a boundary.
+    let drain_slot: DrainSlot = Rc::new(RefCell::new(None));
+    // Deferred changed-attempt launch (issue 158); empty while no decision is
+    // waiting for the placeholder successor's boundary.
+    let pending_launch: PendingLaunchSlot = Rc::new(RefCell::new(None));
+    let pending_launch_for_launch = pending_launch.clone();
+    // One-bar filler scope for an assessment attempt's placeholder successor
+    // (issue 158): the assessment handoff cannot launch the decided attempt
+    // (its results are still incomplete), so it retains the ledger and hands
+    // the boundary to a one-bar filler at the current tempo; launch_run
+    // consumes this override for that launch only, so the attempt that
+    // replaces the filler keeps the decided scope.
+    let filler_sequence_slot: Rc<RefCell<Option<Arc<BarSequence>>>> = Rc::new(RefCell::new(None));
+    // Whether the running placeholder successor is an assessment filler
+    // instead of the decided attempt, so the drained summary's decision
+    // always replaces it instead of confirming the filler (issue 158).
+    let placeholder_is_filler: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+    let start_holder: StartSlot = Rc::new(RefCell::new(None));
     let bar_sequence = Memo::new(move |_| {
         let bars = adaptive_bars.get().unwrap_or_else(|| selected_bars.get());
         Arc::new(BarSequence::new(&exercise.get(), &bars))
@@ -3913,6 +3949,8 @@ fn App() -> impl IntoView {
     let adaptive_session_for_launch = adaptive_session_active;
     let precision_for_launch = precision_tracker.clone();
     let precision_last_bpm_for_launch = precision_last_attempt_bpm.clone();
+    let filler_sequence_slot_for_launch = filler_sequence_slot.clone();
+    let filler_active_for_launch = placeholder_is_filler.clone();
     let launch_run: LaunchRun = {
         let finish_run = finish_run.clone();
         let frame_holder = frame_holder.clone();
@@ -3920,6 +3958,11 @@ fn App() -> impl IntoView {
         let launch_holder = launch_holder.clone();
         let scoring_for_launch = scoring_engine.clone();
         let presenter_frame = presenter.clone();
+        let drain_slot_for_launch = drain_slot.clone();
+        let drain_slot_for_handoff = drain_slot.clone();
+        let adaptive_controller_for_handoff = adaptive_controller.clone();
+        let pending_launch_for_handoff = pending_launch.clone();
+        let start_holder_for_handoff = start_holder.clone();
         Rc::new(move |offset, count_beats, immediate, continuation| {
             // Claim the run before any callback registration: a stale
             // callback from the replaced run can already be queued (the
@@ -3941,8 +3984,28 @@ fn App() -> impl IntoView {
             let current_exercise = exercise.get_untracked();
             let bar_beats = beats_per_bar(&current_exercise);
             let exercise_length = exercise_beats(&current_exercise);
-            let sequence = bar_sequence.get_untracked();
+            // An assessment placeholder successor (issue 158) is a one-bar
+            // filler scope; launch_run consumes the override so the attempt
+            // that replaces the filler keeps the decided scope.
+            let sequence = filler_sequence_slot_for_launch
+                .borrow_mut()
+                .take()
+                .unwrap_or_else(|| bar_sequence.get_untracked());
             let range_start = sequence.origin;
+            // One-bar filler scope for an assessment placeholder successor
+            // (issue 158): the attempt's own first bar, so the assessment's
+            // musical boundary hands off into a filler bar at the current
+            // tempo and the drained decision replaces the filler at the
+            // filler's own boundary handoff.
+            let filler_sequence_for_handoff = Arc::new(BarSequence::new(
+                &current_exercise,
+                &[(range_start / bar_beats).floor() as usize],
+            ));
+            let filler_expected_for_handoff = Arc::new(expanded_sequence_hits(
+                &current_exercise,
+                &filler_sequence_for_handoff,
+                1,
+            ));
             let configured_loops = if loops.get_untracked() == 0 {
                 CONTINUOUS_LOOP_CHUNK
             } else {
@@ -3967,6 +4030,14 @@ fn App() -> impl IntoView {
             let resuming = paused_run_start_ms.get_untracked().is_some();
             if !resuming {
                 scoring_for_launch.borrow_mut().take();
+                // A fresh (non-resumed) run invalidates any retained ledger
+                // from a previous attempt: its boundary drain no longer has a
+                // transport frame owner. A seamless continuation keeps it: the
+                // retained ledger belongs to the attempt that just handed off
+                // and this launch is its placeholder successor (issue 158).
+                if !continuation {
+                    drain_slot_for_launch.borrow_mut().take();
+                }
             }
             active_segment_start.set(segment_start);
             let tempo_map =
@@ -4016,6 +4087,9 @@ fn App() -> impl IntoView {
             let scoring_for_frame = scoring_for_launch.clone();
             let frame_sequence = sequence.clone();
             let last_scoring_revision = Cell::new(u64::MAX);
+            let drain_for_frame = drain_slot_for_launch.clone();
+            let pending_launch_for_frame = pending_launch_for_launch.clone();
+            let advance_holder_for_drain = adaptive_advance_holder_for_launch.clone();
             // One presenter clone per run: the frame and done closures own it
             // for the lifetime of the run.
             let presenter_frame = presenter_frame.clone();
@@ -4048,6 +4122,94 @@ fn App() -> impl IntoView {
                     .first()
                     .map(|change| change.bpm)
                     .unwrap_or(bpm.get_untracked());
+                // Retained previous attempt ledger (issue 158): drive the
+                // attempt that handed off across the boundary on the same
+                // transport frames. Its event frontier advances here, its
+                // settled notes emit feedback, and once every expected note
+                // is settled its summary finally drives the adaptive
+                // decision - never an incomplete one at the handoff itself.
+                if drain_for_frame.borrow().is_some() {
+                    let Some(mut ledger) = drain_for_frame.borrow_mut().take() else {
+                        return;
+                    };
+                    let watermark =
+                        now - latency_ms.get_untracked().max(0.0) - SCORING_DELIVERY_GRACE_MS;
+                    let mut scoring_error = None;
+                    let mut drained = false;
+                    match ledger.scorer.advance_event_time(watermark) {
+                        Ok(()) => {
+                            if ledger.scorer.revision() != ledger.last_revision.get() {
+                                ledger.last_revision.set(ledger.scorer.revision());
+                                match ledger.scorer.take_feedback_update() {
+                                    Ok(feedback) => {
+                                        let update = live_feedback_from_scoring(
+                                            &feedback,
+                                            &frame_sequence,
+                                            scoring_bpm,
+                                            &score_tempo_map,
+                                            ledger.origin_ms,
+                                            latency_ms.get_untracked(),
+                                        );
+                                        // The retained attempt settled these
+                                        // notes now; show them even though the
+                                        // running successor owns the visible
+                                        // loop iteration.
+                                        presenter_frame.merge(update, |_| false);
+                                    }
+                                    Err(error) => scoring_error = Some(error),
+                                }
+                            }
+                            drained = ledger.scorer.unsettled_expected() == 0
+                                // The decision must not fire before the
+                                // attempt's musical boundary: a placeholder
+                                // successor keeps the grid gap-free through
+                                // the boundary, and replacing it earlier
+                                // would pull the next downbeat ahead of the
+                                // bar it belongs to.
+                                && beat >= offset - 0.000_001;
+                        }
+                        Err(error) => scoring_error = Some(error),
+                    }
+                    if let Some(error) = scoring_error {
+                        set_practice_active(false);
+                        phase.set("error".into());
+                        import_error.set(Some(format!(
+                            "Scoring stopped to preserve reliable results: {error}"
+                        )));
+                        stop_audio();
+                        return;
+                    }
+                    if drained {
+                        match ledger.scorer.finish() {
+                            Ok(summary) => {
+                                drop(ledger);
+                                let advance = advance_holder_for_drain.borrow().as_ref().cloned();
+                                if let Some(advance) = advance {
+                                    advance(summary, true);
+                                }
+                                // A completed session stops the transport; no
+                                // closure of this superseded run may finish or
+                                // re-decide it afterwards.
+                                if !adaptive_session_for_launch.get_untracked() {
+                                    run_generation.set(run_generation.get_untracked() + 1);
+                                }
+                            }
+                            Err(error) => {
+                                set_practice_active(false);
+                                phase.set("error".into());
+                                import_error.set(Some(format!(
+                                    "Scoring could not finish the adaptive attempt safely: {error}"
+                                )));
+                                stop_audio();
+                                return;
+                            }
+                        }
+                    } else {
+                        // Not drained yet: the retained ledger keeps
+                        // ownership of its remaining boundary events.
+                        *drain_for_frame.borrow_mut() = Some(ledger);
+                    }
+                }
                 let session_start =
                     session_start_ms_at_beat(start, offset, scoring_bpm, &score_tempo_map);
                 if let Some(previous_start) = paused_run_start_ms.get_untracked() {
@@ -4157,21 +4319,33 @@ fn App() -> impl IntoView {
                                     judgement.iteration.is_none_or(|value| value >= iteration)
                                 });
                             }
+                            // While a decided successor launch is deferred to
+                            // the placeholder's own boundary (issue 158
+                            // review), the placeholder's filler bar is
+                            // unscored by design: its judgements would be
+                            // shown for one bar and then erased by the
+                            // decided attempt's start, so they are not
+                            // merged.
+                            let deferred_filler_bar = pending_launch_for_frame.borrow().is_some();
                             // Keyed merge into the authoritative projection;
                             // the serialized commit below is the only
                             // presentation work for this frame.
-                            presenter_frame.merge(update, |visible| {
-                                if !repeat_enabled {
-                                    let iteration = visible_loop_index.get_untracked();
-                                    let before = visible.len();
-                                    visible.retain(|judgement| {
-                                        judgement.iteration.is_none_or(|value| value == iteration)
-                                    });
-                                    before != visible.len()
-                                } else {
-                                    false
-                                }
-                            });
+                            if !deferred_filler_bar {
+                                presenter_frame.merge(update, |visible| {
+                                    if !repeat_enabled {
+                                        let iteration = visible_loop_index.get_untracked();
+                                        let before = visible.len();
+                                        visible.retain(|judgement| {
+                                            judgement
+                                                .iteration
+                                                .is_none_or(|value| value == iteration)
+                                        });
+                                        before != visible.len()
+                                    } else {
+                                        false
+                                    }
+                                });
+                            }
                         }
                         Ok(None) => {}
                         Err(error) => {
@@ -4298,7 +4472,7 @@ fn App() -> impl IntoView {
                     }
                     let advance = value.borrow().as_ref().cloned();
                     if let Some(advance) = advance {
-                        advance(attempt_summary);
+                        advance(attempt_summary, false);
                     }
                     return;
                 }
@@ -4382,18 +4556,152 @@ fn App() -> impl IntoView {
                     }
                 }
             }) as Box<dyn FnMut()>);
-            // Adaptive handoff (issue 127): the bridge invokes this slightly
-            // before the attempt's musical boundary. Playback scheduling and
-            // scoring finalisation are decoupled here: the attempt's scoring
-            // ledger is closed at the handoff and the successor attempt is
-            // launched immediately, so its first downbeat never waits for a
-            // scoring tail and the transport keeps running without a gap.
+            // Adaptive handoff (issue 127/158): the bridge invokes this
+            // slightly before the attempt's musical boundary purely to
+            // prepare the successor's seamless audio. The attempt's ledger
+            // is only closed here when its results are already complete
+            // (every expected note's decision frontier has passed).
+            // Otherwise (issue 158) the ledger is retained with event
+            // ownership through its actual end and matching tail, and it
+            // drains on the successor's transport frames: a correctly timed
+            // boundary hit can neither be finalized as missed nor discarded,
+            // and the adaptive decision is made only from the complete
+            // summary.
+            let drain_for_handoff = drain_slot_for_handoff.clone();
+            let launch_for_handoff = launch_holder.clone();
+            let run_start_ms_for_handoff = run_start_ms;
+            let adaptive_controller_for_handoff = adaptive_controller_for_handoff.clone();
+            let pending_launch_for_handoff = pending_launch_for_handoff.clone();
+            let start_holder_for_handoff = start_holder_for_handoff.clone();
+            let filler_sequence_for_handoff = filler_sequence_for_handoff.clone();
+            let filler_expected_for_handoff = filler_expected_for_handoff.clone();
+            let filler_slot_for_handoff = filler_sequence_slot_for_launch.clone();
+            let filler_active_for_handoff = filler_active_for_launch.clone();
             let handoff = Closure::wrap(Box::new(move || {
                 if run_generation.get_untracked() != generation {
                     return;
                 }
                 if !adaptive_session_active.get_untracked() {
                     return;
+                }
+                // Deferred changed attempt (issue 158): a boundary drain whose
+                // decision changed the next attempt deferred its launch to
+                // this handoff. Execute it here, where the still-running
+                // transport adopts the decided attempt exactly at the musical
+                // boundary, and this placeholder run's filler bar ends
+                // unscored by design.
+                if let Some(count_bars) = pending_launch_for_handoff.borrow_mut().take() {
+                    run_generation.set(generation + 1);
+                    if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
+                        spawn_local(async move {
+                            start(count_bars, count_bars == 0);
+                        });
+                    }
+                    return;
+                }
+                let results_complete = scoring_for_handoff
+                    .borrow()
+                    .as_ref()
+                    .map(IncrementalScorer::unsettled_expected);
+                match results_complete {
+                    Some(0) => {}
+                    Some(_) => {
+                        // Incomplete results at the handoff (issue 158):
+                        // retain this attempt's ledger with event ownership
+                        // through its actual end and matching tail, and hand
+                        // the musical boundary to a seamless placeholder
+                        // successor so consecutive downbeats stay gap-free.
+                        // The successor's transport frames drive the retained
+                        // ledger's drain; when its summary lands, the
+                        // adaptive decision either confirms this successor
+                        // (same repeat) or defers the changed attempt to this
+                        // successor's own boundary handoff. For a full-sheet
+                        // assessment the placeholder is a one-bar filler at
+                        // the current tempo: launching the whole sheet again
+                        // would keep a Count-in Off assessment playing an
+                        // entire unscored playthrough, while the drained
+                        // summary lands within one bar and the decided
+                        // attempt replaces the filler exactly at the
+                        // filler's own musical boundary.
+                        let assessment_phase = adaptive_controller_for_handoff
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|controller| {
+                                controller.phase() == AdaptivePhase::Assessment
+                            });
+                        let stalled_ledger = drain_for_handoff.borrow_mut().take();
+                        if let Some(mut ledger) = stalled_ledger {
+                            if ledger.scorer.unsettled_expected() == 0 {
+                                match ledger.scorer.finish() {
+                                    Ok(summary) => {
+                                        let advance =
+                                            advance_holder_for_handoff.borrow().as_ref().cloned();
+                                        if let Some(advance) = advance {
+                                            advance(summary, true);
+                                        }
+                                    }
+                                    Err(error) => {
+                                        phase.set("error".into());
+                                        import_error.set(Some(format!(
+                                            "Scoring could not finish the adaptive attempt safely: {error}"
+                                        )));
+                                        run_generation.set(generation + 1);
+                                        stop_audio();
+                                        return;
+                                    }
+                                }
+                            } else {
+                                phase.set("error".into());
+                                import_error.set(Some(
+                                    "A previous adaptive attempt never completed its scoring tail."
+                                        .into(),
+                                ));
+                                run_generation.set(generation + 1);
+                                stop_audio();
+                                return;
+                            }
+                            // A completed session stops the transport; no
+                            // placeholder successor may be launched for it.
+                            if !adaptive_session_active.get_untracked() {
+                                run_generation.set(generation + 1);
+                                return;
+                            }
+                        }
+                        observed.set(vec![]);
+                        presenter_for_handoff.replace(vec![]);
+                        live_matched_expected.set(HashSet::new());
+                        clear_score_feedback_preserve_viewport();
+                        let scorer = scoring_for_handoff.borrow_mut().take();
+                        *drain_for_handoff.borrow_mut() = scorer.map(|scorer| DrainLedger {
+                            last_revision: Cell::new(scorer.revision()),
+                            origin_ms: run_start_ms_for_handoff.get_untracked(),
+                            scorer,
+                        });
+                        // An assessment placeholder is the one-bar filler;
+                        // any other placeholder already is the decided scope
+                        // repeat (issue 158). The drained decision confirms
+                        // only a non-filler placeholder.
+                        filler_active_for_handoff.set(assessment_phase);
+                        if assessment_phase {
+                            *filler_slot_for_handoff.borrow_mut() =
+                                Some(filler_sequence_for_handoff.clone());
+                            run_expected.set(filler_expected_for_handoff.clone());
+                        }
+                        run_generation.set(generation + 1);
+                        if let Some(launch) = launch_for_handoff.borrow().as_ref().cloned() {
+                            launch(offset, 0.0, true, true);
+                        }
+                        return;
+                    }
+                    None => {
+                        phase.set("error".into());
+                        import_error.set(Some(
+                            "Scoring state was unavailable for the adaptive attempt.".into(),
+                        ));
+                        run_generation.set(generation + 1);
+                        stop_audio();
+                        return;
+                    }
                 }
                 set_practice_active(false);
                 let attempt_summary = {
@@ -4425,18 +4733,15 @@ fn App() -> impl IntoView {
                 live_matched_expected.set(HashSet::new());
                 clear_score_feedback_preserve_viewport();
                 scoring_for_handoff.borrow_mut().take();
-                // Boundary-hit ownership policy (issue 127): the ledger
-                // closes at the handoff, slightly before the musical
-                // boundary. Every delivered hit is counted exactly once in
-                // the ledger that was active when it arrived - a hit
-                // delivered after the handoff belongs to the successor
-                // attempt, so it is neither lost nor double-counted. The
-                // bound is the handoff margin (see the bridge), not the
-                // scoring tail.
+                // Boundary-hit ownership policy (issue 127/158): with the
+                // results complete, no expected note can still match a
+                // boundary hit, so closing the ledger here discards nothing;
+                // hits delivered after the handoff belong to the successor
+                // attempt by their own event identity.
                 run_generation.set(generation + 1);
                 let advance = advance_holder_for_handoff.borrow().as_ref().cloned();
                 if let Some(advance) = advance {
-                    advance(attempt_summary);
+                    advance(attempt_summary, false);
                 }
             }) as Box<dyn FnMut()>);
             let promise = start_audio(
@@ -4468,8 +4773,22 @@ fn App() -> impl IntoView {
     *launch_holder.borrow_mut() = Some(launch_run.clone());
 
     let presenter_for_pause = presenter.clone();
+    let drain_for_pause = drain_slot.clone();
+    let pending_launch_for_pause = pending_launch.clone();
+    let filler_slot_for_pause = filler_sequence_slot.clone();
+    let filler_active_for_pause = placeholder_is_filler.clone();
     let pause_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
+        // A pause stops the transport frames that drive a retained boundary
+        // ledger (issue 158); drop it so the resumed run cannot route hits to
+        // an ledger nobody advances. Pausing inside the two-frame drain window
+        // is a user-initiated stop: the attempt ends without a decision.
+        drain_for_pause.borrow_mut().take();
+        pending_launch_for_pause.borrow_mut().take();
+        // The filler scope belongs to the paused handoff chain; drop it with
+        // the rest so the resumed run cannot inherit it (issue 158).
+        filler_slot_for_pause.borrow_mut().take();
+        filler_active_for_pause.set(false);
         let current_phase = phase.get_untracked();
         let audio_position = current_audio_beat();
         let mut position = if current_phase == "starting" || !audio_position.is_finite() {
@@ -4515,7 +4834,6 @@ fn App() -> impl IntoView {
         flush_score_feedback();
         phase.set("paused".into());
     });
-    let start_holder: StartSlot = Rc::new(RefCell::new(None));
     let resume_run: Rc<dyn Fn()> = {
         let launch = launch_run.clone();
         let start_holder = start_holder.clone();
@@ -4547,6 +4865,8 @@ fn App() -> impl IntoView {
     // controller no later attempt summary can advance, reschedule or restore
     // the session, so no stale timers or scheduled transitions survive.
     let adaptive_controller_for_toggle = adaptive_controller.clone();
+    let drain_for_toggle = drain_slot.clone();
+    let pending_launch_for_toggle = pending_launch.clone();
     let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
         let enable = !adaptive_mode.get_untracked();
         adaptive_mode.set(enable);
@@ -4557,9 +4877,13 @@ fn App() -> impl IntoView {
         adaptive_bars.set(None);
         adaptive_status.set(None);
         adaptive_controller_for_toggle.borrow_mut().take();
+        drain_for_toggle.borrow_mut().take();
+        pending_launch_for_toggle.borrow_mut().take();
     });
 
     let scoring_for_reset = scoring_engine.clone();
+    let drain_for_reset = drain_slot.clone();
+    let pending_launch_for_reset = pending_launch.clone();
     let presenter_for_reset = presenter.clone();
     let reset_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
@@ -4575,6 +4899,8 @@ fn App() -> impl IntoView {
         failed_repeat_attempts.set(vec![]);
         repeat_attempt_summaries.set(vec![]);
         scoring_for_reset.borrow_mut().take();
+        drain_for_reset.borrow_mut().take();
+        pending_launch_for_reset.borrow_mut().take();
         presenter_for_reset.replace(vec![]);
         live_matched_expected.set(HashSet::new());
         result.set(None);
@@ -4590,6 +4916,8 @@ fn App() -> impl IntoView {
     });
 
     let scoring_for_navigation = scoring_engine.clone();
+    let drain_for_navigation = drain_slot.clone();
+    let pending_launch_for_navigation = pending_launch.clone();
     let presenter_for_navigation = presenter.clone();
     let stop_for_navigation: Rc<dyn Fn()> = Rc::new(move || {
         if matches!(
@@ -4609,6 +4937,8 @@ fn App() -> impl IntoView {
             failed_repeat_attempts.set(vec![]);
             repeat_attempt_summaries.set(vec![]);
             scoring_for_navigation.borrow_mut().take();
+            drain_for_navigation.borrow_mut().take();
+            pending_launch_for_navigation.borrow_mut().take();
             presenter_for_navigation.replace(vec![]);
             live_matched_expected.set(HashSet::new());
             result.set(None);
@@ -4700,10 +5030,18 @@ fn App() -> impl IntoView {
     let start_new_run: StartRun = {
         let launch = launch_run.clone();
         let scoring_for_start = scoring_engine.clone();
+        let drain_for_start = drain_slot.clone();
+        let pending_launch_for_start = pending_launch.clone();
         let presenter_for_start = presenter.clone();
+        let filler_slot_for_start = filler_sequence_slot.clone();
+        let filler_active_for_start = placeholder_is_filler.clone();
         Rc::new(move |count_bars, continue_transport| {
             result_modal_open.set(false);
             selection_changed.set(false);
+            // A decided attempt launch replaces any assessment filler
+            // placeholder (issue 158).
+            filler_slot_for_start.borrow_mut().take();
+            filler_active_for_start.set(false);
             if adaptive_mode.get_untracked() {
                 let current_phase = adaptive_controller_for_start
                     .borrow()
@@ -4783,6 +5121,8 @@ fn App() -> impl IntoView {
             failed_repeat_attempts.set(vec![]);
             repeat_attempt_summaries.set(vec![]);
             scoring_for_start.borrow_mut().take();
+            drain_for_start.borrow_mut().take();
+            pending_launch_for_start.borrow_mut().take();
             presenter_for_start.replace(vec![]);
             live_matched_expected.set(HashSet::new());
             result.set(None);
@@ -4837,7 +5177,9 @@ fn App() -> impl IntoView {
         let adaptive_status_signal = adaptive_status;
         let adaptive_splash_signal = adaptive_splash;
         let adaptive_session_signal = adaptive_session_active;
-        Rc::new(move |summary: SessionSummary| {
+        let pending_launch_for_advance = pending_launch.clone();
+        let filler_active_for_advance = placeholder_is_filler.clone();
+        Rc::new(move |summary: SessionSummary, placeholder_running: bool| {
             let mut controller_ref = controller.borrow_mut();
             let Some(controller) = controller_ref.as_mut() else {
                 // No active session: nothing will launch a successor, so the
@@ -4846,6 +5188,7 @@ fn App() -> impl IntoView {
                 return;
             };
             let performed = bar_sequence.get_untracked().bars.clone();
+            let performed_for_placeholder = performed.clone();
             let current_bpm = bpm_signal.get_untracked();
             // The controller phase before `observe` is the phase the completed
             // attempt was performed in; it distinguishes a full-sheet attempt
@@ -4910,6 +5253,35 @@ fn App() -> impl IntoView {
                     &AdaptiveStatus::from_decision(&decision),
                 )));
             }
+            // Placeholder successor (issue 158): when the drain hands back a
+            // summary after the boundary, a seamless successor at the current
+            // tempo and scope is already running. If the decision would launch
+            // exactly that attempt, keep it instead of relaunching it; any
+            // different outcome (tempo or scope change, configured count-in)
+            // replaces it with a fresh clock at the upcoming attempt's
+            // parameters.
+            if placeholder_running && count_bars == 0 {
+                // A non-filler placeholder already is the decided attempt
+                // when the decision repeats it at the same tempo and scope;
+                // an assessment filler never is (issue 158): the decided
+                // attempt replaces the filler at the filler's own boundary
+                // handoff.
+                if !filler_active_for_advance.get()
+                    && (decision.bpm - current_bpm).abs() < 0.000_001
+                    && decision.bars == performed_for_placeholder
+                {
+                    // The running placeholder already is the decided attempt.
+                    return;
+                }
+                // The decision changed the upcoming attempt (tempo or scope).
+                // Launching it immediately would restart the clock mid-bar and
+                // pull its first downbeat ahead of the bar grid; instead defer
+                // the launch to the placeholder's own boundary handoff, where
+                // the still-running transport adopts the decided attempt
+                // exactly at the musical boundary.
+                *pending_launch_for_advance.borrow_mut() = Some(count_bars);
+                return;
+            }
             spawn_local(async move {
                 // An adaptive successor attempt adopts the still-running
                 // transport so a repeated bar continues seamlessly at the
@@ -4925,6 +5297,8 @@ fn App() -> impl IntoView {
     let save_for_hit = save_current_settings.clone();
     let start_for_hit = start_new_run.clone();
     let scoring_for_hit = scoring_engine.clone();
+    let drain_for_hit = drain_slot.clone();
+    let pending_launch_for_hit = pending_launch.clone();
     let presenter_hit = presenter.clone();
     // Issue 181: a drum hit that dismisses the results modal also disarms the
     // pending automatic pathway advancement.
@@ -5036,28 +5410,66 @@ fn App() -> impl IntoView {
                 .unwrap_or(bpm.get_untracked());
             let sequence = bar_sequence.get_untracked();
             let scoring_result = {
-                let mut scoring = scoring_for_hit.borrow_mut();
-                let Some(scorer) = scoring.as_mut() else {
-                    import_error.set(Some(
-                        "Scoring was not ready for this strike; restart the attempt.".into(),
-                    ));
-                    phase.set("error".into());
-                    stop_audio();
-                    return;
+                // Boundary routing (issue 158): attribute the hit by its
+                // authoritative calibrated event time and expected identity.
+                // While the previous attempt's retained ledger still has an
+                // open matching window covering the hit, it owns the event;
+                // otherwise the running attempt's ledger observes it. Each
+                // hit is counted exactly once, by whichever ledger can
+                // actually match it.
+                let calibrated_ms = timestamp - latency_ms.get_untracked();
+                let drain_routed = {
+                    let mut drain = drain_for_hit.borrow_mut();
+                    match drain.as_mut() {
+                        Some(ledger)
+                            if ledger.scorer.can_attribute(calibrated_ms, event.instrument) =>
+                        {
+                            let origin_ms = ledger.origin_ms;
+                            let result = ledger
+                                .scorer
+                                .observe(event.clone(), calibrated_ms)
+                                .and_then(|_| ledger.scorer.take_feedback_update());
+                            // Drain-routed results are timed against the
+                            // retained attempt's own origin (issue 158
+                            // review): building their live feedback on the
+                            // successor's origin would misplace the boundary
+                            // hit's marker and iteration.
+                            Some((result, origin_ms))
+                        }
+                        _ => None,
+                    }
                 };
-                scorer
-                    .observe(event.clone(), timestamp - latency_ms.get_untracked())
-                    .and_then(|_| scorer.take_feedback_update())
+                match drain_routed {
+                    Some((result, origin_ms)) => (result, Some(origin_ms)),
+                    None => {
+                        let mut scoring = scoring_for_hit.borrow_mut();
+                        let Some(scorer) = scoring.as_mut() else {
+                            import_error.set(Some(
+                                "Scoring was not ready for this strike; restart the attempt."
+                                    .into(),
+                            ));
+                            phase.set("error".into());
+                            stop_audio();
+                            return;
+                        };
+                        (
+                            scorer
+                                .observe(event.clone(), calibrated_ms)
+                                .and_then(|_| scorer.take_feedback_update()),
+                            None,
+                        )
+                    }
+                }
             };
             match scoring_result {
-                Ok(feedback) => {
+                (Ok(feedback), drain_origin_ms) => {
                     observed.update(|items| items.push(event));
                     let mut update = live_feedback_from_scoring(
                         &feedback,
                         &sequence,
                         scoring_bpm,
                         &tempo_map,
-                        session_start,
+                        drain_origin_ms.unwrap_or(session_start),
                         latency_ms.get_untracked(),
                     );
                     if !repeat_bar_until_good.get_untracked() {
@@ -5071,6 +5483,14 @@ fn App() -> impl IntoView {
                     // no whole-projection comparison and no serialization.
                     // Changed entries are serialized once, at the next visual
                     // commit (transport frame feedback turn or pause flush).
+                    // While a decided successor launch is deferred to the
+                    // placeholder's own boundary (issue 158 review), the
+                    // placeholder's filler bar is unscored by design: its
+                    // judgements would be visible for one bar and then erased
+                    // by the decided attempt's start, so they are not merged.
+                    if pending_launch_for_hit.borrow().is_some() {
+                        return;
+                    }
                     presenter_hit.merge(update, |visible| {
                         if !repeat_bar_until_good.get_untracked() {
                             let iteration = visible_loop_index.get_untracked();
@@ -5084,7 +5504,7 @@ fn App() -> impl IntoView {
                         }
                     });
                 }
-                Err(error) => {
+                (Err(error), _) => {
                     set_practice_active(false);
                     phase.set("error".into());
                     import_error.set(Some(format!(
