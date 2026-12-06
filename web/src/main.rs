@@ -753,6 +753,10 @@ struct AdaptiveStatus {
     /// Comparable improvement in percentage points versus the previous
     /// full-piece attempt at the same tempo, when meaningful.
     improvement_points: Option<f64>,
+    /// Accuracy of the diagnostic baseline when the decision concludes a
+    /// diagnostic attempt (issue 241); the announcement pairs it with the
+    /// attempt accuracy so both comparable original-tempo scores show.
+    baseline_accuracy: Option<f64>,
 }
 
 impl AdaptiveStatus {
@@ -769,6 +773,7 @@ impl AdaptiveStatus {
             attempt_accuracy: decision.attempt_accuracy,
             attempt_bpm: decision.attempt_bpm,
             improvement_points: decision.improvement_points,
+            baseline_accuracy: decision.baseline_accuracy,
         }
     }
 }
@@ -797,20 +802,35 @@ impl AdaptiveSplash {
     /// whole-selection attempt's accuracy at its tempo plus a comparable
     /// improvement when one exists — factual data only, no praise.
     fn detail_from_status(status: &AdaptiveStatus) -> String {
-        match status.attempt_accuracy {
-            Some(accuracy) => {
-                let mut detail = format!(
-                    "{:.0}% accuracy at {} BPM",
-                    accuracy,
-                    splash_bpm(status.attempt_bpm)
-                );
-                if let Some(delta) = status.improvement_points {
-                    detail.push_str(&format!(" ({delta:+.0} pp)"));
-                }
-                detail
-            }
-            None => status.explanation.clone(),
+        let Some(accuracy) = status.attempt_accuracy else {
+            return status.explanation.clone();
+        };
+        // Issue 241: a diagnostic result reports the two comparable
+        // original-tempo scores beside each other with the signed
+        // percentage-point change — factual even when performance has not
+        // improved, so nothing improvement-shaped is claimed for an equal
+        // or worse result.
+        if let Some(baseline) = status.baseline_accuracy {
+            let signed = status
+                .improvement_points
+                .map(|delta| format!(" ({delta:+.0} pp)"))
+                .unwrap_or_default();
+            return format!(
+                "Baseline {:.0}% \u{2192} {:.0}% at {} BPM{signed}",
+                baseline,
+                accuracy,
+                splash_bpm(status.attempt_bpm)
+            );
         }
+        let mut detail = format!(
+            "{:.0}% accuracy at {} BPM",
+            accuracy,
+            splash_bpm(status.attempt_bpm)
+        );
+        if let Some(delta) = status.improvement_points {
+            detail.push_str(&format!(" ({delta:+.0} pp)"));
+        }
+        detail
     }
 
     /// Build the announcement from the decision the controller returned for
@@ -836,6 +856,21 @@ impl AdaptiveSplash {
             heading: format!(
                 "Entering bar practice mode — {}",
                 displayed_bar_list(&status.bars)
+            ),
+            detail: Self::detail_from_status(status),
+        }
+    }
+
+    /// The diagnostic-transition announcement (issue 241): the clear
+    /// progress-check phrasing with the original target tempo, shown during
+    /// the configured count-in before the full-piece attempt. No
+    /// confirmation is required; the completed consolidation run's factual
+    /// detail stays underneath.
+    fn diagnostic_entry(status: &AdaptiveStatus) -> Self {
+        Self {
+            heading: format!(
+                "Let's check your progress at the target tempo: {} BPM",
+                splash_bpm(status.bpm)
             ),
             detail: Self::detail_from_status(status),
         }
@@ -901,7 +936,8 @@ fn adaptive_count_in_bars(
         | AdaptivePhase::Reassessment
         | AdaptivePhase::Consolidation
         | AdaptivePhase::Acceleration
-        | AdaptivePhase::Deceleration => configured_bars,
+        | AdaptivePhase::Deceleration
+        | AdaptivePhase::Diagnostic => configured_bars,
         AdaptivePhase::BarPractice => match decision.action {
             // Only these actions imply an actual tempo change: both the
             // clamped reductions and unchanged repeats use `Repeat`, and
@@ -918,7 +954,8 @@ fn adaptive_count_in_bars(
             | AdaptiveAction::AdvanceBar
             | AdaptiveAction::BeginAssessment
             | AdaptiveAction::BeginConsolidation
-            | AdaptiveAction::BeginReassessment => 0,
+            | AdaptiveAction::BeginReassessment
+            | AdaptiveAction::BeginDiagnostic => 0,
         },
         AdaptivePhase::Inactive | AdaptivePhase::Completed => 0,
     }
@@ -5318,7 +5355,11 @@ fn App() -> impl IntoView {
             // remedial bars instead of the plain phase heading (issue 230).
             if count_bars > 0 {
                 let status = AdaptiveStatus::from_decision(&decision);
-                let splash = if decision.phase == AdaptivePhase::BarPractice
+                let splash = if decision.action == AdaptiveAction::BeginDiagnostic {
+                    // Issue 241: the diagnostic transition announces the
+                    // progress check at the original tempo.
+                    AdaptiveSplash::diagnostic_entry(&status)
+                } else if decision.phase == AdaptivePhase::BarPractice
                     && previous_phase != AdaptivePhase::BarPractice
                 {
                     AdaptiveSplash::bar_practice_entry(&status)
@@ -7724,6 +7765,7 @@ mod tests {
             attempt_accuracy: None,
             attempt_bpm: 30.0,
             improvement_points: None,
+            baseline_accuracy: None,
         };
         // Genuine entries from each full-piece phase count in.
         assert_eq!(
@@ -7769,6 +7811,7 @@ mod tests {
             attempt_accuracy: Some(65.0),
             attempt_bpm: 80.0,
             improvement_points: Some(4.0),
+            baseline_accuracy: None,
         };
         let splash = AdaptiveSplash::bar_practice_entry(&status);
         assert_eq!(splash.heading, "Entering bar practice mode — bar 3");
@@ -7823,6 +7866,7 @@ mod tests {
             attempt_accuracy: Some(65.0),
             attempt_bpm: 80.0,
             improvement_points: Some(4.0),
+            baseline_accuracy: None,
         };
         let splash = AdaptiveSplash::from_status(&status);
         assert_eq!(splash.heading, "Bar practice · 72 BPM");
@@ -7849,6 +7893,134 @@ mod tests {
         assert_eq!(
             AdaptiveSplash::from_status(&status).heading,
             "Bar practice · 77.5 BPM"
+        );
+    }
+
+    /// Issue 241: the diagnostic transition announces the progress check at
+    /// the original target tempo during the configured count-in, and the
+    /// status line keeps the phase available throughout.
+    #[test]
+    fn adaptive_diagnostic_transition_announces_the_progress_check() {
+        let status = AdaptiveStatus {
+            phase: AdaptivePhase::Diagnostic,
+            action: AdaptiveAction::BeginDiagnostic,
+            bpm: 100.0,
+            target_bpm: 100.0,
+            bars: vec![0, 1, 2, 3],
+            stars: 2,
+            explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
+            completed: false,
+            attempt_accuracy: Some(99.0),
+            attempt_bpm: 70.0,
+            improvement_points: None,
+            baseline_accuracy: None,
+        };
+        let splash = AdaptiveSplash::diagnostic_entry(&status);
+        assert_eq!(
+            splash.heading,
+            "Let's check your progress at the target tempo: 100 BPM"
+        );
+        assert_eq!(splash.detail, "99% accuracy at 70 BPM");
+        // The plain transition announcement keeps the phase heading.
+        assert_eq!(
+            AdaptiveSplash::from_status(&status).heading,
+            "Progress check · 100 BPM"
+        );
+    }
+
+    /// Issue 241: the diagnostic result announcement shows the original
+    /// BPM, the baseline and latest comparable accuracies and the signed
+    /// percentage-point change — accurately, without claiming improvement
+    /// for an equal or worse result.
+    #[test]
+    fn adaptive_diagnostic_comparison_reports_both_scores_and_signed_change() {
+        let status = AdaptiveStatus {
+            phase: AdaptivePhase::Diagnostic,
+            action: AdaptiveAction::BeginConsolidation,
+            bpm: 70.0,
+            target_bpm: 100.0,
+            bars: vec![0, 1, 2, 3],
+            stars: 1,
+            explanation: "30% at 100 BPM against a 12% baseline — resuming training at 70 BPM."
+                .into(),
+            completed: false,
+            attempt_accuracy: Some(30.0),
+            attempt_bpm: 100.0,
+            improvement_points: Some(18.0),
+            baseline_accuracy: Some(12.0),
+        };
+        assert_eq!(
+            AdaptiveSplash::from_status(&status).heading,
+            "Progress check · 70 BPM"
+        );
+        assert_eq!(
+            AdaptiveSplash::from_status(&status).detail,
+            "Baseline 12% \u{2192} 30% at 100 BPM (+18 pp)"
+        );
+        // An unchanged result states no change instead of claiming progress.
+        let status = AdaptiveStatus {
+            attempt_accuracy: Some(12.0),
+            improvement_points: None,
+            explanation: "12% at 100 BPM against a 12% baseline — resuming training at 70 BPM."
+                .into(),
+            ..status
+        };
+        assert_eq!(
+            AdaptiveSplash::from_status(&status).detail,
+            "Baseline 12% \u{2192} 12% at 100 BPM"
+        );
+        // A worse result keeps the factual negative change.
+        let status = AdaptiveStatus {
+            attempt_accuracy: Some(10.0),
+            improvement_points: Some(-2.0),
+            explanation: "10% at 100 BPM against a 12% baseline — resuming training at 70 BPM."
+                .into(),
+            ..status
+        };
+        assert_eq!(
+            AdaptiveSplash::from_status(&status).detail,
+            "Baseline 12% \u{2192} 10% at 100 BPM (-2 pp)"
+        );
+    }
+
+    /// Issue 241: the diagnostic attempt is a full-sheet attempt and always
+    /// begins with the configured count-in at the original tempo; the
+    /// configured count-in bars remain authoritative when turned off.
+    #[test]
+    fn adaptive_diagnostic_attempt_counts_in_at_the_original_tempo() {
+        let decision = AdaptiveDecision {
+            phase: AdaptivePhase::Diagnostic,
+            action: AdaptiveAction::BeginDiagnostic,
+            bpm: 100.0,
+            bars: vec![0, 1, 2, 3],
+            target_bpm: 100.0,
+            stars: 2,
+            explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
+            completed: false,
+            attempt_accuracy: Some(99.0),
+            attempt_bpm: 70.0,
+            improvement_points: None,
+            baseline_accuracy: None,
+        };
+        assert_eq!(
+            adaptive_count_in_bars(&decision, AdaptivePhase::Consolidation, 2),
+            2
+        );
+        assert_eq!(
+            adaptive_count_in_bars(&decision, AdaptivePhase::Consolidation, 0),
+            0
+        );
+        // The diagnostic result resumes consolidation at the earned tempo
+        // with its own count-in.
+        let resumed = AdaptiveDecision {
+            phase: AdaptivePhase::Consolidation,
+            action: AdaptiveAction::BeginConsolidation,
+            bpm: 70.0,
+            ..decision
+        };
+        assert_eq!(
+            adaptive_count_in_bars(&resumed, AdaptivePhase::Diagnostic, 2),
+            2
         );
     }
 
