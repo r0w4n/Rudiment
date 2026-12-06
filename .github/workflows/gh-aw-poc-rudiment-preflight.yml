@@ -1,0 +1,28 @@
+name: Rudiment native agent PoC preflight
+on:
+  push:
+    branches: ['poc/native-codex-go-smoke']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify credential configuration
+        env:
+          HAS_GO: ${{ secrets.OPENCODE_GO_API_KEY != '' }}
+          HAS_AW_PAT: ${{ secrets.GH_AW_GITHUB_TOKEN != '' }}
+          HAS_MCP_PAT: ${{ secrets.GH_AW_GITHUB_MCP_SERVER_TOKEN != '' }}
+          HAS_COPILOT_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN != '' }}
+          HAS_RUNTIME_OVERRIDE: ${{ vars.GH_AW_RUNTIME_FEATURES != '' }}
+        run: |
+          set -euo pipefail
+          echo "Go credential present: $HAS_GO"
+          echo "Optional AW/MCP/Copilot credential presence: $HAS_AW_PAT/$HAS_MCP_PAT/$HAS_COPILOT_TOKEN"
+          echo "Runtime feature override present: $HAS_RUNTIME_OVERRIDE"
+          test "$HAS_GO" = true
+          test "$HAS_AW_PAT" = false
+          test "$HAS_MCP_PAT" = false
+          test "$HAS_COPILOT_TOKEN" = false
+          test "$HAS_RUNTIME_OVERRIDE" = false
