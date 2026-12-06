@@ -1085,7 +1085,32 @@ const audio = {
       ?Math.ceil((transport.getTicksAtTime(this.outputTime(performance.now()))/transport.PPQ+Tone.getContext().lookAhead*initialBpm/60)*subdivision-.000001)/subdivision
       :countBeats+practiceStep/subdivision-offset;
     if(this.clickRepeatId!=null){transport.clear(this.clickRepeatId);this.clickRepeatId=null;}
-    this.clickRepeatId=transport.scheduleRepeat(time=>scheduleClick(time),interval,transportPositionAtBeat(firstPracticeBeat,options.meter));
+    // The repeat's first occurrence is dispatched by Tone's main-thread tick
+    // walk. A busy frame (slow runner, GC pause) can let that walk begin only
+    // after the step's scheduled time has passed, and Tone then advances the
+    // repeat past the missed occurrence: the resumed grid silently starts one
+    // step late and the boundary step's accent - the pattern the paused state
+    // displays, and what the resume replays - never sounds. Schedule that
+    // first grid step directly on the Web Audio timeline instead, and let the
+    // repeat continue from the following step. The direct click is immune to
+    // main-thread dispatch latency because the audio timeline plays it on
+    // time; its beat, log entry and visual scheduling stay identical to the
+    // repeat path's.
+    const firstStepTime=transportStart+transportSecondsAtBeat(firstPracticeBeat,this.activeRun.tempoSegments);
+    const firstStep=Math.round((offset+firstPracticeBeat-countBeats)*subdivision);
+    const firstStepBeat=firstStep/subdivision;
+    // A non-adopted start is always in the future and an adopted step is
+    // beyond the look-ahead horizon; the time guard merely keeps a corrupt
+    // clock from scheduling into the past (the repeat below still covers the
+    // grid from the next step).
+    if(firstStepTime>=this.raw.currentTime-.001&&firstStepBeat>=offset-.000001&&firstStepBeat<clickLimit-.000001){
+      const clickPerformance=this.perfAt(firstStepTime);
+      if(this.clickLog.length>=64)this.clickLog.shift();
+      this.clickLog.push({performanceTime:clickPerformance,beat:firstStepBeat});
+      visualMetronome.schedule(clickPerformance,firstStepBeat,options.meter,subdivision,60000/transport.bpm.getValueAtTime(firstStepTime));
+      if(options.metronome)this.click(firstStepTime,((firstStep%(options.meter*subdivision))+options.meter*subdivision)%(options.meter*subdivision)===0,options.timbre);
+    }
+    this.clickRepeatId=transport.scheduleRepeat(time=>scheduleClick(time),interval,transportPositionAtBeat(firstPracticeBeat+1/subdivision,options.meter));
     // Establish the scoring origin from the actual scheduled start (the
     // transportStart computation above, before content scheduling). An
     // adopted run keeps the continuous transport running: transportStart
