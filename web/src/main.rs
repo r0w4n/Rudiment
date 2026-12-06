@@ -636,6 +636,11 @@ extern "C" {
     fn clear_history() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setPracticeActive)]
     fn set_practice_active(active: bool);
+    // Issue 244: the bridge keeps the screen awake via the Screen Wake Lock
+    // API while the exercise view is open; unsupported or denied locks are
+    // handled there without affecting practice.
+    #[wasm_bindgen(js_namespace = rudiment, js_name = setWakeLockActive)]
+    fn set_wake_lock_active(exercise_open: bool);
     #[wasm_bindgen(js_namespace = rudiment, js_name = loadPracticeTime)]
     fn load_practice_time() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = exportHistory)]
@@ -3632,6 +3637,16 @@ fn App() -> impl IntoView {
     // again" is checked; otherwise the dismissal is session-only.
     let onboarding_open = RwSignal::new(!saved_onboarding_skip());
     let onboarding_skip = RwSignal::new(saved_onboarding_skip());
+    // Issue 244: the screen stays awake while the exercise view is open —
+    // through count-ins, playback, pauses, adaptive consolidation, looping
+    // and result/retry transitions — and ordinary device power management
+    // resumes on the first-run onboarding screen and while the library (or
+    // other non-exercise screens) is open. Phase changes deliberately do not
+    // touch this signal, so nothing in a session can drop the lock.
+    Effect::new(move |_| {
+        let exercise_open = !onboarding_open.get() && !library_open.get();
+        set_wake_lock_active(exercise_open);
+    });
     let import_error = RwSignal::new(None::<String>);
     let metronome_preview_error = RwSignal::new(None::<String>);
     let midi_status = RwSignal::new("Checking for MIDI drums…".to_string());
