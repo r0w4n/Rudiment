@@ -297,8 +297,12 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .visual-metronome-label{grid-column:3;grid-row:1;text-align:right;font-size:11px;line-height:1;font-weight:800;color:#65706a;margin-left:6px;white-space:nowrap}
 .visual-metronome.active .visual-metronome-sweep i{background:#248f73}
 .visual-metronome.count-in .visual-metronome-label{color:#a56d2d}
-@media(max-width:700px){.score-meta{gap:6px}.visual-metronome-sweep{width:34px}.visual-metronome-beats{gap:3px}.visual-metronome-label{display:none}}
-@media(orientation:landscape) and (max-height:600px){.visual-metronome-label{font-size:6px}}
+/* Issue 211: mobile keeps the BPM visible. The compact two-column trigger has
+   no third column for the label, so the label stacks under the pulse instead
+   of disappearing; the tiny landscape-short size only applies to the wide
+   horizontal desktop row. */
+@media(max-width:700px){.score-meta{gap:6px}.visual-metronome-sweep{width:34px}.visual-metronome-beats{gap:3px}}
+@media(orientation:landscape) and (max-height:600px) and (min-width:701px){.visual-metronome-label{font-size:6px}}
 .score-meta{grid-template-columns:1fr}
 .score-file-info{align-self:center;justify-self:end;z-index:12}
 .score-file-info summary{width:30px;height:28px;border:0;background:transparent;color:#46514b;border-radius:0;box-shadow:none;transition:color .15s}
@@ -567,7 +571,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .library-page{flex:none;overflow:visible}
 }
 @media(max-width:700px){
-  .metronome-anchor>.visual-metronome{width:76px;grid-template-columns:34px 1fr;column-gap:5px}
+  /* Issue 211: the BPM stays visible next to the metronome on phones. The
+     76px trigger has no spare width for a horizontal label beside the sweep
+     and beat dots, so the label takes a second grid row beneath the pulse
+     and keeps updating from the shared tempo signal. The 38px trigger height
+     still fits the 52px mobile score header, and the ≤383px one-column rule
+     below inherits the same stacked rows. */
+  .metronome-anchor>.visual-metronome{width:76px;grid-template-columns:34px 1fr;grid-template-rows:20px auto;column-gap:5px;row-gap:3px}
+  .metronome-anchor>.visual-metronome .visual-metronome-label{grid-column:1/-1;grid-row:2;text-align:center;margin-left:0}
 }
 
 /* A single shared workspace, with mutually exclusive musical surfaces. */
