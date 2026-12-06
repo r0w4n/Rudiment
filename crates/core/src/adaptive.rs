@@ -1055,7 +1055,13 @@ impl AdaptiveController {
         self.failed_streak = 0;
         self.no_progress_attempts = 0;
         self.recent_full_accuracy = None;
+        // A recovery consolidation after a failed challenge retests at the
+        // progression target; bar remediation inside that consolidation must
+        // not cancel the promised reassessment, so the flag survives the
+        // cycle reset here and is consumed by the renewed consolidation.
+        let pending_reassessment = self.pending_reassessment;
         self.reset_cycle_state();
+        self.pending_reassessment = pending_reassessment;
         let first = failed_bars[0];
         let listed = failed_bars
             .iter()
@@ -2604,6 +2610,80 @@ mod tests {
         assert_eq!(controller.manageable_bpm(), 72.0);
         assert_eq!(controller.target_bpm(), 80.0, "no spurious mastery");
         // The recovery consolidates and then retests at the target.
+        for _ in 0..2 {
+            let decision = controller.observe(&timing_only(72.0));
+            assert_eq!(decision.action, AdaptiveAction::Repeat, "repetition");
+        }
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.phase, AdaptivePhase::Reassessment);
+        assert_eq!(decision.bpm, 80.0);
+    }
+
+    /// After a severe challenge failure whose recovery consolidation attempt
+    /// fails a bar, remediation practises only that bar and the recovery
+    /// still ends in the promised reassessment at the progression target —
+    /// bar remediation never cancels the pending reassessment.
+    #[test]
+    fn recovery_consolidation_bar_remediation_preserves_pending_reassessment() {
+        let mut controller = make_controller();
+        controller.start();
+        // 62.5% at 80 → 72, bar practice; pass the bars and consolidate.
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            10,
+            0,
+            0,
+        ));
+        assert_eq!(decision.bpm, 72.0);
+        for bar in 0..3usize {
+            controller.observe(&clean_attempt(&[bar], 72.0, &counts4(), 4.0));
+        }
+        let decision = controller.observe(&clean_attempt(&[3], 72.0, &counts4(), 4.0));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        let timing_only = |bpm: f64| {
+            assessment_attempt(&[0, 1, 2, 3], bpm, &counts4(), 4.0, 15, 0, 1) // 93.75%
+        };
+        for _ in 0..2 {
+            let decision = controller.observe(&timing_only(72.0));
+            assert_eq!(decision.action, AdaptiveAction::Repeat, "repetition");
+        }
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.phase, AdaptivePhase::Acceleration);
+        assert_eq!(decision.bpm, 77.0);
+        // 9 of 16 = 56.25% < 60: a severe failure — recovery returns
+        // immediately to the last manageable tempo with a pending
+        // reassessment.
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            77.0,
+            &counts4(),
+            4.0,
+            9,
+            0,
+            0,
+        ));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.bpm, 72.0);
+        // The recovery consolidation attempt misses bar 3's first note:
+        // only that bar is remediated, at the same tempo.
+        let decision = controller.observe(&failed_attempt(&[0, 1, 2, 3], 2, 72.0, &counts4(), 4.0));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(decision.bars, vec![2]);
+        assert_eq!(decision.bpm, 72.0);
+        // Bar 3 repeats until it meets the criteria, then consolidation
+        // resumes.
+        let decision = controller.observe(&failed_attempt(&[2], 2, 72.0, &counts4(), 4.0));
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(decision.bars, vec![2]);
+        let decision = controller.observe(&clean_attempt(&[2], 72.0, &counts4(), 4.0));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
+        // The renewed recovery consolidation still ends in the promised
+        // reassessment at the progression target, not another challenge.
         for _ in 0..2 {
             let decision = controller.observe(&timing_only(72.0));
             assert_eq!(decision.action, AdaptiveAction::Repeat, "repetition");
