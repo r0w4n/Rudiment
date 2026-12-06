@@ -4868,25 +4868,15 @@ fn App() -> impl IntoView {
     };
     *start_holder.borrow_mut() = Some(start_new_run.clone());
 
-    // Restart (issue 169): with Adaptive Mode off, Restart restores the
-    // exercise's original tempo (from the loaded exercise or imported MIDI)
-    // before relaunching, so a BPM reached during adaptive training does not
-    // persist once that training is disabled. With Adaptive Mode on, Restart
-    // keeps the current BPM so the active session resumes its established
-    // adaptive progression.
+    // Restart (issue 248): Reset preserves the tempo the user is practising
+    // at, whether it was set manually or reached through adaptive training.
+    // The metronome display and the relaunched count-in both read the same
+    // `bpm` signal, so they stay consistent with the preserved value.
+    // Selecting a different exercise still applies that exercise's own tempo.
     let reset_for_restart = reset_run.clone();
     let start_for_restart = start_new_run.clone();
     let restart_run: Rc<dyn Fn()> = Rc::new(move || {
         reset_for_restart();
-        if !adaptive_mode.get_untracked() {
-            bpm.set(
-                exercise
-                    .get_untracked()
-                    .tempo_bpm
-                    .clamp(TEMPO_MIN, TEMPO_MAX)
-                    .round(),
-            );
-        }
         input_mode.set(if selected_midi.get_untracked().is_some() {
             InputSource::Midi
         } else {
