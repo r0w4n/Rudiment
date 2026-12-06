@@ -55,15 +55,6 @@ const layout = (page: Page): Promise<Layout> =>
     };
   });
 
-// The welcome hint lives in app settings (IndexedDB), so dismiss it through the
-// UI and undo the focus-loss scroll the browser performs when it disappears.
-const dismissWelcomeHint = async (page: Page) => {
-  const dismiss = page.getByRole('button', { name: 'Got it, dismiss welcome hint' });
-  await dismiss.click();
-  await page.evaluate(() => document.documentElement.scrollTo(0, 0));
-  await expect(page.locator('.welcome')).toHaveClass(/hidden/);
-};
-
 const PHONE_LANDSCAPE = [
   { name: '844x390', width: 844, height: 390 },
   { name: '915x412', width: 915, height: 412 },
@@ -75,14 +66,13 @@ const DESKTOP = { name: '1440x900', width: 1440, height: 900 };
 test('score header sits near the top of short phone landscape viewports', async ({ page }) => {
   await page.goto('/');
   await page.locator('#score-card').waitFor();
-  await dismissWelcomeHint(page);
 
   for (const size of PHONE_LANDSCAPE) {
     await test.step(size.name, async () => {
       await page.setViewportSize({ width: size.width, height: size.height });
       const state = await layout(page);
       // Only the small workspace inset may remain between the viewport top and
-      // the score header: no reserved welcome row when the hint is dismissed.
+      // the score header: there is no reserved welcome row.
       expect(state.card!.top, 'score header hugs the usable viewport top').toBeLessThanOrEqual(16);
       // The recovered height flows into the notation area, which fills the
       // flexible middle row instead of a fixed slice.
@@ -100,7 +90,6 @@ test('score header sits near the top of short phone landscape viewports', async 
 test('library count badge stays fully visible across viewports', async ({ page }) => {
   await page.goto('/');
   await page.locator('#score-card').waitFor();
-  await dismissWelcomeHint(page);
 
   for (const size of [...PHONE_LANDSCAPE, PHONE_PORTRAIT, TABLET, DESKTOP]) {
     await test.step(size.name, async () => {
@@ -123,7 +112,6 @@ test('library count badge stays fully visible across viewports', async ({ page }
 test('rotating between landscape and portrait keeps the workspace free of overlap', async ({ page }) => {
   await page.goto('/');
   await page.locator('#score-card').waitFor();
-  await dismissWelcomeHint(page);
 
   await page.setViewportSize({ width: 844, height: 390 });
   await page.setViewportSize(PHONE_PORTRAIT);
@@ -139,13 +127,3 @@ test('rotating between landscape and portrait keeps the workspace free of overla
   expect(state.badgeTopEdgeHittable, 'badge still unclipped after rotation').toBe(true);
 });
 
-test('visible welcome hint keeps a compact landscape header without overlap', async ({ page }) => {
-  await page.setViewportSize({ width: 844, height: 390 });
-  await page.goto('/');
-  await page.locator('#score-card').waitFor();
-  const state = await layout(page);
-  const welcomeTop = await page.locator('.welcome').evaluate((element) => element.getBoundingClientRect().bottom);
-  expect(state.card!.top - welcomeTop, 'no dead space between hint and header').toBeLessThanOrEqual(10);
-  expect(state.transport!.bottom, 'transport fully on screen').toBeLessThanOrEqual(state.viewport.height);
-  expect(state.scrollHeight, 'no vertical page overflow').toBeLessThanOrEqual(state.viewport.height);
-});

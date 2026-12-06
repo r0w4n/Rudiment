@@ -49,7 +49,7 @@ test('a legacy saved adaptive toggle is ignored and Start Performance stays stan
       const tx = db.transaction('settings', 'readwrite');
       tx.objectStore('settings').put({
         key: 'app',
-        value: { adaptiveEnabled: true, bpm: 96, welcomeDismissed: true },
+        value: { adaptiveEnabled: true, bpm: 96 },
       });
       tx.oncomplete = () => db.close();
     };
