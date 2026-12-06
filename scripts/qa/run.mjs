@@ -56,6 +56,7 @@ const checks = {
       'tests/e2e/adaptive-continuity.spec.ts',
       'tests/e2e/learning-paths.spec.ts',
       'tests/e2e/presentation.spec.ts',
+      'tests/e2e/wake-lock.spec.ts',
       '--output=test-results/browser',
     ],
     dependsOn: ['build'],
