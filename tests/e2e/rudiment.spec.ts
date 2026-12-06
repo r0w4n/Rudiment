@@ -3301,7 +3301,12 @@ test('repeat-until-good setting persists and retries a failed bar', async ({ pag
 });
 
 test('single-bar repetition preserves the visible score and reuses its SVG', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
+  // The viewport must leave the notation panel shorter than the four engraved
+  // systems so the camera actually scrolls to the selected bar: since issue
+  // #214 removed the welcome banner the panel is taller, and at 720px height
+  // the whole score fits without any scroll, which would make the viewport
+  // preservation below trivially true.
+  await page.setViewportSize({ width: 1280, height: 640 });
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByLabel('Select bars').click();
@@ -3556,7 +3561,7 @@ test('Pixel 8 Pro keeps practice controls on-screen in both orientations without
   await expect(page.locator('.topbar .status-pill')).toHaveCount(0);
   const portraitFits=await page.evaluate(()=>({
     pageFits:document.documentElement.scrollHeight<=innerHeight&&document.body.scrollHeight<=innerHeight,
-    controls:[...document.querySelectorAll('.welcome,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
+    controls:[...document.querySelectorAll('.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
     horizontalFits:document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth,
   }));
   expect(portraitFits).toEqual({pageFits:true,controls:true,horizontalFits:true});
@@ -3565,7 +3570,7 @@ test('Pixel 8 Pro keeps practice controls on-screen in both orientations without
   await expect.poll(()=>page.locator('#notation svg').getAttribute('data-bars-per-line')).toBe('1');
   const layout=await page.evaluate(()=>({
     pageFits:document.documentElement.scrollHeight<=innerHeight&&document.body.scrollHeight<=innerHeight,
-    controls:[...document.querySelectorAll('.welcome,.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
+    controls:[...document.querySelectorAll('.score-card,.transport')].every(element=>{const box=element.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;}),
     horizontalFits:document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth,
   }));
   expect(layout).toEqual({pageFits:true,controls:true,horizontalFits:true});
@@ -3575,7 +3580,6 @@ test('Pixel 8 Pro keeps practice controls on-screen in both orientations without
 test('long scores scroll inside their panel while all practice controls remain on-screen',async({page})=>{
   await page.setViewportSize({width:1536,height:768});
   await page.goto('/');
-  await page.getByRole('button',{name:'Dismiss welcome hint'}).click();
   await page.evaluate(()=>{
     const hits=Array.from({length:320},(_,index)=>({beat:index,notation_beat:index,notation_duration_beats:1,instrument:'snare',articulation:'center',note:38,hand:index%2===0?'R':'L',accent:false}));
     (window as unknown as {rudiment:{renderScore(exercise:unknown):void}}).rudiment.renderScore({title:'Long MIDI',meter_numerator:4,meter_denominator:4,hits});
