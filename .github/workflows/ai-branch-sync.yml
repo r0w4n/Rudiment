@@ -9,7 +9,8 @@ on:
     workflows: [OpenCode AI task, Adversarial AI review routing]
     types: [completed]
   schedule:
-    - cron: '7,17,27,37,47,57 * * * *'
+    # Fallback for missed events; normal recovery follows workflow completion.
+    - cron: '17 * * * *'
   workflow_dispatch:
 permissions: {}
 jobs:
