@@ -465,9 +465,16 @@ test('sampled metronome uses the accented and regular recordings on the transpor
   const oscillatorBaseline=await page.evaluate(()=>(window as any).__oscillatorCreations);
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).__metronomeSourceEvents.filter((event:any)=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).length)).toBeGreaterThanOrEqual(8);
+  // The bridge schedules the first practice-grid step directly on the audio
+  // timeline (immune to main-thread dispatch latency on resume), so
+  // AudioBufferSourceNode.start() call order no longer equals audio-time
+  // order: the direct step is recorded synchronously while Tone's tick walk
+  // dispatches other grid steps later. The assertion is about the musical
+  // sequence on the audio timeline, so consume the events in audio-time order.
   const clicks=await page.evaluate(()=>((window as any).__metronomeSourceEvents as Array<{buffer:AudioBuffer,time:number}>)
     .map(event=>({name:(window as any).rudiment.identifyMetronomeBuffer(event.buffer),time:event.time}))
-    .filter(event=>event.name));
+    .filter(event=>event.name)
+    .sort((left,right)=>left.time-right.time));
   expect(clicks.slice(0,8).map(click=>click.name)).toEqual([
     'woodblock-accent','woodblock-regular','woodblock-regular','woodblock-regular',
     'woodblock-accent','woodblock-regular','woodblock-regular','woodblock-regular'
@@ -532,9 +539,14 @@ test('three-beat count-in and preset changes select the matching VCSL samples', 
     },()=>{},()=>{});
   });
   await expect.poll(()=>page.evaluate(()=>(window as any).__metronomeSourceEvents.filter((event:any)=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).length)).toBeGreaterThanOrEqual(8);
+  // Same audio-time ordering as above: the direct first practice-grid step
+  // is recorded synchronously, before the count-in steps the Tone tick walk
+  // dispatches, even though it sounds later. Sort by audio time so the
+  // sequence and spacing assertions describe the audible click grid.
   const clicks=await page.evaluate(()=>((window as any).__metronomeSourceEvents as Array<{buffer:AudioBuffer,time:number}>)
     .map(event=>({name:(window as any).rudiment.identifyMetronomeBuffer(event.buffer),time:event.time}))
-    .filter(event=>event.name));
+    .filter(event=>event.name)
+    .sort((left,right)=>left.time-right.time));
   expect(clicks.slice(0,8).map(click=>click.name)).toEqual([
     'cowbell-accent','cowbell-regular','cowbell-regular','cowbell-accent',
     'cowbell-regular','cowbell-regular','cowbell-accent','cowbell-regular'
