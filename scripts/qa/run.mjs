@@ -49,6 +49,7 @@ const checks = {
       'tests/e2e/server.spec.ts',
       'tests/e2e/midi-startup.spec.ts',
       'tests/e2e/rudiment.spec.ts',
+      'tests/e2e/transport-controls.spec.ts',
       'tests/e2e/performance-correctness.spec.ts',
       'tests/e2e/metronome-visuals.spec.ts',
       'tests/e2e/metronome-tempo-display.spec.ts',
