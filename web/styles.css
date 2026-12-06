@@ -490,7 +490,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-popover>.metronome-tempo{grid-column:1/-1;display:grid;gap:6px;min-width:0;margin:0;padding-top:9px;border-top:1px solid var(--border-popover)}
 .metronome-tempo-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-family:var(--font-ui);font-size:9px;font-weight:700;color:var(--muted-light)}
 .metronome-tempo-adjust{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;min-width:0}
-.metronome-tempo>.tempo-slider{box-sizing:border-box;min-width:0;margin:0}
+.metronome-tempo>.tempo-slider-wrap{box-sizing:border-box;min-width:0;margin:0}
 .metronome-tempo-step{box-sizing:border-box;width:44px;height:36px;display:grid;place-items:center;padding:0;border:1px solid var(--border-light);border-radius:var(--radius-control);background:#edf3ef;color:#2c6255;font:800 16px Manrope,var(--font-ui);line-height:1}
 .metronome-tempo-value{display:flex;align-items:baseline;justify-content:center;gap:5px}
 .metronome-tempo-value input{width:4ch;min-width:44px;min-height:36px;padding:0;border:0;background:transparent;color:var(--ink-light);font:800 22px Manrope,var(--font-ui);font-variant-numeric:tabular-nums;text-align:center;appearance:textfield;-moz-appearance:textfield}
@@ -514,7 +514,21 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .drawer-scroll .tempo-field{margin-top:13px}
 .tempo-field{grid-template-columns:1fr auto;grid-template-areas:"label value" "slider slider";align-items:center}
 .tempo-field>span{grid-area:label}.tempo-value{grid-area:value;display:flex;align-items:center;gap:4px}
-.tempo-field .tempo-slider{grid-area:slider;width:100%}
+.tempo-field .tempo-slider-wrap{grid-area:slider;min-width:0}
+.tempo-slider-wrap .tempo-slider{width:100%}
+/* #238: the tempo slider carries the selected exercise's default tempo as a
+   persistent tick at its exact position plus an actionable "Default" label
+   that resets the tempo. The tick is a rule with a pointed cap (a shape, not
+   colour alone) that sits above the track, so it stays visible even when the
+   thumb sits on the same BPM, and it never moves with the current tempo. */
+.tempo-slider-wrap{position:relative;display:grid;row-gap:4px;min-width:0;margin:0;padding-top:10px}
+.tempo-default-tick{position:absolute;top:0;left:calc(var(--tempo-thumb-w,18px)/2 + var(--tempo-default-ratio,0)*(100% - var(--tempo-thumb-w,18px)));width:2px;height:9px;transform:translateX(-50%);background:var(--teal);pointer-events:none}
+.tempo-default-tick::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border:4px solid transparent;border-top:5px solid var(--teal);border-bottom:0}
+.tempo-default-reset{justify-self:center;min-height:26px;padding:2px 8px;border:0;border-radius:var(--radius-control);background:transparent;color:inherit;font-family:var(--font-ui);font-size:10px;font-weight:700;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+.tempo-default-reset.is-at-default{text-decoration:none}
+.metronome-tempo .tempo-default-reset{color:#2c6255}
+.metronome-tempo .tempo-default-reset.is-at-default{background:var(--teal);color:#09241d}
+.tempo-default-reset:focus-visible{outline:2px solid var(--focus-light);outline-offset:2px}
 .tempo-value input{width:4ch;min-width:24px;min-height:24px;padding:0;border:0;background:transparent;color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums;text-align:center;appearance:textfield;-moz-appearance:textfield}
 .tempo-value input::selection{background:var(--teal);color:#09241d}
 .tempo-value input::-webkit-inner-spin-button{display:none}

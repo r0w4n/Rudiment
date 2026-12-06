@@ -54,6 +54,7 @@ const checks = {
       'tests/e2e/notation-spacing.spec.ts',
       'tests/e2e/metronome-visuals.spec.ts',
       'tests/e2e/metronome-tempo-display.spec.ts',
+      'tests/e2e/metronome-default-tempo.spec.ts',
       'tests/e2e/adaptive-continuity.spec.ts',
       'tests/e2e/learning-paths.spec.ts',
       // Issue 158: real-app handoff coverage must run in the executed browser
