@@ -704,7 +704,6 @@ struct Settings {
     snare_note: Option<u8>,
     snare_channel: Option<u8>,
     midi_bindings: Option<Vec<MidiBinding>>,
-    welcome_dismissed: Option<bool>,
     last_import_hash: Option<String>,
     auto_show_statistics: Option<bool>,
     adaptive: Option<AdaptiveSettings>,
@@ -3594,7 +3593,6 @@ fn App() -> impl IntoView {
         })
     };
     let auto_show_statistics = RwSignal::new(true);
-    let welcome = RwSignal::new(true);
     // Dedicated first-run onboarding page. It is open from the first paint
     // (seeded synchronously from local preference storage), so returning users
     // who opted out never see it and fresh users never see the workspace
@@ -3791,7 +3789,6 @@ fn App() -> impl IntoView {
         snare_note: Some(snare_note.get()),
         snare_channel: Some(snare_channel.get()),
         midi_bindings: Some(midi_bindings.get()),
-        welcome_dismissed: Some(!welcome.get()),
         last_import_hash: selected_import.get(),
         auto_show_statistics: Some(auto_show_statistics.get()),
         adaptive: Some(adaptive_settings.get()),
@@ -5823,7 +5820,6 @@ fn App() -> impl IntoView {
                         }
                         midi_bindings.set(bindings);
                     }
-                    welcome.set(!saved.welcome_dismissed.unwrap_or(false));
                     set_volumes(
                         if snare_muted.get_untracked() {
                             0.0
@@ -6207,7 +6203,6 @@ fn App() -> impl IntoView {
     };
     let choose_cb = file_callback.clone();
     let stop_for_import = stop_for_navigation.clone();
-    let save_welcome = save_current_settings.clone();
     let save_snare_mute = save_current_settings.clone();
     let save_snare_reference_mode = save_current_settings.clone();
     let save_snare_volume = save_current_settings.clone();
@@ -6276,7 +6271,6 @@ fn App() -> impl IntoView {
         <p class="exercise-heading sr-only" role="status"><span class="eyebrow">"CURRENT EXERCISE"</span><strong>{move || exercise.get().title}</strong></p>
 
           <section class=move || if highway.get() && !diagnostic_highway_disabled.get(){"workspace highway-workspace"}else{"workspace"}>
-              <aside class=move || if welcome.get(){"welcome"}else{"welcome hidden"}><div><strong>              "A paradiddle is ready."</strong><span>"Space pauses; R restarts."</span></div><button aria-label="Got it, dismiss welcome hint" on:click=move |_|{welcome.set(false);save_welcome();}>"Got it"</button></aside>
             <section id="score-card" class=move || if highway.get() && !diagnostic_highway_disabled.get(){"score-card highway-active"}else if notation_dark.get(){"score-card notation-dark"}else{"score-card"}>
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">

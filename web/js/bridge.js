@@ -1443,7 +1443,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   const compactLandscape=window.innerHeight<=600&&window.innerWidth>window.innerHeight;
   const scoreTopMargin=compactLandscape?25:SCORE_TOP_MARGIN,scoreBottomMargin=compactLandscape?7:SCORE_BOTTOM_MARGIN;
   const renderer=new Renderer(element,Renderer.Backends.SVG);
-  const notesMeta=[],firstNoteByRow=[],barLayouts=[],staves=[],barSlots=new Map(),barSlotBeats=new Map(),beams=[],tuplets=[],eventHitsByNote=new Map();
+  const notesMeta=[],firstNoteByRow=[],barLayouts=[],staves=[],barSlots=new Map(),barSlotBeats=new Map(),barSlotDurations=new Map(),beams=[],tuplets=[],eventHitsByNote=new Map();
   const firstStave=new Stave(14,scoreTopMargin,availableWidth);
   firstStave.setConfigForLines(Array.from({length:5},(_,index)=>({visible:!singleLine||index===2})));
   firstStave.setBegBarType(BarlineType.NONE).addClef('percussion').addTimeSignature(`${exercise.meter_numerator}/${exercise.meter_denominator}`);
@@ -1480,6 +1480,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
     const xStart=stave.getNoteStartX()+(bar%barsPerLine)*barWidth;
     barLayouts.push({index:bar,startBeat:bar*metersPerBar,endBeat:(bar+1)*metersPerBar,row,xStart,xEnd:xStart+barWidth,y:stave.getY(),y1:stave.getYForLine(firstLine)-12,y2:stave.getYForLine(lastLine)+12});
   }
+  const rowTickablesByRow=[];
   for(let row=0;row<lineCount;row++){
     const firstBar=row*barsPerLine,lastBar=Math.min(barCount,firstBar+barsPerLine),rowTickables=[];
     for(let bar=firstBar;bar<lastBar;bar++){
@@ -1489,7 +1490,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
         const group=ordered[index],next=ordered[index+1]?.position??end;
         if(group.position>cursor+.001){
           for(const value of restValues(group.position-cursor)){
-            const rest=noteWithDuration(['b/4'],value,true);barSlotBeats.set(rest,cursor);slots.push(rest);cursor+=value;
+            const rest=noteWithDuration(['b/4'],value,true);barSlotBeats.set(rest,cursor);barSlotDurations.set(rest,value);slots.push(rest);cursor+=value;
           }
         }
         const keys=[...new Set(group.hits.map(pitchForHit))];
@@ -1510,7 +1511,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
         // Tag the accent glyph so theme CSS can colour it without per-frame work;
         // VexFlow renders articulations as plain text inside the notehead group.
         if(group.hits.some(hit=>hit.accent)){note.rudimentAccent=new Articulation('a>').setPosition(3);note.addModifier(note.rudimentAccent,0);}
-        barSlotBeats.set(note,group.position);slots.push(note);
+        barSlotBeats.set(note,group.position);barSlotDurations.set(note,value);slots.push(note);
         for(const hit of group.hits){const key=pitchForHit(hit),meta={note,beat:hit.beat,notationBeat:group.position,durationBeats:value,hit,key,headIndex:Math.max(0,keys.indexOf(key)),row,bar};notesMeta.push(meta);firstNoteByRow[row]??=meta;}
         const ornamentHits=group.graceHits;
         if(ornamentHits.length){
@@ -1528,47 +1529,60 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
         cursor=group.position+value;
       }
       if(cursor<end-.001)for(const value of restValues(end-cursor)){
-        const rest=noteWithDuration(['b/4'],value,true);barSlotBeats.set(rest,cursor);slots.push(rest);cursor+=value;
+        const rest=noteWithDuration(['b/4'],value,true);barSlotBeats.set(rest,cursor);barSlotDurations.set(rest,value);slots.push(rest);cursor+=value;
       }
       barSlots.set(bar,slots);rowTickables.push(...slots);
       tuplets.push(...tupletsFor(slots));
       beams.push(...Beam.generateBeams(slots,{groups:beamGroups,stemDirection:1}));
     }
+    rowTickablesByRow.push(rowTickables);
+  }
+  // The engraved grid's resolution: the shortest duration any slot (note or
+  // rest) is drawn with in this exercise. One subdivision of this resolution
+  // is reserved as balanced spacing at each end of every bar's rhythmic area,
+  // so equivalent bars share one beat-relative coordinate map.
+  let gridPad=Infinity;
+  for(const duration of barSlotDurations.values())if(duration<gridPad)gridPad=duration;
+  if(!Number.isFinite(gridPad)||gridPad<=0)gridPad=0;
+  for(let row=0;row<lineCount;row++){
+    const firstBar=row*barsPerLine,lastBar=Math.min(barCount,firstBar+barsPerLine),rowTickables=rowTickablesByRow[row];
     const voice=new Voice({numBeats:(lastBar-firstBar)*metersPerBar,beatValue:4}).setStrict(false);
     voice.addTickables(rowTickables);
     new Formatter().joinVoices([voice]).format([voice],staves[row].getNoteEndX()-staves[row].getNoteStartX());
-    const firstSlot=barSlots.get(firstBar)?.[0];
-    // The clef and time signature are a separate introductory layout area: the
-    // bar's linear beat map starts a fixed glyph clearance right of the stave's
-    // note start instead of the first notehead's formatter position. Formatter
-    // residue and header width then cannot consume the bar's rhythmic spacing
-    // budget, cannot crowd the first onset against the time signature, and
-    // every bar distributes onsets by the same beat-relative rule.
+    // The clef and time signature are a separate introductory layout area: each
+    // bar's rhythmic area runs from the header's glyph padding (just right of
+    // the stave's note start) to the drawn closing barline, independent of the
+    // formatter's note positions. The bar's beat map is linear in musical time
+    // across that area, inset by one finest-subdivision (gridPad) at the start:
+    // a uniform grid of equal-duration notes then gets identical leading,
+    // inter-note and trailing gaps, the first onset keeps clear of the header,
+    // and the playhead - which shares this exact map through positionAtBeat -
+    // reaches the closing barline exactly at the bar's final beat. Rests,
+    // syncopation, mixed durations and triplets all map proportionally because
+    // placement depends only on musical time, never on note count.
     const stavePadding=Metrics.get('Stave.padding',0);
-    const rowStartRelativeX=(firstSlot?firstSlot.getGlyphWidth()/2:0)+stavePadding;
-    const rowStartX=staves[row].getNoteStartX()+rowStartRelativeX;
-    // The row's final bar must end at its drawn barline. Extrapolating a full
-    // barWidth from the first engraved beat overshoots the system: the bar's
-    // linear beat map starts at the first notehead centre (inset from the
-    // staff origin by the formatter's left padding), so its end would land in
-    // the blank margin right of the final barline. Compress that bar's beat
-    // span onto the actual staff width and keep the engraved noteheads on the
-    // same map, so the playhead and the notes stay aligned and the playhead
-    // never leaves the system.
-    const barlineX=staves[row].getX()+staves[row].getWidth();
-    // VexFlow draws a note at tickContext.x + stave note start + Stave.padding,
-    // so the padded origin must be removed here for the notehead centres to
-    // land on the linear beat map anchored at the staff origin. Any residual
-    // glyph-metrics offset is absorbed by the post-draw correction below.
+    const noteStartX=staves[row].getNoteStartX();
+    const rowRhythmicStart=noteStartX+stavePadding;
+    const rowRhythmicEnd=staves[row].getX()+staves[row].getWidth();
+    const rowRhythmicWidth=Math.max(1,rowRhythmicEnd-rowRhythmicStart);
     for(let bar=firstBar;bar<lastBar;bar++){
-      const layout=barLayouts[bar],xStart=rowStartX+(bar-firstBar)*barWidth;
-      const beatSpan=bar===lastBar-1?Math.max(1,barlineX-xStart):barWidth;
-      layout.beatWidth=beatSpan;layout.xStart=xStart;layout.xEnd=xStart+beatSpan;
-      const pixelsPerBeat=beatSpan/metersPerBar;
+      const layout=barLayouts[bar],slotIndex=bar-firstBar,barRhythmicWidth=rowRhythmicWidth/(lastBar-firstBar);
+      const xStart=rowRhythmicStart+slotIndex*barRhythmicWidth;
+      const xEnd=bar===lastBar-1?rowRhythmicEnd:rowRhythmicStart+(slotIndex+1)*barRhythmicWidth;
+      layout.gridPad=gridPad;
+      layout.beatWidth=Math.max(1,xEnd-xStart);
+      layout.pixelsPerBeat=layout.beatWidth/(metersPerBar+gridPad);
+      layout.xStart=xStart;layout.xEnd=xStart+layout.beatWidth;
+      // VexFlow draws a note at tickContext.x + stave note start + Stave.padding
+      // (see Note.getAbsoluteX), so the tick context must carry the desired
+      // notehead centre relative to the stave's note start: subtract the note
+      // start here for the drawn centres to land on the absolute linear beat
+      // map anchored at the rhythmic area start. Any residual glyph-metrics
+      // offset is absorbed by the post-draw correction.
       for(const slot of barSlots.get(bar)??[]){
         const tickContext=slot.getTickContext(),xShift=slot.getX()-tickContext.getX();
-        const targetCenter=rowStartRelativeX+(bar-firstBar)*barWidth+(barSlotBeats.get(slot)-layout.startBeat)*pixelsPerBeat;
-        tickContext.setX(targetCenter-xShift-slot.getGlyphWidth()/2-stavePadding);
+        const targetCenter=xStart+(gridPad+barSlotBeats.get(slot)-layout.startBeat)*layout.pixelsPerBeat;
+        tickContext.setX(targetCenter-noteStartX-xShift-slot.getGlyphWidth()/2-stavePadding);
       }
     }
     voice.draw(context,staves[row]);
@@ -1581,7 +1595,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
     const firstNote=firstNoteByRow[row],head=firstNote?.note.getSVGElement?.()?.querySelector('.vf-notehead > text');
     const bounds=head?.getBBox();
     if(!firstNote||!bounds)continue;
-    const layout=barLayouts[firstNote.bar],target=layout.xStart+(firstNote.notationBeat-layout.startBeat)*layout.beatWidth/metersPerBar;
+    const layout=barLayouts[firstNote.bar],target=layout.xStart+(layout.gridPad+firstNote.notationBeat-layout.startBeat)*layout.pixelsPerBeat;
     const correction=bounds.x+bounds.width/2-target;
     for(let bar=row*barsPerLine;bar<Math.min(barCount,(row+1)*barsPerLine);bar++){
       barLayouts[bar].xStart+=correction;barLayouts[bar].xEnd+=correction;
@@ -1763,8 +1777,14 @@ function positionAtBeat(beat) {
   const value=Math.max(0,Math.min(scoreData.totalBeats,beat));
   const index=Math.min(bars.length-1,Math.floor(value/scoreData.meter));
   const bar=bars[index];
-  const ratio=Math.max(0,Math.min(1,(value-bar.startBeat)/Math.max(.001,bar.endBeat-bar.startBeat)));
-  return {x:bar.xStart+(bar.xEnd-bar.xStart)*ratio,y:bar.y,y1:bar.y1,y2:bar.y2,row:bar.row,bar:index};
+  // The playhead shares the notation's coordinate map exactly: each bar's
+  // rhythmic area maps its beat span linearly, inset by the same gridPad
+  // subdivision the engraved noteheads are placed with, so the playhead passes
+  // through every notehead at its onset and reaches the closing barline at the
+  // bar's final beat without ever leaving the system.
+  const rel=Math.max(0,Math.min(bar.endBeat-bar.startBeat,value-bar.startBeat));
+  const pad=bar.gridPad??0;
+  return {x:bar.xStart+(pad+rel)*(bar.pixelsPerBeat??(bar.beatWidth??0)/Math.max(.001,bar.endBeat-bar.startBeat)),y:bar.y,y1:bar.y1,y2:bar.y2,row:bar.row,bar:index};
 }
 // Temporary opt-in comparison clock for diagnosing notation playhead motion.
 // It deliberately does not feed playback, scoring, feedback, or scrolling.
