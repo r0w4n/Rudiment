@@ -14,7 +14,8 @@ import { test, expect } from './fixtures';
 // enters bar practice on bar 1; playing nothing again fails the guided bar so
 // it repeats while the visual focus must stay put; deliberate quarter-note
 // hits through the keyboard input pass the guided bar, advance the emphasis
-// to the next bar and finally return the session to full-sheet practice.
+// to the next bar and finally move the session to whole-piece consolidation
+// at the remediation tempo (the issue 208 cycle).
 
 async function setTempo(page: Page, value: string) {
   await page.locator('#visual-metronome').click();
@@ -239,19 +240,21 @@ test('adaptive remediation emphasises the active bar and restores normal contras
   await passGuidedBar(page, 0, 'moving to bar 2');
   await expectFocusBar(page, 1);
 
-  // Passing the last bar returns the session to full-sheet practice; the
+  // Passing the last bar moves the session to whole-piece consolidation at
+  // the remediation tempo (issue 208 cycle): the emphasis clears and the
   // whole sheet is restored to normal contrast.
-  await passGuidedBar(page, 1, 'returning to full-piece assessment');
+  await passGuidedBar(page, 1, 'All bars passed');
   await expectRestoredContrast(page);
 
-  // The next full-sheet attempt fails again (nothing is played) and the
-  // remediation focus returns to bar 1.
+  // The next whole-piece consolidation attempt fails again (nothing is
+  // played); the cycle decelerates but stays a full-sheet phase, so the
+  // sheet keeps normal contrast and no bar is emphasised.
   await expect
     .poll(statusText(page), { timeout: 30_000 })
-    .toContain('starting bar practice');
-  await expectFocusBar(page, 0);
+    .toContain('reducing to');
+  await expectRestoredContrast(page);
 
-  // Exiting adaptive mode during remediation restores normal contrast.
+  // Exiting adaptive mode during consolidation restores normal contrast.
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await expect(page.locator('.adaptive-status')).toHaveCount(0);
   await expectRestoredContrast(page);
