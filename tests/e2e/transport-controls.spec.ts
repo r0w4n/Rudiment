@@ -184,3 +184,38 @@ test('toggle and restart keep their accessible names consistent with their conte
     })),
   ).toEqual([]);
 });
+
+// Issue 212: clicking a practice control leaves focus on it, so a following
+// Space must run the practice shortcut (Start when idle) instead of the
+// native activation that would re-activate the clicked control.
+test('Space after clicking a practice control starts practice without re-activating it', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const toggle = adaptiveToggle(page);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
+  // Practice starts: the primary action becomes Pause...
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  // ...the pointer-focused toggle was not activated a second time...
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  // ...and handling the shortcut never scrolls the page.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+// Issue 212: deliberate keyboard navigation keeps native button activation.
+test('Space on a keyboard-focused control activates it natively without starting practice', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const toggle = adaptiveToggle(page);
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  // The practice shortcut did not fire: playback stays idle.
+  await expect(startButton(page)).toContainText(/Start (practice|performance)/);
+  await expect
+    .poll(() => idleDiagnostics(page))
+    .toStrictEqual({ activeRun: false, scheduledVoices: 0 });
+});
