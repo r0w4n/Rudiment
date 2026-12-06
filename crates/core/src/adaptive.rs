@@ -84,6 +84,11 @@ pub const SEVERE_ACCURACY_PCT: f64 = 60.0;
 /// which the cycle stops restarting and assessment continues with a factual
 /// plateau indication instead of looping silently.
 pub const PLATEAU_MAX_ATTEMPTS: u32 = 3;
+/// Qualifying whole-piece consolidation runs between periodic diagnostic
+/// reassessments at the original tempo (issue 241). A tunable policy
+/// constant of the adaptive engine, deliberately not a user-facing setting:
+/// the interval trades evidence of progress against unnecessary repetition.
+pub const DIAGNOSTIC_CADENCE_REPS: u32 = 3;
 
 /// User-configurable adaptive-training behaviour.
 ///
@@ -161,6 +166,11 @@ pub enum AdaptivePhase {
     /// automatically — it continues until the user stops or the supported
     /// maximum tempo is reached.
     Completed,
+    /// Periodic diagnostic full-piece attempt at the original session tempo
+    /// (issue 241). A measurement against the captured baseline only: it
+    /// never gates progression, and a poor result resumes the earned
+    /// training tempo unchanged.
+    Diagnostic,
 }
 
 impl AdaptivePhase {
@@ -174,6 +184,7 @@ impl AdaptivePhase {
             Self::Deceleration => "Deceleration",
             Self::Reassessment => "Reassessment",
             Self::Completed => "Completed",
+            Self::Diagnostic => "Progress check",
         }
     }
 }
@@ -197,6 +208,9 @@ pub enum AdaptiveAction {
     BeginReassessment,
     /// Start a whole-piece attempt at a higher tempo.
     IncreaseTempo,
+    /// Begin the periodic diagnostic full-piece attempt at the original
+    /// tempo (issue 241).
+    BeginDiagnostic,
 }
 
 impl AdaptiveAction {
@@ -210,6 +224,7 @@ impl AdaptiveAction {
             Self::BeginConsolidation => "Consolidation",
             Self::BeginReassessment => "Reassessment",
             Self::IncreaseTempo => "Speed up",
+            Self::BeginDiagnostic => "Progress check",
         }
     }
 }
@@ -249,6 +264,12 @@ pub struct AdaptiveDecision {
     /// comparable — identical scope, tempo and the same fixed scoring
     /// standard — and the rounded delta is nonzero.
     pub improvement_points: Option<f64>,
+    /// Accuracy of the diagnostic baseline when this decision concludes a
+    /// diagnostic attempt (issue 241). The announcement pairs it with the
+    /// attempt accuracy so both comparable original-tempo scores show;
+    /// `None` for every other decision keeps bar, consolidation and
+    /// diagnostic comparisons apart.
+    pub baseline_accuracy: Option<f64>,
 }
 
 /// Accuracy-based decision for one completed full-piece attempt.
@@ -341,6 +362,23 @@ pub struct AdaptiveController {
     /// Comparable improvement versus the previous full-piece attempt at the
     /// same tempo, for the transition announcement.
     last_improvement: Option<f64>,
+    /// Accuracy of the initial completed full-piece assessment at the
+    /// original session tempo (issue 241): the diagnostic baseline. Every
+    /// later full-piece attempt happens at progressed tempos and never
+    /// overwrites it, and a new session or explicit reset clears it.
+    diagnostic_baseline: Option<f64>,
+    /// Qualifying consolidation runs since the last diagnostic attempt;
+    /// reaching [`DIAGNOSTIC_CADENCE_REPS`] triggers the next one.
+    runs_since_diagnostic: u32,
+    /// Training state saved before a diagnostic attempt: the earned tempo
+    /// and the consolidation progress resume unchanged when the diagnostic
+    /// does not justify moving to the original tempo.
+    diagnostic_return_bpm: f64,
+    diagnostic_return_reps: u32,
+    diagnostic_return_seconds: f64,
+    /// Baseline of the just-concluded diagnostic attempt, for the
+    /// announcement; reset per attempt like the other announcement inputs.
+    last_baseline: Option<f64>,
 }
 
 impl AdaptiveController {
@@ -399,6 +437,12 @@ impl AdaptiveController {
             last_attempt_accuracy: None,
             last_attempt_bpm: target_bpm,
             last_improvement: None,
+            diagnostic_baseline: None,
+            runs_since_diagnostic: 0,
+            diagnostic_return_bpm: target_bpm,
+            diagnostic_return_reps: 0,
+            diagnostic_return_seconds: 0.0,
+            last_baseline: None,
         }
     }
 
@@ -441,6 +485,14 @@ impl AdaptiveController {
         self.last_attempt_accuracy = None;
         self.last_improvement = None;
         self.last_attempt_bpm = self.target_bpm;
+        // Issue 241: baseline and cadence are scoped to one adaptive
+        // session; a fresh session reassesses and captures a new baseline.
+        self.diagnostic_baseline = None;
+        self.runs_since_diagnostic = 0;
+        self.last_baseline = None;
+        self.diagnostic_return_bpm = self.initial_bpm;
+        self.diagnostic_return_reps = 0;
+        self.diagnostic_return_seconds = 0.0;
         self.decision(
             AdaptiveAction::Start,
             self.target_bpm,
@@ -464,6 +516,15 @@ impl AdaptiveController {
         self.failed_streak = 0;
         self.last_stars = 0;
         self.bar_failures = vec![0; self.total_bars];
+        self.last_attempt_accuracy = None;
+        self.last_improvement = None;
+        self.last_attempt_bpm = self.initial_bpm;
+        self.last_baseline = None;
+        self.diagnostic_baseline = None;
+        self.runs_since_diagnostic = 0;
+        self.diagnostic_return_bpm = self.initial_bpm;
+        self.diagnostic_return_reps = 0;
+        self.diagnostic_return_seconds = 0.0;
         self.reset_cycle_state();
     }
 
@@ -488,6 +549,7 @@ impl AdaptiveController {
         self.last_attempt_bpm = attempt.current_bpm;
         self.last_attempt_accuracy = None;
         self.last_improvement = None;
+        self.last_baseline = None;
         let performed = attempt.performed_bars.clone();
         match self.phase {
             AdaptivePhase::Inactive => self.start(),
@@ -496,6 +558,7 @@ impl AdaptiveController {
             | AdaptivePhase::Consolidation
             | AdaptivePhase::Acceleration
             | AdaptivePhase::Deceleration => self.on_full_piece(&performed, &attempt.summary),
+            AdaptivePhase::Diagnostic => self.on_diagnostic_result(&performed, &attempt.summary),
             AdaptivePhase::BarPractice => {
                 if performed.len() == 1 {
                     self.on_bar_practice(&performed, &attempt.summary)
@@ -518,6 +581,7 @@ impl AdaptiveController {
                 attempt_accuracy: None,
                 attempt_bpm: self.last_attempt_bpm,
                 improvement_points: None,
+                baseline_accuracy: None,
             },
         }
     }
@@ -555,6 +619,16 @@ impl AdaptiveController {
                             None
                         }
                     });
+            // Issue 241: the first completed full-piece assessment at the
+            // original session tempo is the diagnostic baseline. The initial
+            // assessment always runs there; later full-piece attempts happen
+            // at progressed tempos and are never comparable, so the baseline
+            // is captured once and never overwritten.
+            if self.diagnostic_baseline.is_none()
+                && (previous - self.initial_bpm).abs() <= 0.000_001
+            {
+                self.diagnostic_baseline = Some(accuracy);
+            }
         }
         // Timing-only misses (Early/Late) are not genuine defects: they lower
         // accuracy but are consolidated rather than attributed to absent
@@ -586,7 +660,10 @@ impl AdaptiveController {
             }
             // Defensive fallback for unexpected phase/performance
             // combinations: treat the attempt like a standard assessment.
-            AdaptivePhase::Inactive | AdaptivePhase::BarPractice | AdaptivePhase::Completed => {
+            AdaptivePhase::Inactive
+            | AdaptivePhase::BarPractice
+            | AdaptivePhase::Diagnostic
+            | AdaptivePhase::Completed => {
                 self.on_standard_assessment(accuracy, previous, genuine_defects)
             }
         }
@@ -743,6 +820,19 @@ impl AdaptiveController {
         // tempo: every performed bar at its length in beats.
         self.consolidation_seconds +=
             self.original_bars.len() as f64 * self.bar_beats * 60.0 / previous;
+        // Issue 241: every [`DIAGNOSTIC_CADENCE_REPS`] qualifying
+        // consolidation runs below the original tempo, the next attempt is a
+        // diagnostic reassessment there instead of another repetition or
+        // challenge. A completed diagnostic resets the cadence, and training
+        // already at the original tempo never triggers one.
+        self.runs_since_diagnostic += 1;
+        if self.runs_since_diagnostic >= DIAGNOSTIC_CADENCE_REPS
+            && self.diagnostic_baseline.is_some()
+            && previous < self.initial_bpm - 0.000_001
+        {
+            self.runs_since_diagnostic = 0;
+            return self.begin_diagnostic();
+        }
         let min_reps = if self.total_bars >= LONG_PIECE_MIN_BARS {
             CONSOLIDATION_MIN_REPS_LONG
         } else {
@@ -961,6 +1051,108 @@ impl AdaptiveController {
                 format_bpm(from),
                 format_bpm(self.target_bpm)
             ),
+        )
+    }
+
+    /// Begin the periodic diagnostic full-piece attempt at the original
+    /// session tempo (issue 241). The earned training tempo and the
+    /// consolidation progress are saved first: the diagnostic is a
+    /// measurement against the baseline, never a progression gate, and the
+    /// saved state resumes automatically afterwards. No confirmation is
+    /// required — the normal configured count-in precedes the attempt.
+    fn begin_diagnostic(&mut self) -> AdaptiveDecision {
+        self.diagnostic_return_bpm = self.current_bpm;
+        self.diagnostic_return_reps = self.consolidation_reps;
+        self.diagnostic_return_seconds = self.consolidation_seconds;
+        self.phase = AdaptivePhase::Diagnostic;
+        self.current_bpm = self.initial_bpm;
+        self.decision(
+            AdaptiveAction::BeginDiagnostic,
+            self.initial_bpm,
+            self.original_bars.clone(),
+            format!(
+                "Let's check your progress at the target tempo: {} BPM.",
+                format_bpm(self.initial_bpm)
+            ),
+        )
+    }
+
+    /// One completed diagnostic full-piece attempt at the original tempo
+    /// (issue 241). The result is reported against the captured baseline
+    /// under the same scoring definition, then the saved training state
+    /// resumes automatically: a worse result never reduces the tempo,
+    /// remediates a bar, resets the session or loses the earned progress,
+    /// and the cadence was already reset when the diagnostic triggered. Only
+    /// a result meeting the existing readiness standard — the manageable
+    /// 80% — moves training to the original tempo, and only a genuinely
+    /// clean pass follows the existing progression policy there.
+    fn on_diagnostic_result(
+        &mut self,
+        performed: &[usize],
+        summary: &SessionSummary,
+    ) -> AdaptiveDecision {
+        let verdict = self.assess(performed, summary);
+        let accuracy = verdict.accuracy();
+        let diagnostic_bpm = self.initial_bpm;
+        let full_scope = performed.len() == self.original_bars.len()
+            && self.original_bars.iter().all(|bar| performed.contains(bar));
+        if full_scope {
+            self.last_attempt_accuracy = Some(accuracy);
+            self.last_attempt_bpm = diagnostic_bpm;
+            // The comparison baseline is the initial original-tempo
+            // assessment: identical scope, tempo and fixed scoring standard.
+            // The signed change is reported factually, including no change
+            // and deterioration — nothing improvement-shaped is claimed.
+            self.last_baseline = self.diagnostic_baseline;
+            self.last_improvement = self.diagnostic_baseline.and_then(|baseline| {
+                let delta = accuracy - baseline;
+                (delta.round().abs() >= 1.0).then_some(delta)
+            });
+        }
+        if full_scope && verdict.good == verdict.total {
+            // A clean diagnostic pass at the original tempo follows the
+            // existing progression policy; it is earned, never awarded.
+            return self.on_clean_pass(verdict.extras == 0, diagnostic_bpm);
+        }
+        if full_scope && accuracy >= 80.0 {
+            // Readiness at the original tempo: the existing manageable
+            // standard justifies consolidating there from now on. A
+            // non-clean pass never raises the progression tempo.
+            self.current_bpm = diagnostic_bpm;
+            self.manageable_bpm = diagnostic_bpm;
+            self.begin_consolidation();
+            return self.decision(
+                AdaptiveAction::BeginConsolidation,
+                diagnostic_bpm,
+                self.original_bars.clone(),
+                format!(
+                    "{:.0}% accuracy at {} BPM — consolidating at the target tempo.",
+                    accuracy,
+                    format_bpm(diagnostic_bpm)
+                ),
+            );
+        }
+        // Resume the saved training state: the earned tempo and the
+        // consolidation progress continue exactly where they left off.
+        let return_bpm = self.diagnostic_return_bpm;
+        self.current_bpm = return_bpm;
+        self.consolidation_reps = self.diagnostic_return_reps;
+        self.consolidation_seconds = self.diagnostic_return_seconds;
+        self.phase = AdaptivePhase::Consolidation;
+        self.decision(
+            AdaptiveAction::BeginConsolidation,
+            return_bpm,
+            self.original_bars.clone(),
+            match self.diagnostic_baseline {
+                Some(baseline) => format!(
+                    "{:.0}% at {} BPM against a {:.0}% baseline — resuming training at {} BPM.",
+                    accuracy,
+                    format_bpm(diagnostic_bpm),
+                    baseline,
+                    format_bpm(return_bpm)
+                ),
+                None => format!("Resuming training at {} BPM.", format_bpm(return_bpm)),
+            },
         )
     }
 
@@ -1386,6 +1578,7 @@ impl AdaptiveController {
             attempt_accuracy: self.last_attempt_accuracy,
             attempt_bpm: self.last_attempt_bpm,
             improvement_points: self.last_improvement,
+            baseline_accuracy: self.last_baseline,
         }
     }
 }
@@ -1625,6 +1818,24 @@ mod tests {
         assert_eq!(decision.action, AdaptiveAction::Repeat, "repetition 1");
         let decision = controller.observe(&timing_only(72.0));
         assert_eq!(decision.action, AdaptiveAction::Repeat, "26.7 s < 30 s");
+        // The third qualifying consolidation run triggers the periodic
+        // diagnostic at the original tempo (issue 241). A diagnostic result
+        // below the manageable standard resumes the saved training state.
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.phase, AdaptivePhase::Diagnostic);
+        assert_eq!(decision.action, AdaptiveAction::BeginDiagnostic);
+        assert_eq!(decision.bpm, 80.0);
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            12,
+            0,
+            0,
+        )); // 75% — below the manageable standard
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.bpm, 72.0, "resume the earned tempo");
         let decision = controller.observe(&timing_only(72.0));
         assert_eq!(decision.phase, AdaptivePhase::Acceleration);
         assert_eq!(decision.bpm, 77.0, "temporary +5 BPM challenge");
@@ -1641,10 +1852,23 @@ mod tests {
         ));
         assert_eq!(decision.phase, AdaptivePhase::Consolidation);
         assert_eq!(decision.bpm, 72.0, "recovery to the manageable tempo");
-        for _ in 0..2 {
-            let decision = controller.observe(&timing_only(72.0));
-            assert_eq!(decision.action, AdaptiveAction::Repeat);
-        }
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        // The second qualifying run of the recovery is the third since the
+        // last diagnostic: the periodic diagnostic triggers there, and the
+        // retest follows after the saved state resumes.
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.phase, AdaptivePhase::Diagnostic);
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            12,
+            0,
+            0,
+        ));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
         let decision = controller.observe(&timing_only(72.0));
         assert_eq!(decision.phase, AdaptivePhase::Reassessment);
         assert_eq!(decision.bpm, 80.0, "retest at the progression target");
@@ -2590,6 +2814,23 @@ mod tests {
             let decision = controller.observe(&timing_only(72.0));
             assert_eq!(decision.action, AdaptiveAction::Repeat, "repetition");
         }
+        // The third qualifying consolidation run triggers the periodic
+        // diagnostic (issue 241); a below-standard result resumes the saved
+        // training state and the challenge follows.
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.phase, AdaptivePhase::Diagnostic);
+        assert_eq!(decision.bpm, 80.0);
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            12,
+            0,
+            0,
+        )); // 75% — below the manageable standard
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.bpm, 72.0);
         let decision = controller.observe(&timing_only(72.0));
         assert_eq!(decision.phase, AdaptivePhase::Acceleration);
         assert_eq!(decision.bpm, 77.0);
@@ -2609,11 +2850,25 @@ mod tests {
         assert_eq!(decision.bpm, 72.0);
         assert_eq!(controller.manageable_bpm(), 72.0);
         assert_eq!(controller.target_bpm(), 80.0, "no spurious mastery");
-        // The recovery consolidates and then retests at the target.
-        for _ in 0..2 {
-            let decision = controller.observe(&timing_only(72.0));
-            assert_eq!(decision.action, AdaptiveAction::Repeat, "repetition");
-        }
+        // The recovery consolidates and then retests at the target. The
+        // second qualifying run is the third since the last diagnostic, so
+        // the periodic diagnostic triggers there; the pending reassessment
+        // survives it and follows afterwards.
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.action, AdaptiveAction::Repeat, "repetition");
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.phase, AdaptivePhase::Diagnostic);
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            12,
+            0,
+            0,
+        ));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.bpm, 72.0);
         let decision = controller.observe(&timing_only(72.0));
         assert_eq!(decision.phase, AdaptivePhase::Reassessment);
         assert_eq!(decision.bpm, 80.0);
@@ -2650,6 +2905,22 @@ mod tests {
             let decision = controller.observe(&timing_only(72.0));
             assert_eq!(decision.action, AdaptiveAction::Repeat, "repetition");
         }
+        // The third qualifying consolidation run triggers the periodic
+        // diagnostic (issue 241); a below-standard result resumes the saved
+        // training state and the challenge follows.
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.phase, AdaptivePhase::Diagnostic);
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            12,
+            0,
+            0,
+        ));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.bpm, 72.0);
         let decision = controller.observe(&timing_only(72.0));
         assert_eq!(decision.phase, AdaptivePhase::Acceleration);
         assert_eq!(decision.bpm, 77.0);
@@ -2684,10 +2955,24 @@ mod tests {
         assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
         // The renewed recovery consolidation still ends in the promised
         // reassessment at the progression target, not another challenge.
-        for _ in 0..2 {
-            let decision = controller.observe(&timing_only(72.0));
-            assert_eq!(decision.action, AdaptiveAction::Repeat, "repetition");
-        }
+        // The second qualifying run is the third since the last diagnostic:
+        // the periodic diagnostic triggers there, the pending reassessment
+        // survives it and follows afterwards.
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.action, AdaptiveAction::Repeat, "repetition");
+        let decision = controller.observe(&timing_only(72.0));
+        assert_eq!(decision.phase, AdaptivePhase::Diagnostic);
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            12,
+            0,
+            0,
+        ));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.bpm, 72.0);
         let decision = controller.observe(&timing_only(72.0));
         assert_eq!(decision.phase, AdaptivePhase::Reassessment);
         assert_eq!(decision.bpm, 80.0);
@@ -3025,5 +3310,389 @@ mod tests {
         ));
         assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
         assert_eq!(decision.bars, vec![1, 3]);
+    }
+
+    // ------------------------------------------------------------------
+    // Issue 241: periodic diagnostic reassessment at the original tempo.
+    // ------------------------------------------------------------------
+
+    /// A 100-note four-bar piece so the acceptance example's percentages are
+    /// exact: 12 of 100 notes = 12%, 30 of 100 = 30%.
+    fn diagnostic_controller() -> AdaptiveController {
+        AdaptiveController::new(
+            AdaptiveSettings::default(),
+            100.0,
+            vec![0, 1, 2, 3],
+            4,
+            vec![25, 25, 25, 25],
+            4.0,
+        )
+    }
+
+    /// `good` of the 100 expected notes judged Good, the rest timing-only
+    /// Late: accuracy is exactly `good`% with no genuine misses, and the
+    /// timing-only tail keeps a full-selection attempt from being a clean
+    /// pass.
+    fn percent_attempt(bpm: f64, good: usize) -> AdaptiveAttempt {
+        let counts = [25usize, 25, 25, 25];
+        let mut results = Vec::new();
+        let mut good_left = good;
+        for (bar, &count) in counts.iter().enumerate() {
+            for index in 0..count {
+                let judgement = if good_left > 0 {
+                    good_left -= 1;
+                    Judgement::Good
+                } else {
+                    Judgement::Late
+                };
+                results.push(hit(bar, index, judgement, 4.0));
+            }
+        }
+        attempt(&[0, 1, 2, 3], bpm, results, 0)
+    }
+
+    /// A timing-only consolidation repetition: 99 Good notes and one Late
+    /// note — every bar meets the criteria, accuracy is 99%, and it is not a
+    /// clean pass.
+    fn timing_run(bpm: f64) -> AdaptiveAttempt {
+        let counts = [25usize, 25, 25, 25];
+        let results = counts
+            .iter()
+            .enumerate()
+            .flat_map(|(bar, &count)| {
+                (0..count).map(move |index| {
+                    hit(
+                        bar,
+                        index,
+                        if bar == 3 && index == 3 {
+                            Judgement::Late
+                        } else {
+                            Judgement::Good
+                        },
+                        4.0,
+                    )
+                })
+            })
+            .collect();
+        attempt(&[0, 1, 2, 3], bpm, results, 0)
+    }
+
+    /// The initial completed full-piece assessment at the original tempo is
+    /// the baseline; later attempts at progressed tempos never overwrite it.
+    #[test]
+    fn diagnostic_baseline_is_the_initial_original_tempo_assessment() {
+        let mut controller = diagnostic_controller();
+        controller.start();
+        // 12% at 100 BPM: 30% reduction to 70, bar practice.
+        let decision = controller.observe(&percent_attempt(100.0, 12));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.bpm, 70.0);
+        assert_eq!(controller.diagnostic_baseline, Some(12.0));
+        assert_eq!(controller.runs_since_diagnostic, 0);
+        // The first diagnostic decision announces the transition clearly.
+        // (Covers the announcement text the acceptance scenario expects.)
+        for bar in 0..3usize {
+            controller.observe(&clean_attempt(&[bar], 70.0, &[25, 25, 25, 25], 4.0));
+        }
+        controller.observe(&clean_attempt(&[3], 70.0, &[25, 25, 25, 25], 4.0));
+        controller.observe(&timing_run(70.0));
+        controller.observe(&timing_run(70.0));
+        let decision = controller.observe(&timing_run(70.0));
+        assert_eq!(decision.phase, AdaptivePhase::Diagnostic);
+        assert_eq!(decision.action, AdaptiveAction::BeginDiagnostic);
+        assert_eq!(decision.bpm, 100.0);
+        assert_eq!(decision.bars, vec![0, 1, 2, 3]);
+        assert_eq!(
+            decision.explanation,
+            "Let's check your progress at the target tempo: 100 BPM."
+        );
+    }
+
+    /// The acceptance scenario: 12% baseline, three qualifying below-target
+    /// consolidation runs, a diagnostic at 100 BPM scoring 30% — reported as
+    /// +18 percentage points beside the two comparable scores — and the
+    /// earned training tempo resuming automatically afterwards.
+    #[test]
+    fn diagnostic_reports_signed_improvement_and_resumes_the_earned_tempo() {
+        let mut controller = diagnostic_controller();
+        controller.start();
+        controller.observe(&percent_attempt(100.0, 12)); // 12% baseline
+        for bar in 0..3usize {
+            controller.observe(&clean_attempt(&[bar], 70.0, &[25, 25, 25, 25], 4.0));
+        }
+        controller.observe(&clean_attempt(&[3], 70.0, &[25, 25, 25, 25], 4.0));
+        controller.observe(&timing_run(70.0));
+        controller.observe(&timing_run(70.0));
+        let diagnostic = controller.observe(&timing_run(70.0));
+        assert_eq!(diagnostic.action, AdaptiveAction::BeginDiagnostic);
+        // The diagnostic attempt itself: 30% at 100 BPM.
+        let decision = controller.observe(&percent_attempt(100.0, 30));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
+        assert_eq!(decision.bpm, 70.0, "the earned tempo resumes");
+        assert_eq!(decision.attempt_accuracy, Some(30.0));
+        assert_eq!(decision.attempt_bpm, 100.0);
+        assert_eq!(decision.improvement_points, Some(18.0));
+        assert_eq!(decision.baseline_accuracy, Some(12.0));
+        assert_eq!(
+            decision.explanation,
+            "30% at 100 BPM against a 12% baseline — resuming training at 70 BPM."
+        );
+        assert_eq!(controller.current_bpm(), 70.0);
+        assert_eq!(controller.target_bpm(), 100.0, "no unearned mastery");
+        assert_eq!(controller.manageable_bpm(), 70.0, "no progress lost");
+        // The saved consolidation progress resumes: the accumulated reps and
+        // musical seconds still satisfy the bounds, so the next qualifying
+        // run continues into the existing challenge step.
+        assert_eq!(controller.consolidation_reps, 3);
+        let decision = controller.observe(&timing_run(70.0));
+        assert_eq!(decision.phase, AdaptivePhase::Acceleration);
+        assert_eq!(decision.bpm, 75.0);
+    }
+
+    /// A worse diagnostic result is reported factually — including the
+    /// negative change — without tempo reduction, bar remediation, reset or
+    /// loss of the earned training tempo.
+    #[test]
+    fn diagnostic_worse_result_is_factual_without_punishment() {
+        let mut controller = diagnostic_controller();
+        controller.start();
+        controller.observe(&percent_attempt(100.0, 50)); // 50% baseline
+        assert_eq!(controller.diagnostic_baseline, Some(50.0));
+        for bar in 0..3usize {
+            controller.observe(&clean_attempt(&[bar], 80.0, &[25, 25, 25, 25], 4.0));
+        }
+        controller.observe(&clean_attempt(&[3], 80.0, &[25, 25, 25, 25], 4.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        let diagnostic = controller.observe(&timing_run(80.0));
+        assert_eq!(diagnostic.bpm, 100.0);
+        // 40% now against a 50% baseline: -10 pp, reported accurately.
+        let decision = controller.observe(&percent_attempt(100.0, 40));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.bpm, 80.0);
+        assert_eq!(decision.attempt_accuracy, Some(40.0));
+        assert_eq!(decision.improvement_points, Some(-10.0));
+        assert_eq!(decision.baseline_accuracy, Some(50.0));
+        assert_eq!(controller.current_bpm(), 80.0);
+        assert_eq!(controller.target_bpm(), 100.0);
+        assert_eq!(controller.manageable_bpm(), 80.0);
+        assert!(
+            !decision.explanation.contains("reduce"),
+            "no punitive tempo language: {}",
+            decision.explanation
+        );
+    }
+
+    /// An unchanged diagnostic result claims no improvement: the signed
+    /// delta of zero is omitted instead of dressing the equal score up.
+    #[test]
+    fn diagnostic_equal_result_claims_no_improvement() {
+        let mut controller = diagnostic_controller();
+        controller.start();
+        controller.observe(&percent_attempt(100.0, 40)); // 40% baseline
+        for bar in 0..3usize {
+            controller.observe(&clean_attempt(&[bar], 80.0, &[25, 25, 25, 25], 4.0));
+        }
+        controller.observe(&clean_attempt(&[3], 80.0, &[25, 25, 25, 25], 4.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        let decision = controller.observe(&percent_attempt(100.0, 40));
+        assert_eq!(decision.attempt_accuracy, Some(40.0));
+        assert_eq!(decision.improvement_points, None);
+        assert_eq!(decision.baseline_accuracy, Some(40.0));
+        assert_eq!(decision.bpm, 80.0);
+    }
+
+    /// A diagnostic at or above the manageable standard moves training to
+    /// the original tempo using the existing readiness policy — without
+    /// awarding unearned mastery (the progression tempo stays put).
+    #[test]
+    fn diagnostic_readiness_moves_training_to_the_original_tempo() {
+        let mut controller = diagnostic_controller();
+        controller.start();
+        controller.observe(&percent_attempt(100.0, 50)); // 50% baseline
+        for bar in 0..3usize {
+            controller.observe(&clean_attempt(&[bar], 80.0, &[25, 25, 25, 25], 4.0));
+        }
+        controller.observe(&clean_attempt(&[3], 80.0, &[25, 25, 25, 25], 4.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        // 85% at 100 BPM: ready for target-tempo training.
+        let decision = controller.observe(&percent_attempt(100.0, 85));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
+        assert_eq!(decision.bpm, 100.0);
+        assert_eq!(decision.attempt_accuracy, Some(85.0));
+        assert_eq!(decision.improvement_points, Some(35.0));
+        assert_eq!(decision.baseline_accuracy, Some(50.0));
+        assert_eq!(controller.current_bpm(), 100.0);
+        assert_eq!(controller.manageable_bpm(), 100.0);
+        assert_eq!(controller.target_bpm(), 100.0, "no unearned mastery");
+        // Training now runs at the original tempo: no further diagnostics.
+        // 9.6 s per repetition, so the fourth qualifying run meets the
+        // 30-second consolidation target and the existing challenge begins.
+        controller.observe(&timing_run(100.0));
+        controller.observe(&timing_run(100.0));
+        controller.observe(&timing_run(100.0));
+        let decision = controller.observe(&timing_run(100.0));
+        assert_eq!(
+            decision.phase,
+            AdaptivePhase::Acceleration,
+            "no duplicate assessment at target tempo"
+        );
+        assert_eq!(decision.bpm, 105.0);
+    }
+
+    /// A clean diagnostic pass at the original tempo follows the existing
+    /// progression policy: it is earned, so the tempo advances.
+    #[test]
+    fn diagnostic_clean_pass_follows_the_existing_progression_policy() {
+        let mut controller = diagnostic_controller();
+        controller.start();
+        controller.observe(&percent_attempt(100.0, 50)); // 50% baseline
+        for bar in 0..3usize {
+            controller.observe(&clean_attempt(&[bar], 80.0, &[25, 25, 25, 25], 4.0));
+        }
+        controller.observe(&clean_attempt(&[3], 80.0, &[25, 25, 25, 25], 4.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        let decision =
+            controller.observe(&clean_attempt(&[0, 1, 2, 3], 100.0, &[25, 25, 25, 25], 4.0));
+        assert_eq!(decision.phase, AdaptivePhase::Assessment);
+        assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
+        assert_eq!(decision.bpm, 110.0);
+        assert_eq!(decision.baseline_accuracy, Some(50.0));
+        assert_eq!(decision.improvement_points, Some(50.0));
+        assert_eq!(controller.target_bpm(), 110.0);
+    }
+
+    /// The cadence resets when a diagnostic triggers and after a completed
+    /// diagnostic attempt: the next three qualifying consolidation runs
+    /// trigger the following diagnostic instead of recursing immediately.
+    #[test]
+    fn diagnostic_cadence_resets_and_repeats_without_recursion() {
+        let mut controller = diagnostic_controller();
+        controller.start();
+        controller.observe(&percent_attempt(100.0, 50)); // 50% baseline
+        for bar in 0..3usize {
+            controller.observe(&clean_attempt(&[bar], 80.0, &[25, 25, 25, 25], 4.0));
+        }
+        controller.observe(&clean_attempt(&[3], 80.0, &[25, 25, 25, 25], 4.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        let diagnostic = controller.observe(&timing_run(80.0));
+        assert_eq!(diagnostic.action, AdaptiveAction::BeginDiagnostic);
+        assert_eq!(controller.runs_since_diagnostic, 0, "cadence reset");
+        // The diagnostic attempt scores worse: training resumes at 80 BPM
+        // with the saved consolidation progress.
+        controller.observe(&percent_attempt(100.0, 40));
+        // A failing consolidation run remediates its bar without disturbing
+        // the cadence, then the resumed consolidation counts afresh.
+        let results = (0..4usize)
+            .flat_map(|bar| {
+                (0..25).map(move |index| {
+                    hit(
+                        bar,
+                        index,
+                        if bar == 0 && index == 0 {
+                            Judgement::Missed
+                        } else {
+                            Judgement::Good
+                        },
+                        4.0,
+                    )
+                })
+            })
+            .collect();
+        let decision = controller.observe(&attempt(&[0, 1, 2, 3], 80.0, results, 0));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.bars, vec![0]);
+        controller.observe(&clean_attempt(&[0], 80.0, &[25, 25, 25, 25], 4.0));
+        assert_eq!(controller.runs_since_diagnostic, 0);
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        let diagnostic = controller.observe(&timing_run(80.0));
+        assert_eq!(diagnostic.action, AdaptiveAction::BeginDiagnostic);
+        assert_eq!(diagnostic.bpm, 100.0);
+    }
+
+    /// Consolidation runs at the original tempo never trigger a diagnostic:
+    /// no duplicate assessment when training already happens at target.
+    #[test]
+    fn no_diagnostic_when_consolidating_at_the_original_tempo() {
+        let mut controller = diagnostic_controller();
+        controller.start();
+        // 90% at the original tempo consolidates there directly.
+        let decision = controller.observe(&percent_attempt(100.0, 90));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.bpm, 100.0);
+        assert_eq!(controller.diagnostic_baseline, Some(90.0));
+        // 9.6 s per repetition: the fourth qualifying run meets the
+        // consolidation target and the existing challenge begins instead.
+        controller.observe(&timing_run(100.0));
+        controller.observe(&timing_run(100.0));
+        controller.observe(&timing_run(100.0));
+        let decision = controller.observe(&timing_run(100.0));
+        assert_eq!(decision.phase, AdaptivePhase::Acceleration);
+        assert_eq!(decision.bpm, 105.0, "challenge instead of a diagnostic");
+    }
+
+    /// A diagnostic attempt that did not cover the whole selection is not
+    /// compared with anything: training resumes at the earned tempo and no
+    /// baseline or improvement is reported for an incomparable scope.
+    #[test]
+    fn partial_scope_diagnostic_attempt_is_not_compared() {
+        let mut controller = diagnostic_controller();
+        controller.start();
+        controller.observe(&percent_attempt(100.0, 50));
+        for bar in 0..3usize {
+            controller.observe(&clean_attempt(&[bar], 80.0, &[25, 25, 25, 25], 4.0));
+        }
+        controller.observe(&clean_attempt(&[3], 80.0, &[25, 25, 25, 25], 4.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        // A single-bar diagnostic attempt (unexpected scope) still resumes
+        // the saved state but never produces a comparison.
+        let decision = controller.observe(&clean_attempt(&[0], 100.0, &[25, 25, 25, 25], 4.0));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.bpm, 80.0);
+        assert_eq!(decision.attempt_accuracy, None);
+        assert_eq!(decision.improvement_points, None);
+        assert_eq!(decision.baseline_accuracy, None);
+    }
+
+    /// Baseline and cadence are scoped to the current adaptive session:
+    /// `start` and `reset` clear them so a new session captures a fresh
+    /// baseline instead of comparing across sessions.
+    #[test]
+    fn start_and_reset_clear_the_diagnostic_state() {
+        let mut controller = diagnostic_controller();
+        controller.start();
+        controller.observe(&percent_attempt(100.0, 50));
+        for bar in 0..3usize {
+            controller.observe(&clean_attempt(&[bar], 80.0, &[25, 25, 25, 25], 4.0));
+        }
+        controller.observe(&clean_attempt(&[3], 80.0, &[25, 25, 25, 25], 4.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        controller.observe(&timing_run(80.0));
+        assert_eq!(controller.diagnostic_baseline, Some(50.0));
+        assert_eq!(controller.runs_since_diagnostic, 0);
+        controller.reset();
+        assert_eq!(controller.diagnostic_baseline, None);
+        assert_eq!(controller.runs_since_diagnostic, 0);
+        assert_eq!(controller.last_baseline, None);
+        assert_eq!(controller.diagnostic_return_bpm, controller.initial_bpm);
+        // A fresh session captures a new baseline and starts a new cycle.
+        controller.start();
+        let decision = controller.observe(&percent_attempt(100.0, 60));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.bpm, 90.0);
+        assert_eq!(controller.diagnostic_baseline, Some(60.0));
     }
 }
