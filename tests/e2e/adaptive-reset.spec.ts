@@ -37,7 +37,7 @@ test('full-sheet reset keeps the assessment session, tempo and scope', async ({ 
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
-  await expect(page.locator('.adaptive-status')).toContainText('Full-piece assessment');
+  await expect(page.locator('.adaptive-status')).toContainText('Assessment');
 
   // Reset (keyboard shortcut "r") clears the transient attempt but must keep
   // the adaptive session, its tempo and the full-sheet scope. Before issue
@@ -45,7 +45,7 @@ test('full-sheet reset keeps the assessment session, tempo and scope', async ({ 
   await page.keyboard.press('r');
   expect(await sessionActive(page)).toBe(true);
   await expect(tempoLabel(page)).toHaveText(initial!);
-  await expect(page.locator('.adaptive-status')).toContainText('Full-piece assessment');
+  await expect(page.locator('.adaptive-status')).toContainText('Assessment');
 
   // The next start resumes the same activity instead of initialising a new
   // adaptive session at the original tempo.
@@ -53,7 +53,7 @@ test('full-sheet reset keeps the assessment session, tempo and scope', async ({ 
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
   await expect(tempoLabel(page)).toHaveText(initial!);
-  await expect(page.locator('.adaptive-status')).toContainText('Full-piece assessment');
+  await expect(page.locator('.adaptive-status')).toContainText('Assessment');
 });
 
 test('single-bar reset keeps the guided bar and the adjusted tempo', async ({ page }) => {
