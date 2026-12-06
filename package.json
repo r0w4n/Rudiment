@@ -37,18 +37,18 @@
   "dependencies": {
     "idb": "8.0.4",
     "tone": "15.1.22",
-    "vexflow": "5.0.0",
+    "vexflow": "5.11.0",
     "webmidi": "3.3.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.0",
+    "@axe-core/playwright": "^4.14.1",
     "@coderline/alphatab": "1.9.0",
     "@eslint/js": "10.0.1",
-    "@playwright/test": "1.65.0",
-    "@types/node": "^26.6.6",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^26.6.11",
     "esbuild": "0.28.2",
     "eslint": "10.16.0",
-    "globals": "^17.14.0",
+    "globals": "^17.15.0",
     "prettier": "^3.10.1",
     "typescript": "^7.0.2"
   }
