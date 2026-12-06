@@ -1,0 +1,110 @@
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures';
+
+// Issue 209: adaptive timing precision is a practice-only projection of the
+// fixed canonical scoring. With Adaptive Learning enabled the visible
+// feedback collapses Perfect/Good into one combined Good category for
+// matched in-window hits; with it off the standard feedback keeps Perfect.
+// Canonical scoring, stars, high scores and progression are never modified
+// (covered by Rust unit tests in crates/core/src/precision.rs and
+// web/src/main.rs); these specs verify the visible mapping and the
+// mode-switch behaviour in the real app with precisely aligned MIDI input.
+
+const firstNote = (page: Page) => page.locator('.score-note[data-beat="1"]');
+const perfectFeedback = (page: Page) => page.locator('.score-note[data-judgement="perfect"]');
+
+async function installMidiKit(page: Page) {
+  await page.addInitScript(() => {
+    const input = {
+      id: 'precision-kit', name: 'Precision Kit', manufacturer: 'Rudiment', type: 'input',
+      state: 'connected', connection: 'open',
+      onmidimessage: null as null | ((event: unknown) => void), onstatechange: null,
+      open: async () => input, close: async () => input,
+      addEventListener: () => {}, removeEventListener: () => {},
+      dispatch: (data: number[], timestamp = performance.now()) =>
+        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]), outputs: new Map(), sysexEnabled: false,
+      onstatechange: null, addEventListener: () => {}, removeEventListener: () => {},
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true, value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+    Object.assign(window, { __precisionInput: input });
+  });
+}
+
+async function installAlignedInput(page: Page) {
+  await page.addInitScript(() => {
+    // Model the hardware output independently of Rudiment's clock conversion
+    // (same calibration model as performance-correctness.spec.ts).
+    Object.defineProperty(AudioContext.prototype, 'outputLatency', { get: () => .24 });
+    AudioContext.prototype.getOutputTimestamp = function () {
+      return this.currentTime < .24
+        ? { contextTime: 0, performanceTime: 0 }
+        : { contextTime: this.currentTime - .24, performanceTime: performance.now() };
+    };
+    // Every audible metronome click is a beat boundary: measure the clock
+    // error against it and strike 150 ms after the audible beat, which with
+    // the 150 ms manual offset lands on the beat with ~0 ms timing error.
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode & { buffer: AudioBuffer }, ...args: unknown[]) {
+      const app = (window as unknown as {
+        rudiment?: { identifyMetronomeBuffer(buffer: AudioBuffer): boolean; currentAudioBeat(): number };
+      }).rudiment;
+      if (app?.identifyMetronomeBuffer(this.buffer)) {
+        const audible =
+          performance.now() + (((args[0] as number | undefined) ?? 0) - this.context.currentTime + .24) * 1000;
+        setTimeout(() => {
+          (window as unknown as { __beatError?: number }).__beatError =
+            app.currentAudioBeat() - 1 - (performance.now() - audible) / 1000;
+          (window as unknown as { __precisionInput: { dispatch(data: number[], at?: number): void } })
+            .__precisionInput.dispatch([0x99, 38, 100], audible + 150);
+        }, (audible + 150) - performance.now());
+      }
+      return start.apply(this, args as Parameters<typeof start>);
+    };
+  });
+}
+
+async function disableCountIn(page: Page) {
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const settings = page.locator('#settings-dialog');
+  await settings.getByLabel('Count-in').selectOption('0');
+  await settings.getByLabel('Manual offset').fill('150');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+}
+
+test('adaptive mode shows the combined Good projection and standard practice keeps Perfect', async ({ page }) => {
+  test.setTimeout(120_000);
+  await installMidiKit(page);
+  await installAlignedInput(page);
+  await page.goto('/');
+  await disableCountIn(page);
+
+  // Standard practice: an on-beat strike is judged canonically as Perfect.
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect.poll(() => page.evaluate(() => Math.abs((window as unknown as { __beatError?: number }).__beatError ?? 1)))
+    .toBeLessThan(.035);
+  await expect(firstNote(page)).toHaveAttribute('data-judgement', 'perfect');
+  await expect(perfectFeedback(page).first()).toBeVisible();
+
+  // Adaptive Learning on (the practice-only projection applies to the same
+  // matched hits without changing their canonical judgements): the same
+  // ~0 ms in-window hits collapse Perfect/Good into the single visible Good.
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await expect(page.locator('.adaptive-button')).toHaveAttribute('aria-pressed', 'true');
+  await expect(firstNote(page)).toHaveAttribute('data-judgement', 'good');
+  await expect(perfectFeedback(page)).toHaveCount(0);
+
+  // Leaving adaptive training mid-session restores the canonical judgement
+  // on the next visual commit; playback continues unchanged.
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await expect(page.locator('.adaptive-button')).toHaveAttribute('aria-pressed', 'false');
+  await expect(perfectFeedback(page).first()).toBeVisible();
+  await expect(firstNote(page)).toHaveAttribute('data-judgement', 'perfect');
+
+  await page.getByRole('button', { name: /Pause/ }).click();
+});
