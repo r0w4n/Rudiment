@@ -199,12 +199,11 @@ test('Restart clears painted note feedback', async ({ page }) => {
   // exact painted count here races the transport; assert feedback appeared.
   await expect(page.locator('.score-note[data-judgement]').first()).toBeVisible();
   await page.getByRole('button', { name: /Restart/ }).click();
-  // Issue 169: Restart with Adaptive Mode off restores the exercise's original
-  // 60 BPM, so this test's configured two-bar count-in now takes 8 s at 60 BPM
-  // instead of 2 s at the 240 BPM set above. The playhead appears as soon as
-  // that count-in finishes, so the wait below is the count-in arithmetic, not
-  // slack masking slow playback.
-  await expect(page.locator('#visual-metronome')).toContainText('60 BPM');
+  // Issue 248: Reset preserves the tempo set before it, so this test's
+  // configured two-bar count-in keeps taking 2 s at 240 BPM. The playhead
+  // appears as soon as that count-in finishes, so the wait below is the
+  // count-in arithmetic, not slack masking slow playback.
+  await expect(page.locator('#visual-metronome')).toContainText('240 BPM');
   // Restart immediately begins a fresh count-in: old feedback is cleared and
   // the replaced run does not keep painting.
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
@@ -3604,17 +3603,16 @@ test('long scores scroll inside their panel while all practice controls remain o
   expect(layout).toEqual({pageFits:true,controls:true,scoreScrollsInternally:true});
 });
 
-// Issue 169: Restart with Adaptive Mode off restores the exercise's original
-// tempo (the loaded exercise's or imported MIDI's own BPM) instead of keeping
-// a BPM reached during adaptive training. Restart with Adaptive Mode on keeps
-// the existing behaviour: the current adaptive activity resumes at its BPM.
+// Issue 248: Reset preserves the tempo the user is practising at, whether it
+// was set manually or reached through adaptive training. Selecting a
+// different exercise still applies that exercise's own BPM.
 async function disableCountInForRestartTempo(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-test('Restart after adaptive training restores the original exercise tempo (issue 169)', async ({ page }) => {
+test('Restart after adaptive training keeps the adapted tempo (issue 248)', async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto('/');
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
@@ -3642,23 +3640,24 @@ test('Restart after adaptive training restores the original exercise tempo (issu
   await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.visual-metronome-label')).toHaveText('168 BPM');
 
-  // ... but Restart restores the exercise's original tempo and starts over.
+  // ... and Reset keeps it too, instead of restoring the exercise's original
+  // tempo while the next run starts.
   await page.getByRole('button', { name: /Restart/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('168 BPM');
 });
 
-test('Restart with Adaptive Mode already off consistently restores the original tempo (issue 169)', async ({ page }) => {
+test('Restart with Adaptive Mode already off keeps the tempo set before it (issue 248)', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountInForRestartTempo(page);
 
-  for (let round = 0; round < 2; round += 1) {
-    // Change the tempo between restarts so each Restart must actively
-    // restore the exercise's original BPM, not merely keep the label.
-    await setTempo(page, '90');
+  // Each round sets a fresh tempo before Restart so the preserved value must
+  // be the tempo the user practised at, not merely a stale label.
+  for (const tempo of ['90', '75']) {
+    await setTempo(page, tempo);
     await page.getByRole('button', { name: /Restart/ }).click();
     await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-    await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+    await expect(page.locator('.visual-metronome-label')).toHaveText(`${tempo} BPM`);
   }
 });
