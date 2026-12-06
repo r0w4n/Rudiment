@@ -62,6 +62,7 @@ const checks = {
       'tests/e2e/adaptive-handoff-dense.spec.ts',
       'tests/e2e/adaptive-count-in.spec.ts',
       'tests/e2e/presentation.spec.ts',
+      'tests/e2e/wake-lock.spec.ts',
       '--output=test-results/browser',
     ],
     dependsOn: ['build'],
