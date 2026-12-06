@@ -4,16 +4,18 @@ import { test, expect } from './fixtures';
 // Issue 195: while adaptive learning is in single-bar remediation, the sheet
 // music must keep the full exercise visible but subdue every bar except the
 // active remediation bar. The active bar keeps normal contrast and a
-// non-colour cue (dashed outline plus `aria-current`), the emphasis follows
-// the guided bar across repeated attempts and advances, and full-sheet
-// practice, exiting adaptive mode and stopping restore normal contrast.
+// non-colour cue (subtle background highlight plus `aria-current`), the
+// emphasis follows the guided bar across repeated attempts and advances, and
+// full-sheet practice, exiting adaptive mode and stopping restore normal
+// contrast.
 //
 // The driver imports a two-bar MIDI of quarter notes at 240 BPM with no
 // count-in. Playing nothing fails the full-sheet assessment (0% accuracy) and
 // enters bar practice on bar 1; playing nothing again fails the guided bar so
 // it repeats while the visual focus must stay put; deliberate quarter-note
 // hits through the keyboard input pass the guided bar, advance the emphasis
-// to the next bar and finally return the session to full-sheet practice.
+// to the next bar and finally move the session to whole-piece consolidation
+// at the remediation tempo (the issue 208 cycle).
 
 async function setTempo(page: Page, value: string) {
   await page.locator('#visual-metronome').click();
@@ -148,6 +150,15 @@ async function expectFocusBar(page: Page, bar: number) {
   await expect(active).toHaveClass(/adaptive-focus-active/);
   await expect(active).toHaveAttribute('aria-current', 'true');
   await expect(activeFocusBars(page)).toHaveCount(1);
+  // Issue 229: the emphasis is a subtle translucent background fill behind
+  // the bar's notation — never a dashed outline that could overlap sticking
+  // or noteheads.
+  const paint = await active.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { fillOpacity: style.fillOpacity, strokeDasharray: style.strokeDasharray };
+  });
+  expect(Number(paint.fillOpacity)).toBeGreaterThan(0);
+  expect(paint.strokeDasharray).toBe('none');
   // Every other bar — completed and upcoming alike — is subdued, and the
   // active bar's own notes keep normal contrast.
   const totalBars = await page.evaluate(
@@ -229,19 +240,21 @@ test('adaptive remediation emphasises the active bar and restores normal contras
   await passGuidedBar(page, 0, 'moving to bar 2');
   await expectFocusBar(page, 1);
 
-  // Passing the last bar returns the session to full-sheet practice; the
+  // Passing the last bar moves the session to whole-piece consolidation at
+  // the remediation tempo (issue 208 cycle): the emphasis clears and the
   // whole sheet is restored to normal contrast.
-  await passGuidedBar(page, 1, 'returning to full-piece assessment');
+  await passGuidedBar(page, 1, 'All bars passed');
   await expectRestoredContrast(page);
 
-  // The next full-sheet attempt fails again (nothing is played) and the
-  // remediation focus returns to bar 1.
+  // The next whole-piece consolidation attempt fails again (nothing is
+  // played); the cycle decelerates but stays a full-sheet phase, so the
+  // sheet keeps normal contrast and no bar is emphasised.
   await expect
     .poll(statusText(page), { timeout: 30_000 })
-    .toContain('starting bar practice');
-  await expectFocusBar(page, 0);
+    .toContain('reducing to');
+  await expectRestoredContrast(page);
 
-  // Exiting adaptive mode during remediation restores normal contrast.
+  // Exiting adaptive mode during consolidation restores normal contrast.
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await expect(page.locator('.adaptive-status')).toHaveCount(0);
   await expectRestoredContrast(page);
