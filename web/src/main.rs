@@ -5472,32 +5472,6 @@ fn App() -> impl IntoView {
                 return;
             }
             let phase_now = phase.get_untracked();
-            if phase_now != "running" {
-                if !matches!(phase_now.as_str(), "count_in" | "starting") {
-                    return;
-                }
-                // The first downbeat may be struck slightly early, before the
-                // next animation frame changes count-in to running.
-                let first_beat = if repeat_bar_until_good.get_untracked() {
-                    active_segment_start.get_untracked()
-                } else {
-                    bar_sequence.get_untracked().origin
-                };
-                let tempo_map = runtime_tempo_map.get_untracked();
-                let scoring_bpm = tempo_map
-                    .first()
-                    .map(|change| change.bpm)
-                    .unwrap_or(bpm.get_untracked());
-                let first_hit_ms = run_start_ms.get_untracked()
-                    + elapsed_ms_at_beat(first_beat, scoring_bpm, &tempo_map)
-                    + latency_ms.get_untracked();
-                if run_start_ms.get_untracked() <= 0.0
-                    || timestamp < first_hit_ms - DEFAULT_MATCH_MS
-                {
-                    return;
-                }
-                phase.set("running".into());
-            }
             let event = ObservedHit {
                 timestamp_ms: timestamp,
                 instrument,
@@ -5514,56 +5488,79 @@ fn App() -> impl IntoView {
                 .map(|change| change.bpm)
                 .unwrap_or(bpm.get_untracked());
             let sequence = bar_sequence.get_untracked();
-            let scoring_result = {
-                // Boundary routing (issue 158): attribute the hit by its
-                // authoritative calibrated event time and expected identity.
-                // While the previous attempt's retained ledger still has an
-                // open matching window covering the hit, it owns the event;
-                // otherwise the running attempt's ledger observes it. Each
-                // hit is counted exactly once, by whichever ledger can
-                // actually match it.
-                let calibrated_ms = timestamp - latency_ms.get_untracked();
-                let drain_routed = {
-                    let mut drain = drain_for_hit.borrow_mut();
-                    match drain.as_mut() {
-                        Some(ledger)
-                            if ledger.scorer.can_attribute(calibrated_ms, event.instrument) =>
-                        {
-                            let origin_ms = ledger.origin_ms;
-                            let result = ledger
-                                .scorer
-                                .observe(event.clone(), calibrated_ms)
-                                .and_then(|_| ledger.scorer.take_feedback_update());
-                            // Drain-routed results are timed against the
-                            // retained attempt's own origin (issue 158
-                            // review): building their live feedback on the
-                            // successor's origin would misplace the boundary
-                            // hit's marker and iteration.
-                            Some((result, origin_ms))
-                        }
-                        _ => None,
+            // Boundary routing (issue 158): attribute the hit by its
+            // authoritative calibrated event time and expected identity.
+            // While the previous attempt's retained ledger still has an open
+            // matching window covering the hit, it owns the event - even
+            // while the successor's own phase guard would reject it, because
+            // the placeholder successor is live slightly before its first
+            // downbeat and the boundary tail hit lands in exactly that
+            // pre-downbeat window (issue 158 review). Only hits the retained
+            // ledger cannot attribute fall through to the successor's
+            // count-in/starting guard, so count-in hits still cannot score,
+            // nothing is double-counted and no window is misrouted.
+            let calibrated_ms = timestamp - latency_ms.get_untracked();
+            let drain_routed = {
+                let mut drain = drain_for_hit.borrow_mut();
+                match drain.as_mut() {
+                    Some(ledger)
+                        if ledger.scorer.can_attribute(calibrated_ms, event.instrument) =>
+                    {
+                        // Drain-routed results are timed against the
+                        // retained attempt's own origin (issue 158 review):
+                        // building their live feedback on the successor's
+                        // origin would misplace the boundary hit's marker
+                        // and iteration.
+                        let origin_ms = ledger.origin_ms;
+                        let result = ledger
+                            .scorer
+                            .observe(event.clone(), calibrated_ms)
+                            .and_then(|_| ledger.scorer.take_feedback_update());
+                        Some((result, Some(origin_ms)))
                     }
-                };
-                match drain_routed {
-                    Some((result, origin_ms)) => (result, Some(origin_ms)),
-                    None => {
-                        let mut scoring = scoring_for_hit.borrow_mut();
-                        let Some(scorer) = scoring.as_mut() else {
-                            import_error.set(Some(
-                                "Scoring was not ready for this strike; restart the attempt."
-                                    .into(),
-                            ));
-                            phase.set("error".into());
-                            stop_audio();
+                    _ => None,
+                }
+            };
+            let scoring_result = match drain_routed {
+                Some(pair) => pair,
+                None => {
+                    if phase_now != "running" {
+                        if !matches!(phase_now.as_str(), "count_in" | "starting") {
                             return;
+                        }
+                        // The first downbeat may be struck slightly early,
+                        // before the next animation frame changes count-in
+                        // to running.
+                        let first_beat = if repeat_bar_until_good.get_untracked() {
+                            active_segment_start.get_untracked()
+                        } else {
+                            bar_sequence.get_untracked().origin
                         };
-                        (
-                            scorer
-                                .observe(event.clone(), calibrated_ms)
-                                .and_then(|_| scorer.take_feedback_update()),
-                            None,
-                        )
+                        let first_hit_ms = run_start_ms.get_untracked()
+                            + elapsed_ms_at_beat(first_beat, scoring_bpm, &tempo_map)
+                            + latency_ms.get_untracked();
+                        if run_start_ms.get_untracked() <= 0.0
+                            || timestamp < first_hit_ms - DEFAULT_MATCH_MS
+                        {
+                            return;
+                        }
+                        phase.set("running".into());
                     }
+                    let mut scoring = scoring_for_hit.borrow_mut();
+                    let Some(scorer) = scoring.as_mut() else {
+                        import_error.set(Some(
+                            "Scoring was not ready for this strike; restart the attempt.".into(),
+                        ));
+                        phase.set("error".into());
+                        stop_audio();
+                        return;
+                    };
+                    (
+                        scorer
+                            .observe(event.clone(), calibrated_ms)
+                            .and_then(|_| scorer.take_feedback_update()),
+                        None,
+                    )
                 }
             };
             match scoring_result {
