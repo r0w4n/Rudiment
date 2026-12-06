@@ -3481,6 +3481,8 @@ test('score header actions fit and preserve control order at mobile and desktop 
         meta.querySelector<HTMLElement>('.settings-trigger')!,
       ].map(element=>element.getBoundingClientRect());
       const metronome=meta.querySelector<HTMLElement>('#visual-metronome')!.getBoundingClientRect();
+      const bpmLabel=meta.querySelector<HTMLElement>('.visual-metronome-label')!;
+      const bpmLabelBox=bpmLabel.getBoundingClientRect();
       const metaBox=meta.getBoundingClientRect();
       const overlaps=(a:DOMRect,b:DOMRect)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
       return {
@@ -3493,6 +3495,9 @@ test('score header actions fit and preserve control order at mobile and desktop 
         sourceOrder:[...meta.querySelectorAll('#midi-library-trigger,#learning-paths-trigger,#stats-trigger,.settings-trigger,#view-toggle')]
           .map(element=>element.getAttribute('aria-label')),
         separatedFromMetronome:Math.max(...controls.map(box=>box.right))<=metronome.left||metronome.right<=Math.min(...controls.map(box=>box.left)),
+        bpmLabelVisible:bpmLabelBox.width>0&&bpmLabelBox.height>0,
+        bpmLabelWithinMetronome:bpmLabelBox.left>=metronome.left&&bpmLabelBox.right<=metronome.right&&bpmLabelBox.top>=metronome.top&&bpmLabelBox.bottom<=metronome.bottom,
+        bpmLabelText:bpmLabel.textContent,
       };
     },width);
 
@@ -3500,11 +3505,31 @@ test('score header actions fit and preserve control order at mobile and desktop 
     expect(layout.controlsFit,`${width}px clips a score header control`).toBe(true);
     expect(layout.controlsOverlap,`${width}px overlaps score header controls`).toBe(false);
     expect(layout.separatedFromMetronome,`${width}px overlaps the metronome`).toBe(true);
+    // Issue 211: the current BPM must stay visible next to the metronome at
+    // every supported width, including the compact mobile header.
+    expect(layout.bpmLabelVisible,`${width}px hides the BPM label`).toBe(true);
+    expect(layout.bpmLabelWithinMetronome,`${width}px misplaces the BPM label`).toBe(true);
+    expect(layout.bpmLabelText,`${width}px loses the BPM value`).toMatch(/^\d+ BPM$/);
     expect(layout.sourceOrder).toEqual(['Switch to Highway','Learning Paths','MIDI library · 70 exercises','Stats','Open settings']);
     expect(layout.order,`${width}px changes score header control order`).toEqual([...layout.order].sort((a,b)=>a-b));
     expect(Math.max(...layout.centerYs)-Math.min(...layout.centerYs),`${width}px unnecessarily wraps score header controls`).toBeLessThanOrEqual(1);
     expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44],[44,44],[44,44]]);
   }
+});
+
+test('the compact mobile metronome keeps the BPM label live when the tempo changes', async ({ page }) => {
+  // Issue 211: the stacked mobile BPM label reads the same shared tempo
+  // signal, so stepping the tempo in the metronome pop-up must update it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const bpmLabel = page.locator('.visual-metronome-label');
+  await expect(bpmLabel).toBeVisible();
+  await expect(bpmLabel).toHaveText('60 BPM');
+  await page.getByRole('button', { name: 'Metronome settings, 60 BPM' }).click();
+  await expect(page.getByRole('button', { name: 'Increase tempo by 1 BPM' })).toBeVisible();
+  await page.getByRole('button', { name: 'Increase tempo by 1 BPM' }).click();
+  await expect(bpmLabel).toHaveText('61 BPM');
+  await expect(page.locator('#visual-metronome')).toHaveAttribute('aria-label', 'Metronome settings, 61 BPM');
 });
 
 test('permission denial and narrow layout remain usable', async ({ page }) => {
