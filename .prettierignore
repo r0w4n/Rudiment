@@ -1,2 +1,3 @@
 # GitHub Agentic Workflows compiler-owned lock; preserve byte-identical reviewed output.
 /.github/workflows/gh-aw-codex-go-smoke.lock.yml
+/.github/workflows/gh-aw-ai-native-issue.lock.yml
