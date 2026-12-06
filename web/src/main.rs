@@ -711,6 +711,14 @@ struct AdaptiveStatus {
     stars: u8,
     explanation: String,
     completed: bool,
+    /// Accuracy of the just-completed attempt, reported only for
+    /// whole-selection attempts so bar and full-piece figures stay apart.
+    attempt_accuracy: Option<f64>,
+    /// Tempo the just-completed attempt was performed at.
+    attempt_bpm: f64,
+    /// Comparable improvement in percentage points versus the previous
+    /// full-piece attempt at the same tempo, when meaningful.
+    improvement_points: Option<f64>,
 }
 
 impl AdaptiveStatus {
@@ -724,7 +732,55 @@ impl AdaptiveStatus {
             stars: decision.stars,
             explanation: decision.explanation.clone(),
             completed: decision.completed,
+            attempt_accuracy: decision.attempt_accuracy,
+            attempt_bpm: decision.attempt_bpm,
+            improvement_points: decision.improvement_points,
         }
+    }
+}
+
+/// The brief centrally positioned phase announcement shown during the
+/// count-in before the upcoming adaptive attempt (issue 208). It carries the
+/// completed attempt's accuracy and tempo, the upcoming phase and tempo, and
+/// a comparable improvement when one exists — factual data only, no praise.
+#[derive(Debug, Clone, PartialEq)]
+struct AdaptiveSplash {
+    heading: String,
+    detail: String,
+}
+
+/// Whole-number BPM formatting for the announcement: "80" or "77.5".
+fn splash_bpm(value: f64) -> String {
+    if (value - value.round()).abs() < 0.05 {
+        format!("{:.0}", value.round())
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+impl AdaptiveSplash {
+    /// Build the announcement from the decision the controller returned for
+    /// a completed attempt: "Bar practice · 72 BPM" over
+    /// "65% accuracy at 80 BPM (+4 pp)" for whole-selection attempts, or the
+    /// factual explanation for guided bar attempts, which keeps bar and
+    /// full-piece scopes distinct.
+    fn from_status(status: &AdaptiveStatus) -> Self {
+        let heading = format!("{} · {} BPM", status.phase.label(), splash_bpm(status.bpm));
+        let detail = match status.attempt_accuracy {
+            Some(accuracy) => {
+                let mut detail = format!(
+                    "{:.0}% accuracy at {} BPM",
+                    accuracy,
+                    splash_bpm(status.attempt_bpm)
+                );
+                if let Some(delta) = status.improvement_points {
+                    detail.push_str(&format!(" ({delta:+.0} pp)"));
+                }
+                detail
+            }
+            None => status.explanation.clone(),
+        };
+        Self { heading, detail }
     }
 }
 
@@ -753,7 +809,11 @@ fn adaptive_count_in_bars(
     configured_bars: u8,
 ) -> u8 {
     match decision.phase {
-        AdaptivePhase::Assessment => configured_bars,
+        AdaptivePhase::Assessment
+        | AdaptivePhase::Reassessment
+        | AdaptivePhase::Consolidation
+        | AdaptivePhase::Acceleration
+        | AdaptivePhase::Deceleration => configured_bars,
         AdaptivePhase::BarPractice => match decision.action {
             // Only these actions imply an actual tempo change: both the
             // clamped reductions and unchanged repeats use `Repeat`, and
@@ -768,7 +828,9 @@ fn adaptive_count_in_bars(
             AdaptiveAction::Start
             | AdaptiveAction::Repeat
             | AdaptiveAction::AdvanceBar
-            | AdaptiveAction::BeginAssessment => 0,
+            | AdaptiveAction::BeginAssessment
+            | AdaptiveAction::BeginConsolidation
+            | AdaptiveAction::BeginReassessment => 0,
         },
         AdaptivePhase::Inactive | AdaptivePhase::Completed => 0,
     }
@@ -3026,6 +3088,11 @@ fn App() -> impl IntoView {
     let adaptive_session_active = RwSignal::new(false);
     let adaptive_bars = RwSignal::new(None::<Vec<usize>>);
     let adaptive_status = RwSignal::new(None::<AdaptiveStatus>);
+    // The brief phase announcement (issue 208), shown only while the
+    // configured count-in precedes the upcoming attempt and cleared the
+    // moment the transport starts running so it never obscures playing notes
+    // or adds playback delay.
+    let adaptive_splash = RwSignal::new(None::<AdaptiveSplash>);
     let adaptive_original_bars = RwSignal::new(Vec::<usize>::new());
     let adaptive_original_bpm = RwSignal::new(60.0);
     let adaptive_original_loops = RwSignal::new(1u8);
@@ -4519,6 +4586,14 @@ fn App() -> impl IntoView {
                     loops.set(1);
                     repeat_bar_until_good.set(false);
                     adaptive_status.set(Some(AdaptiveStatus::from_decision(&decision)));
+                    // The initial assessment announcement lives in the
+                    // count-in before the first attempt; without a configured
+                    // count-in there is no splash and the status line carries
+                    // the phase as before.
+                    if count_bars > 0 {
+                        let status = adaptive_status.get_untracked();
+                        adaptive_splash.set(status.as_ref().map(AdaptiveSplash::from_status));
+                    }
                 }
             }
             let current_exercise = exercise.get_untracked();
@@ -4606,6 +4681,7 @@ fn App() -> impl IntoView {
         let bpm_signal = bpm;
         let adaptive_bars_signal = adaptive_bars;
         let adaptive_status_signal = adaptive_status;
+        let adaptive_splash_signal = adaptive_splash;
         let adaptive_session_signal = adaptive_session_active;
         Rc::new(move |summary: SessionSummary| {
             let mut controller_ref = controller.borrow_mut();
@@ -4672,6 +4748,14 @@ fn App() -> impl IntoView {
             // stay continuous.
             let count_bars =
                 adaptive_count_in_bars(&decision, previous_phase, count_in.get_untracked());
+            // The transition announcement shows during the count-in before
+            // the upcoming attempt. Unchanged-tempo repetitions without a
+            // count-in stay uninterrupted: no splash, only the status line.
+            if count_bars > 0 {
+                adaptive_splash_signal.set(Some(AdaptiveSplash::from_status(
+                    &AdaptiveStatus::from_decision(&decision),
+                )));
+            }
             spawn_local(async move {
                 // An adaptive successor attempt adopts the still-running
                 // transport so a repeated bar continues seamlessly at the
@@ -5235,6 +5319,18 @@ fn App() -> impl IntoView {
             .and_then(|status| status.bars.first().copied());
         if let Ok(value) = json_compatible(&focus) {
             set_adaptive_focus_bar(value);
+        }
+    });
+    // The transition announcement (issue 208) lives only in the count-in
+    // before the upcoming attempt: it clears the moment the transport starts
+    // running, is paused or the session stops, so it never obscures playing
+    // notes or adds playback delay. Uninterrupted same-tempo repetitions
+    // without a count-in never show one — the status line carries the phase.
+    Effect::new(move |_| {
+        let session_active = adaptive_session_active.get();
+        let phase_name = phase.get();
+        if !session_active || !matches!(phase_name.as_str(), "count_in" | "starting") {
+            adaptive_splash.set(None);
         }
     });
     {
@@ -5938,6 +6034,17 @@ fn App() -> impl IntoView {
                 <div id="highway-timeline" class="highway-timeline"></div>
                 <p id="highway-error" class="highway-error hidden" role="status"></p>
               </div>
+              // The brief centrally positioned phase announcement (issue 208):
+              // shown only during the count-in before the upcoming attempt,
+              // non-interactive and cleared when the transport runs. It never
+              // blocks input or playback; the existing status line keeps the
+              // current phase visible throughout.
+              {move || adaptive_splash.get().map(|splash| view!{
+                <aside class="adaptive-splash" role="status">
+                  <strong class="adaptive-splash-heading">{splash.heading}</strong>
+                  <span class="adaptive-splash-detail">{splash.detail}</span>
+                </aside>
+              })}
               <div class=move || if import_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().unwrap_or_default()}</div>
               <div class="position-row">
                 <div class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-control open"}else{"bar-selection-control"}>
@@ -6695,11 +6802,11 @@ mod tests {
         assert_eq!(decision.bpm, 37.0);
         assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
-        // Passing the bar returns to the full sheet with a count-in.
+        // Passing the bar returns to whole-piece consolidation with a count-in.
         let previous = controller.phase();
         let decision = controller.observe(&attempt(&clean_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.action, AdaptiveAction::BeginAssessment);
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
         assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
 
         // A clean full-sheet pass raises the tempo; the next attempt at the
@@ -6792,6 +6899,54 @@ mod tests {
             2
         );
         assert_eq!(adaptive_count_in_bars(&decision, previous, 0), 0);
+    }
+
+    /// The transition announcement (issue 208) reports the upcoming phase
+    /// and tempo, the completed whole-selection attempt's accuracy at the
+    /// previous tempo plus the comparable improvement, and keeps guided bar
+    /// attempts on their factual explanation so unlike scopes never compare.
+    #[test]
+    fn adaptive_splash_reports_accuracy_tempo_and_improvement() {
+        let status = AdaptiveStatus {
+            phase: AdaptivePhase::BarPractice,
+            action: AdaptiveAction::ReduceTempo,
+            bpm: 72.0,
+            target_bpm: 80.0,
+            bars: vec![0],
+            stars: 2,
+            explanation: "65% accuracy — reducing tempo by 10% to 72 BPM; starting bar practice."
+                .into(),
+            completed: false,
+            attempt_accuracy: Some(65.0),
+            attempt_bpm: 80.0,
+            improvement_points: Some(4.0),
+        };
+        let splash = AdaptiveSplash::from_status(&status);
+        assert_eq!(splash.heading, "Bar practice · 72 BPM");
+        assert_eq!(splash.detail, "65% accuracy at 80 BPM (+4 pp)");
+
+        // A guided bar attempt has no comparable full-piece accuracy: the
+        // announcement keeps the factual explanation and the scopes apart.
+        let status = AdaptiveStatus {
+            attempt_accuracy: None,
+            attempt_bpm: 72.0,
+            improvement_points: None,
+            explanation: "Bar 2: missed note — repeating at 72 BPM.".into(),
+            ..status
+        };
+        let splash = AdaptiveSplash::from_status(&status);
+        assert_eq!(splash.heading, "Bar practice · 72 BPM");
+        assert_eq!(splash.detail, "Bar 2: missed note — repeating at 72 BPM.");
+
+        // Fractional tempos keep their decimal in the heading.
+        let status = AdaptiveStatus {
+            bpm: 77.5,
+            ..status
+        };
+        assert_eq!(
+            AdaptiveSplash::from_status(&status).heading,
+            "Bar practice · 77.5 BPM"
+        );
     }
 
     fn observed_at(timestamp_ms: f64) -> ObservedHit {
