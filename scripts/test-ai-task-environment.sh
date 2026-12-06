@@ -4,6 +4,9 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 caller="$root/.github/workflows/opencode-ai-task.yml"
+# The run title contains a # within its expression and must be a quoted YAML
+# scalar, or GitHub truncates it and rejects every invocation before jobs start.
+grep -q '^run-name: "\${{ .* }}"$' "$caller"
 ai_setup="$root/.github/actions/setup-ai-task/action.yml"
 project_setup="$root/.github/actions/setup-rudiment/action.yml"
 preview="$root/.github/workflows/ai-pr-preview.yml"
