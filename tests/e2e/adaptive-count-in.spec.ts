@@ -96,6 +96,41 @@ async function playBar(page: Page, { extra = false } = {}) {
   }, extra);
 }
 
+// Arm the next seamless repeat before its downbeat. Waiting for the run to
+// appear in the Node-side recorder first can consume more than the 100 ms
+// first-note matching window. The clock's click schedule supplies the next
+// audible downbeat; each keyboard event is sent when that time actually
+// arrives, with no future event timestamp.
+async function playNextRepeat(page: Page) {
+  await page.evaluate(async () => {
+    const audio = (window as any).rudiment;
+    const waitForTime = (target: number) =>
+      new Promise<void>((resolve) => {
+        const check = () => {
+          if (performance.now() >= target) resolve();
+          else requestAnimationFrame(check);
+        };
+        check();
+      });
+    const downbeat = await new Promise<number>((resolve) => {
+      const check = () => {
+        const clicks = audio.audioDiagnostics().metronomeClickSchedule as {
+          beat: number; performanceTime: number
+        }[];
+        const next = clicks.find((click) => click.beat === 0 && click.performanceTime > performance.now());
+        if (next) resolve(next.performanceTime);
+        else requestAnimationFrame(check);
+      };
+      check();
+    });
+    const beatMs = 60_000 / audio.audioDiagnostics().transportBpm;
+    for (let index = 0; index < 4; index += 1) {
+      await waitForTime(downbeat + index * beatMs);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+    }
+  });
+}
+
 // Measures the transport beat rate (beats per second) after the recorded
 // cursor, from the first logged sample at or after `fromBeat` up to `toBeat`,
 // using a least-squares fit over the audio-clock beats. The window stops at
@@ -259,6 +294,7 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
   expect(rate, 'beats after the count-in advance at the new 86 BPM').toBeLessThan((86 * 1.06) / 60);
 
   // The bar repeats again at the unchanged new tempo without another count-in.
+  await playNextRepeat(page);
   const slowedRepeatStart = await nextRunStart(page, cursor);
   expect(slowedRepeatStart, 'repeats at the unchanged new tempo stay continuous').toBeGreaterThanOrEqual(
     START_THRESHOLD,
@@ -266,7 +302,6 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
 
   // Passing the bar returns to the full sheet, which keeps the count-in at
   // the current tempo.
-  await playBar(page);
   const returnStart = await nextRunStart(page, cursor);
   expect(returnStart, 'returning from single-bar practice begins with a count-in').toBeLessThan(START_THRESHOLD);
   await expect(page.locator('.visual-metronome-label')).toHaveText('86 BPM');

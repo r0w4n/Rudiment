@@ -4763,6 +4763,22 @@ fn App() -> impl IntoView {
                 match results_complete {
                     Some(0) => {}
                     Some(_) => {
+                        // Full-piece decisions with a configured count-in
+                        // always restart the next attempt with that count-in.
+                        // Keep this run alive through its scoring tail and
+                        // let its done callback decide from complete results;
+                        // an unscored seamless filler would appear as a
+                        // spurious run before the required count-in.
+                        let full_piece_with_count_in = count_in.get_untracked() > 0
+                            && adaptive_controller_for_handoff
+                                .borrow()
+                                .as_ref()
+                                .is_some_and(|controller| {
+                                    controller.phase() != AdaptivePhase::BarPractice
+                                });
+                        if full_piece_with_count_in {
+                            return;
+                        }
                         // Incomplete results at the handoff (issue 158):
                         // retain this attempt's ledger with event ownership
                         // through its actual end and matching tail, and hand

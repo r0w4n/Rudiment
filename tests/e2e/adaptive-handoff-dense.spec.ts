@@ -165,10 +165,10 @@ async function installJudgementRecorder(page: Page) {
 
 // Plays `count` sixteenth hits on the imported dense bar through the
 // simulated MIDI input, dispatching every onset at its actual audible
-// performance time: each hit waits on the authoritative transport beat until
-// its own sixteenth arrives (beat i·0.25) and carries the dispatch moment as
-// its Web MIDI timestamp. The final sixteenth lands after the boundary
-// handoff has fired, so input capture and scoring survive the handoff.
+// performance time. The transport can report beat zero during its scheduling
+// lead-in, so use the scheduled first audible downbeat and wait until each
+// real onset before dispatching with the current Web MIDI timestamp. The
+// final sixteenth lands after the boundary handoff has fired.
 // Returns the dispatched timestamps; the first is the attempt's downbeat.
 async function playDenseBar(page: Page, count: number): Promise<number[]> {
   return page.evaluate(
@@ -178,20 +178,29 @@ async function playDenseBar(page: Page, count: number): Promise<number[]> {
           __denseInput: { dispatch: (data: number[], timestamp?: number) => void };
           rudiment: { currentAudioBeat(): number };
         };
-        const beat = () => runtime.rudiment.currentAudioBeat();
-        const waitForBeat = (target: number) =>
+        const waitForTime = (target: number) =>
           new Promise<void>((resolveWait) => {
             const check = () => {
-              const value = beat();
-              if (typeof value === 'number' && value >= target) resolveWait();
+              if (performance.now() >= target) resolveWait();
               else requestAnimationFrame(check);
             };
             check();
           });
         const dispatched: number[] = [];
         void (async () => {
+          const firstDownbeat = await new Promise<number>((resolveBeat) => {
+            const check = () => {
+              const clicks = (runtime.rudiment as any).audioDiagnostics().metronomeClickSchedule as {
+                beat: number; performanceTime: number
+              }[];
+              const downbeat = clicks.find((click) => click.beat === 0);
+              if (downbeat) resolveBeat(downbeat.performanceTime);
+              else requestAnimationFrame(check);
+            };
+            check();
+          });
           for (let index = 0; index < wanted; index += 1) {
-            await waitForBeat(index * 0.25);
+            await waitForTime(firstDownbeat + index * 250);
             const timestamp = performance.now();
             dispatched.push(timestamp);
             runtime.__denseInput.dispatch([0x99, 38, 108], timestamp);
@@ -405,7 +414,10 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
               const fresh =
                 entry.active &&
                 entry.beat !== null &&
-                entry.t > boundary &&
+                // The first fresh run is the one-bar filler at the assessment
+                // boundary; the decided bar-practice scope adopts at the
+                // filler's next boundary.
+                entry.t > boundary + 2_500 &&
                 (!previous.active || previous.beat === null || entry.beat < (previous.beat as number) - 2);
               if (fresh) {
                 runtime.__scopeAdoptedAt = entry.t;
