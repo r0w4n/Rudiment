@@ -310,7 +310,7 @@ updated and closed without merging):
 
 The generic revision path is covered by Central's realistic event/API and
 publication tests, while `npm run test:automation` verifies Rudiment's event
-routing, immutable pin, App identity, project-owned setup, PR checks, and
+routing, protected Central main reference, App identity, project-owned setup, PR checks, and
 preview `synchronize` trigger. A controlled live `/ai revise` cycle remains the
 final post-merge acceptance check because model execution and GitHub Pages
 publication require repository credentials.
