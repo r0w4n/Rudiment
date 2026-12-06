@@ -357,12 +357,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-bar-highlight.selected{fill:#2c9b7c;fill-opacity:.11}
 .score-bar-highlight:focus-visible{stroke:#246c5b;stroke-width:2;outline:none}
 /* Adaptive remediation focus (issue 195): the active bar keeps normal
-   contrast with a dashed outline plus `aria-current`; every other bar keeps
-   the full sheet legible but subdued. Opacity works in both notation themes
-   without changing any hue. */
+   contrast with a subtle background highlight plus `aria-current`; every
+   other bar keeps the full sheet legible but subdued. The highlight rects
+   sit behind all notation, so the translucent fill never overlaps sticking
+   or noteheads. Opacity works in both notation themes without changing any
+   hue. */
 .score-note.adaptive-focus-muted{opacity:.22}
 .score-measure-number.adaptive-focus-muted{opacity:.4}
-.score-bar-highlight.adaptive-focus-active{stroke:#187c64;stroke-width:2;stroke-dasharray:6 4}
+.score-bar-highlight.adaptive-focus-active{fill:#187c64;fill-opacity:.1}
 
 @media(max-width:700px){
   .position-row{grid-template-columns:minmax(116px,auto) minmax(34px,1fr) auto;gap:6px;padding-inline:10px}
@@ -602,7 +604,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .notation-dark .score-measure-number.selected-bar-number{fill:var(--teal)!important}
 .notation-dark .score-bar-highlight.selected{fill:var(--teal);fill-opacity:.13}
 .notation-dark .score-bar-highlight:focus-visible{stroke:var(--teal)}
-.notation-dark .score-bar-highlight.adaptive-focus-active{stroke:var(--teal)}
+.notation-dark .score-bar-highlight.adaptive-focus-active{fill:var(--teal);fill-opacity:.13}
 .notation-dark .score-file-info summary,.notation-dark .metronome-anchor>.visual-metronome,.notation-dark .visual-metronome-label,.notation-dark .bar-selection-trigger,.notation-dark .loop-control-trigger{color:var(--muted)}
 .notation-dark .timeline{background:var(--line)}
 .notation-dark .timeline i{background:var(--teal)}
