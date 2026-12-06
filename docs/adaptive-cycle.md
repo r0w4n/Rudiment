@@ -26,14 +26,15 @@ are named constants in that module.
 | | | <80% | existing % reduction table → Bar practice |
 | Bar practice | one bar | pass | next bar; last bar → Consolidation (same tempo) |
 | | | fail (missed/wrong instrument) | repeat bar; every 3 failures −5 BPM |
-| Consolidation | whole piece at manageable tempo | ≥80%, no genuine defects | repetition counts; done at ≥30 s of whole repetitions (min 2 short / 1 long piece, max 6 reps) → Acceleration, or Reassessment after a failed challenge |
-| | | ≥80% with missed notes/wrong instruments | repeat (repetition not counted) |
-| | | <80% | Deceleration (−5 BPM) |
+| Consolidation | whole piece at manageable tempo | bars with failed required hits (missed/unmatched) | bar remediation of only those bars, in original order, at the same tempo; mastering the last one → Consolidation again (issue 233) |
+| | | every bar met the mastery criteria, ≥80%, no genuine defects | repetition counts; done at ≥30 s of whole repetitions (min 2 short / 1 long piece, max 6 reps) → Acceleration, or Reassessment after a failed challenge |
+| | | every bar met the mastery criteria, ≥80% with wrong-instrument hits (unattributable) | repeat (repetition not counted) |
+| | | every bar met the mastery criteria, <80% | Deceleration (−5 BPM); at the supported floor the whole piece repeats — no bar is remediated |
 | Acceleration | whole piece at manageable +5·n BPM | clean 100% | mastery: +10 BPM from the passed tempo |
 | | | ≥80%, no defects | another challenge step, capped at 3, then Reassessment at progression target |
 | | | <80%, or ≥15-point decline vs previous full-piece attempt, or defects | severe → immediately Consolidation at manageable tempo + pending Reassessment; mild → Deceleration −5 BPM toward manageable |
 | Deceleration | whole piece at reduced tempo | ≥80% | Consolidation (recovered) |
-| | | <80% | another −5 BPM step; at the supported floor → Bar practice |
+| | | <80% | another −5 BPM step; at the supported floor → bar remediation of only this attempt's failed bars (issue 233), or a whole-piece repeat when every bar met the criteria |
 
 Comparable-accuracy comparisons are made only between full-piece attempts;
 bar practice and tempo-changing entries clear the reference so unlike
