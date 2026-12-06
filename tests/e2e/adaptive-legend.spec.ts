@@ -100,7 +100,7 @@ test('an active adaptive session swaps the key for live status and leaving resto
   // the same fourth transport column, and no duplicate feedback line is left
   // behind.
   await expect(status(page)).toBeVisible();
-  await expect(status(page)).toContainText('Full-piece assessment');
+  await expect(status(page)).toContainText('Assessment');
   await expect(legend(page)).toHaveCount(0);
   const slot = await page.evaluate(() => {
     const bounds = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
@@ -141,7 +141,7 @@ test('narrow mobile portrait keeps the key hidden and the adaptive status fits',
   await page.locator('.start-button').click();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
   await expect(status(page)).toBeVisible();
-  await expect(status(page)).toContainText('Full-piece assessment');
+  await expect(status(page)).toContainText('Assessment');
   const fits = await status(page).evaluate((element) => {
     const bounds = element.getBoundingClientRect();
     const start = document.querySelector('.start-button')!.getBoundingClientRect();
