@@ -769,14 +769,11 @@ fn splash_bpm(value: f64) -> String {
 }
 
 impl AdaptiveSplash {
-    /// Build the announcement from the decision the controller returned for
-    /// a completed attempt: "Bar practice · 72 BPM" over
-    /// "65% accuracy at 80 BPM (+4 pp)" for whole-selection attempts, or the
-    /// factual explanation for guided bar attempts, which keeps bar and
-    /// full-piece scopes distinct.
-    fn from_status(status: &AdaptiveStatus) -> Self {
-        let heading = format!("{} · {} BPM", status.phase.label(), splash_bpm(status.bpm));
-        let detail = match status.attempt_accuracy {
+    /// The factual detail shared by every announcement: the completed
+    /// whole-selection attempt's accuracy at its tempo plus a comparable
+    /// improvement when one exists — factual data only, no praise.
+    fn detail_from_status(status: &AdaptiveStatus) -> String {
+        match status.attempt_accuracy {
             Some(accuracy) => {
                 let mut detail = format!(
                     "{:.0}% accuracy at {} BPM",
@@ -789,9 +786,64 @@ impl AdaptiveSplash {
                 detail
             }
             None => status.explanation.clone(),
-        };
-        Self { heading, detail }
+        }
     }
+
+    /// Build the announcement from the decision the controller returned for
+    /// a completed attempt: "Bar practice · 72 BPM" over
+    /// "65% accuracy at 80 BPM (+4 pp)" for whole-selection attempts, or the
+    /// factual explanation for guided bar attempts, which keeps bar and
+    /// full-piece scopes distinct.
+    fn from_status(status: &AdaptiveStatus) -> Self {
+        let heading = format!("{} · {} BPM", status.phase.label(), splash_bpm(status.bpm));
+        Self {
+            heading,
+            detail: Self::detail_from_status(status),
+        }
+    }
+
+    /// The entry announcement (issue 230) shown during the count-in that
+    /// precedes the first attempt of a bar-practice episode: it names the
+    /// upcoming remedial bars in the displayed numbering so the learner knows
+    /// what will be repeated before the count-in starts, with the completed
+    /// attempt's factual detail underneath.
+    fn bar_practice_entry(status: &AdaptiveStatus) -> Self {
+        Self {
+            heading: format!(
+                "Entering bar practice mode — {}",
+                displayed_bar_list(&status.bars)
+            ),
+            detail: Self::detail_from_status(status),
+        }
+    }
+}
+
+/// Displayed (1-based) description of the announced bars: "bar 3" for a
+/// single bar, "bars 3–5" for a consecutive span and "bars 1, 3–5" for a
+/// mix of single bars and spans, always in ascending order.
+fn displayed_bar_list(bars: &[usize]) -> String {
+    let mut sorted = bars.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for &bar in &sorted {
+        match spans.last_mut() {
+            Some((_, end)) if *end + 1 == bar => *end = bar,
+            _ => spans.push((bar, bar)),
+        }
+    }
+    let parts: Vec<String> = spans
+        .iter()
+        .map(|(start, end)| {
+            if start == end {
+                format!("{}", start + 1)
+            } else {
+                format!("{}\u{2013}{}", start + 1, end + 1)
+            }
+        })
+        .collect();
+    let noun = if sorted.len() == 1 { "bar" } else { "bars" };
+    format!("{noun} {}", parts.join(", "))
 }
 
 /// Count-in bars for an automatic adaptive attempt transition.
@@ -804,15 +856,17 @@ impl AdaptiveSplash {
 /// establish it before the next notes arrive (issue 194); when such a change
 /// coincides with entry into remediation or another transition that already
 /// requires a count-in, that one count-in serves both (issue 193). Entering
-/// remediation after a completed full-sheet attempt at an unchanged BPM — the
-/// reduction was clamped to the supported floor, so the decision reports a
-/// plain repeat — still counts in once before the first remedial bar. Only
+/// remediation after a completed full-piece attempt at an unchanged BPM —
+/// the reduction was clamped to the supported floor or the floor switch
+/// replaced it, so the decision reports a plain repeat — still counts in once
+/// before the first remedial bar (issue 230). Only
 /// unchanged-tempo repetitions within remediation continue seamlessly without
 /// a count-in so focused repetitions remain continuous.
 ///
 /// `previous_phase` is the controller phase the completed attempt was
 /// performed in, captured before the controller observed it: it distinguishes
-/// a full-sheet-to-remediation transition from repeats inside remediation.
+/// a genuine entry into remediation from any full-piece phase from repeats
+/// inside remediation.
 fn adaptive_count_in_bars(
     decision: &AdaptiveDecision,
     previous_phase: AdaptivePhase,
@@ -829,10 +883,10 @@ fn adaptive_count_in_bars(
             // clamped reductions and unchanged repeats use `Repeat`, and
             // passing a bar never raises the tempo.
             AdaptiveAction::IncreaseTempo | AdaptiveAction::ReduceTempo => configured_bars,
-            // A clamped entry into remediation after a full-sheet attempt
+            // A genuine entry into remediation after a full-piece attempt
             // keeps the tempo but still prepares the player for the first
-            // remedial bar with the one count-in (issue 193).
-            AdaptiveAction::Repeat if previous_phase == AdaptivePhase::Assessment => {
+            // remedial bar with the one count-in (issues 193 and 230).
+            AdaptiveAction::Repeat if previous_phase != AdaptivePhase::BarPractice => {
                 configured_bars
             }
             AdaptiveAction::Start
@@ -4893,19 +4947,27 @@ fn App() -> impl IntoView {
             // configured count-in at the upcoming attempt's tempo. A tempo
             // change during the single-bar looping phase also counts in at
             // the new tempo (issue 194), and so does the unchanged-tempo
-            // entry into remediation after a full-sheet attempt (issue 193);
-            // only unchanged-tempo bar repetitions inside remediation
-            // continue seamlessly without a count-in so focused repetitions
-            // stay continuous.
+            // entry into remediation after a full-piece attempt (issues 193
+            // and 230); only unchanged-tempo bar repetitions inside
+            // remediation continue seamlessly without a count-in so focused
+            // repetitions stay continuous.
             let count_bars =
                 adaptive_count_in_bars(&decision, previous_phase, count_in.get_untracked());
             // The transition announcement shows during the count-in before
             // the upcoming attempt. Unchanged-tempo repetitions without a
             // count-in stay uninterrupted: no splash, only the status line.
+            // A genuine entry into bar practice announces the upcoming
+            // remedial bars instead of the plain phase heading (issue 230).
             if count_bars > 0 {
-                adaptive_splash_signal.set(Some(AdaptiveSplash::from_status(
-                    &AdaptiveStatus::from_decision(&decision),
-                )));
+                let status = AdaptiveStatus::from_decision(&decision);
+                let splash = if decision.phase == AdaptivePhase::BarPractice
+                    && previous_phase != AdaptivePhase::BarPractice
+                {
+                    AdaptiveSplash::bar_practice_entry(&status)
+                } else {
+                    AdaptiveSplash::from_status(&status)
+                };
+                adaptive_splash_signal.set(Some(splash));
             }
             spawn_local(async move {
                 // An adaptive successor attempt adopts the still-running
@@ -5839,6 +5901,42 @@ fn App() -> impl IntoView {
     // Issue 181: escaping the results modal also disarms the pending
     // automatic pathway advancement.
     let cancel_for_keys = cancel_path_advance.clone();
+    // Issue 212: clicking a control with the pointer leaves focus on it, so a
+    // following Space would natively re-activate that control instead of
+    // running the practice shortcut. Track whether the current focus came
+    // from a pointer interaction: a pointerdown claims focus for the pointer
+    // and any non-Space keydown hands it back to the keyboard. Tab focus and
+    // programmatic focus never set the flag, so deliberate keyboard
+    // navigation keeps native Space/Enter activation.
+    let pointer_owns_focus = Rc::new(Cell::new(false));
+    let focus_from_pointer = pointer_owns_focus.clone();
+    let pointer_down_capture = Closure::wrap(Box::new(move |_event: web_sys::Event| {
+        focus_from_pointer.set(true);
+    }) as Box<dyn FnMut(web_sys::Event)>);
+    let focus_from_key = pointer_owns_focus.clone();
+    let pointer_key_capture = Closure::wrap(Box::new(move |event: web_sys::KeyboardEvent| {
+        // Space itself does not switch input modality: repeated Space presses
+        // keep running the practice shortcut until another key or a new
+        // pointer interaction occurs.
+        if event.key() != " " {
+            focus_from_key.set(false);
+        }
+    }) as Box<dyn FnMut(web_sys::KeyboardEvent)>);
+    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+        let _ = document.add_event_listener_with_callback_and_bool(
+            "pointerdown",
+            pointer_down_capture.as_ref().unchecked_ref(),
+            true,
+        );
+        let _ = document.add_event_listener_with_callback_and_bool(
+            "keydown",
+            pointer_key_capture.as_ref().unchecked_ref(),
+            true,
+        );
+    }
+    pointer_down_capture.forget();
+    pointer_key_capture.forget();
+    let pointer_owns_focus_in_keys = pointer_owns_focus.clone();
     let keyboard = Closure::wrap(Box::new(move |event: web_sys::KeyboardEvent| {
         // A held computer key generates synthetic keydown events at the OS
         // repeat interval. Those are not additional physical drum strikes and
@@ -5969,7 +6067,17 @@ fn App() -> impl IntoView {
         let target = event
             .target()
             .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok());
-        if event.key() == " " && keyboard_targets_control(&event) {
+        // Issue 212: Space on a deliberately focused control (Tab or
+        // programmatic focus) keeps native activation. After pointer
+        // interaction the practice shortcut takes precedence instead of
+        // re-activating the control the pointer happened to focus: in the
+        // idle/complete phases the handler below starts a run, and native
+        // behaviour still applies in every other phase.
+        if event.key() == " "
+            && keyboard_targets_control(&event)
+            && !(pointer_owns_focus_in_keys.get()
+                && matches!(phase.get_untracked().as_str(), "idle" | "complete"))
+        {
             return;
         }
         let typing = target
@@ -7159,6 +7267,106 @@ mod tests {
             2
         );
         assert_eq!(adaptive_count_in_bars(&decision, previous, 0), 0);
+    }
+
+    #[test]
+    fn adaptive_bar_practice_reentry_counts_in_after_leaving() {
+        // Issue 230: every genuine entry into bar practice — including the
+        // unchanged-tempo floor switch from another full-piece phase after
+        // the session already left bar practice — counts in once before the
+        // first remedial bar, while unchanged repeats inside bar practice
+        // never do. The configured count-in bars stay authoritative when the
+        // count-in is turned off.
+        let decision = AdaptiveDecision {
+            phase: AdaptivePhase::BarPractice,
+            action: AdaptiveAction::Repeat,
+            bpm: 30.0,
+            bars: vec![2],
+            target_bpm: 30.0,
+            stars: 0,
+            explanation: String::new(),
+            completed: false,
+            attempt_accuracy: None,
+            attempt_bpm: 30.0,
+            improvement_points: None,
+        };
+        // Genuine entries from each full-piece phase count in.
+        assert_eq!(
+            adaptive_count_in_bars(&decision, AdaptivePhase::Assessment, 2),
+            2
+        );
+        assert_eq!(
+            adaptive_count_in_bars(&decision, AdaptivePhase::Consolidation, 2),
+            2
+        );
+        assert_eq!(
+            adaptive_count_in_bars(&decision, AdaptivePhase::Reassessment, 2),
+            2
+        );
+        // A repeat inside bar practice continues seamlessly.
+        assert_eq!(
+            adaptive_count_in_bars(&decision, AdaptivePhase::BarPractice, 2),
+            0
+        );
+        // With the count-in turned off, nothing counts in.
+        assert_eq!(
+            adaptive_count_in_bars(&decision, AdaptivePhase::Consolidation, 0),
+            0
+        );
+    }
+
+    /// The entry announcement (issue 230) names the upcoming remedial bars in
+    /// the displayed 1-based numbering — "bar 3" for a single bar and
+    /// "bars 3–5" for a span — while ordinary transition announcements keep
+    /// their phase heading.
+    #[test]
+    fn adaptive_bar_practice_entry_announces_displayed_bars() {
+        let status = AdaptiveStatus {
+            phase: AdaptivePhase::BarPractice,
+            action: AdaptiveAction::ReduceTempo,
+            bpm: 72.0,
+            target_bpm: 80.0,
+            bars: vec![2],
+            stars: 2,
+            explanation: "65% accuracy — reducing tempo by 10% to 72 BPM; starting bar practice."
+                .into(),
+            completed: false,
+            attempt_accuracy: Some(65.0),
+            attempt_bpm: 80.0,
+            improvement_points: Some(4.0),
+        };
+        let splash = AdaptiveSplash::bar_practice_entry(&status);
+        assert_eq!(splash.heading, "Entering bar practice mode — bar 3");
+        assert_eq!(splash.detail, "65% accuracy at 80 BPM (+4 pp)");
+
+        // Several remedial bars read as a displayed 1-based span.
+        let status = AdaptiveStatus {
+            bars: vec![2, 3, 4],
+            ..status
+        };
+        let splash = AdaptiveSplash::bar_practice_entry(&status);
+        assert_eq!(
+            splash.heading,
+            "Entering bar practice mode — bars 3\u{2013}5"
+        );
+
+        // Noncontiguous and unsorted selections stay complete and ordered.
+        let status = AdaptiveStatus {
+            bars: vec![3, 0, 2],
+            ..status
+        };
+        let splash = AdaptiveSplash::bar_practice_entry(&status);
+        assert_eq!(
+            splash.heading,
+            "Entering bar practice mode — bars 1, 3\u{2013}4"
+        );
+
+        // The unchanged transition announcement keeps its phase heading so
+        // later bar-practice tempo changes stay distinct from the entry.
+        assert_eq!(
+            AdaptiveSplash::from_status(&status).heading,
+            "Bar practice · 72 BPM"
+        );
     }
 
     /// The transition announcement (issue 208) reports the upcoming phase

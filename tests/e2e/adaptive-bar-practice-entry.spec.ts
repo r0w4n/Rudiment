@@ -1,0 +1,208 @@
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures';
+
+// Issue 230: entering adaptive bar practice must announce the upcoming
+// remedial bars — "Entering bar practice mode — bar 1" — during the one
+// count-in that precedes the first bar-practice attempt, without any user
+// interaction. Unchanged-tempo repetitions inside that bar-practice session
+// neither announce again nor count in, and the transport controls keep
+// working: pausing during the announcement cancels the pending practice.
+
+type Sample = { t: number; active: boolean; beat: number | null };
+
+const START_THRESHOLD = -1; // A count-in lead-in bar starts around beat -4.
+
+// Records the transport clock in the page so run boundaries can be detected
+// from Node: a fresh run begins when the beat is observed again after an
+// inactive gap or drops discontinuously (count-in beats are negative, so the
+// drop is unambiguous).
+async function installBeatRecorder(page: Page) {
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__beatLog = [] as Sample[];
+    setInterval(() => {
+      const diagnostics = w.rudiment?.audioDiagnostics?.();
+      if (diagnostics) {
+        (w.__beatLog as Sample[]).push({
+          t: performance.now(),
+          active: diagnostics.activeRun,
+          beat: diagnostics.activeRun ? diagnostics.currentBeat : null,
+        });
+      }
+    }, 40);
+  });
+}
+
+async function nextRunStart(page: Page, cursor: { index: number }): Promise<number> {
+  let firstBeat = Number.NaN;
+  await expect
+    .poll(async () => {
+      const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
+      for (let i = cursor.index + 1; i < log.length; i += 1) {
+        const previous = log[i - 1];
+        const entry = log[i];
+        const freshRun =
+          entry.active &&
+          entry.beat !== null &&
+          (!previous.active || previous.beat === null || entry.beat < (previous.beat as number) - 2);
+        if (freshRun) {
+          firstBeat = entry.beat as number;
+          cursor.index = i;
+          return true;
+        }
+      }
+      if (log.length > 0) cursor.index = log.length - 1;
+      return false;
+    }, { timeout: 30_000, intervals: [50, 100, 250] })
+    .toBe(true);
+  return firstBeat;
+}
+
+// Waits `ms` milliseconds and then asserts that no fresh run started after
+// the recorded cursor: a stopped transport must stay stopped.
+async function expectNoFurtherRun(page: Page, cursor: { index: number }, ms: number) {
+  await page.waitForTimeout(ms);
+  const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
+  for (let i = cursor.index + 1; i < log.length; i += 1) {
+    const entry = log[i];
+    expect(
+      entry.active && entry.beat !== null,
+      'no attempt may start after the user stopped the announced entry',
+    ).toBe(false);
+  }
+}
+
+// Points the cursor at the newest recorded sample so later scans only cover
+// samples recorded after this moment.
+async function syncCursor(page: Page, cursor: { index: number }) {
+  await expect
+    .poll(async () => {
+      const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
+      cursor.index = Math.max(cursor.index, log.length - 1);
+      return cursor.index;
+    })
+    .toBeGreaterThanOrEqual(0);
+}
+
+// Minimal SMF: `bars` bars of 4/4 quarter notes (snare, channel 10) at 120 BPM.
+function exerciseMidi(bars: number): Buffer {
+  const ppq = 480;
+  const varLen = (value: number): number[] => {
+    if (value < 128) return [value];
+    const bytes = [value & 0x7f];
+    let rest = value >> 7;
+    while (rest > 0) {
+      bytes.unshift((rest % 0x80) | 0x80);
+      rest = Math.floor(rest / 0x80);
+    }
+    return bytes;
+  };
+  const header = Buffer.alloc(14);
+  header.write('MThd', 0);
+  header.writeUInt32BE(6, 4);
+  header.writeUInt16BE(0, 8);
+  header.writeUInt16BE(1, 10);
+  header.writeUInt16BE(ppq, 12);
+  const track: number[] = [];
+  track.push(0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20); // 120 BPM
+  track.push(0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08); // 4/4
+  for (let bar = 0; bar < bars; bar += 1) {
+    for (let note = 0; note < 4; note += 1) {
+      const tick = (bar * 4 + note) * ppq;
+      track.push(...varLen(tick === 0 ? 0 : 240), 0x99, 38, 100);
+      track.push(...varLen(240), 0x89, 38, 0);
+    }
+  }
+  track.push(...varLen(240), 0xff, 0x2f, 0x00);
+  const trackData = Buffer.from(track);
+  const trackHeader = Buffer.alloc(8);
+  trackHeader.write('MTrk', 0);
+  trackHeader.writeUInt32BE(trackData.length, 4);
+  return Buffer.concat([header, trackHeader, trackData]);
+}
+
+async function importExercise(page: Page, bars: number) {
+  await page.goto('/');
+  await installBeatRecorder(page);
+  await page.locator('#midi-library-trigger').click();
+  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const chooser = page.waitForEvent('filechooser');
+  await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
+  await (await chooser).setFiles({
+    name: 'exercise.mid',
+    mimeType: 'audio/midi',
+    buffer: exerciseMidi(bars),
+  });
+  await expect(libraryDialog).toHaveCount(0);
+  await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
+}
+
+test('entering bar practice announces the target bars once and repeats stay continuous', async ({ page }) => {
+  test.setTimeout(180_000);
+  await importExercise(page, 2);
+  const cursor = { index: -1 };
+
+  // The failed full-sheet assessment: the player plays nothing, so 0%
+  // accuracy reduces the tempo by 30% to 84 BPM and enters bar practice.
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
+  const initialStart = await nextRunStart(page, cursor);
+  expect(initialStart, 'the initial assessment begins with a count-in').toBeLessThan(START_THRESHOLD);
+
+  // The entry announcement names the actual remedial bar in the displayed
+  // numbering during the count-in, without any interaction.
+  await expect(page.locator('.adaptive-splash-heading')).toHaveText(
+    'Entering bar practice mode — bar 1',
+  );
+  await expect(page.locator('.adaptive-splash-detail')).toHaveText('0% accuracy at 120 BPM');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('84 BPM');
+
+  // The first bar-practice attempt begins with the one count-in at the
+  // intended practice tempo.
+  const barPracticeStart = await nextRunStart(page, cursor);
+  expect(barPracticeStart, 'entry into bar practice begins with a count-in').toBeLessThan(
+    START_THRESHOLD,
+  );
+
+  // Failing the bar repeats it at the unchanged tempo, continuously, without
+  // another count-in and without another announcement.
+  for (const attempt of [1, 2]) {
+    const repeatStart = await nextRunStart(page, cursor);
+    expect(
+      repeatStart,
+      `bar-practice repetition ${attempt} continues without a count-in`,
+    ).toBeGreaterThanOrEqual(START_THRESHOLD);
+    await expect(page.locator('.adaptive-splash')).toHaveCount(0);
+  }
+});
+
+test('pausing during the entry announcement cancels the pending bar practice', async ({ page }) => {
+  test.setTimeout(120_000);
+  await importExercise(page, 2);
+  const cursor = { index: -1 };
+
+  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.locator('.start-button').click();
+  await nextRunStart(page, cursor);
+
+  // Wait for the entry announcement and the announced count-in to begin,
+  // then stop the transport while the pending practice has not started yet.
+  await expect(page.locator('.adaptive-splash-heading')).toHaveText(
+    'Entering bar practice mode — bar 1',
+  );
+  const entryStart = await nextRunStart(page, cursor);
+  expect(entryStart, 'the announced entry begins with a count-in').toBeLessThan(START_THRESHOLD);
+  await page.locator('.start-button').click();
+
+  // The announcement clears with the cancelled count-in and the transport
+  // stays stopped: no practice starts on its own afterwards.
+  await expect(page.locator('.adaptive-splash')).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const diagnostics = await page.evaluate(() => (window as any).rudiment?.audioDiagnostics?.());
+      return diagnostics ? diagnostics.activeRun : false;
+    })
+    .toBe(false);
+  await syncCursor(page, cursor);
+  await expectNoFurtherRun(page, cursor, 2_500);
+});
