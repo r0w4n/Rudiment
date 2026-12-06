@@ -5843,6 +5843,42 @@ fn App() -> impl IntoView {
     // Issue 181: escaping the results modal also disarms the pending
     // automatic pathway advancement.
     let cancel_for_keys = cancel_path_advance.clone();
+    // Issue 212: clicking a control with the pointer leaves focus on it, so a
+    // following Space would natively re-activate that control instead of
+    // running the practice shortcut. Track whether the current focus came
+    // from a pointer interaction: a pointerdown claims focus for the pointer
+    // and any non-Space keydown hands it back to the keyboard. Tab focus and
+    // programmatic focus never set the flag, so deliberate keyboard
+    // navigation keeps native Space/Enter activation.
+    let pointer_owns_focus = Rc::new(Cell::new(false));
+    let focus_from_pointer = pointer_owns_focus.clone();
+    let pointer_down_capture = Closure::wrap(Box::new(move |_event: web_sys::Event| {
+        focus_from_pointer.set(true);
+    }) as Box<dyn FnMut(web_sys::Event)>);
+    let focus_from_key = pointer_owns_focus.clone();
+    let pointer_key_capture = Closure::wrap(Box::new(move |event: web_sys::KeyboardEvent| {
+        // Space itself does not switch input modality: repeated Space presses
+        // keep running the practice shortcut until another key or a new
+        // pointer interaction occurs.
+        if event.key() != " " {
+            focus_from_key.set(false);
+        }
+    }) as Box<dyn FnMut(web_sys::KeyboardEvent)>);
+    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+        let _ = document.add_event_listener_with_callback_and_bool(
+            "pointerdown",
+            pointer_down_capture.as_ref().unchecked_ref(),
+            true,
+        );
+        let _ = document.add_event_listener_with_callback_and_bool(
+            "keydown",
+            pointer_key_capture.as_ref().unchecked_ref(),
+            true,
+        );
+    }
+    pointer_down_capture.forget();
+    pointer_key_capture.forget();
+    let pointer_owns_focus_in_keys = pointer_owns_focus.clone();
     let keyboard = Closure::wrap(Box::new(move |event: web_sys::KeyboardEvent| {
         // A held computer key generates synthetic keydown events at the OS
         // repeat interval. Those are not additional physical drum strikes and
@@ -5973,7 +6009,17 @@ fn App() -> impl IntoView {
         let target = event
             .target()
             .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok());
-        if event.key() == " " && keyboard_targets_control(&event) {
+        // Issue 212: Space on a deliberately focused control (Tab or
+        // programmatic focus) keeps native activation. After pointer
+        // interaction the practice shortcut takes precedence instead of
+        // re-activating the control the pointer happened to focus: in the
+        // idle/complete phases the handler below starts a run, and native
+        // behaviour still applies in every other phase.
+        if event.key() == " "
+            && keyboard_targets_control(&event)
+            && !(pointer_owns_focus_in_keys.get()
+                && matches!(phase.get_untracked().as_str(), "idle" | "complete"))
+        {
             return;
         }
         let typing = target
