@@ -1,4 +1,5 @@
 name: OpenCode AI task
+run-name: ${{ (github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && inputs.task_mode == 'implementation')) && format('AI task issue #{0}', github.event.issue.number || inputs.issue_number) || format('AI task PR #{0}', github.event.issue.number || inputs.pr_number) }}
 
 # Follow the central workflow's protected main branch so approved updates
 # are picked up by new runs without changing this caller.
@@ -44,6 +45,16 @@ on:
         required: false
         default: ''
         type: string
+      conflict_head:
+        description: Exact confirmed-conflict PR head from the sync controller
+        required: false
+        default: ''
+        type: string
+      conflict_base:
+        description: Exact confirmed-conflict base from the sync controller
+        required: false
+        default: ''
+        type: string
       dry_run:
         description: Run authorisation checks only
         required: false
@@ -83,6 +94,8 @@ jobs:
       remediation_event: ${{ inputs.remediation_event || 'checks-failed' }}
       remediation_max_attempts: ${{ inputs.remediation_max_attempts || '3' }}
       remediation_run_id: ${{ inputs.remediation_run_id }}
+      conflict_head: ${{ inputs.conflict_head }}
+      conflict_base: ${{ inputs.conflict_base }}
       # Lets Central dispatch bounded automatic retries after a failed
       # remediation attempt.
       caller_workflow: opencode-ai-task.yml
@@ -95,8 +108,7 @@ jobs:
       # Run Rudiment's local setup action. It installs and verifies the
       # development environment without redundantly compiling the application.
       setup: true
-      # AI pull requests are created ready for review; merging stays manual.
-      draft: false
+      # Central owns the draft-to-ready lifecycle after verified independent review.
     secrets:
       OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
       # Optional: only used when the source issue has ai-model:codex.

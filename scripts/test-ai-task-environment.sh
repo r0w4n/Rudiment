@@ -10,8 +10,8 @@ preview="$root/.github/workflows/ai-pr-preview.yml"
 
 grep -q 'setup: true' "$caller"
 # The caller must use the trusted Central reusable workflow at the approved
-# protected-branch ref (or an immutable reviewed commit SHA); never a fork.
-grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/opencode-ai-task\.yml@(main|[0-9a-f]{40})$' "$caller"
+# protected main branch; never a fork.
+grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/opencode-ai-task\.yml@main$' "$caller"
 ! grep -q 'toolchain_profile' "$caller"
 grep -q 'issue_comment:' "$caller"
 grep -q 'types: \[created\]' "$caller"
@@ -113,7 +113,7 @@ grep -q 'reservation_id:' "$review_router"
 grep -q 'schedule:' "$review_recovery"
 grep -q 'workflow_dispatch:' "$review_recovery"
 grep -qF "cron: '2-59/5 * * * *'" "$review_recovery"
-grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/reconcile-review\.yml@(main|[0-9a-f]{40})$' "$review_recovery"
+grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/reconcile-review\.yml@main$' "$review_recovery"
 grep -q 'actions: write' "$review_recovery"
 ! grep -q 'secrets:' "$review_recovery"
 ! grep -q 'contents: write' "$review_recovery"
@@ -131,9 +131,10 @@ grep -qF 'types: [completed]' "$review_recovery"
 grep -q '^  push:$' "$review_recovery"
 grep -qF 'branches: [main]' "$review_recovery"
 grep -qF 'types: [opened, synchronize, reopened, ready_for_review]' "$quality"
-# Discovery and execution must use the same immutable central release.
-review_pin="$(sed -nE 's|.*reconcile-review\.yml@([0-9a-f]{40})$|\1|p' "$review_recovery")"
-test "${#review_pin}" -eq 40
-test "$(grep -cF "@$review_pin" "$review_router")" -eq 2
+# All Central entry points follow protected main; never independently pin
+# discovery or execution to a stale release.
+grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/bounded-review.yml@main' "$review_router"
+grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/adversarial-review.yml@main' "$review_router"
+test "$(grep -cE 'uses: r0w4n/central-ai-workflow/\.github/workflows/[^ ]+@main$' "$review_router")" -eq 2
 ! grep -q 'checkout\|download-artifact\|restore.*cache' "$review_recovery"
-echo 'PASS: CI/base events wake one trusted controller, draft promotion runs CI, and review callers share an immutable pin'
+echo 'PASS: CI/base events wake one trusted controller, draft promotion runs CI, and review callers follow protected central main'
