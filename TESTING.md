@@ -12,7 +12,7 @@ npm run test:e2e
 npm run security
 ```
 
-The legacy commands above remain available. New automation and hooks use the `qa:*` commands so failures, skips, durations, and artifact paths are reported consistently.
+The legacy commands above remain available. New automation and hooks use the `qa:*` commands so failures, skips, durations, and artifact paths are reported consistently. The complete GitHub PR check and test inventory, including which checks are merge-gating and why, is in [`docs/pr-check-test-audit.md`](docs/pr-check-test-audit.md).
 
 Rust tests cover SMF parsing, absolute tick conversion, metadata, lyric ambiguity, Note On velocity zero, instrument mapping, onset-derived quarter/eighth/sixteenth/triplet values, mixed subdivisions and rests, short-gate quarter-note imports, deterministic optimal one-to-one matching, exact timing boundaries, continuous piecewise scores, input offsets, score rounding, aggregate timing statistics, simultaneous and rapid hits, misses, duplicates, extras and wrong instruments. Browser tests cover the first-run workspace, bundled and file import, saved MIDI library restoration/deletion, readable non-scrolling results, two-hit result dismissal/start behavior, hit-to-start and statistics dialog behavior and persisted Perfect/Good/Early/Late/Miss totals, removed snare demo controls, score-integrated timing feedback, continuous playhead/pause/resume, rapid independent audio voices, keyboard lifecycle, local persistence, responsive layout (including Pixel 8 Pro portrait and landscape viewports), looping and simulated MIDI permission/device/message/reconnect states.
 
