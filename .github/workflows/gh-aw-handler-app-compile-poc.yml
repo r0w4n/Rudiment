@@ -48,6 +48,27 @@ jobs:
           gh aw compile gh-aw-ai-native-issue --approve --strict --validate --shellcheck --models
           lock=.github/workflows/gh-aw-ai-native-issue.lock.yml
           test -s "$lock"
+          # Assert handler-only App minting and the exact issue/file boundary.
+          python3 - "$lock" <<'PY'
+          import re, sys
+          from pathlib import Path
+          s = Path(sys.argv[1]).read_text()
+          blocks = dict(re.findall(r'^  ([a-z_]+):\n(.*?)(?=^  [a-z_]+:|\Z)', s.split('\njobs:\n', 1)[1], re.M | re.S))
+          for name in ('activation', 'agent', 'detection', 'conclusion', 'pre_activation', 'safe_outputs'):
+              assert name in blocks, f'missing job {name}'
+          for name, block in blocks.items():
+              if name != 'safe_outputs':
+                  assert 'secrets.APP_PRIVATE_KEY' not in block, f'App private key in {name}'
+                  assert not re.search(r'^      (contents|pull-requests|issues|actions|checks): write\b', block, re.M), f'write grant in {name}'
+          assert 'secrets.APP_PRIVATE_KEY' in blocks['safe_outputs'], 'missing publication App mint'
+          assert 'permission-contents: write' in blocks['safe_outputs']
+          assert 'permission-pull-requests: write' in blocks['safe_outputs']
+          assert 'github.event.issue.number == 258' in s
+          assert 'github.event.issue.number == 255' not in s
+          assert 'docs/native-agentic-conclusion.md' in s
+          assert 'ai-native/issue-258' in s
+          print('Verified handler-only App authentication and issue 258 boundary')
+          PY
           sha256sum "$lock"
           git hash-object "$lock"
           base64 -w 1024 "$lock" | awk '{printf "HANDLER_APP_LOCK_%04d %s\n", NR, $0}'
