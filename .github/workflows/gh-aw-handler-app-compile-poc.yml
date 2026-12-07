@@ -59,7 +59,13 @@ jobs:
           for name, block in blocks.items():
               if name != 'safe_outputs':
                   assert 'secrets.APP_PRIVATE_KEY' not in block, f'App private key in {name}'
-                  assert not re.search(r'^      (contents|pull-requests|issues|actions|checks): write\b', block, re.M), f'write grant in {name}'
+                  grants = set(re.findall(r'^      (contents|pull-requests|issues|actions|checks|packages|deployments|security-events|statuses|discussions): write\b', block, re.M))
+                  # Existing main already grants exactly contents/pull-requests write to
+                  # the trusted conclusion job. Preserve that ceiling; the actual fix
+                  # removes App minting there, not compiler-owned GITHUB_TOKEN grants.
+                  expected = {'contents', 'pull-requests'} if name == 'conclusion' else set()
+                  assert grants <= expected, f'unexpected write grant in {name}: {grants}'
+                  assert 'actions/create-github-app-token@' not in block, f'App mint in {name}'
           assert 'secrets.APP_PRIVATE_KEY' in blocks['safe_outputs'], 'missing publication App mint'
           assert 'permission-contents: write' in blocks['safe_outputs']
           assert 'permission-pull-requests: write' in blocks['safe_outputs']
@@ -67,7 +73,7 @@ jobs:
           assert 'github.event.issue.number == 255' not in s
           assert 'docs/native-agentic-conclusion.md' in s
           assert 'ai-native/issue-258' in s
-          print('Verified handler-only App authentication and issue 258 boundary')
+          print('Verified handler-only App authentication, no expansion of existing grants, and issue 258 boundary')
           PY
           sha256sum "$lock"
           git hash-object "$lock"
