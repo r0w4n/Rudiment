@@ -7,10 +7,11 @@ async function setTempo(page: Page, value: string) {
   await page.getByLabel('Close metronome settings').click();
 }
 
-  // Env-overridable so a focused run can time-box to the exact/near-boundary
-  // regions under the command guard; the default stays the full sweep.
-  const targets = (process.env.RUDIMENT_REPRO_TARGETS || TARGETS.join(','))
-    .split(',').map(value => Number(value.trim())).filter(value => Number.isFinite(value));
+const TARGETS = [2.95, 3.1, 6.95, 7.1, 10.95, 11.1, 14.95, 15.1];
+// Env-overridable so a focused run can time-box to the exact/near-boundary
+// regions under the command guard; the default stays the full sweep.
+const targets = (process.env.RUDIMENT_REPRO_TARGETS || TARGETS.join(','))
+  .split(',').map((value: string) => Number(value.trim())).filter((value: number) => Number.isFinite(value));
 
 test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
   test.setTimeout(400000);
@@ -63,6 +64,6 @@ test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
       await page.waitForFunction(() => !(window as any).rudiment.audioDiagnostics().activeRun);
     }
   }
-  console.log(`DONE: ${mismatches.length} mismatches in ${3 * TARGETS.length} iterations`);
+  console.log(`DONE: ${mismatches.length} mismatches in ${passes * targets.length} iterations`);
   if (mismatches.length) throw new Error(`${mismatches.length} mismatch(es)`);
 });
