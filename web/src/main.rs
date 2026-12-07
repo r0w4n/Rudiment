@@ -57,14 +57,21 @@ type AdvanceSlot = Rc<RefCell<Option<AdaptiveAdvance>>>;
 struct DrainLedger {
     scorer: IncrementalScorer,
     origin_ms: f64,
+    sequence: Arc<BarSequence>,
     last_revision: Cell<u64>,
 }
 type DrainSlot = Rc<RefCell<Option<DrainLedger>>>;
 /// A decided attempt whose launch was deferred to the running placeholder's
 /// own boundary handoff (issue 158): adopting there keeps consecutive
 /// downbeats gap-free and applies the decision at a clean musical boundary.
-/// The value is the deferred attempt's count-in bar count.
-type PendingLaunchSlot = Rc<RefCell<Option<u8>>>;
+/// Keep the decided tempo and scope with the launch so the displayed controls
+/// describe the audible filler until its boundary.
+struct PendingAdaptiveLaunch {
+    count_bars: u8,
+    bpm: f64,
+    bars: Vec<usize>,
+}
+type PendingLaunchSlot = Rc<RefCell<Option<PendingAdaptiveLaunch>>>;
 
 thread_local! {
     static ADAPTIVE_SAVE: RefCell<Option<Rc<dyn Fn()>>> = RefCell::new(None);
@@ -4149,20 +4156,6 @@ fn App() -> impl IntoView {
                 .take()
                 .unwrap_or_else(|| bar_sequence.get_untracked());
             let range_start = sequence.origin;
-            // One-bar filler scope for an assessment placeholder successor
-            // (issue 158): the attempt's own first bar, so the assessment's
-            // musical boundary hands off into a filler bar at the current
-            // tempo and the drained decision replaces the filler at the
-            // filler's own boundary handoff.
-            let filler_sequence_for_handoff = Arc::new(BarSequence::new(
-                &current_exercise,
-                &[(range_start / bar_beats).floor() as usize],
-            ));
-            let filler_expected_for_handoff = Arc::new(expanded_sequence_hits(
-                &current_exercise,
-                &filler_sequence_for_handoff,
-                1,
-            ));
             let configured_loops = if loops.get_untracked() == 0 {
                 CONTINUOUS_LOOP_CHUNK
             } else {
@@ -4175,6 +4168,20 @@ fn App() -> impl IntoView {
             } else {
                 (offset, total)
             };
+            // Repeat the first source bar on the transport timeline directly
+            // after this attempt. The filler occupies exactly one bar from
+            // the old boundary, even when the assessment covered many bars.
+            let mut filler_sequence = BarSequence::new(
+                &current_exercise,
+                &[(range_start / bar_beats).floor() as usize],
+            );
+            filler_sequence.origin = segment_end;
+            let filler_sequence_for_handoff = Arc::new(filler_sequence);
+            let filler_expected_for_handoff = Arc::new(expanded_sequence_hits(
+                &current_exercise,
+                &filler_sequence_for_handoff,
+                1,
+            ));
             let scoring_expected = if repeat_enabled {
                 hits_in_bar(
                     run_expected.get_untracked().as_ref(),
@@ -4301,7 +4308,7 @@ fn App() -> impl IntoView {
                                     Ok(feedback) => {
                                         let update = live_feedback_from_scoring(
                                             &feedback,
-                                            &frame_sequence,
+                                            &ledger.sequence,
                                             scoring_bpm,
                                             &score_tempo_map,
                                             ledger.origin_ms,
@@ -4349,6 +4356,7 @@ fn App() -> impl IntoView {
                                 // re-decide it afterwards.
                                 if !adaptive_session_for_launch.get_untracked() {
                                     run_generation.set(run_generation.get_untracked() + 1);
+                                    return;
                                 }
                             }
                             Err(error) => {
@@ -4731,6 +4739,7 @@ fn App() -> impl IntoView {
             let pending_launch_for_handoff = pending_launch_for_handoff.clone();
             let start_holder_for_handoff = start_holder_for_handoff.clone();
             let filler_sequence_for_handoff = filler_sequence_for_handoff.clone();
+            let drain_sequence_for_handoff = sequence.clone();
             let filler_expected_for_handoff = filler_expected_for_handoff.clone();
             let filler_slot_for_handoff = filler_sequence_slot_for_launch.clone();
             let filler_active_for_handoff = filler_active_for_launch.clone();
@@ -4747,11 +4756,13 @@ fn App() -> impl IntoView {
                 // transport adopts the decided attempt exactly at the musical
                 // boundary, and this placeholder run's filler bar ends
                 // unscored by design.
-                if let Some(count_bars) = pending_launch_for_handoff.borrow_mut().take() {
+                if let Some(pending) = pending_launch_for_handoff.borrow_mut().take() {
                     run_generation.set(generation + 1);
+                    bpm.set(pending.bpm);
+                    adaptive_bars.set(Some(pending.bars));
                     if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
                         spawn_local(async move {
-                            start(count_bars, count_bars == 0);
+                            start(pending.count_bars, pending.count_bars == 0);
                         });
                     }
                     return;
@@ -4848,6 +4859,7 @@ fn App() -> impl IntoView {
                         *drain_for_handoff.borrow_mut() = scorer.map(|scorer| DrainLedger {
                             last_revision: Cell::new(scorer.revision()),
                             origin_ms: run_start_ms_for_handoff.get_untracked(),
+                            sequence: drain_sequence_for_handoff.clone(),
                             scorer,
                         });
                         // An assessment placeholder is the one-bar filler;
@@ -4862,7 +4874,16 @@ fn App() -> impl IntoView {
                         }
                         run_generation.set(generation + 1);
                         if let Some(launch) = launch_for_handoff.borrow().as_ref().cloned() {
-                            launch(offset, 0.0, true, true);
+                            launch(
+                                if assessment_phase {
+                                    segment_end
+                                } else {
+                                    offset
+                                },
+                                0.0,
+                                true,
+                                true,
+                            );
                         }
                         return;
                     }
@@ -5393,8 +5414,6 @@ fn App() -> impl IntoView {
                 stop_audio();
                 return;
             }
-            bpm_signal.set(decision.bpm);
-            adaptive_bars_signal.set(Some(decision.bars.clone()));
             drop(controller_ref);
             let start = start.clone();
             // Full-sheet attempts (the initial assessment, repeats, tempo
@@ -5435,13 +5454,14 @@ fn App() -> impl IntoView {
             // different outcome (tempo or scope change, configured count-in)
             // replaces it with a fresh clock at the upcoming attempt's
             // parameters.
-            if placeholder_running && count_bars == 0 {
+            if placeholder_running {
                 // A non-filler placeholder already is the decided attempt
                 // when the decision repeats it at the same tempo and scope;
                 // an assessment filler never is (issue 158): the decided
                 // attempt replaces the filler at the filler's own boundary
                 // handoff.
-                if !filler_active_for_advance.get()
+                if count_bars == 0
+                    && !filler_active_for_advance.get()
                     && (decision.bpm - current_bpm).abs() < 0.000_001
                     && decision.bars == performed_for_placeholder
                 {
@@ -5454,9 +5474,15 @@ fn App() -> impl IntoView {
                 // the launch to the placeholder's own boundary handoff, where
                 // the still-running transport adopts the decided attempt
                 // exactly at the musical boundary.
-                *pending_launch_for_advance.borrow_mut() = Some(count_bars);
+                *pending_launch_for_advance.borrow_mut() = Some(PendingAdaptiveLaunch {
+                    count_bars,
+                    bpm: decision.bpm,
+                    bars: decision.bars,
+                });
                 return;
             }
+            bpm_signal.set(decision.bpm);
+            adaptive_bars_signal.set(Some(decision.bars));
             spawn_local(async move {
                 // An adaptive successor attempt adopts the still-running
                 // transport so a repeated bar continues seamlessly at the
