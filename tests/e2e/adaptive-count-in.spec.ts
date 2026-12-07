@@ -39,7 +39,7 @@ async function installBeatRecorder(page: Page) {
   });
 }
 
-async function nextRunStart(page: Page, cursor: { index: number }): Promise<number> {
+async function nextRunStart(page: Page, cursor: { index: number }, countInExpected = true): Promise<number> {
   let firstBeat = Number.NaN;
   await expect
     .poll(async () => {
@@ -52,6 +52,12 @@ async function nextRunStart(page: Page, cursor: { index: number }): Promise<numb
           entry.beat !== null &&
           (!previous.active || previous.beat === null || entry.beat < (previous.beat as number) - 2);
         if (freshRun) {
+          // A draining bar-practice attempt can briefly hand off to a filler
+          // before its decided successor starts with a count-in.
+          if (countInExpected && (entry.beat as number) >= START_THRESHOLD) {
+            cursor.index = i;
+            continue;
+          }
           firstBeat = entry.beat as number;
           cursor.index = i;
           return true;
@@ -64,35 +70,43 @@ async function nextRunStart(page: Page, cursor: { index: number }): Promise<numb
   return firstBeat;
 }
 
-// Plays one bar of the imported exercise through the keyboard input, waiting
-// on the transport clock so the hits land on the quarter-note grid. `extra`
-// adds one unattributed hit between beats to exercise the "clean pass"
-// concern of full-piece assessment.
+// Plays one bar at its actual audible onset times. Sampling a beat after a
+// run becomes visible can already be too late for its first note, especially
+// for seamless repeats with no count-in. The scheduled downbeat lets the
+// driver arm before the onset and send each keyboard event when it arrives.
+// `extra` adds one unattributed hit between beats.
 async function playBar(page: Page, { extra = false } = {}) {
   await page.evaluate(async (extra) => {
     const w = window as any;
-    const beat = () => w.rudiment.currentAudioBeat();
     const hit = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-    const waitForBeat = (target: number) =>
+    const waitForTime = (target: number) =>
       new Promise<void>((resolve) => {
         const check = () => {
-          const value = beat();
-          if (typeof value === 'number' && value >= target) resolve();
+          if (performance.now() >= target) resolve();
           else requestAnimationFrame(check);
         };
         check();
       });
-    // A run may begin with a count-in (negative beats) or without one; both
-    // cases satisfy this condition right before the first scored downbeat.
-    await waitForBeat(-0.06);
-    hit();
-    for (const note of [0.94, 1.94]) await waitForBeat(note).then(hit);
-    if (extra) {
-      await waitForBeat(2.4);
+    const downbeat = await new Promise<number>((resolve) => {
+      const check = () => {
+        const clicks = w.rudiment.audioDiagnostics().metronomeClickSchedule as {
+          beat: number; performanceTime: number
+        }[];
+        const next = clicks.find((click) => click.beat === 0 && click.performanceTime > performance.now());
+        if (next) resolve(next.performanceTime);
+        else requestAnimationFrame(check);
+      };
+      check();
+    });
+    const beatMs = 60_000 / w.rudiment.audioDiagnostics().transportBpm;
+    for (let index = 0; index < 4; index += 1) {
+      await waitForTime(downbeat + index * beatMs);
       hit();
+      if (extra && index === 2) {
+        await waitForTime(downbeat + 2.4 * beatMs);
+        hit();
+      }
     }
-    await waitForBeat(2.94);
-    hit();
   }, extra);
 }
 
@@ -236,11 +250,11 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
 
   // Failing the bar repeats it at the unchanged tempo, continuously and
   // without a count-in.
-  const barRepeatStart = await nextRunStart(page, cursor);
+  const barRepeatStart = await nextRunStart(page, cursor, false);
   expect(barRepeatStart, 'unchanged-tempo bar repetitions continue without a count-in').toBeGreaterThanOrEqual(
     START_THRESHOLD,
   );
-  const secondRepeatStart = await nextRunStart(page, cursor);
+  const secondRepeatStart = await nextRunStart(page, cursor, false);
   expect(secondRepeatStart, 'the next unchanged-tempo repeat also runs without a count-in').toBeGreaterThanOrEqual(
     START_THRESHOLD,
   );
@@ -259,14 +273,14 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
   expect(rate, 'beats after the count-in advance at the new 86 BPM').toBeLessThan((86 * 1.06) / 60);
 
   // The bar repeats again at the unchanged new tempo without another count-in.
-  const slowedRepeatStart = await nextRunStart(page, cursor);
+  await playBar(page);
+  const slowedRepeatStart = await nextRunStart(page, cursor, false);
   expect(slowedRepeatStart, 'repeats at the unchanged new tempo stay continuous').toBeGreaterThanOrEqual(
     START_THRESHOLD,
   );
 
   // Passing the bar returns to the full sheet, which keeps the count-in at
   // the current tempo.
-  await playBar(page);
   const returnStart = await nextRunStart(page, cursor);
   expect(returnStart, 'returning from single-bar practice begins with a count-in').toBeLessThan(START_THRESHOLD);
   await expect(page.locator('.visual-metronome-label')).toHaveText('86 BPM');
