@@ -14,7 +14,7 @@ permissions:
 tools:
   github:
     read-only: true
-    allowed-repos: ['r0w4n/Rudiment']
+    allowed-repos: ['r0w4n/rudiment']
     toolsets: [repos, issues, pull_requests, actions]
 safe-outputs:
   report-issues: false
