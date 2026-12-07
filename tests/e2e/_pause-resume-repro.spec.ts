@@ -7,7 +7,10 @@ async function setTempo(page: Page, value: string) {
   await page.getByLabel('Close metronome settings').click();
 }
 
-const TARGETS = [2.95, 3.1, 6.95, 7.1, 10.95, 11.1, 14.95, 15.1];
+  // Env-overridable so a focused run can time-box to the exact/near-boundary
+  // regions under the command guard; the default stays the full sweep.
+  const targets = (process.env.RUDIMENT_REPRO_TARGETS || TARGETS.join(','))
+    .split(',').map(value => Number(value.trim())).filter(value => Number.isFinite(value));
 
 test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
   test.setTimeout(400000);
@@ -32,8 +35,9 @@ test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
   const beat = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat as number);
   const mismatches: string[] = [];
 
-  for (let pass = 0; pass < 2; pass++) {
-    for (const target of TARGETS) {
+  const passes = Math.max(1, Number(process.env.RUDIMENT_REPRO_PASSES || 2));
+  for (let pass = 0; pass < passes; pass++) {
+    for (const target of targets) {
       console.log(`ITER pass=${pass} target=${target}`);
       await page.getByRole('button', { name: /Start practice|Resume/ }).click();
       await page.waitForFunction(() => (window as any).rudiment.audioDiagnostics().activeRun === true);

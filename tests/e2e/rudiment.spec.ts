@@ -461,6 +461,14 @@ test('sampled metronome uses the accented and regular recordings on the transpor
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
+  // Optional runner-contention emulation (issue 266): throttle the page's CPU
+  // only for the playback phase, after the settings setup above, mirroring
+  // the adaptive-continuity revision. Default QA runs unthrottled.
+  const throttleRate = Number(process.env.RUDIMENT_E2E_CPU_THROTTLE_RATE || 0);
+  if (throttleRate > 1) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttleRate });
+  }
   const oscillatorBaseline=await page.evaluate(()=>(window as any).__oscillatorCreations);
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).__metronomeSourceEvents.filter((event:any)=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).length)).toBeGreaterThanOrEqual(8);
@@ -485,7 +493,24 @@ test('sampled metronome uses the accented and regular recordings on the transpor
   const orderedScheduling=[...scheduling].sort((left,right)=>left-right);
   expect(orderedScheduling[Math.floor(orderedScheduling.length/2)]).toBeLessThan(2);
   expect(Math.max(...scheduling)).toBeLessThan(10);
-  await page.getByRole('button', { name: /Pause/ }).click();
+  // The pause position must leave at least four audible grid steps for the
+  // resumed run (issue 266): the pre-pause assertions above are wall-clock
+  // round trips, and on a loaded runner they can drift several beats, landing
+  // the pause so late that the resumed run has fewer than four clicks left
+  // and the post-resume count below times out with three events even though
+  // the resume itself was correct (observed under CPU-throttled repetition).
+  // Waiting for an explicit early anchor makes the pause position a contract
+  // instead of a round-trip race; it cannot pass vacuously because the
+  // initial eight-click poll above already proves the grid is audible, and
+  // the exercise has sixteen beats, so beat 8 always leaves a full half run.
+  // interval keeps the observed anchor fresh; a sparse poll under runner
+  // contention can sample a stale beat and let the click land late anyway.
+  await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().currentBeat),{intervals:[100]}).toBeGreaterThanOrEqual(8);
+  // dispatchEvent skips Playwright's actionability round trips (element
+  // stability, hit-target checks) while running the button's real click
+  // handler: under contention those round trips alone cost several beats at
+  // 240 BPM and were the remaining source of late pauses (issue 266).
+  await page.getByRole('button', { name: /Pause/ }).dispatchEvent('click');
   // The paused beat must be the settled position the resume path reuses, not
   // a live transport read that races the pause landing on slow or loaded
   // runners (the click can resolve before the renderer applies the pause, so
