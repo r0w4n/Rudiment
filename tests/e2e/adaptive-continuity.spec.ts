@@ -220,6 +220,16 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountIn(page);
 
+  // Optional runner-contention emulation for flake-rate verification (issue
+  // 266): throttle the page's CPU only for the playback phase, after the
+  // element-stability-checked setup above, mirroring the diagnostic
+  // pause/resume repro script. Default QA runs without throttling.
+  const throttleRate = Number(process.env.RUDIMENT_E2E_CPU_THROTTLE_RATE || 0);
+  if (throttleRate > 1) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttleRate });
+  }
+
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
@@ -228,24 +238,43 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
   // time. Keep the input driver inside the page: a Playwright polling round
   // trip can stall under a busy CI runner and miss the whole scoring window.
   // The click schedule carries each beat's exact scheduled performance time;
-  // an entry is dispatched only once its time has arrived (within one frame
-  // plus slack, never early and never from a long-past attempt's
+  // an entry is dispatched only once its time has arrived (within one beat
+  // interval, never early and never from a long-past attempt's
   // backlog), and the hit carries that time as its timestamp, so strikes are
   // delivered as real-time hits rather than early hits with future
-  // timestamps (issue 158 review). The successor attempt's first downbeat is
-  // dispatched right at the boundary, so this still asserts the boundary
-  // ownership policy (issue 127/158): the hit is scored on the successor
-  // attempt, neither lost to a closed nor retained ledger nor
-  // double-counted, while input capture continues across adopted attempts.
+  // timestamps (issue 158 review). The one-beat delivery window is not a
+  // scoring tolerance: every hit keeps the beat's exact scheduled timestamp,
+  // so the scorer still judges it against the same expected-note window - the
+  // window only absorbs runner contention gaps between animation frames,
+  // which historically stalled the former 150 ms window past an entire
+  // dispatch round (issue 266). At 60 BPM a beat lasts 1 s and a bar 4 s, so
+  // a 900 ms-old entry can never be confused with a neighbouring beat.
+  // The successor attempt's first downbeat is dispatched right at the
+  // boundary, so this still asserts the boundary ownership policy (issue
+  // 127/158): the hit is scored on the successor attempt, neither lost to a
+  // closed nor retained ledger nor double-counted, while input capture
+  // continues across adopted attempts.
+  //
+  // Observation is durable (issue 266): judged elements are accumulated by
+  // identity instead of recounting the live DOM every frame. Feedback is
+  // cleared from the notation at each attempt transition, so a transient
+  // recount can drop back to zero after the hits were really judged; once a
+  // judged element has been seen, the counter never falls back to zero.
+  // Only real strike judgements count: the scorer's confirmation ticks also
+  // paint `data-judgement="missed"` when an expected note's window closes
+  // without a strike, which must never satisfy this assertion.
   await page.evaluate(() => {
     const runtime = window as unknown as {
       rudiment: { audioDiagnostics(): AudioDiagnostics };
       __continuityInput: { dispatch: (data: number[], timestamp?: number) => void };
       __continuityDispatched: Set<string>;
       __continuityJudged: number;
+      __continuityJudgedEls: Set<Element>;
     };
     runtime.__continuityDispatched = new Set();
+    runtime.__continuityJudgedEls = new Set();
     runtime.__continuityJudged = 0;
+    const strikeJudgement = /perfect|good|early|late/;
     const driveHits = () => {
       const diagnostics = runtime.rudiment.audioDiagnostics();
       if (diagnostics.continuationAdoptions >= 2) {
@@ -258,7 +287,7 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
             entry.beat < 0 ||
             entry.beat >= 4 ||
             entry.performanceTime > now ||
-            now - entry.performanceTime > 150
+            now - entry.performanceTime > 900
           )
             continue;
           const key = `${entry.beat}|${entry.performanceTime.toFixed(0)}`;
@@ -267,9 +296,13 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
           runtime.__continuityInput.dispatch([0x99, 38, 108], entry.performanceTime);
         }
       }
-      runtime.__continuityJudged = Array.from(document.querySelectorAll('.score-note[data-judgement]'))
-        .map((note) => note.getAttribute('data-judgement'))
-        .filter((judgement) => judgement && /perfect|good|early|late/.test(judgement)).length;
+      for (const element of document.querySelectorAll(
+        '.score-note[data-judgement], .score-note .vf-notehead[data-judgement]',
+      )) {
+        const judgement = element.getAttribute('data-judgement');
+        if (judgement && strikeJudgement.test(judgement)) runtime.__continuityJudgedEls.add(element);
+      }
+      runtime.__continuityJudged = runtime.__continuityJudgedEls.size;
       if (runtime.__continuityJudged === 0) requestAnimationFrame(driveHits);
     };
     requestAnimationFrame(driveHits);
@@ -280,4 +313,12 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
       intervals: [100],
     })
     .toBeGreaterThan(0);
+  // The assertion must reflect real strike feedback, not the scorer's
+  // missed-note confirmation ticks or a vacuous pass (issue 266): the driver
+  // must have dispatched successor-attempt beats at their audible times.
+  expect(
+    await page.evaluate(
+      () => Array.from((window as unknown as { __continuityDispatched: Set<string> }).__continuityDispatched).length,
+    ),
+  ).toBeGreaterThan(0);
 });
