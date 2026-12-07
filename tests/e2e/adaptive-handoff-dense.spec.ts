@@ -261,31 +261,28 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
   expect(Object.keys(judgementLog).every((key) => ['perfect', 'good'].includes(key))).toBe(true);
   expect(maxJudged).toBeGreaterThan(0);
 
-  // A clean pass raises the tempo by ten BPM. With Count-in Off the
-  // incomplete assessment must complete through its scoring tail: the raise
-  // lands within the tail after the boundary, never a full unscored
-  // playthrough later. The boundary is the bar end, one bar after the
-  // dispatched downbeat.
+  // The complete decision lands during the scoring tail. The filler keeps
+  // its original tempo until its own boundary, one bar later.
   const boundaryTime = dispatched[0] + SIXTEENTH_MS * NOTES_PER_BAR;
   await expect
     .poll(
       async () =>
         page.evaluate((boundary) => {
-          const runtime = window as unknown as { __tempoRaisedAt?: number };
-          const label = document.querySelector('.visual-metronome-label')?.textContent ?? '';
-          if (label.replace(/\s+/g, ' ').trim() === '70 BPM' && runtime.__tempoRaisedAt === undefined) {
-            runtime.__tempoRaisedAt = performance.now();
+          const runtime = window as unknown as { __decisionAt?: number; __tempoAtDecision?: string };
+          const status = document.querySelector('.adaptive-status')?.textContent ?? '';
+          if (status.includes('100% accuracy') && status.includes('70 BPM') && runtime.__decisionAt === undefined) {
+            runtime.__decisionAt = performance.now();
+            runtime.__tempoAtDecision = document.querySelector('.visual-metronome-label')?.textContent?.trim();
           }
-          // Before the raise is observed, report an effectively infinite
-          // delay so the poll keeps waiting and a late raise fails loudly.
-          return (runtime.__tempoRaisedAt ?? Number.POSITIVE_INFINITY) - boundary;
+          return (runtime.__decisionAt ?? Number.POSITIVE_INFINITY) - boundary;
         }, boundaryTime),
       { timeout: 10_000, intervals: [50] },
     )
-    // The raise must land within the scoring tail after the boundary, not
-    // after an extra unscored playthrough (Count-in Off handoff regression).
     .toBeLessThan(3_000);
-  await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM');
+  expect(await page.evaluate(() => (window as unknown as { __tempoAtDecision?: string }).__tempoAtDecision)).toBe(
+    '60 BPM',
+  );
+  await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM', { timeout: 6_500 });
 });
 
 test('a configured count-in successor follows the drained handoff decision', async ({ page }) => {
@@ -392,7 +389,7 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
   await expect(page.locator('.adaptive-status')).toContainText('Bar practice');
   await expect(page.locator('.adaptive-status')).toContainText('50% accuracy');
   await expect(page.locator('.adaptive-status')).toContainText('starting bar practice');
-  await expect(page.locator('.visual-metronome-label')).toHaveText('48 BPM');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
 
   // The decided single-bar attempt is adopted at the placeholder filler's
   // own boundary: a run start (a beat dropping far below the previous one,
@@ -449,4 +446,5 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
       { timeout: 5_000, intervals: [60] },
     )
     .toBeLessThan(4_500);
+  await expect(page.locator('.visual-metronome-label')).toHaveText('48 BPM');
 });

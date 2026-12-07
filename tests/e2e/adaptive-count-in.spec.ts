@@ -39,7 +39,7 @@ async function installBeatRecorder(page: Page) {
   });
 }
 
-async function nextRunStart(page: Page, cursor: { index: number }): Promise<number> {
+async function nextRunStart(page: Page, cursor: { index: number }, countInExpected = true): Promise<number> {
   let firstBeat = Number.NaN;
   await expect
     .poll(async () => {
@@ -52,6 +52,12 @@ async function nextRunStart(page: Page, cursor: { index: number }): Promise<numb
           entry.beat !== null &&
           (!previous.active || previous.beat === null || entry.beat < (previous.beat as number) - 2);
         if (freshRun) {
+          // A draining bar-practice attempt can briefly hand off to a filler
+          // before its decided successor starts with a count-in.
+          if (countInExpected && (entry.beat as number) >= START_THRESHOLD) {
+            cursor.index = i;
+            continue;
+          }
           firstBeat = entry.beat as number;
           cursor.index = i;
           return true;
@@ -244,11 +250,11 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
 
   // Failing the bar repeats it at the unchanged tempo, continuously and
   // without a count-in.
-  const barRepeatStart = await nextRunStart(page, cursor);
+  const barRepeatStart = await nextRunStart(page, cursor, false);
   expect(barRepeatStart, 'unchanged-tempo bar repetitions continue without a count-in').toBeGreaterThanOrEqual(
     START_THRESHOLD,
   );
-  const secondRepeatStart = await nextRunStart(page, cursor);
+  const secondRepeatStart = await nextRunStart(page, cursor, false);
   expect(secondRepeatStart, 'the next unchanged-tempo repeat also runs without a count-in').toBeGreaterThanOrEqual(
     START_THRESHOLD,
   );
@@ -268,7 +274,7 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
 
   // The bar repeats again at the unchanged new tempo without another count-in.
   await playBar(page);
-  const slowedRepeatStart = await nextRunStart(page, cursor);
+  const slowedRepeatStart = await nextRunStart(page, cursor, false);
   expect(slowedRepeatStart, 'repeats at the unchanged new tempo stay continuous').toBeGreaterThanOrEqual(
     START_THRESHOLD,
   );
