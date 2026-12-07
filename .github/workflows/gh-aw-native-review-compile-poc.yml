@@ -18,7 +18,7 @@ jobs:
       - name: Check source and Codex release age
         run: |
           set -euo pipefail
-          test "$(git hash-object .github/workflows/gh-aw-ai-native-review.md)" = ba6d9dad962fe53771fd142c1f9388a035b973ea
+          test "$(git hash-object .github/workflows/gh-aw-ai-native-review.md)" = f325100c271e13ccf1ba02b7a50ab91c6d7244c7
           published="$(npm view @openai/codex time --json --registry=https://registry.npmjs.org | jq -er '."0.172.0"')"
           test "$published" = "2026-11-24T00:09:39.503Z"
           test "$(( $(date -u +%s) - $(date -u -d "$published" +%s) ))" -ge 259200
