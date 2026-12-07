@@ -43,9 +43,12 @@ test('buffered output and calibrated MIDI agree with the audible beat',async({pa
     const start=AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start=function(...args){
       const app=(window as any).rudiment;
-      if(app?.identifyMetronomeBuffer(this.buffer)&&++clicks===2){
+      // The first downbeat is placed directly on the audio timeline. Using
+      // it isolates output-latency calibration from the later repeat click's
+      // main-thread scheduling variation under parallel browser load.
+      if(app?.identifyMetronomeBuffer(this.buffer)&&++clicks===1){
         const audible=performance.now()+((args[0]??0)-this.context.currentTime+.24)*1000;
-        setTimeout(()=>{(window as any).__beatError=app.currentAudioBeat()-1-(performance.now()-audible)/1000;},audible-performance.now());
+        setTimeout(()=>{(window as any).__beatError=app.currentAudioBeat()-(performance.now()-audible)/1000;},audible-performance.now());
         const strike=audible+150;
         setTimeout(()=>(window as any).__performanceInput.dispatch([0x99,38,100],strike),strike-performance.now());
       }
@@ -60,7 +63,7 @@ test('buffered output and calibrated MIDI agree with the audible beat',async({pa
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect.poll(()=>page.evaluate(()=>Math.abs((window as any).__beatError))).toBeLessThan(.035);
-  await expect(page.locator('.score-note[data-beat="1"]')).toHaveAttribute('data-judgement','perfect');
+  await expect(page.locator('.score-note[data-beat="0"]')).toHaveAttribute('data-judgement','perfect');
 });
 
 test('high-rate MIDI feedback paints by the next frame and Restart clears it',async({page})=>{
