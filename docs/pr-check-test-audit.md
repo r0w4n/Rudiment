@@ -1,0 +1,268 @@
+# Rudiment PR check and test audit — December 2026
+
+Audit for issue #228. Performed on a pinned, clean checkout of
+`r0w4n/Rudiment` (head of the audited snapshot: `355a405`, "Fix native
+workflow conclusion App permission mismatch (#259)"). All file references are
+as of that snapshot.
+
+## Method and limits
+
+- Inventoried every workflow in `.github/workflows/`, the shared QA runner
+  (`scripts/qa/run.mjs`), the Playwright configuration and suites
+  (`playwright.config.ts`, `tests/e2e/`), the Rust and JavaScript unit layers,
+  the performance tooling (`scripts/performance/`, `tests/performance/`),
+  hooks (`.githooks/`, `scripts/install-hooks.sh`) and the documented manual
+  checklists (`QA.md`, `TESTING.md`).
+- Recent PR run history, branch protection rules, rulesets and the exact set
+  of _required_ status checks could not be read from this checkout: it has no
+  remote and reading rulesets requires GitHub admin API access. The required
+  check set below is taken from the repository's own configuration
+  (`required_checks` in `adversarial-review.yml` and
+  `ai-review-reconciliation.yml`), which is the list the automated review and
+  auto-merge lifecycle treats as mandatory. Verify actual branch protection
+  against this list once API access is available.
+- No flakiness statistics were computed from GitHub runs for the same reason.
+  The one recorded incident is cited where relevant.
+
+## Inventory: GitHub Actions workflows
+
+| Workflow                                                | Trigger(s)                                                                                              | What it runs                                                                                                                                                           | Owning repo                                              | PR merge gate?                                                           |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `quality.yml` — _Code quality, unit tests, and build_   | `pull_request` (incl. `ready_for_review`), schedule, dispatch                                           | `qa:security`, `test:automation`, `qa:quick`, `qa:unit`, `npm run build`                                                                                               | Rudiment                                                 | **Yes** (listed in `required_checks`)                                    |
+| `quality.yml` — _Browser correctness and accessibility_ | same                                                                                                    | `qa:browser`, then `qa:a11y -- --skip-build`                                                                                                                           | Rudiment                                                 | **Yes** (listed in `required_checks`)                                    |
+| `performance.yml` — `fast`                              | `pull_request`, schedule, dispatch                                                                      | `qa:performance` (fast tier, enforced absolute budgets)                                                                                                                | Rudiment                                                 | **Yes** (job `fast` is listed in `required_checks`)                      |
+| `performance.yml` — `extended`                          | schedule / manual `extended=true` only                                                                  | full + 15-minute endurance profiling with trace                                                                                                                        | Rudiment                                                 | No (diagnostic)                                                          |
+| `security.yml` — _npm and RustSec advisory audits_      | schedule, `push` to `main` on dependency paths, dispatch                                                | `qa:security`                                                                                                                                                          | Rudiment                                                 | No (every PR is already audited inside the required `code-and-unit` job) |
+| `codeql.yml` — CodeQL (`javascript-typescript`, `rust`) | `pull_request`, `push` to `main`, weekly schedule                                                       | hosted SAST, `security-extended` queries                                                                                                                               | GitHub (Rudiment-configured)                             | **Yes** (both matrix jobs are listed in `required_checks`)               |
+| `pages.yml`                                             | `push` to `main`, dispatch                                                                              | `qa:quick` + `qa:unit` + `qa:security`, Pages-relative build, `qa:browser`/`qa:a11y`/`qa:performance` on that build, deployable-asset graph verification, Pages deploy | Rudiment                                                 | No (release/deployment gate for `main`, not a PR check)                  |
+| `adversarial-review.yml`                                | `issue_comment` (`/ai review` from `r0w4n`), bot dispatch                                               | Calls reusable `bounded-review.yml` / `adversarial-review.yml`                                                                                                         | Router in Rudiment; logic in `r0w4n/central-ai-workflow` | Itself no; drives the review/auto-merge lifecycle over the checks above  |
+| `ai-review-reconciliation.yml`                          | `workflow_run` (quality/performance/CodeQL), `push` to `main`, 5-minute schedule, dispatch              | Calls reusable `reconcile-review.yml`                                                                                                                                  | Router in Rudiment; logic in central workflow            | No (metadata controller)                                                 |
+| `ai-branch-sync.yml`                                    | `push` to `main`, `pull_request_target` (`ready_for_review`), `workflow_run`, hourly schedule, dispatch | Calls reusable `sync-ready-prs.yml`                                                                                                                                    | Router in Rudiment; logic in central workflow            | No                                                                       |
+| `ai-ci-remediation.yml`                                 | `workflow_run` (PR check completion), dispatch                                                          | Forwards completed check outcomes for AI PRs to central remediation                                                                                                    | Router in Rudiment; retry logic in central workflow      | No                                                                       |
+| `ai-pr-preview.yml`                                     | `pull_request` (open, head ref `ai/*`), commented edits                                                 | Builds and publishes the PR preview to `gh-pages` subpath, comments link, removes on close                                                                             | Rudiment                                                 | No (preview publication)                                                 |
+| `opencode-ai-task.yml`                                  | `issue_comment` (`/ai` commands), dispatch                                                              | Calls reusable central `opencode-ai-task.yml`                                                                                                                          | Router in Rudiment; logic in central workflow            | No (development automation)                                              |
+| `gh-aw-ai-native-issue.*` / `gh-aw-codex-go-smoke.*`    | (GitHub Actions toolkit-generated lock workflows)                                                       | Scheduled/smoke AI automations                                                                                                                                         | Rudiment-generated                                       | No                                                                       |
+
+### Required checks (from repository configuration)
+
+`["Code quality, unit tests, and build", "Browser correctness and
+accessibility", "fast", "CodeQL (javascript-typescript)", "CodeQL (rust)"]`
+— passed by Rudiment's callers to the central review/auto-merge workflow.
+These are the five checks the automated review lifecycle waits on. Whether
+branch protection additionally requires them (and only them) is **not
+verifiable from the checkout**; flagged in _Open questions_.
+
+## Inventory: local test layers (agent/developer-invoked)
+
+| Layer                                                       | Entry point                                                             | Runs in PR CI?                        | Notes                                                                      |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------- |
+| Rust unit/integration (`cargo test --workspace --locked`)   | `qa:unit`                                                               | Yes (inside required `code-and-unit`) | SMF parsing, timing, matching, scoring, statistics boundaries              |
+| Rust fmt/check/clippy                                       | `qa:quick`                                                              | Yes                                   |                                                                            |
+| ESLint + Prettier + `tsc`                                   | `qa:quick` (`lint`, `format`)                                           | Yes                                   |                                                                            |
+| JavaScript unit tests (`node --test tests/unit/*.test.mjs`) | `qa:unit`                                                               | Yes                                   | highway controller, frame metrics, build provenance                        |
+| Production build (`npm run build`)                          | `qa:browser`/`qa:a11y`/`qa:performance` dependency; explicit step in CI | Yes                                   | fingerprint-verified reuse between Playwright invocations                  |
+| Playwright browser correctness (16 spec files, 2 workers)   | `qa:browser`                                                            | Yes (required)                        | see finding F1                                                             |
+| Playwright axe accessibility suite                          | `qa:a11y`                                                               | Yes (required, same job as browser)   |                                                                            |
+| Fast performance suite (real Chrome, absolute budgets)      | `qa:performance`                                                        | Yes (required `fast` job)             | relative comparison diagnostic-only until a Linux/x64 baseline is recorded |
+| Full/endurance performance tiers                            | `perf:full`, `perf:endurance`                                           | Scheduled/manual only                 |                                                                            |
+| Pre-push hook (`qa:pre-push`)                               | `npm run hooks:install` then `git push`                                 | Local only, advisory                  | CI repeats all mandatory checks                                            |
+| Diagnostic repro specs                                      | direct invocation only                                                  | No                                    | `_`-prefixed; see F2                                                       |
+| `npm run test:automation`                                   | required `code-and-unit` job                                            | Yes                                   | verifies the AI task environment contract cheaply                          |
+
+Agents invoke the same `qa:*` entry points as developers and CI; there is no
+separate agent-only test layer. The distinction the issue asks for is
+therefore: everything an agent runs locally is advisory; the five required
+checks above are the actual merge evidence.
+
+## Findings and disposition matrix
+
+### F1 — A large share of browser regression specs never run on PRs (highest-value finding)
+
+`qa:browser` (`scripts/qa/run.mjs`) executes an explicit list of 15 spec
+files (plus the `accessibility.spec.ts` suite in `qa:a11y`). The repository
+contains 35 collectible spec files (36 before the F2 change). The following
+**19 regression spec files are not executed by any CI gate** — they only run
+when someone invokes `npm run test:e2e` locally:
+
+`adaptive-bar-practice-entry`, `adaptive-legend`, `adaptive-remediation-focus`,
+`adaptive-reset`, `adaptive-restart-scroll`, `adaptive-session-modes`,
+`adaptive-wrong-instrument`, `bar-progress-footer`,
+`highway-disable-diagnostics`, `kit-mapping`, `library-search-favourites`,
+`metronome-header-layout`, `midi-diagnostics-gating`,
+`playhead-projection`, `playhead-system-bounds`, `precision-projection`,
+`responsive-landscape`, `stats-recent-layout`, `visibility-recovery`.
+
+Evidence: the explicit file list in `scripts/qa/run.mjs` (last meaningfully
+revised around issue #158) versus `ls tests/e2e/*.spec.ts`; several of these
+suites predate the `qa:*` runner (issues #75–#177) and were never folded into
+the gate. A November 2026 clean-`main` baseline
+(`docs/ai-task-test-baseline-2026-11-27.md`) recorded **144 tests passing**
+from a full `npx playwright test` run, while the current suite collects
+**276 tests in 35 files** — consistent with the gated subset being
+materially smaller than the authored suite.
+
+Risk: kit instrument mapping, responsive landscape layout, backgrounding
+recovery, library search/favourites, playhead projection bounds, adaptive
+session modes and several adaptive-transition suites have no PR protection;
+a regression would only surface in manual QA or a later unrelated PR.
+
+Disposition: **improve (retain all suites, extend the gate deliberately)**.
+Recommended, in order:
+
+1. On a clean, freshly built base (per `QA.md` fingerprint rules), run the 19
+   orphaned suites once and record per-suite wall time.
+2. Add every suite that passes and is affordable to the `qa:browser` list in
+   `scripts/qa/run.mjs` (they run fully parallel; expected PR-gate increase
+   is minutes, measured rather than assumed).
+3. Move genuinely slow or environment-sensitive suites (e.g. anything using
+   CPU throttling or long retries) to a scheduled nightly job instead of
+   deleting them.
+
+This was **not implemented in this change** because doing it responsibly
+requires the runtime measurement on a clean base and a fresh browser run,
+which was outside this snapshot's validation budget; implementing it without
+that evidence would either risk the merge gate or be guesswork. The
+measurement and the list edit are the natural follow-up PR.
+
+### F2 — A diagnostic reproduction script is collected by default browser runs — fixed
+
+`tests/e2e/_pause-resume-repro.spec.ts` is a 400-second, CPU-throttled
+investigation script for one pause/resume accent-mismatch report, not a
+regression assertion. Because `playwright.config.ts` had no `testIgnore`, a
+plain `npm run test:e2e` collected it, adding minutes of pointless browser
+time (and flake surface) to every full local run.
+
+Change: `playwright.config.ts` now sets `testIgnore: ['**/_*.spec.ts']`.
+Underscore-prefixed spec names are the documented convention for diagnostic
+repro scripts: excluded from default collection, still runnable when needed
+by temporarily lifting the ignore or copying the file to a normal name.
+Validated: `npx playwright test --list` now collects 276 tests in 35 files
+(previously 36 files including the repro), and an explicit
+`--list _pause-resume-repro.spec.ts` collects 0 tests.
+
+Disposition: **improved** (implemented here). No regression coverage lost:
+the repro asserts nothing that gates a merge.
+
+### F3 — Dependency audit duplication across jobs — none on PRs; retained
+
+`security.yml` deliberately does not trigger on PRs (schedule + `push` on
+dependency paths only); every PR is audited inside the required
+`code-and-unit` job via `qa:security`. The comment in `security.yml`
+documents this split. Disposition: **retain** — no redundant PR execution,
+and dependency-change pushes to `main` still get an independent audit with
+longer artifact retention.
+
+### F4 — `pages.yml` repeats the PR gates on `main` — retained deliberately
+
+The Pages build re-runs quick/unit/security/browser/a11y/performance. This is
+duplication of _checks_, but not of _purpose_: it validates the
+Pages-relative asset graph (`--public-url "./"`) and only deploys from its
+own successful build. PR checks cannot provide that. Disposition:
+**retain**; the cost is one post-merge build, and `cancel-in-progress`
+concurrency is already configured.
+
+### F5 — Performance relative comparison is diagnostic-only in CI — retained until baseline replacement
+
+The checked-in baseline is macOS/ARM and predates structured browser-version
+metadata, so Linux CI enforces only absolute budgets (documented in
+`QA.md`). Disposition: **retain**, with the already-identified action:
+record a reviewed Linux/x64 baseline produced by the same workflow before
+making CI-relative gates authoritative. Do not weaken the absolute budgets
+in the meantime.
+
+### F6 — CodeQL Rust autobuild on every PR is the slowest required check — retained
+
+It is a required check and the only SAST over Rust. No cheaper native
+alternative preserves the guarantee. Disposition: **retain**; do not
+path-filter (security-relevant parsers, e.g. MIDI import, are small but
+critical).
+
+### F7 — WebKit project is skipped in hosted CI — retained as designed
+
+`playwright.config.ts` registers the `desktop-webkit` project only when a
+WebKit build is installed; hosted CI provides only runner Chrome, so the
+project is skipped there and the manual desktop-Safari keyboard checklist
+(`TESTING.md`, issue #212) remains authoritative. Disposition: **retain** +
+document (already documented). Do not claim engine-level WebKit results as
+Safari verification.
+
+### F8 — `test:automation` runs on every PR — retained
+
+It is a cheap bash contract test that keeps the central AI-task environment
+verifiable. Its cost is negligible relative to the build. Disposition:
+**retain**.
+
+### F9 — AI orchestration ownership — aligned with central-ai-workflow#66
+
+Rudiment's workflows are thin routers: they trigger on Rudiment events and
+pass consumer-defined parameters (`required_checks`, approved base, App
+identity) to reusable central workflows, which own review, revision,
+remediation, branch sync and publication. No Rudiment-specific test logic is
+embedded in the central workflow, and the central workflow imposes no
+Rudiment-specific assumptions on other consumers. Disposition: **retain as
+is**; no migration needed. The `required_checks` array is duplicated in
+`adversarial-review.yml` and `ai-review-reconciliation.yml` — a minor
+maintenance smell; changing it is repository configuration and was left to
+the maintainers (see _Open questions_).
+
+### F10 — Legacy commands in `TESTING.md` — retained, documented
+
+`npm run check` / `npm run test:e2e` / `npm run security` remain available
+and are marked as legacy in favour of `qa:*`. Disposition: **retain**; the
+documentation already routes normal development to `qa:*`.
+
+## Checks that must remain manual
+
+Documented in `TESTING.md` and unchanged by this audit; each has the
+cheapest automated counterpart that is honest about its limits:
+
+- Physical Chrome + USB drum-kit checklist: simulated Web MIDI cannot
+  establish USB/driver latency, pad mapping, speaker latency or subjective
+  audio. No automated substitute exists.
+- iPad Safari (audio resume, wake lock, rotation): headless browser tests
+  are scheduling/decoding evidence only.
+- Desktop Safari keyboard pass: headless Linux WebKit is engine evidence,
+  not macOS Safari.
+- Accessibility conformance beyond axe's rule coverage (screen readers,
+  zoom/reflow, notation comprehension): automation cannot prove WCAG 2.2 AA.
+- Browser fullscreen request in MIDI Web: local automated attempts return
+  `TypeError: not granted` in headless and headed runs; root cause
+  unestablished (recorded in `TESTING.md`).
+
+## Before/after cost evidence
+
+- Not measurable in this snapshot: no remote access to CI run history, and
+  no CI execution was triggered. The concrete expected effects of this
+  change are small: one fewer collected file in default local `test:e2e`
+  runs (the F2 repro's up-to-400 s budget).
+- The F1 follow-up must publish its own before/after: gated-suite runtime
+  before and after adding the measured orphan suites, from the same runner
+  class.
+- Known reference point: the November 2026 clean-base run produced a full
+  build + 144-test Playwright execution in 196.5 s on macOS arm64, and a
+  prior CI browser run timed out with eight candidate regressions that this
+  baseline could not classify as pre-existing (it used a different platform
+  and newer `main`); per `QA.md`, any such comparison needs a clean,
+  freshly built checkout at the same SHA and environment.
+
+## Open questions for maintainers
+
+1. Verify branch protection / rulesets actually require exactly the five
+   checks listed above, on successful and deliberately failing PRs, without
+   bypassing merge protections. Not readable from the checkout.
+2. The `required_checks` array is duplicated in two Rudiment router
+   workflows; consider a repository variable or a single shared definition
+   when convenient (repository-configuration change, out of scope here).
+3. Run the F1 measurement and extend `qa:browser` (or a scheduled extended
+   browser job) with the orphaned suites.
+
+## Summary of changes made in this audit
+
+- `playwright.config.ts`: exclude `_`-prefixed diagnostic repro specs from
+  default collection (F2).
+- `docs/pr-check-test-audit.md`: this inventory and disposition matrix.
+- `QA.md` / `TESTING.md`: point at this audit, document the gated browser
+  suite composition and the `_`-prefix convention.
+
+No check was removed, weakened or made optional; no merge safeguard was
+changed (and none could be from this checkout).
