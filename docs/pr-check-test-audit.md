@@ -61,7 +61,7 @@ verifiable from the checkout**; flagged in _Open questions_.
 | ESLint + Prettier + `tsc`                                   | `qa:quick` (`lint`, `format`)                                           | Yes                                   |                                                                            |
 | JavaScript unit tests (`node --test tests/unit/*.test.mjs`) | `qa:unit`                                                               | Yes                                   | highway controller, frame metrics, build provenance                        |
 | Production build (`npm run build`)                          | `qa:browser`/`qa:a11y`/`qa:performance` dependency; explicit step in CI | Yes                                   | fingerprint-verified reuse between Playwright invocations                  |
-| Playwright browser correctness (15 spec files, 2 workers)   | `qa:browser`                                                            | Yes (required)                        | see finding F1                                                             |
+| Playwright browser correctness (33 spec files, 2 workers)   | `qa:browser`                                                            | Yes (required)                        | extended in F1; 1 suite pending a fix, see F1                              |
 | Playwright axe accessibility suite                          | `qa:a11y`                                                               | Yes (required, same job as browser)   |                                                                            |
 | Fast performance suite (real Chrome, absolute budgets)      | `qa:performance`                                                        | Yes (required `fast` job)             | relative comparison diagnostic-only until a Linux/x64 baseline is recorded |
 | Full/endurance performance tiers                            | `perf:full`, `perf:endurance`                                           | Scheduled/manual only                 |                                                                            |
@@ -76,13 +76,13 @@ checks above are the actual merge evidence.
 
 ## Findings and disposition matrix
 
-### F1 — A large share of browser regression specs never run on PRs (highest-value finding)
+### F1 — A large share of browser regression specs never run on PRs — measured and extended (this PR)
 
 `qa:browser` (`scripts/qa/run.mjs`) executes an explicit list of 15 spec
 files (plus the `accessibility.spec.ts` suite in `qa:a11y`). The repository
 contains 35 collectible spec files (36 before the F2 change). The following
-**19 regression spec files are not executed by any CI gate** — they only run
-when someone invokes `npm run test:e2e` locally:
+**19 regression spec files were not executed by any CI gate** — they only ran
+when someone invoked `npm run test:e2e` locally:
 
 `adaptive-bar-practice-entry`, `adaptive-legend`, `adaptive-remediation-focus`,
 `adaptive-reset`, `adaptive-restart-scroll`, `adaptive-session-modes`,
@@ -103,26 +103,41 @@ materially smaller than the authored suite.
 
 Risk: kit instrument mapping, responsive landscape layout, backgrounding
 recovery, library search/favourites, playhead projection bounds, adaptive
-session modes and several adaptive-transition suites have no PR protection;
+session modes and several adaptive-transition suites had no PR protection;
 a regression would only surface in manual QA or a later unrelated PR.
 
-Disposition: **improve (retain all suites, extend the gate deliberately)**.
-Recommended, in order:
+Disposition: **improve (implemented in this PR, 18 of 19 suites gated)**,
+following exactly the plan recorded during the audit:
 
-1. On a clean, freshly built base (per `QA.md` fingerprint rules), run the 19
-   orphaned suites once and record per-suite wall time.
-2. Add every suite that passes and is affordable to the `qa:browser` list in
-   `scripts/qa/run.mjs` (they run fully parallel; expected PR-gate increase
-   is minutes, measured rather than assumed).
-3. Move genuinely slow or environment-sensitive suites (e.g. anything using
-   CPU throttling or long retries) to a scheduled nightly job instead of
-   deleting them.
+1. The 19 orphaned suites were run once on a clean, freshly built base
+   (production build verified by the build-provenance fingerprint, Linux x64,
+   Chrome, two Playwright workers): 61 tests, 60 passed, 1 failed
+   deterministically (see below). Serialized per-test wall time summed to
+   ~233.6 s across the 19 suites (~199 s for the 18 passing ones).
+2. All 18 passing suites are now in the `qa:browser` list in
+   `scripts/qa/run.mjs` with a comment recording the provenance. The added
+   serialized test time is ~199 s, i.e. roughly 2 minutes of added gate wall
+   time at two workers — a proportional price for restoring PR protection
+   over the issue-named critical behaviours listed above.
+3. `adaptive-remediation-focus.spec.ts` (issue #195/#208/#229) is **not**
+   gated: on a clean, freshly built base of current `main` it fails
+   deterministically (reproduced twice, including a retry). At spec line 140
+   (`expectRestoredContrast`, reached after both guided bars pass),
+   `#notation svg[data-adaptive-focus-bar]` is still present (count 1,
+   expected 0): the adaptive remediation focus bar is not cleared when the
+   session moves to whole-piece consolidation, so the sheet does not return
+   to normal contrast. This is a suspected product regression on `main`, not
+   flakiness, and this PR changes no product code. Gating a known-failing
+   suite would turn the required *Browser correctness and accessibility*
+   check red for every PR, so the suite stays locally runnable and the
+   failure is recorded here for a focused fix; once fixed, it should be added
+   to the gate list with the same measured procedure. The suite has already
+   proven its value by catching this behaviour gap that no CI check covers.
 
-This was **not implemented in this change** because doing it responsibly
-requires the runtime measurement on a clean base and a fresh browser run,
-which was outside this snapshot's validation budget; implementing it without
-that evidence would either risk the merge gate or be guesswork. The
-measurement and the list edit are the natural follow-up PR.
+This was **not implemented in the original audit** because doing it
+responsibly requires the runtime measurement on a clean base and a fresh
+browser run, which was outside that snapshot's validation budget; the
+measurement and the list edit are now done here.
 
 ### F2 — A diagnostic reproduction script is collected by default browser runs — fixed
 
@@ -231,13 +246,20 @@ cheapest automated counterpart that is honest about its limits:
 
 ## Before/after cost evidence
 
-- Not measurable in this snapshot: no remote access to CI run history, and
-  no CI execution was triggered. The concrete expected effects of this
-  change are small: one fewer collected file in default local `test:e2e`
-  runs (the F2 repro's up-to-400 s budget).
-- The F1 follow-up must publish its own before/after: gated-suite runtime
-  before and after adding the measured orphan suites, from the same runner
-  class.
+- Not measurable for the original audit itself: no remote access to CI run
+  history, and no CI execution was triggered. The concrete expected effects
+  of the F2 change are small: one fewer collected file in default local
+  `test:e2e` runs (the F2 repro's up-to-400 s budget).
+- Measured for the F1 gate extension (this PR, Linux x64 hosted runner,
+  Chrome, two workers): the 19 orphaned suites ran in 136.7 s wall time
+  (serialized per-test sum ≈ 233.6 s; 61 tests, 60 passed). The 18 gated
+  suites contribute ≈ 199 s serialized, so the required browser gate grows
+  by roughly two minutes of wall time at two workers while gaining PR
+  protection for 60 previously unprotected regression tests. PR CI
+  publishes the exact before/after gate duration for this same runner class;
+  the pre-extension baseline is recorded in this PR's check runs.
+- The full/endurance performance follow-ups must publish their own
+  before/after from the same runner class.
 - Known reference point: the November 2026 clean-base run produced a full
   build + 144-test Playwright execution in 196.5 s on macOS arm64, and a
   prior CI browser run timed out with eight candidate regressions that this
@@ -253,16 +275,29 @@ cheapest automated counterpart that is honest about its limits:
 2. The `required_checks` array is duplicated in two Rudiment router
    workflows; consider a repository variable or a single shared definition
    when convenient (repository-configuration change, out of scope here).
-3. Run the F1 measurement and extend `qa:browser` (or a scheduled extended
-   browser job) with the orphaned suites.
+3. ~~Run the F1 measurement and extend `qa:browser` (or a scheduled extended
+   browser job) with the orphaned suites.~~ Done in this PR for 18 of 19
+   suites; `adaptive-remediation-focus.spec.ts` awaits a focused fix for the
+   consolidation focus-clearing behaviour recorded under F1, then joins the
+   gate by the same measured procedure.
 
 ## Summary of changes made in this audit
 
 - `playwright.config.ts`: exclude `_`-prefixed diagnostic repro specs from
   default collection (F2).
-- `docs/pr-check-test-audit.md`: this inventory and disposition matrix.
+- `scripts/qa/run.mjs`: extend the required `qa:browser` gate with the 18
+  passing orphaned regression suites after a measured clean-base run (F1);
+  document the one excluded suite and why in the file comment.
+- `docs/pr-check-test-audit.md`: this inventory and disposition matrix,
+  including the F1 measurement results and the suspected product regression
+  the orphan suite caught (consolidation focus bar not cleared).
 - `QA.md` / `TESTING.md`: point at this audit, document the gated browser
   suite composition and the `_`-prefix convention.
+- `Cargo.lock`: an earlier draft of this revision briefly carried an
+  incidental `serde_json` 1.0.154 → 1.0.157 refresh (from a validation run
+  without `--locked`); it has been reverted to the base revision and
+  verified with `cargo metadata --locked`. The lockfile is unchanged by this
+  PR.
 
 No check was removed, weakened or made optional; no merge safeguard was
 changed (and none could be from this checkout).
