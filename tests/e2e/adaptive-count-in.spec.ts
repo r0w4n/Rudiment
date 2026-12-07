@@ -64,46 +64,15 @@ async function nextRunStart(page: Page, cursor: { index: number }): Promise<numb
   return firstBeat;
 }
 
-// Plays one bar of the imported exercise through the keyboard input, waiting
-// on the transport clock so the hits land on the quarter-note grid. `extra`
-// adds one unattributed hit between beats to exercise the "clean pass"
-// concern of full-piece assessment.
+// Plays one bar at its actual audible onset times. Sampling a beat after a
+// run becomes visible can already be too late for its first note, especially
+// for seamless repeats with no count-in. The scheduled downbeat lets the
+// driver arm before the onset and send each keyboard event when it arrives.
+// `extra` adds one unattributed hit between beats.
 async function playBar(page: Page, { extra = false } = {}) {
   await page.evaluate(async (extra) => {
     const w = window as any;
-    const beat = () => w.rudiment.currentAudioBeat();
     const hit = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-    const waitForBeat = (target: number) =>
-      new Promise<void>((resolve) => {
-        const check = () => {
-          const value = beat();
-          if (typeof value === 'number' && value >= target) resolve();
-          else requestAnimationFrame(check);
-        };
-        check();
-      });
-    // A run may begin with a count-in (negative beats) or without one; both
-    // cases satisfy this condition right before the first scored downbeat.
-    await waitForBeat(-0.06);
-    hit();
-    for (const note of [0.94, 1.94]) await waitForBeat(note).then(hit);
-    if (extra) {
-      await waitForBeat(2.4);
-      hit();
-    }
-    await waitForBeat(2.94);
-    hit();
-  }, extra);
-}
-
-// Arm the next seamless repeat before its downbeat. Waiting for the run to
-// appear in the Node-side recorder first can consume more than the 100 ms
-// first-note matching window. The clock's click schedule supplies the next
-// audible downbeat; each keyboard event is sent when that time actually
-// arrives, with no future event timestamp.
-async function playNextRepeat(page: Page) {
-  await page.evaluate(async () => {
-    const audio = (window as any).rudiment;
     const waitForTime = (target: number) =>
       new Promise<void>((resolve) => {
         const check = () => {
@@ -114,7 +83,7 @@ async function playNextRepeat(page: Page) {
       });
     const downbeat = await new Promise<number>((resolve) => {
       const check = () => {
-        const clicks = audio.audioDiagnostics().metronomeClickSchedule as {
+        const clicks = w.rudiment.audioDiagnostics().metronomeClickSchedule as {
           beat: number; performanceTime: number
         }[];
         const next = clicks.find((click) => click.beat === 0 && click.performanceTime > performance.now());
@@ -123,12 +92,16 @@ async function playNextRepeat(page: Page) {
       };
       check();
     });
-    const beatMs = 60_000 / audio.audioDiagnostics().transportBpm;
+    const beatMs = 60_000 / w.rudiment.audioDiagnostics().transportBpm;
     for (let index = 0; index < 4; index += 1) {
       await waitForTime(downbeat + index * beatMs);
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+      hit();
+      if (extra && index === 2) {
+        await waitForTime(downbeat + 2.4 * beatMs);
+        hit();
+      }
     }
-  });
+  }, extra);
 }
 
 // Measures the transport beat rate (beats per second) after the recorded
@@ -294,7 +267,7 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
   expect(rate, 'beats after the count-in advance at the new 86 BPM').toBeLessThan((86 * 1.06) / 60);
 
   // The bar repeats again at the unchanged new tempo without another count-in.
-  await playNextRepeat(page);
+  await playBar(page);
   const slowedRepeatStart = await nextRunStart(page, cursor);
   expect(slowedRepeatStart, 'repeats at the unchanged new tempo stay continuous').toBeGreaterThanOrEqual(
     START_THRESHOLD,
