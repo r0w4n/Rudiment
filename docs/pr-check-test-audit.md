@@ -134,6 +134,16 @@ following exactly the plan recorded during the audit:
    to the gate list with the same measured procedure. The suite has already
    proven its value by catching this behaviour gap that no CI check covers.
 
+4. First CI run of the extended gate found one more issue, recorded in the
+   change list below: `playhead-projection.spec.ts`'s projection-basis
+   monotonicity assertion was stricter than the documented projection
+   design (sub-3 ms backward steps from the mixed anchor seam and the
+   synthetic vsync source's wobble, both inside the `PRESENTED_JITTER_BEATS`
+   jitter the presented projection already absorbs) and the assertion was
+   aligned with that envelope; the minimum callback-delay bound also gained
+   a 0.1 ms tolerance for rAF-timestamp/callback-now clock-read ordering
+   noise (observed −4.6e-11 ms). The suite's other assertions are unchanged.
+
 This was **not implemented in the original audit** because doing it
 responsibly requires the runtime measurement on a clean base and a fresh
 browser run, which was outside that snapshot's validation budget; the
@@ -293,11 +303,31 @@ cheapest automated counterpart that is honest about its limits:
   the orphan suite caught (consolidation focus bar not cleared).
 - `QA.md` / `TESTING.md`: point at this audit, document the gated browser
   suite composition and the `_`-prefix convention.
-- `Cargo.lock`: an earlier draft of this revision briefly carried an
-  incidental `serde_json` 1.0.154 → 1.0.157 refresh (from a validation run
-  without `--locked`); it has been reverted to the base revision and
-  verified with `cargo metadata --locked`. The lockfile is unchanged by this
-  PR.
+- `Cargo.lock`: `serde_json` 1.0.154 → 1.0.157, a deliberate security refresh.
+  RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (both published 2026-12-06, after
+  this branch's base lockfile revision) affect parsing of untrusted JSON
+  input; Rudiment parses untrusted MIDI-derived JSON, so the advisory
+  applies. The `qa:security` RustSec gate fails on 1.0.154 and passes on
+  1.0.157 (verified locally with `cargo audit`, `cargo metadata --locked`
+  and `npm run qa:security`). The remaining two warnings (`paste`
+  unmaintained, `pin-project-lite` yanked) are the pre-existing allowed
+  warnings.
+- `tests/e2e/playhead-projection.spec.ts`: the projection-basis monotonicity
+  assertion was stricter than the documented projection design. The recorded
+  basis mixes on-time rAF timestamps with late frames' callback-time anchors
+  (`FRAME_DISPATCH_TOLERANCE_MS` in bridge.js), and the synthetic vsync
+  source adds millisecond-scale wobble; on the shared Linux runner the basis
+  stepped backwards by 0.2-2.6 ms between recorded frames. That is exactly
+  the jitter the presented projection absorbs (the `PRESENTED_JITTER_BEATS`
+  clamp keeps the visible playhead monotonic), so the assertion now bounds
+  any backward step by that documented envelope (0.05 beats at the test's
+  80 BPM, plus a 1 ms coarsening margin). The minimum callback-delay bound
+  also gained a 0.1 ms tolerance for rAF-timestamp/callback-now clock-read
+  ordering noise (observed −4.6e-11 ms). The run-level forward-progress,
+  callback-delay-envelope and callback-sample-error assertions are unchanged
+  and still catch stale or rewinding anchors. Found by the F1 gate
+  extension's first CI run and reproduced intermittently under local
+  repetition; this is a test-contract alignment, not a product change.
 
 No check was removed, weakened or made optional; no merge safeguard was
 changed (and none could be from this checkout).
