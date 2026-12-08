@@ -12,6 +12,13 @@ const TARGETS = [2.95, 3.1, 6.95, 7.1, 10.95, 11.1, 14.95, 15.1];
 // regions under the command guard; the default stays the full sweep.
 const targets = (process.env.RUDIMENT_REPRO_TARGETS || TARGETS.join(','))
   .split(',').map((value: string) => Number(value.trim())).filter((value: number) => Number.isFinite(value));
+// A mistyped env value must fail loudly instead of silently running zero
+// iterations: a vacuous sweep would look like a clean reproduction result
+// when reporting evidence for issue 266 (issue 267 review).
+const passesValue=Number(process.env.RUDIMENT_REPRO_PASSES||2);
+if(!Number.isFinite(passesValue)||passesValue<1)throw new Error(`RUDIMENT_REPRO_PASSES must be a number >= 1, received "${process.env.RUDIMENT_REPRO_PASSES}"`);
+if(targets.length===0)throw new Error(`RUDIMENT_REPRO_TARGETS parsed to an empty sweep list, received "${process.env.RUDIMENT_REPRO_TARGETS}"`);
+const passes=Math.floor(passesValue);
 
 test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
   test.setTimeout(400000);
@@ -36,7 +43,6 @@ test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
   const beat = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat as number);
   const mismatches: string[] = [];
 
-  const passes = Math.max(1, Number(process.env.RUDIMENT_REPRO_PASSES || 2));
   for (let pass = 0; pass < passes; pass++) {
     for (const target of targets) {
       console.log(`ITER pass=${pass} target=${target}`);

@@ -493,24 +493,58 @@ test('sampled metronome uses the accented and regular recordings on the transpor
   const orderedScheduling=[...scheduling].sort((left,right)=>left-right);
   expect(orderedScheduling[Math.floor(orderedScheduling.length/2)]).toBeLessThan(2);
   expect(Math.max(...scheduling)).toBeLessThan(10);
-  // The pause position must leave at least four audible grid steps for the
-  // resumed run (issue 266): the pre-pause assertions above are wall-clock
-  // round trips, and on a loaded runner they can drift several beats, landing
-  // the pause so late that the resumed run has fewer than four clicks left
-  // and the post-resume count below times out with three events even though
-  // the resume itself was correct (observed under CPU-throttled repetition).
-  // Waiting for an explicit early anchor makes the pause position a contract
-  // instead of a round-trip race; it cannot pass vacuously because the
-  // initial eight-click poll above already proves the grid is audible, and
-  // the exercise has sixteen beats, so beat 8 always leaves a full half run.
-  // interval keeps the observed anchor fresh; a sparse poll under runner
-  // contention can sample a stale beat and let the click land late anyway.
-  await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().currentBeat),{intervals:[100]}).toBeGreaterThanOrEqual(8);
-  // dispatchEvent skips Playwright's actionability round trips (element
-  // stability, hit-target checks) while running the button's real click
-  // handler: under contention those round trips alone cost several beats at
-  // 240 BPM and were the remaining source of late pauses (issue 266).
-  await page.getByRole('button', { name: /Pause/ }).dispatchEvent('click');
+  // The pause must land in an accent-expected window so the first resumed
+  // click exercises the accent path (issue 266): the historical failure was
+  // exactly "expected woodblock-accent, received woodblock-regular", and the
+  // former beat-8 anchor always let the pause land at ceil 9-11, so the
+  // accent expectation (resumedStep % 4 === 0) was practically unreachable
+  // in the mandatory gate. Anchoring just past beat 11 pins ceil(paused
+  // beat) to 12 (12 % 4 === 0 → accent) while still leaving the four
+  // scheduled grid steps 12..15 for the resumed run, and it cannot
+  // undershoot because the pause only happens after the observed beat has
+  // already passed 11.05. The post-resume four-click poll rejects an
+  // overshoot past 12: beat 13 or later leaves fewer than four scheduled
+  // steps (13..15), so a late pause fails loudly instead of silently
+  // skipping the accent case. The anchor cannot pass vacuously because the
+  // initial eight-click poll above already proves the grid is audible.
+  // The pause is triggered from the page's own animation-frame loop instead
+  // of a Playwright round trip (issue 266): under runner contention a
+  // cross-process click (even actionability-free dispatchEvent) can land
+  // several beats after the observed anchor and overshoot the accent window
+  // - observed under CPU throttling, where late pauses at ceil 13 left only
+  // three scheduled steps and failed the four-click poll below. Clicking the
+  // real Pause button from inside the frame that first observes beat 11.05
+  // pins the landing to one frame past the threshold (at most ~0.25 beat
+  // even at 4x throttling), so the accent window is a contract rather than a
+  // cross-process latency race.
+  await page
+    .evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const attemptPause = () => {
+            const diagnostics = (window as unknown as { rudiment: { audioDiagnostics(): { activeRun: boolean; currentBeat: number } } }).rudiment.audioDiagnostics();
+            if (!diagnostics.activeRun) {
+              resolve(false);
+              return;
+            }
+            if (diagnostics.currentBeat < 11.05) {
+              requestAnimationFrame(attemptPause);
+              return;
+            }
+            const pauseButton = document.querySelector<HTMLButtonElement>('button[aria-label="Pause"]');
+            if (!pauseButton) {
+              resolve(false);
+              return;
+            }
+            pauseButton.click();
+            resolve(true);
+          };
+          requestAnimationFrame(attemptPause);
+        }),
+    )
+    .then((anchored) => {
+      if (!anchored) throw new Error('The pause could not anchor in the accent window (run ended or Pause button missing)');
+    });
   // The paused beat must be the settled position the resume path reuses, not
   // a live transport read that races the pause landing on slow or loaded
   // runners (the click can resolve before the renderer applies the pause, so
@@ -523,10 +557,27 @@ test('sampled metronome uses the accented and regular recordings on the transpor
   await page.evaluate(()=>(window as any).__metronomeSourceEvents=[]);
   await page.getByRole('button', { name: /Resume/ }).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).__metronomeSourceEvents.filter((event:any)=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).length)).toBeGreaterThanOrEqual(4);
-  const resumed=await page.evaluate(()=>((window as any).__metronomeSourceEvents as Array<{buffer:AudioBuffer}>)
-    .map(event=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).filter(Boolean));
+  const resumed=await page.evaluate(()=>((window as any).__metronomeSourceEvents as Array<{buffer:AudioBuffer,time:number}>)
+    .map(event=>({name:(window as any).rudiment.identifyMetronomeBuffer(event.buffer),time:event.time}))
+    .filter(event=>event.name)
+    .sort((left,right)=>left.time-right.time));
   const resumedStep=Math.ceil(paused.currentBeat);
-  expect(resumed[0]).toBe(resumedStep%4===0?'woodblock-accent':'woodblock-regular');
+  // The accent window is a contract, not a hope (issue 266): the anchor
+  // above cannot undershoot beat 11.05 and the four-click poll below cannot
+  // pass once the pause lands past 12, so the pause is pinned to the (11,12]
+  // window and the first resumed click must be the accent sample - exactly
+  // the sample mismatch reported by the historical run.
+  expect(resumedStep%4).toBe(0);
+  expect(resumed[0].name).toBe('woodblock-accent');
+  // The whole resumed grid keeps the transport accent pattern and spacing
+  // (issue 266): the remaining steps continue the 4/4 pattern (accent on
+  // every fourth beat, regular in between) at the 0.25 s grid spacing of
+  // 240 BPM, ordered by their audio-timeline times because the resumed
+  // first step is scheduled directly while Tone's tick walk dispatches the
+  // later steps.
+  const expectedResumed=[0,1,2,3].map(step=>((resumedStep+step)%4===0)?'woodblock-accent':'woodblock-regular');
+  expect(resumed.map(click=>click.name)).toEqual(expectedResumed);
+  for(let index=1;index<resumed.length;index++)expect(resumed[index].time-resumed[index-1].time).toBeCloseTo(.25,1);
 });
 
 test('three-beat count-in and preset changes select the matching VCSL samples', async ({ page }) => {
