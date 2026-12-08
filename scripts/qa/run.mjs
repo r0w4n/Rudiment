@@ -57,8 +57,42 @@ const checks = {
       'tests/e2e/metronome-default-tempo.spec.ts',
       'tests/e2e/adaptive-continuity.spec.ts',
       'tests/e2e/learning-paths.spec.ts',
+      // Issue 158: real-app handoff coverage must run in the executed browser
+      // suite - dense on-time scoring across the boundary, deferred
+      // scope/tempo adoption and the configured count-in successor.
+      'tests/e2e/adaptive-handoff-dense.spec.ts',
+      'tests/e2e/adaptive-count-in.spec.ts',
       'tests/e2e/presentation.spec.ts',
       'tests/e2e/wake-lock.spec.ts',
+      // Issue 228 audit (F1): these 18 regression suites previously ran only
+      // when someone invoked the full `test:e2e` locally; they were measured
+      // on a clean, freshly built base and added to the gate so kit mapping,
+      // adaptive session modes/transitions, library search/favourites,
+      // responsive landscape, playhead/precision projection, backgrounding
+      // recovery and the remaining adaptive suites have PR protection.
+      // Measured added cost is ~2 minutes of wall time with two workers.
+      // `adaptive-remediation-focus.spec.ts` is deliberately not listed: it
+      // fails deterministically on a fresh build of main (adaptive focus bar
+      // is not cleared when the session moves to whole-piece consolidation);
+      // see docs/pr-check-test-audit.md before gating it.
+      'tests/e2e/adaptive-bar-practice-entry.spec.ts',
+      'tests/e2e/adaptive-legend.spec.ts',
+      'tests/e2e/adaptive-reset.spec.ts',
+      'tests/e2e/adaptive-restart-scroll.spec.ts',
+      'tests/e2e/adaptive-session-modes.spec.ts',
+      'tests/e2e/adaptive-wrong-instrument.spec.ts',
+      'tests/e2e/bar-progress-footer.spec.ts',
+      'tests/e2e/highway-disable-diagnostics.spec.ts',
+      'tests/e2e/kit-mapping.spec.ts',
+      'tests/e2e/library-search-favourites.spec.ts',
+      'tests/e2e/metronome-header-layout.spec.ts',
+      'tests/e2e/midi-diagnostics-gating.spec.ts',
+      'tests/e2e/playhead-projection.spec.ts',
+      'tests/e2e/playhead-system-bounds.spec.ts',
+      'tests/e2e/precision-projection.spec.ts',
+      'tests/e2e/responsive-landscape.spec.ts',
+      'tests/e2e/stats-recent-layout.spec.ts',
+      'tests/e2e/visibility-recovery.spec.ts',
       '--output=test-results/browser',
     ],
     dependsOn: ['build'],

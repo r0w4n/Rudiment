@@ -1061,6 +1061,33 @@ impl IncrementalScorer {
         self.revision
     }
 
+    /// Number of expected notes whose decision frontier has not yet passed
+    /// the settled watermark, so their results can still change.
+    ///
+    /// A seamless playback handoff (issue 158) must not finalize an attempt
+    /// whose remaining notes have not been settled yet: it retains this
+    /// ledger and only acts on its summary once this count reaches zero.
+    pub fn unsettled_expected(&self) -> usize {
+        self.expected.iter().filter(|item| !item.confirmed).count()
+    }
+
+    /// Whether an incoming hit at `calibrated_ms` can still be attributed to
+    /// this attempt by event time: some unconfirmed expected note of the same
+    /// instrument has a matching window covering the hit, and the time is not
+    /// behind the settled watermark. Boundary hits are routed by this
+    /// expected identity, so each hit is counted exactly once by the ledger
+    /// that can actually match it.
+    pub fn can_attribute(&self, calibrated_ms: f64, instrument: Instrument) -> bool {
+        let match_ms = self.config.boundaries().2;
+        calibrated_ms.is_finite()
+            && calibrated_ms + 0.000_001 >= self.watermark_ms
+            && self.expected.iter().any(|item| {
+                !item.confirmed
+                    && item.hit.instrument == instrument
+                    && (calibrated_ms - item.target_ms).abs() <= match_ms + 0.000_001
+            })
+    }
+
     pub fn observe(
         &mut self,
         hit: ObservedHit,
@@ -4446,6 +4473,218 @@ mod tests {
             IncrementalScoringError::LateDelivery { .. }
         ));
         assert_eq!(scorer.summary().missed, 1);
+    }
+
+    #[test]
+    fn v4_retained_ledger_attributes_a_boundary_hit_after_the_handoff() {
+        // Issue 158: one 4/4 bar of 16 snare sixteenths at 60 BPM. A seamless
+        // handoff fires 260 ms before the boundary - before the final note's
+        // target - so the previous attempt's ledger must still attribute that
+        // correctly timed hit after the handoff, and the handoff must not act
+        // on results that are not complete yet.
+        let expected = dense_expected(16, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        // Handoff watermark: 260 ms before the boundary.
+        scorer.advance_event_time(3_740.0).unwrap();
+        assert_eq!(scorer.unsettled_expected(), 1);
+        // The final hit arrives 0.9 ms after its target, after the handoff:
+        // the retained ledger owns it by its covering matching window.
+        assert!(scorer.can_attribute(3_750.9, Instrument::Snare));
+        scorer
+            .observe(obs(3_750.9, Instrument::Snare), 3_750.9)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 16);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.score, Some(100.0));
+        // Once every expected note is settled, the retained ledger owns
+        // nothing more: later hits route to the successor ledger.
+        assert_eq!(scorer.unsettled_expected(), 0);
+        assert!(!scorer.can_attribute(3_950.0, Instrument::Snare));
+    }
+
+    #[test]
+    fn v4_retained_ledger_rejects_late_delivery_behind_its_watermark() {
+        // Issue 158 review: a boundary hit that arrives within the matching
+        // window but behind the settled watermark is a late delivery and must
+        // route to the successor ledger instead of reopening a settled
+        // decision.
+        let expected = dense_expected(16, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(3_740.0).unwrap();
+        // Exactly at the watermark: still attributable (the inclusive
+        // watermark boundary guards only deliveries strictly behind it).
+        assert!(scorer.can_attribute(3_740.0, Instrument::Snare));
+        // Once the watermark moves past the final target, a hit at that
+        // target is a late delivery: no longer attributable, and it must not
+        // reopen or double-count the still-unconfirmed note.
+        scorer.advance_event_time(3_751.0).unwrap();
+        assert!(!scorer.can_attribute(3_750.9, Instrument::Snare));
+        assert!(matches!(
+            scorer.observe(obs(3_750.9, Instrument::Snare), 3_750.9),
+            Err(IncrementalScoringError::LateDelivery { .. })
+        ));
+        // The unconfirmed note stays a single decision: missed at finish.
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 15);
+        assert_eq!(summary.missed, 1);
+    }
+
+    #[test]
+    fn v4_retained_ledger_accepts_a_valid_late_boundary_hit() {
+        // Issue 158 review: valid late delivery across the retained ledger.
+        // The final hit arrives 40 ms after its target - within the matching
+        // window, before the miss frontier - and must still be counted.
+        let expected = dense_expected(16, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(3_740.0).unwrap();
+        assert!(scorer.can_attribute(3_790.0, Instrument::Snare));
+        scorer
+            .observe(obs(3_790.0, Instrument::Snare), 3_790.0)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 16);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.results[15].judgement, Judgement::Good);
+    }
+
+    #[test]
+    fn v4_retained_ledger_routes_boundary_hits_by_instrument_identity() {
+        // Issue 158 review: attribution matches by expected identity, so a
+        // foreign instrument at the boundary is not consumed by the retained
+        // ledger even inside the window, while the expected instrument is.
+        let mut expected = dense_expected(16, 250.0);
+        expected[15].instrument = Instrument::Kick;
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(3_740.0).unwrap();
+        // A snare strike at the final kick's target cannot match it and is
+        // left for the successor ledger to classify as an extra.
+        assert!(!scorer.can_attribute(3_750.9, Instrument::Snare));
+        // The expected kick inside the same window is attributable.
+        assert!(scorer.can_attribute(3_750.9, Instrument::Kick));
+        scorer
+            .observe(obs(3_750.9, Instrument::Kick), 3_750.9)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 16);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+    }
+
+    #[test]
+    fn v4_retained_ledger_routes_latency_calibrated_boundary_hits() {
+        // Issue 158 review: input latency calibration shifts every hit's
+        // authoritative event time backwards, so the retained ledger's
+        // matching window must be probed with the calibrated time - exactly
+        // as the web hit turn does - and not with the raw arrival timestamp.
+        // A boundary hit that arrives well after the handoff (and after the
+        // target plus the full matching window in raw time) is still a
+        // perfect on-time hit once calibrated, and it must be routed to the
+        // retained ledger, counted exactly once, and never misattributed by
+        // its raw time.
+        let expected = dense_expected(16, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(3_740.0).unwrap();
+        let latency_ms = 100.0;
+        // The raw Web MIDI timestamp is late by the latency shift; the
+        // calibrated event time is the hit's true time 0.9 ms after its
+        // target.
+        let raw_ms = 3_750.9 + latency_ms;
+        let calibrated_ms = raw_ms - latency_ms;
+        // Routing by the raw timestamp would miss the window entirely and
+        // hand the hit to the successor ledger, where it is an unusable
+        // early extra: the calibrated time is the only authoritative probe.
+        assert!(!scorer.can_attribute(raw_ms, Instrument::Snare));
+        assert!(scorer.can_attribute(calibrated_ms, Instrument::Snare));
+        scorer
+            .observe(obs(calibrated_ms, Instrument::Snare), calibrated_ms)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 16);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.results[15].judgement, Judgement::Perfect);
+        assert!(
+            (summary.results[15].error_ms.unwrap() - 0.9).abs() < 1e-6,
+            "calibrated error, not the raw arrival shift"
+        );
+    }
+
+    #[test]
+    fn v4_retained_ledger_survives_a_tempo_change_retime_across_the_boundary() {
+        // Issue 158 review: a tempo change while the previous attempt's
+        // ledger is still draining retimes the unconfirmed notes' targets on
+        // the new tempo. The retained ledger's boundary ownership must
+        // follow the retimed target: the final hit at its new tempo's true
+        // time stays attributable to the old ledger, is observed there
+        // against the retimed target, and still yields a complete clean
+        // summary.
+        let expected = dense_expected(16, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in expected.iter().take(15) {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(3_740.0).unwrap();
+        // The tempo halves across the boundary: the unconfirmed final note's
+        // target moves from 3 750 ms to 7 500 ms, past the settled
+        // watermark.
+        let retimed_map = [TempoChange {
+            tick: 0,
+            beat: 0.0,
+            bpm: 30.0,
+        }];
+        // The web tempo change passes the new tempo together with a tempo
+        // map starting at that tempo, so the effective event tempo halves.
+        scorer.retime(30.0, &retimed_map);
+        assert_eq!(scorer.unsettled_expected(), 1);
+        // The retimed ledger still owns the boundary hit at the new target,
+        // and it rejects nothing: the hit inside the retimed window is a
+        // perfect on-time hit of the retained attempt.
+        assert!(scorer.can_attribute(7_500.9, Instrument::Snare));
+        assert!(!scorer.can_attribute(3_750.9, Instrument::Snare));
+        scorer
+            .observe(obs(7_500.9, Instrument::Snare), 7_500.9)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 16);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.results[15].judgement, Judgement::Perfect);
     }
 
     #[test]

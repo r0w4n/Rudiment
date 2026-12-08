@@ -31,6 +31,11 @@ const webkitInstalled = (() => {
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
+  // Underscore-prefixed specs are diagnostic reproduction scripts (for example
+  // the pause/resume accent-mismatch repro with its 400 s timeout and CPU
+  // throttling). They are not regression gates and are excluded from default
+  // collection; see docs/pr-check-test-audit.md.
+  testIgnore: ['**/_*.spec.ts'],
   timeout: 30_000,
   expect: { timeout: 7_000 },
   outputDir: 'test-results',
