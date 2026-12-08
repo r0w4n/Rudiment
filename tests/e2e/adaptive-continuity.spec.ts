@@ -34,6 +34,39 @@ interface AudioDiagnostics {
   referenceSchedule: ClickScheduleEntry[];
 }
 
+// One dispatched schedule entry and the score note its strike judgement
+// landed on. `targetBeat` is the judged note's written `data-beat`; it stays
+// null until a strike paint is attributed to the entry. `strikes` counts the
+// strike paints observed on that note within the entry's attempt generation,
+// so exactly one is the contract. `settled` marks an entry whose observation
+// window elapsed without any attributable strike (a lost hit).
+interface ContinuityEntry {
+  key: string;
+  beat: number;
+  performanceTime: number;
+  attempt: number;
+  targetBeat: number | null;
+  strikes: number;
+  settled: boolean;
+}
+
+// Strike-paint accounting for one attempt generation: the paints must equal
+// the entries dispatched into the attempt, so no strike feedback exists that
+// no dispatched hit explains.
+interface ContinuityAttemptSummary {
+  index: number;
+  dispatched: number;
+  strikePaints: number;
+  units: { beat: string | null; strikes: number }[];
+}
+
+interface ContinuityStatus {
+  entries: ContinuityEntry[];
+  attempts: ContinuityAttemptSummary[];
+  dispatched: number;
+  settled: boolean;
+}
+
 // One attempt's bar duration, derived from the schedule itself: the spacing
 // between consecutive whole-beat entries inside the attempt that CONTAINS the
 // given downbeat. A successor's first downbeat lands exactly one bar (at the
@@ -255,32 +288,105 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
   // closed nor retained ledger nor double-counted, while input capture
   // continues across adopted attempts.
   //
-  // Observation is durable (issue 266): judged elements are accumulated by
-  // identity instead of recounting the live DOM every frame. Feedback is
-  // cleared from the notation at each attempt transition, so a transient
-  // recount can drop back to zero after the hits were really judged; once a
-  // judged element has been seen, the counter never falls back to zero.
-  // Only real strike judgements count: the scorer's confirmation ticks also
-  // paint `data-judgement="missed"` when an expected note's window closes
-  // without a strike, which must never satisfy this assertion.
+  // Observation is durable and per-dispatch (issue 266 review): every
+  // dispatched schedule entry is attributed to the score-note element whose
+  // strike judgement it produced. A MutationObserver records each strike
+  // paint (`data-judgement` gaining perfect/good/early/late on a
+  // `.score-note` group or its notehead) bucketed by attempt generation;
+  // generations are detected from the feedback clear at each attempt
+  // transition (the scorer removes those attributes when it closes an
+  // attempt's ledger), so strikes are counted separately per attempt.
+  // Because the beats are at least one beat apart, at most one entry becomes
+  // due per frame: the strike that appears without being on the
+  // pre-dispatch snapshot is attributed to that entry, and later paints on
+  // an already-attributed note count as duplicate strikes. Only real strike
+  // judgements count: the scorer's confirmation ticks also paint
+  // `data-judgement="missed"` when an expected note's window closes without
+  // a strike, and unmatched-strike markers live outside `.score-note`, so
+  // neither can satisfy the assertions below.
   await page.evaluate(() => {
     const runtime = window as unknown as {
       rudiment: { audioDiagnostics(): AudioDiagnostics };
       __continuityInput: { dispatch: (data: number[], timestamp?: number) => void };
       __continuityDispatched: Set<string>;
-      __continuityJudged: number;
-      __continuityJudgedEls: Set<Element>;
+      __continuityStatus: () => ContinuityStatus;
+      __continuityStop: () => void;
     };
     runtime.__continuityDispatched = new Set();
-    runtime.__continuityJudgedEls = new Set();
-    runtime.__continuityJudged = 0;
+    const entries: ContinuityEntry[] = [];
     const strikeJudgement = /perfect|good|early|late/;
+    // Strike-paint events per attempt generation. The key is the `.score-note`
+    // group: a judgement is painted on the group and/or its notehead, which
+    // belong to the same written note and must not count twice.
+    const strikeUnits = new Map<number, Map<Element, number>>();
+    let attempt = 0;
+    let claimedUnits = new Map<Element, ContinuityEntry>();
+    let pendingBatch: { entries: ContinuityEntry[]; snapshot: Set<Element>; dispatchedAt: number } | null = null;
+    let rafId = 0;
+    let running = true;
+
+    const strikeUnitOf = (element: Element): Element | null => element.closest('.score-note');
+
+    const closeAttempt = () => {
+      attempt += 1;
+      claimedUnits = new Map();
+      pendingBatch = null;
+    };
+
+    const observer = new MutationObserver((records) => {
+      const paintUnits = new Set<Element>();
+      let sawRemoval = false;
+      for (const record of records) {
+        const element = record.target as Element;
+        const unit = strikeUnitOf(element);
+        if (!unit) continue;
+        const value = element.getAttribute('data-judgement');
+        if (value && strikeJudgement.test(value)) paintUnits.add(unit);
+        else if (!value) sawRemoval = true;
+      }
+      for (const unit of paintUnits) {
+        const counts = strikeUnits.get(attempt) ?? new Map<Element, number>();
+        strikeUnits.set(attempt, counts);
+        counts.set(unit, (counts.get(unit) ?? 0) + 1);
+        const claimed = claimedUnits.get(unit);
+        if (claimed && claimed.attempt === attempt) {
+          claimed.strikes += 1;
+        } else if (
+          pendingBatch &&
+          pendingBatch.entries[0]?.attempt === attempt &&
+          !pendingBatch.snapshot.has(unit) &&
+          !claimedUnits.has(unit)
+        ) {
+          const unresolved = pendingBatch.entries.find((entry) => entry.targetBeat === null);
+          if (unresolved) {
+            unresolved.targetBeat = Number(unit.getAttribute('data-beat'));
+            unresolved.strikes = 1;
+            claimedUnits.set(unit, unresolved);
+          }
+        }
+      }
+      if (sawRemoval) {
+        // The feedback clear at an attempt transition removes the judgement
+        // attributes from every painted note; close the generation so the
+        // successor attempt's strikes are counted separately. A clear that
+        // happens before this driver has dispatched anything (or after the
+        // previous closure, within the same clear batch) has no activity to
+        // split and must not advance the generation.
+        const active =
+          (strikeUnits.get(attempt)?.size ?? 0) > 0 || entries.some((entry) => entry.attempt === attempt);
+        if (active) closeAttempt();
+      }
+    });
+    observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['data-judgement'] });
+
     const driveHits = () => {
+      if (!running) return;
+      const now = performance.now();
       const diagnostics = runtime.rudiment.audioDiagnostics();
       if (diagnostics.continuationAdoptions >= 2) {
-        const now = performance.now();
         // Adaptive guided practice repeats one 4/4 bar, so the successor's
         // own beats are 0..3. Only dispatch beats that became due recently.
+        const due: { beat: number; performanceTime: number; key: string }[] = [];
         for (const entry of diagnostics.metronomeClickSchedule) {
           if (
             !Number.isInteger(entry.beat) ||
@@ -292,33 +398,139 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
             continue;
           const key = `${entry.beat}|${entry.performanceTime.toFixed(0)}`;
           if (runtime.__continuityDispatched.has(key)) continue;
-          runtime.__continuityDispatched.add(key);
-          runtime.__continuityInput.dispatch([0x99, 38, 108], entry.performanceTime);
+          due.push({ beat: entry.beat, performanceTime: entry.performanceTime, key });
+        }
+        if (due.length > 0) {
+          // Snapshot the strike-judged notes before dispatching so a new
+          // strike is attributable to these entries and never to feedback
+          // that was already on screen.
+          const snapshot = new Set<Element>();
+          for (const element of document.querySelectorAll(
+            '.score-note[data-judgement], .score-note .vf-notehead[data-judgement]',
+          )) {
+            const value = element.getAttribute('data-judgement');
+            if (value && strikeJudgement.test(value)) {
+              const unit = strikeUnitOf(element);
+              if (unit) snapshot.add(unit);
+            }
+          }
+          if (pendingBatch) {
+            // A still-unresolved older batch can no longer be claimed
+            // (attribution must not cross dispatch rounds).
+            for (const entry of pendingBatch.entries) if (entry.targetBeat === null) entry.settled = true;
+          }
+          const batch: ContinuityEntry[] = [];
+          for (const entry of due) {
+            runtime.__continuityDispatched.add(entry.key);
+            runtime.__continuityInput.dispatch([0x99, 38, 108], entry.performanceTime);
+            const record: ContinuityEntry = {
+              key: entry.key,
+              beat: entry.beat,
+              performanceTime: entry.performanceTime,
+              attempt,
+              targetBeat: null,
+              strikes: 0,
+              settled: false,
+            };
+            entries.push(record);
+            batch.push(record);
+          }
+          pendingBatch = { entries: batch, snapshot, dispatchedAt: now };
         }
       }
-      for (const element of document.querySelectorAll(
-        '.score-note[data-judgement], .score-note .vf-notehead[data-judgement]',
-      )) {
-        const judgement = element.getAttribute('data-judgement');
-        if (judgement && strikeJudgement.test(judgement)) runtime.__continuityJudgedEls.add(element);
+      if (pendingBatch && now - pendingBatch.dispatchedAt > 2000) {
+        for (const entry of pendingBatch.entries) if (entry.targetBeat === null) entry.settled = true;
+        pendingBatch = null;
       }
-      runtime.__continuityJudged = runtime.__continuityJudgedEls.size;
-      if (runtime.__continuityJudged === 0) requestAnimationFrame(driveHits);
+      rafId = requestAnimationFrame(driveHits);
     };
     requestAnimationFrame(driveHits);
+
+    runtime.__continuityStatus = () => {
+      const attempts: ContinuityAttemptSummary[] = [];
+      for (const [index, counts] of strikeUnits) {
+        attempts.push({
+          index,
+          dispatched: entries.filter((entry) => entry.attempt === index).length,
+          strikePaints: [...counts.values()].reduce((sum, count) => sum + count, 0),
+          units: [...counts.entries()].map(([unit, strikes]) => ({ beat: unit.getAttribute('data-beat'), strikes })),
+        });
+      }
+      return {
+        entries: entries.map((entry) => ({ ...entry })),
+        attempts,
+        dispatched: runtime.__continuityDispatched.size,
+        settled:
+          entries.length > 0 &&
+          entries.every((entry) => entry.targetBeat !== null || entry.settled) &&
+          entries.filter((entry) => entry.beat === 0).length >= 2 &&
+          new Set(entries.map((entry) => entry.attempt)).size >= 2,
+      };
+    };
+    runtime.__continuityStop = () => {
+      running = false;
+      cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
   });
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __continuityJudged: number }).__continuityJudged), {
-      timeout: 40_000,
-      intervals: [100],
-    })
-    .toBeGreaterThan(0);
-  // The assertion must reflect real strike feedback, not the scorer's
+    .poll(
+      () =>
+        page.evaluate(() => (window as unknown as { __continuityStatus(): ContinuityStatus }).__continuityStatus().settled),
+      {
+        timeout: 40_000,
+        intervals: [100],
+      },
+    )
+    .toBe(true);
+  // Stop the driver so the page is quiescent while the collected log is
+  // examined, then read the full accounting.
+  const status = await page.evaluate(() => {
+    const runtime = window as unknown as {
+      __continuityStatus(): ContinuityStatus;
+      __continuityStop(): void;
+    };
+    const summary = runtime.__continuityStatus();
+    runtime.__continuityStop();
+    return summary;
+  });
+  // The assertions must reflect real strike feedback, not the scorer's
   // missed-note confirmation ticks or a vacuous pass (issue 266): the driver
-  // must have dispatched successor-attempt beats at their audible times.
-  expect(
-    await page.evaluate(
-      () => Array.from((window as unknown as { __continuityDispatched: Set<string> }).__continuityDispatched).length,
-    ),
-  ).toBeGreaterThan(0);
+  // must have dispatched successor-attempt beats at their audible times, and
+  // every dispatch must be logged with its judgement outcome.
+  expect(status.dispatched).toBeGreaterThan(0);
+  expect(status.entries).toHaveLength(status.dispatched);
+  // Every dispatched schedule entry must be attributed to exactly one score
+  // note and have received exactly one strike judgement in its attempt
+  // (issue 266 review): a lost boundary hit (dispatched but never scored)
+  // has no target, and a duplicate scoring repaints its note a second time,
+  // so neither can hide behind a bare "some element was judged" count.
+  for (const entry of status.entries) {
+    expect(entry.targetBeat, `dispatched ${entry.key} was never linked to a strike judgement`).not.toBeNull();
+    expect(
+      entry.strikes,
+      `dispatched ${entry.key} (score note ${entry.targetBeat}) received ${entry.strikes} strike judgements, expected exactly 1`,
+    ).toBe(1);
+  }
+  // The successor attempt's first downbeat specifically (issue 127/158/266):
+  // the boundary hit belongs to the successor attempt exactly once, judged
+  // on the written downbeat note — never an arbitrary later note.
+  const boundaryEntries = status.entries.filter((entry) => entry.beat === 0);
+  expect(boundaryEntries.length).toBeGreaterThanOrEqual(2);
+  for (const entry of boundaryEntries) {
+    expect(
+      (entry.targetBeat as number) % 4,
+      `boundary downbeat ${entry.key} was judged on note ${entry.targetBeat}, which is not a written downbeat`,
+    ).toBe(0);
+  }
+  // No unaccounted strikes: per attempt generation, strike paints must equal
+  // the entries dispatched into that attempt, so no strike feedback exists
+  // that no dispatched hit explains.
+  for (const attempt of status.attempts) {
+    const dispatchedIntoAttempt = status.entries.filter((entry) => entry.attempt === attempt.index).length;
+    expect(
+      attempt.strikePaints,
+      `attempt ${attempt.index} recorded ${attempt.strikePaints} strike paints for ${dispatchedIntoAttempt} dispatched hits`,
+    ).toBe(dispatchedIntoAttempt);
+  }
 });
