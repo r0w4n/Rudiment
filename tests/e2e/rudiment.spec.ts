@@ -580,6 +580,94 @@ test('sampled metronome uses the accented and regular recordings on the transpor
   for(let index=1;index<resumed.length;index++)expect(resumed[index].time-resumed[index-1].time).toBeCloseTo(.25,1);
 });
 
+test('pause/resume keeps the accent grid across exact and near beat boundaries', async ({ page }) => {
+  // Issue 266 acceptance criteria (issue 267 review): the mandatory test
+  // above pins the pause to the single (11,12] window, so the resume
+  // arithmetic ceil(settled beat) was only ever exercised at one accent
+  // step. These anchors straddle the exact beat-12 boundary (just below it,
+  // effectively at it, just past it) and walk the following steps, so both
+  // sides of an integer boundary and the regular steps that follow are
+  // covered in the mandatory gate. The expected first resumed click is
+  // derived from the settled paused beat exactly as the bridge computes the
+  // resume anchor, so a divergence between the settled transport position,
+  // the exact integer boundary and the scheduler's first resumed source
+  // fails here exactly as it did in the historical run - the expected
+  // sample is never relaxed to match a defect. Two loops keep at least four
+  // scheduled grid steps available after every anchor.
+  test.setTimeout(150_000);
+  await page.addInitScript(() => {
+    (window as any).__RUDIMENT_PERF__=true;
+    const originalStart=AudioBufferSourceNode.prototype.start;
+    (window as any).__metronomeSourceEvents=[];
+    AudioBufferSourceNode.prototype.start=function(...args) {
+      if(this.buffer)(window as any).__metronomeSourceEvents.push({buffer:this.buffer,time:args[0]??0});
+      return originalStart.apply(this,args);
+    };
+  });
+  await page.goto('/');
+  await setTempo(page, '240');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await selectLoops(page, '2');
+  // Optional runner-contention emulation, mirroring the sampled-metronome
+  // test above: throttle only during playback, after the settings setup.
+  const throttleRate = Number(process.env.RUDIMENT_E2E_CPU_THROTTLE_RATE || 0);
+  if (throttleRate > 1) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttleRate });
+  }
+  const anchors=[11.95,12.0,12.05,13.05,14.05];
+  for(const [index,anchor] of anchors.entries()){
+    if(index===0)await page.getByRole('button',{name:/Start practice/}).click();
+    await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+    // The pause is triggered from the page's own animation-frame loop
+    // instead of a Playwright round trip, mirroring the sampled-metronome
+    // test above: a cross-process click can land several beats after the
+    // observed anchor under runner contention.
+    const landed=await page.evaluate((threshold)=>new Promise<boolean>((resolve)=>{
+      const attemptPause=()=>{
+        const diagnostics=(window as unknown as {rudiment:{audioDiagnostics():{activeRun:boolean;currentBeat:number}}}).rudiment.audioDiagnostics();
+        if(!diagnostics.activeRun){resolve(false);return;}
+        if(diagnostics.currentBeat<threshold){requestAnimationFrame(attemptPause);return;}
+        const pauseButton=document.querySelector<HTMLButtonElement>('button[aria-label="Pause"]');
+        if(!pauseButton){resolve(false);return;}
+        pauseButton.click();
+        resolve(true);
+      };
+      requestAnimationFrame(attemptPause);
+    }),anchor);
+    if(!landed)throw new Error(`The pause could not anchor past beat ${anchor} (run ended or Pause button missing)`);
+    // The settled position the resume path reuses: activeRun is cleared
+    // last in the bridge's stop(), so observing it false means lastBeat is
+    // final (same contract as the sampled-metronome test above).
+    await expect.poll(()=>page.evaluate(()=>!(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+    const paused=await page.evaluate(()=>(window as any).rudiment.audioDiagnostics());
+    expect(paused.scheduledVoices).toBe(0);
+    await page.evaluate(()=>{(window as any).__metronomeSourceEvents=[];});
+    await page.getByRole('button',{name:/Resume/}).click();
+    await expect.poll(()=>page.evaluate(()=>(window as any).__metronomeSourceEvents.filter((event:any)=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).length)).toBeGreaterThanOrEqual(4);
+    const resumed=await page.evaluate(()=>((window as any).__metronomeSourceEvents as Array<{buffer:AudioBuffer,time:number}>)
+      .map(event=>({name:(window as any).rudiment.identifyMetronomeBuffer(event.buffer),time:event.time}))
+      .filter(event=>event.name)
+      .sort((left,right)=>left.time-right.time));
+    const resumedStep=Math.ceil(paused.currentBeat);
+    const expectedResumed=[0,1,2,3].map(step=>((resumedStep+step)%4===0)?'woodblock-accent':'woodblock-regular');
+    expect(
+      resumed.slice(0,4).map(click=>click.name),
+      `anchor ${anchor}: paused beat ${paused.currentBeat} resumed at step ${resumedStep}`,
+    ).toEqual(expectedResumed);
+    for(let index=1;index<resumed.length;index++)expect(resumed[index].time-resumed[index-1].time).toBeCloseTo(.25,1);
+    if(index<anchors.length-1){
+      // Restart begins a fresh run immediately (reset_for_restart plus
+      // start_for_restart keep the run active from beat 0), so the next
+      // anchor does not need another Start click and must not wait for the
+      // run to stop.
+      await page.getByRole('button',{name:'Restart practice'}).click();
+    }
+  }
+});
+
 test('three-beat count-in and preset changes select the matching VCSL samples', async ({ page }) => {
   await page.addInitScript(() => {
     const originalStart=AudioBufferSourceNode.prototype.start;

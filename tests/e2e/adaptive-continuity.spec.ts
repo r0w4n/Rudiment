@@ -330,29 +330,75 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
     const strikeUnitOf = (element: Element): Element | null => element.closest('.score-note');
 
     const closeAttempt = () => {
+      // A closed generation can no longer be attributed (issue 267 review):
+      // entries dispatched into the closing generation whose judgement never
+      // appeared before the ledger clear are settled as unobserved — they
+      // still fail the exactly-once assertion below — instead of lingering
+      // unresolved forever, and no later paint may claim them.
+      for (const entry of entries) {
+        if (entry.attempt === attempt && entry.targetBeat === null && !entry.settled) entry.settled = true;
+      }
       attempt += 1;
       claimedUnits = new Map();
       pendingBatch = null;
     };
 
     const observer = new MutationObserver((records) => {
-      const paintUnits = new Set<Element>();
-      let sawRemoval = false;
-      for (const record of records) {
+      // Transition-order accounting (issue 267 review): each record's
+      // post-write value is resolved in order — the following record's
+      // oldValue for the same element, or the live attribute value for the
+      // element's last record — so a ledger clear followed by a fresh strike
+      // paint inside one observer batch is processed as two ordered
+      // transitions instead of collapsing into the final attribute value.
+      // Paints are counted and claimed against the generation in effect when
+      // they were written, so a predecessor-attempt strike painted after the
+      // attempt transition can no longer be deduplicated into the
+      // successor's claim and pass the exactly-once assertion: it is counted
+      // in the successor generation, where it either surfaces as a duplicate
+      // strike or fails the per-attempt accounting below. Residual
+      // ambiguity: a paint whose DOM write lands after the clear cannot be
+      // distinguished from a successor-attempt strike by mutation timing
+      // alone, so it is refused attribution to the closed generation and
+      // becomes visible evidence — never silently merged.
+      const paintedUnits = new Set<Element>();
+      const nextOldValue = new Map<Element, string>();
+      for (let index = records.length - 1; index >= 0; index -= 1) {
+        const record = records[index];
         const element = record.target as Element;
+        const from = record.oldValue ?? '';
+        const to = nextOldValue.get(element) ?? (element.getAttribute('data-judgement') ?? '');
+        nextOldValue.set(element, from);
         const unit = strikeUnitOf(element);
         if (!unit) continue;
-        const value = element.getAttribute('data-judgement');
-        if (value && strikeJudgement.test(value)) paintUnits.add(unit);
-        else if (!value) sawRemoval = true;
-      }
-      for (const unit of paintUnits) {
+        const hadStrike = strikeJudgement.test(from);
+        const hasStrike = strikeJudgement.test(to);
+        if (hadStrike && !hasStrike) {
+          // The unit's previous judgement ended: the ledger clear at an
+          // attempt transition. Close the generation before any paint that
+          // follows this record in the batch. A clear that happens before
+          // this driver has dispatched anything (or after the previous
+          // closure, within the same clear batch) has no activity to split
+          // and must not advance the generation.
+          paintedUnits.delete(unit);
+          const active =
+            (strikeUnits.get(attempt)?.size ?? 0) > 0 || entries.some((entry) => entry.attempt === attempt);
+          if (active) closeAttempt();
+          continue;
+        }
+        if (!hasStrike || paintedUnits.has(unit)) continue;
+        // A strike paint (fresh, or repainted over an earlier judgement).
+        // One judgement is painted on the group and/or its notehead, so only
+        // the unit's first paint since its last in-batch clear counts; a
+        // later batch counts again, which is how a duplicate strike stays
+        // visible.
+        paintedUnits.add(unit);
         const counts = strikeUnits.get(attempt) ?? new Map<Element, number>();
         strikeUnits.set(attempt, counts);
         counts.set(unit, (counts.get(unit) ?? 0) + 1);
         const claimed = claimedUnits.get(unit);
         if (claimed && claimed.attempt === attempt) {
           claimed.strikes += 1;
+          continue;
         } else {
           // Attribution must survive delayed observation (issue 267 review):
           // under runner contention a strike paint can arrive after the
@@ -405,19 +451,16 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
           }
         }
       }
-      if (sawRemoval) {
-        // The feedback clear at an attempt transition removes the judgement
-        // attributes from every painted note; close the generation so the
-        // successor attempt's strikes are counted separately. A clear that
-        // happens before this driver has dispatched anything (or after the
-        // previous closure, within the same clear batch) has no activity to
-        // split and must not advance the generation.
-        const active =
-          (strikeUnits.get(attempt)?.size ?? 0) > 0 || entries.some((entry) => entry.attempt === attempt);
-        if (active) closeAttempt();
-      }
     });
-    observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['data-judgement'] });
+    observer.observe(document.documentElement, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-judgement'],
+      // oldValue resolves each record's transition in order (issue 267
+      // review); without it a clear followed by a fresh paint in one batch
+      // collapses into the final attribute value.
+      attributeOldValue: true,
+    });
 
     const driveHits = () => {
       if (!running) return;

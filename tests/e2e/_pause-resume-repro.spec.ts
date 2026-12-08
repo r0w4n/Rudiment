@@ -42,11 +42,15 @@ test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
 
   const beat = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat as number);
   const mismatches: string[] = [];
+  let started = false;
 
   for (let pass = 0; pass < passes; pass++) {
     for (const target of targets) {
       console.log(`ITER pass=${pass} target=${target}`);
-      await page.getByRole('button', { name: /Start practice|Resume/ }).click();
+      if (!started) {
+        await page.getByRole('button', { name: /Start practice|Resume/ }).click();
+        started = true;
+      }
       await page.waitForFunction(() => (window as any).rudiment.audioDiagnostics().activeRun === true);
       // Pause just after the target boundary so the live beat straddles it.
       await page.waitForFunction((t) => (window as any).rudiment.audioDiagnostics().currentBeat >= t, target);
@@ -65,9 +69,11 @@ test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
         console.log(record);
         mismatches.push(record);
       }
-      // Restart for the next iteration (fresh run at 240 BPM).
+      // Restart for the next iteration: restart_run resets and immediately
+      // starts a fresh active run (issue 267 revision: it never stops the
+      // run, so waiting for activeRun false would hang the sweep).
       await page.getByRole('button', { name: 'Restart practice' }).click();
-      await page.waitForFunction(() => !(window as any).rudiment.audioDiagnostics().activeRun);
+      await page.waitForFunction(() => (window as any).rudiment.audioDiagnostics().activeRun === true);
     }
   }
   console.log(`DONE: ${mismatches.length} mismatches in ${passes * targets.length} iterations`);
