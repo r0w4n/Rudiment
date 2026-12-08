@@ -297,10 +297,12 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
   // transition (the scorer removes those attributes when it closes an
   // attempt's ledger), so strikes are counted separately per attempt.
   // Because the beats are at least one beat apart, at most one entry becomes
-  // due per frame: the strike that appears without being on the
-  // pre-dispatch snapshot is attributed to that entry, and later paints on
-  // an already-attributed note count as duplicate strikes. Only real strike
-  // judgements count: the scorer's confirmation ticks also paint
+  // due per frame: the strike that appears is attributed to the dispatched
+  // entry whose schedule beat matches the painted note's written beat (the
+  // most recently dispatched still-unresolved match inside the same attempt
+  // generation), and later paints on an already-attributed note count as
+  // duplicate strikes. Only real strike judgements count: the scorer's
+  // confirmation ticks also paint
   // `data-judgement="missed"` when an expected note's window closes without
   // a strike, and unmatched-strike markers live outside `.score-note`, so
   // neither can satisfy the assertions below.
@@ -351,17 +353,55 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
         const claimed = claimedUnits.get(unit);
         if (claimed && claimed.attempt === attempt) {
           claimed.strikes += 1;
-        } else if (
-          pendingBatch &&
-          pendingBatch.entries[0]?.attempt === attempt &&
-          !pendingBatch.snapshot.has(unit) &&
-          !claimedUnits.has(unit)
-        ) {
-          const unresolved = pendingBatch.entries.find((entry) => entry.targetBeat === null);
-          if (unresolved) {
-            unresolved.targetBeat = Number(unit.getAttribute('data-beat'));
-            unresolved.strikes = 1;
-            claimedUnits.set(unit, unresolved);
+        } else {
+          // Attribution must survive delayed observation (issue 267 review):
+          // under runner contention a strike paint can arrive after the
+          // dispatch round that produced it was superseded or its batch
+          // settled, and FIFO batch attribution would hand the paint to the
+          // wrong entry - leaving the real owner unresolved and double-counting
+          // the wrong one. Instead, attribute to the most recently dispatched
+          // still-unresolved entry of the same attempt generation whose
+          // schedule beat matches the painted note's written beat. Beats
+          // repeat across attempts, but generations are separated above, and
+          // entries are at least one beat apart, so a match is unambiguous.
+          const writtenBeat = Number(unit.getAttribute('data-beat'));
+          let attribution: ContinuityEntry | null = null;
+          if (Number.isFinite(writtenBeat)) {
+            const matching = entries.filter(
+              (entry) =>
+                entry.attempt === attempt &&
+                entry.targetBeat === null &&
+                !entry.settled &&
+                entry.beat === ((writtenBeat % 4) + 4) % 4,
+            );
+            if (matching.length > 0) {
+              attribution = matching.reduce((latest, entry) =>
+                entry.performanceTime > latest.performanceTime ? entry : latest,
+              );
+            }
+          }
+          if (!attribution) {
+            // Defensive fallback only when the written beat yields no match:
+            // stay inside the still-open batch and behind the snapshot guard,
+            // so a note already judged before this batch was dispatched cannot
+            // be claimed as evidence for it. No cross-batch or cross-attempt
+            // attribution is attempted; an unexplained paint remains
+            // unattributed and fails the per-attempt accounting below.
+            if (
+              pendingBatch &&
+              pendingBatch.entries[0]?.attempt === attempt &&
+              !pendingBatch.snapshot.has(unit) &&
+              !claimedUnits.has(unit)
+            ) {
+              attribution =
+                pendingBatch.entries.find((entry) => entry.targetBeat === null && !entry.settled) ?? null;
+            }
+          }
+          if (attribution) {
+            attribution.targetBeat = Number.isFinite(writtenBeat) ? writtenBeat : attribution.targetBeat;
+            attribution.strikes = 1;
+            attribution.settled = false;
+            claimedUnits.set(unit, attribution);
           }
         }
       }
