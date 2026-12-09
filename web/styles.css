@@ -748,9 +748,12 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 /* Below 384px, five 44px workspace buttons (view toggle, Learning Paths,
    library, stats, settings; 228px at the ≤340px gap or 256px otherwise) leave
    the metronome's grid column only (W − 308)px wide, too narrow for the 76px
-   trigger. The stacked metronome trigger keeps its compact footprint there;
-   the beat dots alone carry the pulse, keeping every workspace touch target
-   at 44px. */
+   trigger. The trigger therefore collapses to its content width there - the
+   evenly spaced beat lights above the BPM label - so it never overlaps the
+   workspace action group and every workspace touch target stays 44px. */
+@media(max-width:383px){
+  .metronome-anchor>.visual-metronome{grid-template-columns:1fr}
+}
 @media(max-width:340px){
   /* Five 44px workspace buttons plus the metronome only separate without
      overlap below ~345px if the header spends its padding and gaps more

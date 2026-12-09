@@ -508,9 +508,13 @@ const visualMetronome = {
   freeze(){
     this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;
     const root=this.metronomeRoot();if(!root)return;
-    // Keep 'active' and 'count-in' so the frozen state - including the BPM
-    // label's active colour - still describes the paused run.
+    // Keep the frozen dot's 'current' class (the cancelled highlight falls
+    // back to the CSS opacity, so the lit dot - including the downbeat
+    // accent - stays illuminated), but drop the run classes exactly as a
+    // pause always has: the BPM label returns to its inactive styling while
+    // playback is stopped.
     delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;
+    root.classList.remove('active','count-in');
     root.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
       dot.pulseAnimation?.cancel();dot.pulseAnimation=null;
       dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
