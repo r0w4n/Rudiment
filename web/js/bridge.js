@@ -1439,7 +1439,7 @@ function instrumentForHit(hit) {
 function articulationForHit(hit) {
   return hit.articulation??'unspecified';
 }
-function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBarOverride=null) {
+function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBarOverride=null, topMarginOverride=0) {
   const profileStart=performanceProfile.enabled&&layoutPass===0?performance.now():0;
   const element = document.getElementById('notation'); if (!element) return;
   const isResize=scoreData.exercise===exercise;
@@ -1480,7 +1480,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   const singleLine=exercise.staff_mode==='single_line'&&hits.length>0&&hits.every(hit=>instrumentForHit(hit)==='snare');
   const width=Math.max(280,element.clientWidth),availableWidth=Math.max(240,width-28);
   const compactLandscape=window.innerHeight<=600&&window.innerWidth>window.innerHeight;
-  const scoreTopMargin=compactLandscape?25:SCORE_TOP_MARGIN,scoreBottomMargin=compactLandscape?7:SCORE_BOTTOM_MARGIN;
+  const scoreTopMargin=topMarginOverride||(compactLandscape?25:SCORE_TOP_MARGIN),scoreBottomMargin=compactLandscape?7:SCORE_BOTTOM_MARGIN;
   const renderer=new Renderer(element,Renderer.Backends.SVG);
   const notesMeta=[],firstNoteByRow=[],barLayouts=[],staves=[],barSlots=new Map(),barSlotBeats=new Map(),barSlotDurations=new Map(),beams=[],tuplets=[],eventHitsByNote=new Map();
   const firstStave=new Stave(14,scoreTopMargin,availableWidth);
@@ -1571,8 +1571,8 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
         const rest=noteWithDuration(['b/4'],value,true);barSlotBeats.set(rest,cursor);barSlotDurations.set(rest,value);slots.push(rest);cursor+=value;
       }
       barSlots.set(bar,slots);rowTickables.push(...slots);
-      tuplets.push(...tupletsFor(slots));
-      beams.push(...Beam.generateBeams(slots,{groups:beamGroups,stemDirection:1}));
+      tuplets.push(...tupletsFor(slots).map(tuplet=>({element:tuplet,row})));
+      beams.push(...Beam.generateBeams(slots,{groups:beamGroups,stemDirection:1}).map(beam=>({element:beam,row})));
     }
     rowTickablesByRow.push(rowTickables);
   }
@@ -1624,11 +1624,26 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
         tickContext.setX(targetCenter-noteStartX-xShift-slot.getGlyphWidth()/2-stavePadding);
       }
     }
+    // Wrap each row's engraved tickables in one group so the inter-system
+    // clearance measurement reads one bbox per row instead of one per note.
+    context.openGroup('score-system-row')?.setAttribute('data-system-row',String(row));
     voice.draw(context,staves[row]);
     for(const tickable of rowTickables)if(tickable.isRest?.())tickable.getSVGElement?.()?.setAttribute('data-score-rest','true');
+    context.closeGroup();
   }
-  for(const beam of beams)beam.setContext(context).draw();
-  for(const tuplet of tuplets)tuplet.setContext(context).draw();
+  // Beams and tuplets are drawn after every voice is formatted; each row's
+  // beams and tuplets share that row's wrapper group so inter-system clearance
+  // stays a per-row measurement instead of a per-note one.
+  const beamsByRow=Array.from({length:lineCount},()=>[]),tupletsByRow=Array.from({length:lineCount},()=>[]);
+  for(const {element:beam,row} of beams)beamsByRow[row]?.push(beam);
+  for(const {element:tuplet,row} of tuplets)tupletsByRow[row]?.push(tuplet);
+  for(let row=0;row<lineCount;row++){
+    if(!beamsByRow[row]?.length&&!tupletsByRow[row]?.length)continue;
+    context.openGroup('score-system-row')?.setAttribute('data-system-row',String(row));
+    for(const beam of beamsByRow[row]){beam.setContext(context).draw();beam.getSVGElement?.()?.setAttribute('data-system-row',String(row));}
+    for(const tuplet of tupletsByRow[row]){tuplet.setContext(context).draw();tuplet.getSVGElement?.()?.setAttribute('data-system-row',String(row));}
+    context.closeGroup();
+  }
   const svg=element.querySelector('svg');
   for(let row=0;row<lineCount;row++){
     const firstNote=firstNoteByRow[row],head=firstNote?.note.getSVGElement?.()?.querySelector('.vf-notehead > text');
@@ -1749,7 +1764,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
       meta.headCenterY=matrix?matrix.b*(bounds.x+bounds.width/2)+matrix.d*(bounds.y+bounds.height/2)+matrix.f:(bounds.y+bounds.height/2);
     }catch{}
   }
-  if(svg&&lineCount>1){
+  if(svg){
     const textBaseline=text=>{
       const matrix=text.getCTM(),x=Number(text.getAttribute('x'))||0,y=Number(text.getAttribute('y'))||0;
       return matrix?matrix.b*x+matrix.d*y+matrix.f:y;
@@ -1757,20 +1772,47 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
     // Index the SVG once. Querying the complete score separately for every
     // system made this clearance check quadratic on long exercises (625 full
     // DOM scans for the 10,000-note benchmark).
-    const stickingBaselines=Array.from({length:lineCount},()=>[]),accentBaselines=Array.from({length:lineCount},()=>[]);
+    const stickingBaselines=Array.from({length:lineCount},()=>[]);
     for(const text of svg.querySelectorAll('.score-note .vf-annotation > text')){
       const row=Number(text.closest('.score-note')?.dataset.systemRow);
       if(Number.isInteger(row)&&stickingBaselines[row])stickingBaselines[row].push(textBaseline(text));
     }
-    for(const note of svg.querySelectorAll('.score-note[data-accent="true"]')){
-      const row=Number(note.dataset.systemRow);if(!Number.isInteger(row)||!accentBaselines[row])continue;
-      for(const text of [...note.querySelectorAll(':scope > .vf-notehead > text')].slice(1))accentBaselines[row].push(textBaseline(text));
+    // Content-aware inter-system clearance: instead of comparing sticking
+    // baselines only against the next system's accents, measure the extent of
+    // every glyph the next system actually engraves above its stave — each
+    // row's wrapper group (notes, stems, beams, tuplets, measure numbers)
+    // carries data-system-row, and the stave's own top line is the floor.
+    // Sticking labels (including stacked simultaneous R/L labels, covered by
+    // the maximum baseline) must clear the topmost of those glyphs.
+    const contentTops=Array.from({length:lineCount},()=>[]);
+    for(const group of svg.querySelectorAll('.vf-score-system-row')){
+      const row=Number(group.dataset.systemRow);
+      if(!Number.isInteger(row)||!contentTops[row])continue;
+      try{contentTops[row].push(group.getBBox().y);}catch{}
     }
-    const clearances=stickingBaselines.slice(0,-1).map((baselines,row)=>baselines.length&&accentBaselines[row+1].length?Math.min(...accentBaselines[row+1])-Math.max(...baselines):null);
-    svg.dataset.systemMarkClearances=JSON.stringify(clearances);
-    const shortfall=Math.max(0,...clearances.filter(Number.isFinite).map(clearance=>SYSTEM_MARK_BASELINE_CLEARANCE-clearance));
-    if(shortfall>.5&&layoutPass<2){
-      renderScore(exercise,Math.ceil(scoreRowHeight+shortfall),layoutPass+1,focusBar);
+    for(const text of svg.querySelectorAll('.score-measure-number')){
+      const row=Math.floor(Number(text.dataset.scoreBar)/barsPerLine);
+      if(!Number.isInteger(row)||!contentTops[row])continue;
+      try{contentTops[row].push(text.getBBox().y);}catch{}
+    }
+    for(let row=0;row<lineCount;row++)contentTops[row].push(staves[row].getYForLine(singleLine?2:0));
+    let shortfall=0;
+    if(lineCount>1){
+      const stickingBottoms=stickingBaselines.map(baselines=>baselines.length?Math.max(...baselines):null);
+      const clearances=stickingBottoms.slice(0,-1).map((bottom,row)=>{
+        if(bottom===null)return null;
+        const tops=contentTops[row+1];
+        return tops.length?Math.min(...tops)-bottom:null;
+      });
+      svg.dataset.systemMarkClearances=JSON.stringify(clearances);
+      shortfall=Math.max(0,...clearances.filter(Number.isFinite).map(clearance=>SYSTEM_MARK_BASELINE_CLEARANCE-clearance));
+    }
+    // The SVG reserves room above the first stave too: stems, beams and
+    // measure numbers engraved above the top line must not be clipped, so
+    // content-aware spacing covers the top margin through the same pass.
+    const topShortfall=Math.max(0,...contentTops.flat().map(top=>-top));
+    if((shortfall>.5||topShortfall>.5)&&layoutPass<2){
+      renderScore(exercise,shortfall>.5?Math.ceil(scoreRowHeight+shortfall):minimumRowHeightOverride,layoutPass+1,focusBar,topShortfall>.5?Math.ceil(scoreTopMargin+topShortfall):topMarginOverride);
       if(layoutPass===0)performanceProfile.record('notation_render_ms',performance.now()-profileStart);
       return;
     }
