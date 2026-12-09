@@ -283,25 +283,26 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-meta>div:first-child:not(.score-actions){min-width:0;overflow:hidden;white-space:nowrap}
 .score-actions{justify-self:end}
 
-.visual-metronome-sweep{position:relative;width:58px;height:12px;border-radius:999px;background:#17201b12;border:1px solid #26352e24;overflow:hidden}
-.visual-metronome-sweep::after{content:"";position:absolute;left:50%;top:2px;bottom:2px;width:1px;background:#31463d35}
-.visual-metronome-sweep i{position:absolute;left:50%;top:1px;width:7px;height:8px;margin-left:-3.5px;border-radius:5px 5px 2px 2px;background:#809088;transition:background .12s;will-change:transform}
-.visual-metronome-beats{display:flex;align-items:center;justify-content:center;gap:5px}
-.visual-metronome-beats i{position:relative;width:6px;height:6px;border-radius:50%;will-change:transform}
+/* Issue 268: the pendulum sweep is gone. The beat lights are the metronome's
+   whole pulse display: slightly larger dots, evenly spaced across the
+   trigger's track and centred above the BPM label. The downbeat keeps its
+   amber accent and the active/inactive contrast is unchanged. */
+.visual-metronome-beats{display:flex;align-items:center;justify-content:space-evenly;width:100%}
+.visual-metronome-beats i{position:relative;width:8px;height:8px;border-radius:50%;will-change:transform}
 .visual-metronome-beats i::before{content:"";position:absolute;inset:0;border-radius:inherit;background:#98a39d55;opacity:.72}
-.visual-metronome-beats i:first-child{width:7px;height:7px}.visual-metronome-beats i:first-child::before{border:1px solid #ba7f3888;background:#d69d5544}.visual-metronome-beats i:first-child .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
+.visual-metronome-beats i:first-child{width:9px;height:9px}.visual-metronome-beats i:first-child::before{border:1px solid #ba7f3888;background:#d69d5544}.visual-metronome-beats i:first-child .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
 .visual-metronome-glow{position:absolute;inset:0;border-radius:50%;opacity:0;pointer-events:none;will-change:opacity;box-shadow:0 0 9px #72d1bd}
 .visual-metronome-highlight{position:absolute;inset:0;border-radius:inherit;background:#43ad91;box-shadow:0 0 6px #43ad9177;opacity:0;pointer-events:none;will-change:opacity}
 .visual-metronome-beats i:first-child .visual-metronome-highlight{background:#d89442;box-shadow:0 0 8px #d8944288}
 .visual-metronome-beats i.current .visual-metronome-highlight{opacity:1}
-.visual-metronome-label{grid-column:3;grid-row:1;text-align:right;font-size:11px;line-height:1;font-weight:800;color:#65706a;margin-left:6px;white-space:nowrap}
-.visual-metronome.active .visual-metronome-sweep i{background:#248f73}
-.visual-metronome.count-in .visual-metronome-label{color:#a56d2d}
-/* Issue 211: mobile keeps the BPM visible. The compact two-column trigger has
-   no third column for the label, so the label stacks under the pulse instead
-   of disappearing; the tiny landscape-short size only applies to the wide
-   horizontal desktop row. */
-@media(max-width:700px){.score-meta{gap:6px}.visual-metronome-sweep{width:34px}.visual-metronome-beats{gap:3px}}
+.visual-metronome-label{grid-column:1;grid-row:2;text-align:center;font-size:11px;line-height:1;font-weight:800;color:#65706a;white-space:nowrap}
+/* The BPM label keeps its active colour for the whole run - count-in AND
+   exercise playback - because the metronome stays enabled through both; the
+   muted colour is only for the idle trigger. */
+.visual-metronome.active .visual-metronome-label{color:#a56d2d}
+/* Issue 211: mobile keeps the BPM visible next to the metronome: the same
+   stacked rows as the desktop trigger, on the compact 76px trigger width. */
+@media(max-width:700px){.score-meta{gap:6px}}
 @media(orientation:landscape) and (max-height:600px) and (min-width:701px){.visual-metronome-label{font-size:6px}}
 .score-meta{grid-template-columns:1fr}
 .score-file-info{align-self:center;justify-self:end;z-index:12}
@@ -466,12 +467,12 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 /* Contextual metronome uses the same compact surface as bar selection. */
 .score-meta>div.metronome-context{position:relative;z-index:20;display:flex;align-items:center;gap:6px;justify-content:center;overflow:visible;white-space:normal}
 .metronome-anchor{position:relative}
-.metronome-anchor>.visual-metronome{width:max-content;height:38px;display:grid;grid-template-columns:58px 1fr auto;grid-template-rows:20px;column-gap:9px;align-content:center;align-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#65706a}
+.metronome-anchor>.visual-metronome{width:max-content;height:38px;display:grid;grid-template-columns:76px;grid-template-rows:12px auto;row-gap:3px;align-content:center;align-items:center;justify-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#65706a}
 .metronome-anchor>.visual-metronome:hover,.metronome-anchor>.visual-metronome[aria-expanded=true]{background:#26352e0d}
 /* The beat dots and BPM label are aria-hidden decorations; the trigger button
    itself owns the click. Keep their boxes from intercepting hits that land on
    neighbours when a wide meter's content exceeds the compact widget width. */
-.metronome-anchor>.visual-metronome :is(.visual-metronome-sweep,.visual-metronome-beats,.visual-metronome-label){pointer-events:none}
+.metronome-anchor>.visual-metronome :is(.visual-metronome-beats,.visual-metronome-label){pointer-events:none}
 .metronome-popover{top:calc(100% + 5px);bottom:auto;left:50%;transform:translate(calc(-50% + var(--metronome-offset-x,0px)),var(--metronome-offset-y,0px));width:min(420px,calc(100vw - 32px));display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-fields);max-height:none;overflow:visible}
 .metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help{grid-column:1/-1}
 .metronome-popover .bar-selection-popover-head{margin:0}
@@ -584,16 +585,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .library-modal>*{flex-shrink:0}
   .library-page{flex:none;overflow:visible}
 }
-@media(max-width:700px){
-  /* Issue 211: the BPM stays visible next to the metronome on phones. The
-     76px trigger has no spare width for a horizontal label beside the sweep
-     and beat dots, so the label takes a second grid row beneath the pulse
-     and keeps updating from the shared tempo signal. The 38px trigger height
-     still fits the 52px mobile score header, and the ≤383px one-column rule
-     below inherits the same stacked rows. */
-  .metronome-anchor>.visual-metronome{width:76px;grid-template-columns:34px 1fr;grid-template-rows:20px auto;column-gap:5px;row-gap:3px}
-  .metronome-anchor>.visual-metronome .visual-metronome-label{grid-column:1/-1;grid-row:2;text-align:center;margin-left:0}
-}
+/* Issue 211: the BPM stays visible next to the metronome on phones. The 76px
+   trigger keeps the shared stacked rows - evenly spaced beat lights centred
+   above the BPM label - so no separate mobile geometry is needed any more;
+   the 38px trigger height still fits the 52px mobile score header. */
 
 /* A single shared workspace, with mutually exclusive musical surfaces. */
 .score-meta{position:relative}
@@ -731,9 +726,8 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 /* Issue 196: dark score surfaces keep the shared turquoise pathway treatment. */
 .notation-dark .score-actions .stats-trigger.pathway-active,.highway-active .score-actions .stats-trigger.pathway-active{border-color:var(--teal);background:#173024;color:#8fd3ae}
 .notation-dark .score-actions .stats-trigger.pathway-active:hover,.highway-active .score-actions .stats-trigger.pathway-active:hover{border-color:#84dcc9;background:#1b3a2c}
-/* Dark score surfaces swallow the metronome's default faint outline, so the
-   sweep border uses the dark-theme barline tone (~3.5:1 on the panel). */
-.notation-dark .visual-metronome-sweep,.highway-active .visual-metronome-sweep{border-color:var(--notation-barline,#5c776b)}
+/* Dark score surfaces swallow faint outlines; the beat dots keep their own
+   translucent fill and accent border, which read on both themes. */
 .library-current-file{flex:none;display:grid;gap:8px;margin-bottom:12px;padding:11px 13px;border:1px solid #35443c;border-radius:12px;background:#1a211e;color:#cbd4cf}
 .library-current-file-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .library-current-file-heading>div{display:grid;gap:3px;min-width:0}
@@ -751,15 +745,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .metronome-context .metronome-popover{left:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
   .library-current-file-heading{flex-wrap:wrap;gap:4px 10px}
 }
+/* Below 384px, five 44px workspace buttons (view toggle, Learning Paths,
+   library, stats, settings; 228px at the ≤340px gap or 256px otherwise) leave
+   the metronome's grid column only (W − 308)px wide, too narrow for the 76px
+   trigger. The trigger therefore collapses to its content width there - the
+   evenly spaced beat lights above the BPM label - so it never overlaps the
+   workspace action group and every workspace touch target stays 44px. */
 @media(max-width:383px){
-  /* Five 44px workspace buttons (view toggle, Learning Paths, library,
-     stats, settings; 228px at the ≤340px gap or 256px otherwise) leave the
-     metronome's middle grid column only (W − 308)px wide below 384px, too
-     narrow for the 76px sweep-plus-beats trigger. The decorative sweep
-     yields there and the beat dots alone carry the pulse, keeping every
-     workspace touch target at 44px. */
-  .metronome-anchor>.visual-metronome{width:max-content;grid-template-columns:1fr}
-  .metronome-anchor>.visual-metronome .visual-metronome-sweep{display:none}
+  .metronome-anchor>.visual-metronome{grid-template-columns:1fr}
 }
 @media(max-width:340px){
   /* Five 44px workspace buttons plus the metronome only separate without

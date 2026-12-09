@@ -26,7 +26,6 @@ const diagnosticsDefault = {
   referenceOverlay: diagnosticsParams.get('playhead-debug') === '1',
   visualFeedback: !['0','off','false'].includes((diagnosticsParams.get('visual-hits')||(diagnosticsParams.get('feedback')||'')).toLowerCase()),
   metronomeVisual: !['0','off','false'].includes((diagnosticsParams.get('metronome-animation')||'').toLowerCase()),
-  metronomeNeedle: true,
   metronomePulses: true,
   stateTick: true,
   autoScroll: true,
@@ -319,41 +318,36 @@ document.addEventListener('click',event=>{
   });
 });
 window.addEventListener('resize',positionMetronomePopover);
-// A resize can change the sweep width (responsive CSS); drop the cached
-// needle so the next frame re-measures its travel.
-window.addEventListener('resize',()=>{visualMetronome.needle=null;});
-
-// A glanceable drummer-style display: the sweep borrows the left/right motion
-// of a digital needle, while the LEDs show beat position and a stronger
-// downbeat. Pulses are queued from the same Tone callback and output timestamp
-// as the audible click, so there is no independent visual timer to drift.
-// The pulse animations are PRE-ARMED at schedule time (the transport knows
-// each beat ~100 ms ahead): each dot's animation and its glow child get a
-// future WAAPI startTime. The transport frame observes pulse timestamps only
+// A glanceable drummer-style display: the LEDs show beat position and a
+// stronger downbeat. Pulses are queued from the same Tone callback and output
+// timestamp as the audible click, so there is no independent visual timer to
+// drift. The pulse animations are PRE-ARMED at schedule time (the transport
+// knows each beat ~100 ms ahead): each dot's animation and its glow child get
+// a future WAAPI startTime. The transport frame observes pulse timestamps only
 // while performance counters are enabled.
 const visualMetronome = {
   pending: [], lastStep: null, lastDiagnosticStep: null, lastArmedStep: null, lastDisplayBeat: null,
   // Cached root handle. The F16 audit found the metronome ran a
-  // document.getElementById query inside every animation frame (render), every
-  // scheduled even beat (armNeedle) and every pulse observation (pulse) - all
-  // inside the same callback batch as the notation playhead commit. The root
-  // is a static practice-control node, so it is cached with an isConnected
-  // guard (same staleness policy as the beat dots) and re-queried only if the
-  // node was ever replaced. The duration and light-direction caches below
-  // likewise avoid a per-beat effect.getTiming()/updateTiming round trip on
-  // the animation timeline. None of this changes when anything is armed or
-  // anchored: all timing decisions still use the authoritative schedule time.
-  root: null, needleDuration: 0,
+  // document.getElementById query inside every animation frame (render) and
+  // every pulse observation (pulse) - all inside the same callback batch as
+  // the notation playhead commit. The root is a static practice-control node,
+  // so it is cached with an isConnected guard (same staleness policy as the
+  // beat dots) and re-queried only if the node was ever replaced. The
+  // light-direction cache below likewise avoids a per-beat
+  // effect.getTiming()/updateTiming round trip on the animation timeline.
+  // None of this changes when anything is armed: all timing decisions still
+  // use the authoritative schedule time.
+  root: null,
   metronomeRoot(){
     if(!this.root||!this.root.isConnected)this.root=document.getElementById('visual-metronome');
     return this.root;
   },
-  schedule(performanceTime,beat,meter,subdivision,beatMs){
-    // The three metronome switches are INDEPENDENT enables: the master
+  schedule(performanceTime,beat,meter,subdivision){
+    // The two metronome switches are INDEPENDENT enables: the master
     // 'beat lights' controls labels and the current-dot highlight, while the
-    // needle and pulse sub-toggles enable their own elements even when the
-    // master is off. Scheduling runs when any element is enabled.
-    if(!(diagnostics.metronomeVisual||diagnostics.metronomeNeedle||diagnostics.metronomePulses))return;
+    // pulse sub-toggle enables its own elements even when the master is off.
+    // Scheduling runs when either element is enabled.
+    if(!(diagnostics.metronomeVisual||diagnostics.metronomePulses))return;
     const step=Math.round(beat*Math.max(1,subdivision));
     const event={performanceTime,beat,meter:Math.max(1,Math.round(meter)),step};
     // Visual arming is independent of the optional timestamp observation queue.
@@ -367,8 +361,8 @@ const visualMetronome = {
       // restarted mid-flight two to four times per beat.
       const onBeat=Number.isInteger(beat);
       // Optional per-channel arming-cost instrumentation, recorded only while
-      // profiling is enabled: the F16 comparisons need labels/lights, pulses
-      // and needle scheduling separated from the audible beat and from
+      // profiling is enabled: the F16 comparisons need labels/lights and
+      // pulses scheduling separated from the audible beat and from
       // per-frame work, so each arming call is measured individually and can
       // be correlated with metronome_visual_jitter_ms and the audible click.
       if(diagnostics.metronomePulses&&onBeat){
@@ -381,44 +375,7 @@ const visualMetronome = {
         this.armLights(event);
         if(lightStart)performanceProfile.record('metronome_lights_arm_ms',performance.now()-lightStart);
       }
-      // Even integer beats begin a needle sweep. Re-arming from the
-      // authoritative schedule time keeps the compositor animation
-      // phase-locked to the audible clock (drift corrected every two beats)
-      // and absorbs tempo changes within one cycle.
-      if(diagnostics.metronomeNeedle&&onBeat&&Math.abs(beat)%2===0){
-        const needleStart=performanceProfile.enabled?performance.now():0;
-        this.armNeedle(performanceTime,beatMs);
-        if(needleStart)performanceProfile.record('metronome_needle_arm_ms',performance.now()-needleStart);
-      }
     }
-  },
-  armNeedle(performanceTime,beatMs){
-    const root=this.metronomeRoot();if(!root)return;
-    // Needle-only bisection mode still highlights the needle colour.
-    if(!root.classList.contains('active'))root.classList.add('active');
-    if(!this.needle||!this.needle.isConnected||!this.needleAnimation){
-      this.needle=root.querySelector('.visual-metronome-sweep i');
-      const sweep=root.querySelector('.visual-metronome-sweep');
-      this.needleTravel=Math.max(4,(sweep?.clientWidth??58)/2-6);
-      this.needleAnimation?.cancel();
-      this.needleAnimation=this.needle?.animate([
-        {transform:`translate3d(${-this.needleTravel}px,0,0)`},
-        {transform:`translate3d(${this.needleTravel}px,0,0)`}
-      ],{duration:beatMs,iterations:Infinity,direction:'alternate',easing:'ease-in-out',fill:'backwards'});
-      if(this.needleAnimation){this.needleAnimation.startTime=performanceTime;this.needleDuration=beatMs;}
-      return;
-    }
-    // Correct a running sweep only when the tempo or its audible phase changes.
-    // The duration is cached from the last create/updateTiming write, so the
-    // steady-state even beat performs no effect timing read at all; a stale
-    // value only skips the cheap early return and falls through to the same
-    // updateTiming the uncached path would run.
-    const cycle=2*beatMs,animation=this.needleAnimation;
-    const phase=Math.abs((performanceTime-animation.startTime)%cycle);
-    if(this.needleDuration===beatMs&&Math.min(phase,cycle-phase)<2)return;
-    animation.effect.updateTiming({duration:beatMs});
-    this.needleDuration=beatMs;
-    animation.startTime=performanceTime-cycle;
   },
   armPulse(event){
     const root=this.metronomeRoot();if(!root)return;
@@ -514,14 +471,11 @@ const visualMetronome = {
       const event=this.pending.shift();if(event.step!==this.lastStep){this.lastStep=event.step;this.pulse(event);}
     }
   },
-  // Labels/current-dot teardown for the master switch alone: leaves needle
-  // and pulse animations running when only the labels are switched off. The
-  // sweep needle's highlighted colour rides the same 'active' class, so it
-  // stays while the needle switch is on.
+  // Labels/current-dot teardown for the master switch alone.
   clearLabels(){
     const root=this.metronomeRoot();if(!root)return;
     root.classList.remove('count-in');
-    if(!diagnostics.metronomeNeedle)root.classList.remove('active');
+    root.classList.remove('active');
     this.lastDisplayBeat=null;this.lastDiagnosticStep=null;
     delete root.dataset.beat;delete root.dataset.step;
     if(this.dots)this.dots.forEach(dot=>{
@@ -532,15 +486,36 @@ const visualMetronome = {
     root.setAttribute('aria-label','Metronome settings');
   },
   stop(){
-    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;this.needle=null;this.needleDuration=0;
+    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;
     const root=this.metronomeRoot();if(!root)return;
     root.classList.remove('active','count-in');
-    // The needle animation is compositor-driven; cancel it so the needle
-    // returns to its centred CSS position.
-    this.needleAnimation?.cancel();this.needleAnimation=null;
     delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;
     root.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
       dot.classList.remove('current');
+      dot.pulseAnimation?.cancel();dot.pulseAnimation=null;
+      dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
+      const glow=dot.firstElementChild;
+      glow?.glowAnimation?.cancel();if(glow)glow.glowAnimation=null;
+    });
+  },
+  // Pause teardown: freeze the metronome's visual beat position instead of
+  // clearing it. The currently highlighted dot keeps its 'current' class (the
+  // cancelled highlight animation falls back to the CSS opacity, so the lit
+  // dot - including the downbeat accent - stays illuminated), while the
+  // compositor animations are released so nothing advances while the
+  // transport is stopped. The next run's stop()/arming rebuilds the lit state
+  // from actual playback timing; no beat is invented to restore the picture.
+  freeze(){
+    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;
+    const root=this.metronomeRoot();if(!root)return;
+    // Keep the frozen dot's 'current' class (the cancelled highlight falls
+    // back to the CSS opacity, so the lit dot - including the downbeat
+    // accent - stays illuminated), but drop the run classes exactly as a
+    // pause always has: the BPM label returns to its inactive styling while
+    // playback is stopped.
+    delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;
+    root.classList.remove('active','count-in');
+    root.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
       dot.pulseAnimation?.cancel();dot.pulseAnimation=null;
       dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
       const glow=dot.firstElementChild;
@@ -954,7 +929,10 @@ const audio = {
       return false;
     }
   },
-  stop() {
+  // `freezeMetronome` keeps the metronome's visual beat position for a pause:
+  // the currently illuminated beat light stays lit (frozen), while an explicit
+  // stop, restart or completion still clears the indicator as before.
+  stop(freezeMetronome=false) {
     // Settle any dispatched scoring tick before invalidating the run, so
     // pause, stop and completion never drop scoring state or feedback.
     flushPendingTick();
@@ -970,7 +948,7 @@ const audio = {
       catch(error){this.lastSnareError=audioErrorMessage(error);}
     }
     this.scheduledVoices.clear();
-    this.activeRun=null;visualMetronome.stop();this.referenceLog.length=0;
+    this.activeRun=null;if(freezeMetronome)visualMetronome.freeze();else visualMetronome.stop();this.referenceLog.length=0;
   },
   setTempo(bpm) {
     const requested=Math.max(30,Math.min(250,Number(bpm)||60)),run=this.activeRun;
@@ -1102,7 +1080,7 @@ const audio = {
       const clickPerformance=this.perfAt(time);
       if(this.clickLog.length>=64)this.clickLog.shift();
       this.clickLog.push({performanceTime:clickPerformance,beat});
-      visualMetronome.schedule(clickPerformance,beat,options.meter,subdivision,60000/transport.bpm.getValueAtTime(time));
+      visualMetronome.schedule(clickPerformance,beat,options.meter,subdivision);
       const barSteps=options.meter*subdivision;
       if(options.metronome)this.click(time,((beatStep%barSteps)+barSteps)%barSteps===0,options.timbre);
     };
@@ -1171,7 +1149,27 @@ const audio = {
       const clickPerformance=this.perfAt(firstStepTime);
       if(this.clickLog.length>=64)this.clickLog.shift();
       this.clickLog.push({performanceTime:clickPerformance,beat:firstStepBeat});
-      visualMetronome.schedule(clickPerformance,firstStepBeat,options.meter,subdivision,60000/transport.bpm.getValueAtTime(firstStepTime));
+      // Each beat dot re-uses ONE WAAPI animation for its lit and unlit
+      // highlight transitions, so per-dot arms must arrive in chronological
+      // order - the pending transition is always that dot's next event. With a
+      // count-in, the audible first grid step is pre-scheduled here, before
+      // the transport has dispatched any count-in click: arming its visuals
+      // now would write the downbeat dot's lit transition FIRST, and the
+      // count-in's later arms for the same dot (its downbeat, then the
+      // hand-off to the next dot) would arrive afterwards and re-seek that
+      // dot's animation away - erasing the pre-armed first-bar highlight. The
+      // reported bug was exactly that: the accented first beat of the first
+      // exercise bar never lit, while later downbeats did. Dispatch the arm
+      // from the transport at the first practice beat instead, after every
+      // count-in arm, and keep the direct pre-arm only where no count-in grid
+      // (including an adopted boundary) precedes it.
+      const firstStepArm=performanceTime=>visualMetronome.schedule(performanceTime,firstStepBeat,options.meter,subdivision);
+      if(!adopt&&countBeats>0){
+        transport.scheduleOnce(time=>{
+          if(generation!==this.generation)return;
+          firstStepArm(this.perfAt(time));
+        },transportPositionAtBeat(firstPracticeBeat,options.meter));
+      }else firstStepArm(clickPerformance);
       if(options.metronome)this.click(firstStepTime,((firstStep%(options.meter*subdivision))+options.meter*subdivision)%(options.meter*subdivision)===0,options.timbre);
     }
     this.clickRepeatId=transport.scheduleRepeat(time=>scheduleClick(time),interval,transportPositionAtBeat(firstPracticeBeat+1/subdivision,options.meter));
@@ -1986,13 +1984,10 @@ function setDiagnostic(name,value){
       playheadDebug.hide();
     }
   }
-  // The three metronome switches are independent enables. Switching the
-  // master off clears only its own labels/current-dot state; the needle and
-  // pulse sub-toggles cancel their own compositor animations.
+  // The two metronome switches are independent enables. Switching the
+  // master off clears only its own labels/current-dot state; the pulse
+  // sub-toggle cancels its own compositor animations.
   if(name==='metronomeVisual'&&!diagnostics.metronomeVisual)visualMetronome.clearLabels();
-  if(name==='metronomeNeedle'&&!diagnostics.metronomeNeedle){
-    visualMetronome.needleAnimation?.cancel();visualMetronome.needleAnimation=null;visualMetronome.needleDuration=0;
-  }
   if(name==='metronomePulses'&&!diagnostics.metronomePulses){
     const root=document.getElementById('visual-metronome');
     root?.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
@@ -2486,7 +2481,7 @@ function downloadJson(value,name){downloadText(value,name,'application/json');}
 window.rudiment={
   bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,savedLibraryFilters,saveLibraryFilters,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
   ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat})),referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
-  setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done,handoff)=>audio.start(options,frame,done,handoff),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:()=>audio.activeRun?audibleBeat(audio.activeRun):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),startCalibration:()=>audio.calibration(),
+  setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done,handoff)=>audio.start(options,frame,done,handoff),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:()=>audio.activeRun?audibleBeat(audio.activeRun):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),pauseAudio:()=>audio.stop(true),startCalibration:()=>audio.calibration(),
   renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
   saveSession:record=>put('sessions',record),loadSessions:()=>all('sessions'),clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings:value=>put('settings',{key:'app',value}),loadSettings:async()=>(await (await dbPromise).get('settings','app'))?.value||{},saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await (await dbPromise).delete('settings','app');await clear('profiles');localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},
   saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>(async()=>{const db=await dbPromise;return db.get('imports',hash);})(),loadSavedImport,deleteImport:hash=>(async()=>{const db=await dbPromise;return db.delete('imports',hash);})(),saveLastImport,loadFavourites,saveFavourites,exportHistory:async()=>downloadJson(JSON.stringify(await all('sessions'),null,2),'rudiment-history.json')

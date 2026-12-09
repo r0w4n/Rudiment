@@ -190,20 +190,22 @@ Applied remediation is strictly bookkeeping removal on unchanged paths:
   direction actually flips; the audible-timeline `startTime` seek still runs
   every beat;
 - opt-in `performanceProfile` metrics (`metronome_pulse_arm_ms`,
-  `metronome_lights_arm_ms`, `metronome_needle_arm_ms`) record the three
-  arming channels independently, so a future device session can correlate
-  scheduling/arming with `metronome_visual_jitter_ms`, the audible click and
+  `metronome_lights_arm_ms`) record the two arming channels independently, so
+  a future device session can correlate scheduling/arming with
+  `metronome_visual_jitter_ms`, the audible click and
   `animation_frame_interval_ms` without touching production behaviour.
+  Issue 268 removed the pendulum sweep needle entirely, together with its
+  `metronomeNeedle` bisection switch and the `metronome_needle_arm_ms`
+  metric.
 
 Residual uncertainty and required follow-up: the randomized all-off,
-lights/labels-only, pulses-only, needle-only and all-on comparisons with and
+lights/labels-only, pulses-only and all-on comparisons with and
 without MIDI and click state (F16 acceptance) still need a physical iPad
 session; desktop observations cannot measure presented-frame smoothness.
 Behavioral phase guarantees (subdivision, tempo changes, resize,
 start/stop/restart) are covered by the existing `metronome-visuals` browser
-suite plus a new resize-invalidation regression test; the resize test verifies
-the sweep re-arms without holding its centre after the cached needle is
-dropped, not device smoothness.
+suite; issue 268 removed the sweep needle and with it the resize-invalidation
+regression test for the cached needle, not device smoothness.
 
 ## Steady-playback frame pacing and presentation metrics (issue 42)
 

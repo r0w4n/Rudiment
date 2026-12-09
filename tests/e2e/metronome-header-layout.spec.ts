@@ -81,23 +81,31 @@ test('narrow tablet keeps the left alignment while desktop stays centred', async
   expect(desktop.horizontalOverflow, 'desktop horizontal overflow').toBe(false);
 });
 
-test('dark score mode gives the metronome sweep a 3:1 border contrast', async ({ page }) => {
+// Issue 268 removed the sweep: the beat lights are the metronome's whole
+// pulse display, so the dark-theme contrast requirement now applies to the
+// accent dot's amber border and the light theme keeps the original faint dot
+// fill.
+
+const channels = (value: string): [number, number, number] =>
+  value.match(/\d+/g)!.slice(0, 3).map(Number) as [number, number, number];
+
+test('dark score mode keeps the accented first beat light clearly visible', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.locator('#score-card')).toHaveClass(/notation-dark/);
 
-  const { border, background } = await page.evaluate(() => ({
-    border: getComputedStyle(document.querySelector<HTMLElement>('#visual-metronome .visual-metronome-sweep')!)
-      .borderTopColor,
+  const { accent, background } = await page.evaluate(() => ({
+    accent: getComputedStyle(
+      document.querySelector<HTMLElement>('#visual-metronome .visual-metronome-beats i:first-child')!,
+      '::before',
+    ).borderTopColor,
     background: getComputedStyle(document.querySelector<HTMLElement>('#score-card')!).backgroundColor,
   }));
-  const channels = (value: string): [number, number, number] =>
-    value.match(/\d+/g)!.slice(0, 3).map(Number) as [number, number, number];
-  const contrast = wcagContrast(channels(border), channels(background));
-  expect(contrast, `dark border ${border} on ${background}`).toBeGreaterThanOrEqual(3);
+  const contrast = wcagContrast(channels(accent), channels(background));
+  expect(contrast, `dark accent ${accent} on ${background}`).toBeGreaterThanOrEqual(3);
 });
 
-test('light score mode keeps the original faint sweep border', async ({ page }) => {
+test('light score mode keeps the original faint beat dot fill', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
@@ -105,12 +113,12 @@ test('light score mode keeps the original faint sweep border', async ({ page }) 
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await expect(page.locator('#score-card')).not.toHaveClass(/notation-dark/);
 
-  const border = await page.evaluate(
+  const fill = await page.evaluate(
     () =>
-      getComputedStyle(document.querySelector<HTMLElement>('#visual-metronome .visual-metronome-sweep')!)
-        .borderTopColor,
+      getComputedStyle(document.querySelector<HTMLElement>('#visual-metronome .visual-metronome-beats i:nth-child(2)')!, '::before')
+        .backgroundColor,
   );
-  expect(border).toBe('rgba(38, 53, 46, 0.14)');
+  expect(fill).toBe('rgba(152, 163, 157, 0.333)');
 });
 
 test('the metronome popover stays on-screen when the trigger is left-aligned', async ({ page }) => {

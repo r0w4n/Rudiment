@@ -1,24 +1,23 @@
 import { test, expect } from './fixtures';
 
 // Regression tests for the visual metronome's beat-time correctness:
-// - the sweep needle must never fall back to its CSS centre during the
-//   scheduler look-ahead (the forward re-anchor seek produced a visible
-//   centre-hold then snap at every even beat);
 // - the beat-dot pulses must arm exactly on integer beats (subdivision
 //   steps used to re-seek the same dot's pulse, sliding it up to three
 //   quarters of a beat late at sixteenth-note subdivision);
 // - the current-dot highlight must be pre-armed on the animation timeline
-//   at the scheduled beat instead of toggled at frame time.
-// F16 follow-up: the metronome caches its root element and the needle's
-// effect duration to keep steady-state arming free of DOM queries and
-// effect-timing reads inside the playhead's callback batch. A resize drops
-// the cached needle so the sweep re-measures; this must not stall or hold
-// the pendulum afterwards.
+//   at the scheduled beat instead of toggled at frame time;
+// - the first exercise bar's downbeat must light the accent dot when a
+//   count-in precedes it (issue 268: the pre-armed first grid step collided
+//   with the count-in's later arms for the same dot, erasing the highlight);
+// - the BPM label keeps its active colour through count-in AND playback
+//   while the metronome stays enabled;
+// - pausing freezes the currently illuminated beat light instead of
+//   clearing it, and an explicit stop still clears it.
 
-async function startPractice(page: any, options: { subdivision?: string; bpm?: string } = {}) {
+async function startPractice(page: any, options: { subdivision?: string; bpm?: string; countIn?: string } = {}) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption(options.countIn ?? '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   if (options.bpm) {
@@ -31,95 +30,11 @@ async function startPractice(page: any, options: { subdivision?: string; bpm?: s
   await page.getByRole('button', { name: /Start practice/ }).click();
 }
 
-test('sweep needle never snaps back to centre between beats', async ({ page }) => {
-  await startPractice(page, { bpm: '120' });
-  await expect(page.locator('#visual-metronome')).toHaveClass(/active/);
-  // Sample the needle's horizontal position every animation frame once the
-  // pendulum is running (after the first scheduled beat). The defect held
-  // the needle exactly at the CSS centre for the whole ~100 ms look-ahead
-  // before every even beat (about a tenth of every cycle at this tempo); a
-  // healthy pendulum only passes through the centre at speed.
-  const samples = await page.evaluate(() => new Promise<number[]>(resolve => {
-    const root = document.querySelector('#visual-metronome') as HTMLElement;
-    const needle = document.querySelector('.visual-metronome-sweep i') as HTMLElement;
-    const sweep = document.querySelector('.visual-metronome-sweep') as HTMLElement;
-    const rect = sweep.getBoundingClientRect();
-    const centre = rect.left + rect.width / 2;
-    const waitRunning = () => {
-      if (!root.getAttribute('aria-label')?.includes('beat ')) { requestAnimationFrame(waitRunning); return; }
-      // Skip the audio warm-up window: the very first scheduled beat can
-      // straddle the AudioContext's cold start, which is unrelated to the
-      // steady-state needle motion this test verifies.
-      setTimeout(() => {
-        const xs: number[] = [];
-        const startedAt = performance.now();
-        const tick = () => {
-          if (performance.now() - startedAt >= 1800) { resolve(xs); return; }
-          xs.push(needle.getBoundingClientRect().left + needle.getBoundingClientRect().width / 2 - centre);
-          requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      }, 1200);
-    };
-    waitRunning();
-  }));
-  expect(samples.length).toBeGreaterThan(40);
-  const travel = Math.max(...samples.map(Math.abs));
-  expect(travel).toBeGreaterThan(8);
-  // At 120 BPM, display refresh can repeatedly sample a healthy pendulum
-  // exactly at its centre. Only consecutive near-centre frames indicate a hold.
-  for(let i=1;i<samples.length;i++){
-    expect(Math.max(Math.abs(samples[i-1]),Math.abs(samples[i]))).toBeGreaterThan(1);
-  }
-});
-
-test('needle keeps sweeping after a resize invalidates the cached sweep', async ({ page }) => {
-  await startPractice(page, { bpm: '120' });
-  await expect(page.locator('#visual-metronome')).toHaveClass(/active/);
-  const size = page.viewportSize()!;
-  // Shrink the height without crossing the 600 px compact-layout breakpoint,
-  // so only the resize handler's needle invalidation is exercised.
-  await page.setViewportSize({ width: size.width, height: size.height - 100 });
-  const samples = await page.evaluate(() => new Promise<number[]>(resolve => {
-    const sweep = document.querySelector('.visual-metronome-sweep') as HTMLElement;
-    const needle = sweep.querySelector('i') as HTMLElement;
-    const rect = sweep.getBoundingClientRect();
-    const centre = rect.left + rect.width / 2;
-    const xs: number[] = [];
-    const tick = () => {
-      // Skip the window before the next scheduled even beat re-arms the
-      // needle: during it the cached animation is deliberately absent and
-      // the needle holds its CSS centre, unrelated to steady-state motion.
-      if (!needle.getAnimations().length) { requestAnimationFrame(tick); return; }
-      // Also skip the frames immediately after the real viewport change:
-      // while the compositor rebuilds the sweep's layer during the resize,
-      // the main thread can read the needle's CSS base position (the exact
-      // centre) for a frame or two even though the compositor animation
-      // stays attached, which is unrelated to the re-armed steady-state
-      // motion the assertions verify.
-      setTimeout(() => {
-        const startedAt = performance.now();
-        const run = () => {
-          if (performance.now() - startedAt >= 1500) { resolve(xs); return; }
-          xs.push(needle.getBoundingClientRect().left + needle.getBoundingClientRect().width / 2 - centre);
-          requestAnimationFrame(run);
-        };
-        run();
-      }, 1200);
-    };
-    tick();
-  }));
-  expect(samples.length).toBeGreaterThan(40);
-  const travel = Math.max(...samples.map(Math.abs));
-  expect(travel).toBeGreaterThan(8);
-  for (let i = 1; i < samples.length; i++) {
-    expect(Math.max(Math.abs(samples[i - 1]), Math.abs(samples[i]))).toBeGreaterThan(1);
-  }
-  // The re-armed sweep must keep the same tempo-derived half-cycle.
-  const duration = await page.locator('.visual-metronome-sweep i').evaluate(needle =>
-    Number(needle.getAnimations()[0]?.effect?.getTiming().duration));
-  expect(duration).toBeCloseTo(500, 0);
-});
+// Browser-side snapshot of the currently lit dot, inlined into evaluate()
+// calls (test-side helpers are not serialised into the page context).
+const readLitIndex =
+  "[...document.querySelectorAll('#visual-metronome .visual-metronome-beats i')]" +
+  ".findIndex(dot => dot.classList.contains('current'))";
 
 test('beat dot pulses arm exactly on integer beats under sixteenth subdivision', async ({ page }) => {
   await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
@@ -211,16 +126,107 @@ test('the highlight and its shadow wait for the audible beat',async({page})=>{
   expect(sample).toEqual({early:false,lit:true});
 });
 
-test('needle traversal follows the exercise tempo map',async({page})=>{
-  await startPractice(page,{bpm:'120'});
-  await page.evaluate(()=>(window as any).rudiment.startAudio({
-    bpm:120,sourceBpm:120,totalBeats:12,exerciseBeats:16,meter:4,subdivision:1,
-    tempoMap:[{beat:2,bpm:180}]
-  },()=>{},()=>{}));
-  const duration=()=>page.locator('.visual-metronome-sweep i').evaluate(needle=>
-    Number(needle.getAnimations()[0]?.effect?.getTiming().duration));
-  await expect.poll(duration).toBeCloseTo(500,0);
-  await expect.poll(duration).toBeCloseTo(60000/180,0);
+test("the first exercise bar's downbeat lights the accent dot after the count-in", async ({ page }) => {
+  // Issue 268, reported at 60 BPM in 4/4 with a one-bar count-in: the first
+  // grid step used to pre-arm its visuals at launch, before the count-in's
+  // own arms; the count-in's later write for the same dot re-seeked the
+  // dot's single highlight animation and erased the first downbeat's
+  // pre-armed transition, so the accented light stayed dark until the
+  // second bar. The visual arm must instead follow every count-in arm, in
+  // per-dot chronological order.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('1');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
+  await page.getByLabel('Close metronome settings').click();
+  // Install the collector BEFORE the run starts, so the first captured arm
+  // is guaranteed to be the count-in's own first beat and the arm order
+  // itself can be asserted without timing anchors.
+  await page.evaluate(() => {
+    const timeline: Array<{ at: number; dot: number }> = [];
+    (window as any).__lightEvents = timeline;
+    const dots = document.querySelector('.visual-metronome-beats') as HTMLElement;
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        const dot = record.target as HTMLElement;
+        if (dot.classList.contains('current')) {
+          timeline.push({ at: performance.now(), dot: [...(dot.parentElement as HTMLElement).children].indexOf(dot) });
+        }
+      }
+    });
+    observer.observe(dots, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  });
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await page.waitForFunction(() => ((window as any).__lightEvents as unknown[]).length >= 6, undefined, { timeout: 12000 });
+  const events = await page.evaluate(() => (window as any).__lightEvents) as Array<{ at: number; dot: number }>;
+  // The count-in's four beats light dots 0..3, then the first exercise
+  // downbeat must light the accented dot 0 again, followed by dot 1.
+  expect(events.slice(0, 4).map(event => event.dot), 'count-in lights one dot per beat').toEqual([0, 1, 2, 3]);
+  expect(events[4].dot, 'the first exercise downbeat must light the accented dot').toBe(0);
+  expect(events[5].dot, 'the second beat of the first bar must light the next dot').toBe(1);
+  // Tie the seam to the reported tempo: one bar of count-in at 60 BPM.
+  const seamDelta = events[4].at - events[0].at;
+  expect(seamDelta).toBeGreaterThan(3500);
+  expect(seamDelta).toBeLessThan(4500);
+});
+
+test('the BPM label keeps its active colour through count-in and playback', async ({ page }) => {
+  const label = page.locator('.visual-metronome-label');
+  const trigger = page.locator('#visual-metronome');
+  await startPractice(page, { bpm: '60', countIn: '1' });
+  await expect(trigger).toHaveClass(/count-in/);
+  await expect(label).toHaveCSS('color', 'rgb(165, 109, 45)');
+  // Cross the count-in boundary into exercise playback: the metronome is
+  // still enabled, so the label must not fall back to the idle colour.
+  await expect(trigger).toHaveAttribute('aria-label', /PLAY/, { timeout: 8000 });
+  await expect(label).toHaveCSS('color', 'rgb(165, 109, 45)');
+  await expect(trigger).not.toHaveClass(/count-in/);
+});
+
+test('pausing freezes the currently illuminated beat light', async ({ page }) => {
+  await startPractice(page, { bpm: '120' });
+  await expect(page.locator('#visual-metronome')).toHaveClass(/active/);
+  await expect.poll(() => page.evaluate<number>(readLitIndex)).toBeGreaterThanOrEqual(0);
+  // Read the lit dot and pause in the same main-thread turn, so the beat
+  // cannot advance between the two.
+  const pausedIndex = await page.evaluate<number>(`(() => {
+    const index = ${readLitIndex};
+    const pause = [...document.querySelectorAll('button')]
+      .find(button => button.getAttribute('aria-label') === 'Pause');
+    pause?.click();
+    return index;
+  })()`);
+  expect(pausedIndex, 'a beat light must be illuminated before pausing').toBeGreaterThanOrEqual(0);
+  const dots = page.locator('.visual-metronome-beats i');
+  // The frozen dot keeps its highlight (including the downbeat accent when
+  // applicable) and must not advance while the transport is stopped.
+  const highlight = dots.nth(pausedIndex).locator('.visual-metronome-highlight');
+  await expect(highlight).toHaveCSS('opacity', '1');
+  await page.waitForTimeout(700);
+  expect(await page.evaluate(readLitIndex)).toBe(pausedIndex);
+  // Resuming restores normal synchronised progression: the lit dot follows
+  // actual playback timing again and advances past the frozen beat.
+  await page.getByRole('button', { name: /Resume/ }).click();
+  await expect.poll(async () => {
+    const index = await page.evaluate<number>(readLitIndex);
+    return index < 0 ? 'cleared' : index === pausedIndex ? 'frozen' : 'advanced';
+  }, { timeout: 4000, intervals: [100] }).toBe('advanced');
+  await expect(page.locator('.visual-metronome-beats i.current')).toHaveCount(1);
+});
+
+test('an explicit stop clears the beat indicator and the active styling', async ({ page }) => {
+  await startPractice(page, { bpm: '120' });
+  await expect(page.locator('#visual-metronome')).toHaveClass(/active/);
+  await expect.poll(() => page.evaluate<number>(readLitIndex)).toBeGreaterThanOrEqual(0);
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+  await expect(page.locator('.visual-metronome-beats i.current')).toHaveCount(0);
+  await expect(page.locator('#visual-metronome')).not.toHaveClass(/active/);
+  // Idle styling returns once the metronome is no longer running (the
+  // default score theme is dark, whose muted idle colour differs from the
+  // light theme's, so assert the absence of the active orange instead).
+  await expect(page.locator('.visual-metronome-label')).not.toHaveCSS('color', 'rgb(165, 109, 45)');
 });
 
 test('pulse holds its neutral transform between beats and releases it on pause', async ({ page }) => {
