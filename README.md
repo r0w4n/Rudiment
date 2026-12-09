@@ -88,11 +88,21 @@ MIDI Learn**: press **Learn** next to a drum (kick, snare, hi-hats, toms,
 crash, ride), then hit that pad. Unchanged General MIDI notes remain available
 as fallbacks, and learned mappings persist on your device.
 
-If your hits feel consistently early or late, use the eight-tap latency
-calibration in **Settings → Latency calibration**: tap your snare (or
-<kbd>J</kbd>) with each of eight clicks and Rudiment estimates your input
-offset; you can also set a manual offset. Calibration aligns your measured
-strikes with the audio clock but cannot remove all external hardware latency.
+If your hits feel consistently early or late, use the guided latency
+calibration in **Settings → Latency calibration**. Rudiment plays a
+four-beat count-in, then two practice beats and ten measured beats at 80 BPM
+through your selected audio output: listen to the clicks and strike your
+snare (or press <kbd>J</kbd> for the keyboard demo) on each beat. Your first
+two hits are practice and never count; each measured strike is paired with
+its nearest beat click, obvious accidental outliers are rejected, and a
+median of the surviving taps becomes the suggested offset. Rudiment shows a
+consistency indicator with matched/missed/rejected counts and only saves the
+value when you choose **Apply** — a cancelled, failed or low-confidence run
+leaves your previous offset untouched. You can also set a manual offset.
+Calibration aligns your measured strikes with what you hear through the
+current audio output and MIDI input; it estimates a practical playing
+offset, cannot remove or isolate all external hardware latency, and should
+be repeated if your audio output or MIDI input changes.
 
 ### 5. Choose an exercise and start practising
 

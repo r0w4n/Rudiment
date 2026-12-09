@@ -1075,17 +1075,54 @@ test('practice time persists active playback but excludes pauses and settings', 
   await expect(page.locator('.practice-time-card strong')).toHaveText('0 minutes');
 });
 
-test('keyboard calibration hits still work with settings open',async({page})=>{
+test('guided audio-led calibration counts in, measures ten beats and applies',async({page})=>{
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
+  // Bridge stand-in: an immediate schedule of 12 ascending beat cues (the
+  // first two are the practice beats) near "now" so synchronous keyboard
+  // demo hits pair with them in order.
   await page.evaluate(()=>{
-    (window as any).rudiment.startCalibration=()=>Promise.resolve(Array(8).fill(performance.now()-100));
+    const now=performance.now();
+    const cues:{performanceTime:number,practice:boolean}[]=[];
+    for(let index=0;index<12;index++)cues.push({performanceTime:now+1500+index*200,practice:index<2});
+    (window as any).rudiment.startCalibration=()=>Promise.resolve({countInPerf:[now+300],cues,beatMs:200});
+    // Strike 30 ms before each beat cue, as a player would.
+    for(let index=0;index<12;index++)setTimeout(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true})),1470+index*200);
   });
-  await page.getByRole('button',{name:'Start 8-tap calibration'}).click();
-  await page.waitForTimeout(100);
-  await page.evaluate(()=>{for(let index=0;index<8;index++)window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true}));});
-  await expect(page.locator('.cal-value')).toHaveText(/\+[1-9]\d+ ms/);
-  await expect(page.getByRole('button',{name:/Start performance/})).toBeVisible();
+  const status=page.locator('.cal-status');
+  await expect(status).toContainText('Ready');
+  await page.getByRole('button',{name:'Start calibration'}).click();
+  // The count-in gates the test: no beat is due until the flow is armed.
+  await expect(status).toContainText(/Get ready|Calibrating|Practice/);
+  // Keyboard-demo strikes land 30 ms before each beat cue: two practice
+  // (discarded) and ten measured, all matching nearest beat.
+  await expect(status).toContainText(/Calibrating|Practice/,{timeout:5000});
+  await expect(status).toContainText(/Consistent result|suggested offset/,{timeout:8000});
+  await page.getByRole('button',{name:'Apply suggested offset'}).click();
+  await expect(page.locator('.cal-value')).toHaveText(/[+-]\d+ ms/);
+});
+
+test('calibration cancel, retry and manual settings regression',async({page})=>{
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open settings'}).click();
+  const before=await page.locator('.cal-value').textContent();
+  await page.evaluate(()=>{
+    const now=performance.now();
+    const cues:{performanceTime:number,practice:boolean}[]=[];
+    for(let index=0;index<12;index++)cues.push({performanceTime:now+8000+index*10,practice:index<2});
+    (window as any).rudiment.startCalibration=()=>Promise.resolve({countInPerf:[now+40],cues,beatMs:750});
+  });
+  // Cancel during the count-in keeps the previous offset.
+  await page.getByRole('button',{name:'Start calibration'}).click();
+  await page.getByRole('button',{name:'Cancel calibration'}).click();
+  await expect(page.getByRole('button',{name:'Start calibration'})).toBeVisible();
+  await expect(page.locator('.cal-value')).toHaveText(before!);
+  // The manual offset slider and Reset keep working.
+  const slider=page.getByLabel('Manual offset');
+  await slider.evaluate((element,value)=>{(element as HTMLInputElement).value=value;element.dispatchEvent(new Event('input',{bubbles:true}));},'25');
+  await expect(page.locator('.cal-value')).toHaveText('+25 ms');
+  await page.getByRole('button',{name:'Reset',exact:true}).click();
+  await expect(page.locator('.cal-value')).toHaveText('+0 ms');
 });
 
 test('bar selection has no surrounding lines except for keyboard focus',async({page})=>{

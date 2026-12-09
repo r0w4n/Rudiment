@@ -633,6 +633,12 @@ extern "C" {
     fn configured_midi_input_id() -> Option<String>;
     #[wasm_bindgen(js_namespace = rudiment, js_name = startCalibration)]
     fn start_calibration() -> Promise;
+    // Silence still-scheduled calibration clicks on cancel, retry, navigation
+    // or unmount without touching an active exercise run.
+    #[wasm_bindgen(js_namespace = rudiment, js_name = stopCalibration)]
+    fn stop_calibration_audio();
+    #[wasm_bindgen(js_namespace = rudiment, js_name = audioState)]
+    fn audio_state_label() -> String;
     #[wasm_bindgen(js_namespace = rudiment, js_name = renderScore)]
     fn render_score(exercise: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = setSelectedBars)]
@@ -1532,6 +1538,284 @@ fn performance_now_ms() -> f64 {
         .and_then(|window| window.performance())
         .map(|performance| performance.now())
         .unwrap_or(0.0)
+}
+
+// ---------------------------------------------------------------------------
+// Guided audio-led latency calibration (issue 163).
+//
+// The state machine consumes two inputs that already share one monotonic
+// time domain, the Web Audio performance clock:
+//
+//   * cue times projected by the bridge with the app's established
+//     output-clock correlation (`perfAt`). Each cue is the expected AUDIBLE
+//     presentation time of its click and respects the browser's
+//     `outputLatency` fallback; it is never a JS callback or rAF timestamp;
+//   * observed hit timestamps: Web MIDI `event.timestamp` (the wrapper's
+//     receipt time in the same performance domain), or `performance.now()`
+//     for the `J` keyboard demo path.
+//
+// The error for a matched cue is `hit − cue`, so the resulting offset is
+// subtracted from observed MIDI times exactly as before: the scoring sign
+// convention, windows and policy are untouched. The result is a practical
+// perceptual alignment offset for the active audio output + MIDI input +
+// player; UI copy must not claim it isolates hardware latency.
+// ---------------------------------------------------------------------------
+
+/// Matching window: comfortably smaller than half a beat at 80 BPM (375 ms),
+/// so neighbouring cue windows never overlap (beats are 750 ms apart).
+pub(crate) const CALIBRATION_WINDOW_MS: f64 = 300.0;
+/// Quality gate: at least this many of the ten measured beats must survive
+/// outlier rejection for a run to be applyable.
+pub(crate) const CALIBRATION_MIN_SAMPLES: usize = 7;
+/// Quality gate: matched errors may not disperse beyond this median absolute
+/// deviation, or the run is reported as inconsistent and cannot be applied.
+pub(crate) const CALIBRATION_MAX_MAD_MS: f64 = 40.0;
+/// Bounded trimming floor: with an extremely tight spread (MAD ≈ 0) a pure
+/// 3×MAD rule would reject almost any deviation, so no error further than
+/// this floor from the median is ever rejected.
+pub(crate) const CALIBRATION_OUTLIER_FLOOR_MS: f64 = 80.0;
+/// The manual offset slider spans ±200 ms; a suggested offset outside that
+/// range could not be applied through existing settings, so the run fails
+/// the quality gate instead of producing an unusable value.
+pub(crate) const CALIBRATION_OFFSET_LIMIT_MS: f64 = 200.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CalibrationCue {
+    /// Expected audible presentation time (performance-clock ms).
+    pub performance_ms: f64,
+    /// Warm-up beats are matched but their hits are discarded by design.
+    pub practice: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct CalibrationMatching {
+    /// One error per measured cue matched exactly once, in cue order.
+    pub errors: Vec<f64>,
+    /// Practice (warm-up) cues matched; their hits are discarded.
+    pub practice_hits: usize,
+    /// Measured cues whose window closed without a hit.
+    pub missed: usize,
+    /// Hits that matched no eligible cue (premature strikes, bounces, extra
+    /// beats, unrelated pads). They never shift the following assignments.
+    pub extra: usize,
+}
+
+/// Match hits to cues deterministically at (or after) `until_ms`: each
+/// accepted hit pairs with its nearest eligible, not-yet-consumed cue within
+/// `window_ms`, and each cue accepts at most one hit. Cue windows never
+/// overlap at the calibration tempo (750 ms spacing > 2 × 300 ms window), so
+/// cue-ordered greedy matching is unambiguous: a hit can never advance a
+/// later cue by missing an earlier one, and hits outside every open window
+/// simply stay unpaired.
+pub(crate) fn match_calibration_hits(
+    cues: &[CalibrationCue],
+    window_ms: f64,
+    until_ms: f64,
+    hits: &[f64],
+) -> CalibrationMatching {
+    let mut matching = CalibrationMatching::default();
+    let mut consumed = vec![false; hits.len()];
+    for cue in cues {
+        let mut best: Option<usize> = None;
+        for (index, hit) in hits.iter().enumerate() {
+            if consumed[index] {
+                continue;
+            }
+            let distance = (hit - cue.performance_ms).abs();
+            let nearer =
+                best.is_none_or(|current| distance < (hits[current] - cue.performance_ms).abs());
+            if distance <= window_ms && nearer {
+                best = Some(index);
+            }
+        }
+        match best {
+            Some(index) => {
+                consumed[index] = true;
+                if cue.practice {
+                    matching.practice_hits += 1;
+                } else {
+                    matching.errors.push(hits[index] - cue.performance_ms);
+                }
+            }
+            // A window closes only once `until_ms` passes its end; open
+            // windows are never counted as misses yet.
+            None if !cue.practice && until_ms >= cue.performance_ms + window_ms => {
+                matching.missed += 1;
+            }
+            None => {}
+        }
+    }
+    matching.extra = consumed.iter().filter(|used| !**used).count();
+    matching
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CalibrationStats {
+    /// Robust centre of the surviving errors (median) — the applyable offset.
+    pub offset_ms: f64,
+    /// Matched errors kept after outlier rejection.
+    pub kept: usize,
+    /// Matched errors rejected as obvious outliers.
+    pub rejected: usize,
+    /// Median absolute deviation of all matched errors (ms).
+    pub mad_ms: f64,
+    /// Whether the run passes the documented quality gate.
+    pub passed: bool,
+}
+
+/// Robust offset derivation (documented rule): take the median of all
+/// matched measured errors, compute their median absolute deviation (MAD),
+/// reject errors further than max(3 × MAD, the bounded floor) from that
+/// median, and take the median of the survivors. The median is used instead
+/// of a raw arithmetic average so one bad tap cannot skew the result. The
+/// run only passes when enough measured strikes survive and the spread is
+/// reasonable, so a low-confidence estimate can never silently replace the
+/// previous setting.
+pub(crate) fn calibration_statistics(errors: &[f64]) -> CalibrationStats {
+    let median = median_of(errors).unwrap_or(0.0);
+    let deviations: Vec<f64> = errors.iter().map(|error| (error - median).abs()).collect();
+    let mad = median_of(&deviations).unwrap_or(0.0);
+    let limit = (3.0 * mad).max(CALIBRATION_OUTLIER_FLOOR_MS);
+    let kept: Vec<f64> = errors
+        .iter()
+        .copied()
+        .filter(|error| (error - median).abs() <= limit)
+        .collect();
+    let offset = median_of(&kept).unwrap_or(median);
+    let passed = kept.len() >= CALIBRATION_MIN_SAMPLES
+        && mad <= CALIBRATION_MAX_MAD_MS
+        && offset.abs() <= CALIBRATION_OFFSET_LIMIT_MS;
+    CalibrationStats {
+        offset_ms: offset,
+        kept: kept.len(),
+        rejected: errors.len() - kept.len(),
+        mad_ms: mad,
+        passed,
+    }
+}
+
+fn median_of(values: &[f64]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let middle = sorted.len() / 2;
+    Some(if sorted.len().is_multiple_of(2) {
+        (sorted[middle - 1] + sorted[middle]) / 2.0
+    } else {
+        sorted[middle]
+    })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CalibrationRun {
+    /// All scheduled cues: 2 practice followed by 10 measured.
+    pub cues: Vec<CalibrationCue>,
+    pub window_ms: f64,
+    /// Performance-clock time at which the final measured window closes.
+    pub end_ms: f64,
+    /// Accepted snare/demo hit timestamps in arrival order.
+    pub hits: Vec<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CalibrationOutcome {
+    pub offset_ms: f64,
+    pub matched: usize,
+    pub missed: usize,
+    pub rejected: usize,
+    pub extra: usize,
+    pub passed: bool,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CalibrationPhase {
+    /// No calibration running; the previous offset stays untouched.
+    Idle,
+    /// Audio is being unlocked/preloaded and the 4-beat count-in plays.
+    /// Nothing is scored and no test beat is due.
+    CountIn,
+    /// Warm-up and measured cues are being played and matched.
+    Listening,
+    /// Finished: a suggested offset is shown with Apply/Retry/Cancel. A
+    /// failed quality gate keeps the previous setting.
+    Result(CalibrationOutcome),
+    /// Start failure (audio unavailable or an invalid schedule).
+    Failed(String),
+}
+
+/// Keeps the re-armable finaliser closure alive while calibration timers are
+/// armed; the slot holds no strong self-reference, so unmount drops it once
+/// the timers are cleared.
+type CalibrationFinalizerSlot = Rc<RefCell<Option<Rc<Closure<dyn Fn()>>>>>;
+
+fn clear_calibration_timer(timer: &Cell<Option<i32>>) {
+    if let Some(handle) = timer.take()
+        && let Some(window) = web_sys::window()
+    {
+        window.clear_timeout_with_handle(handle);
+    }
+}
+
+fn arm_calibration_timer(timer: &Cell<Option<i32>>, callback: &Closure<dyn Fn()>, delay_ms: f64) {
+    clear_calibration_timer(timer);
+    if let Some(window) = web_sys::window()
+        && let Ok(handle) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+            callback.as_ref().unchecked_ref::<Function>(),
+            delay_ms.max(0.0).round() as i32,
+        )
+    {
+        timer.set(Some(handle));
+    }
+}
+
+/// Parse the bridge's calibration schedule into cue times. The schedule must
+/// contain exactly the documented shape (12 ascending cues, the first two
+/// marked practice) with finite performance-clock times; anything else fails
+/// the flow instead of arming a broken state machine.
+fn parse_calibration_schedule(value: JsValue) -> Result<Vec<CalibrationCue>, String> {
+    if value.is_null() || value.is_undefined() {
+        return Err("Calibration audio schedule was missing.".into());
+    }
+    let cues_value = js_sys::Reflect::get(&value, &JsValue::from_str("cues"))
+        .map_err(|_| "Calibration audio schedule was missing its cues.".to_string())?;
+    let array = js_sys::Array::from(&cues_value);
+    if array.length() != 12 {
+        return Err(format!(
+            "Calibration audio schedule expected 12 beat cues, got {}.",
+            array.length()
+        ));
+    }
+    let mut cues: Vec<CalibrationCue> = Vec::with_capacity(12);
+    for item in array.iter() {
+        let time = js_sys::Reflect::get(&item, &JsValue::from_str("performanceTime"))
+            .ok()
+            .and_then(|value| value.as_f64())
+            .filter(|time| time.is_finite())
+            .ok_or_else(|| {
+                "Calibration audio schedule contained an invalid cue time.".to_string()
+            })?;
+        let practice = js_sys::Reflect::get(&item, &JsValue::from_str("practice"))
+            .ok()
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        if let Some(previous) = cues.last()
+            && time <= previous.performance_ms
+        {
+            return Err("Calibration audio schedule cues were not ascending.".into());
+        }
+        cues.push(CalibrationCue {
+            performance_ms: time,
+            practice,
+        });
+    }
+    if !cues.iter().take(2).all(|cue| cue.practice) || !cues.iter().skip(2).all(|cue| !cue.practice)
+    {
+        return Err("Calibration audio schedule practice/measured beats were misplaced.".into());
+    }
+    Ok(cues)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -3784,8 +4068,187 @@ fn App() -> impl IntoView {
     let snare_note = RwSignal::new(38u8);
     let snare_channel = RwSignal::new(10u8);
     let latency_ms = RwSignal::new(0.0);
-    let calibration_targets = RwSignal::new(Vec::<f64>::new());
-    let calibration_errors = RwSignal::new(Vec::<f64>::new());
+    // Guided calibration state (issue 163). Phase and run are separate so the
+    // settings UI renders the count-in/progress/result screens from one
+    // derived status; the hit path reads them untracked and only ever appends
+    // observed hit timestamps — the deterministic matcher decides pairing.
+    let calibration_phase = RwSignal::new(CalibrationPhase::Idle);
+    let calibration_run = RwSignal::new(None::<CalibrationRun>);
+    // Cue-window closure ticks: timers armed from the bridge's
+    // audio-scheduled cue times refresh the derived progress text without
+    // adding a second clock or a UI animation loop.
+    let calibration_tick = RwSignal::new(0u64);
+    let calibration_timer: Rc<Cell<Option<i32>>> = Rc::new(Cell::new(None));
+    // The finaliser runs on every cue-window closure tick. Mid-test it only
+    // refreshes the progress text; at the final closure it expires every open
+    // window and produces the outcome. It re-arms itself from the next
+    // closure time computed from the audio-scheduled cue list — never from a
+    // late UI promise or JS-callback timing. The slot keeps it alive while
+    // timers are armed and holds no strong self-reference, so unmounting
+    // drops it cleanly once the timers are cleared.
+    let calibration_finalizer: CalibrationFinalizerSlot = Rc::new(RefCell::new(None));
+    {
+        let phase_for_finalize = calibration_phase;
+        let run_for_finalize = calibration_run;
+        let tick_for_finalize = calibration_tick;
+        let timer_for_finalize = calibration_timer.clone();
+        let finalizer_weak = Rc::downgrade(&calibration_finalizer);
+        *calibration_finalizer.borrow_mut() = Some(Rc::new(Closure::wrap(Box::new(move || {
+            if !matches!(
+                phase_for_finalize.get_untracked(),
+                CalibrationPhase::Listening
+            ) {
+                return;
+            }
+            let Some(run) = run_for_finalize.get_untracked() else {
+                return;
+            };
+            let now = performance_now_ms();
+            // Mid-test ticks only refresh the progress text.
+            if now < run.end_ms {
+                tick_for_finalize.update(|value| *value += 1);
+                let next_closure = run
+                    .cues
+                    .iter()
+                    .map(|cue| cue.performance_ms + run.window_ms)
+                    .filter(|closure| *closure > now)
+                    .fold(f64::INFINITY, f64::min);
+                let next_closure = if next_closure.is_finite() {
+                    next_closure
+                } else {
+                    run.end_ms
+                };
+                if let Some(finalizer) = finalizer_weak
+                    .upgrade()
+                    .and_then(|slot| slot.borrow().clone())
+                {
+                    arm_calibration_timer(
+                        &timer_for_finalize,
+                        finalizer.as_ref(),
+                        next_closure - now + 60.0,
+                    );
+                }
+                return;
+            }
+            let matching = match_calibration_hits(&run.cues, run.window_ms, run.end_ms, &run.hits);
+            let stats = calibration_statistics(&matching.errors);
+            let outcome = CalibrationOutcome {
+                offset_ms: stats.offset_ms,
+                matched: matching.errors.len(),
+                missed: matching.missed,
+                rejected: stats.rejected,
+                extra: matching.extra,
+                passed: stats.passed,
+                reason: if stats.passed {
+                    String::new()
+                } else {
+                    "Results inconsistent—try again".into()
+                },
+            };
+            run_for_finalize.set(None);
+            clear_calibration_timer(&timer_for_finalize);
+            phase_for_finalize.set(CalibrationPhase::Result(outcome));
+        })
+            as Box<dyn Fn()>)));
+    }
+    // Cancel, timeout, navigation and unmount all stop the scheduled clicks,
+    // release the state machine and leave the previous offset in place.
+    let calibration_abort = {
+        let phase = calibration_phase;
+        let run = calibration_run;
+        let timer = calibration_timer.clone();
+        move || {
+            clear_calibration_timer(&timer);
+            run.set(None);
+            phase.set(CalibrationPhase::Idle);
+            stop_calibration_audio();
+        }
+    };
+    {
+        // The abort closure and finaliser slot are not Send (they hold a
+        // timer handle and a wasm closure); `new_local` keeps them usable
+        // from the unmount hook without leaking them into other threads.
+        let abort = StoredValue::new_local(calibration_abort.clone());
+        let finalizer = StoredValue::new_local(calibration_finalizer.clone());
+        on_cleanup(move || {
+            abort.get_value()();
+            *finalizer.get_value().borrow_mut() = None;
+        });
+    }
+    // The start/cancel/apply flows hold the finaliser slot and timer handle;
+    // the settings view reads them through `new_local` stored values.
+    let calibration_start_for_view = StoredValue::new_local(Rc::new({
+        let timer = calibration_timer.clone();
+        let finalizer = calibration_finalizer.clone();
+        let phase = calibration_phase;
+        let run = calibration_run;
+        move || {
+            let promise = start_calibration();
+            calibration_phase.set(CalibrationPhase::CountIn);
+            // Rc captures must be re-cloned so the closure stays callable (Fn)
+            // across clicks; the signals are Copy.
+            let timer = timer.clone();
+            let finalizer = finalizer.clone();
+            spawn_local(async move {
+                let outcome = JsFuture::from(promise).await;
+                // A cancel during audio unlock must not resurrect the flow.
+                if !matches!(phase.get_untracked(), CalibrationPhase::CountIn) {
+                    stop_calibration_audio();
+                    return;
+                }
+                let schedule = outcome
+                    .ok()
+                    .and_then(|value| parse_calibration_schedule(value).ok());
+                let Some(cues) = schedule else {
+                    phase.set(CalibrationPhase::Failed(
+                        "Calibration audio could not start. Check your audio output and try again."
+                            .into(),
+                    ));
+                    return;
+                };
+                let now = performance_now_ms();
+                let end_ms = cues
+                    .last()
+                    .map(|cue| cue.performance_ms + CALIBRATION_WINDOW_MS)
+                    .unwrap_or(now);
+                if end_ms <= now {
+                    phase.set(CalibrationPhase::Failed(
+                        "Calibration audio schedule had already finished.".into(),
+                    ));
+                    return;
+                }
+                run.set(Some(CalibrationRun {
+                    cues,
+                    window_ms: CALIBRATION_WINDOW_MS,
+                    end_ms,
+                    hits: vec![],
+                }));
+                phase.set(CalibrationPhase::Listening);
+                // Arm the first closure tick at the first cue window's end.
+                let Some(run) = run.get_untracked() else {
+                    return;
+                };
+                if let Some(finalizer) = finalizer.borrow().clone() {
+                    let first_closure = run
+                        .cues
+                        .iter()
+                        .map(|cue| cue.performance_ms + run.window_ms)
+                        .filter(|closure| *closure > now)
+                        .fold(f64::INFINITY, f64::min);
+                    let first_closure = if first_closure.is_finite() {
+                        first_closure
+                    } else {
+                        run.end_ms
+                    };
+                    arm_calibration_timer(&timer, finalizer.as_ref(), first_closure - now + 60.0);
+                }
+            });
+        }
+    }) as Rc<dyn Fn()>);
+    let calibration_cancel_for_view = StoredValue::new_local(Rc::new({
+        let abort = calibration_abort.clone();
+        move || abort()
+    }) as Rc<dyn Fn()>);
     let on_time_ms = RwSignal::new(DEFAULT_GOOD_MS);
     let excellent_ms = RwSignal::new(DEFAULT_PERFECT_MS);
     let runtime_tempo_map = RwSignal::new(scaled_tempo_map(&paradiddle(), 1, 60.0));
@@ -5500,7 +5963,6 @@ fn App() -> impl IntoView {
     };
     *adaptive_advance_holder.borrow_mut() = Some(adaptive_advance);
 
-    let save_for_hit = save_current_settings.clone();
     let start_for_hit = start_new_run.clone();
     let scoring_for_hit = scoring_engine.clone();
     let drain_for_hit = drain_slot.clone();
@@ -5520,6 +5982,31 @@ fn App() -> impl IntoView {
                         stats_open,
                         &cancel_for_hit,
                     );
+                }
+                return;
+            }
+            // Guided calibration (issue 163) absorbs every accepted snare or
+            // keyboard-demo hit while the count-in or measurement is active:
+            // no monitor drum sound plays over the reference clicks, unrelated
+            // pads and unsolicited hits never shift the matching, and hits
+            // only extend the run's timestamp list — the deterministic
+            // matcher decides pairing at window closure. Note Off and zero
+            // velocity are already filtered upstream.
+            if matches!(
+                calibration_phase.get_untracked(),
+                CalibrationPhase::CountIn | CalibrationPhase::Listening
+            ) {
+                input_mode.set(source);
+                if matches!(
+                    calibration_phase.get_untracked(),
+                    CalibrationPhase::Listening
+                ) && instrument == Instrument::Snare
+                {
+                    calibration_run.update(|run| {
+                        if let Some(run) = run {
+                            run.hits.push(timestamp);
+                        }
+                    });
                 }
                 return;
             }
@@ -5545,23 +6032,6 @@ fn App() -> impl IntoView {
             if learning_paths_open.get_untracked() {
                 learning_paths_open.set(false);
                 restore_learning_paths_focus();
-                return;
-            }
-            if !calibration_targets.get_untracked().is_empty() {
-                let targets = calibration_targets.get_untracked();
-                let used = calibration_errors.get_untracked().len();
-                if let Some(target) = targets.get(used) {
-                    let error = timestamp - *target;
-                    calibration_errors.update(|items| items.push(error));
-                    if used + 1 >= 8 {
-                        let mut errors = calibration_errors.get_untracked();
-                        errors.sort_by(|a, b| a.total_cmp(b));
-                        let median = (errors[3] + errors[4]) / 2.0;
-                        latency_ms.set(median);
-                        calibration_targets.set(vec![]);
-                        save_for_hit();
-                    }
-                }
                 return;
             }
             if settings_open.get_untracked() || context_popup.get_untracked().is_some() {
@@ -6761,6 +7231,80 @@ fn App() -> impl IntoView {
     let save_selection_all = save_current_settings.clone();
     let save_cal_reset = save_current_settings.clone();
     let save_cal_manual = save_current_settings.clone();
+    let save_cal_apply = save_current_settings.clone();
+    // Derived calibration progress/status. The tick signal makes cue-window
+    // closure timers refresh the text (remaining beats, hit counts) even when
+    // no hit arrives; misses are labelled when their windows close.
+    let calibration_status_text = Memo::new(move |_| {
+        calibration_tick.track();
+        match calibration_phase.get() {
+            CalibrationPhase::Idle => {
+                "Ready — start when you can hear the clicks comfortably.".to_string()
+            }
+            CalibrationPhase::CountIn => "Get ready — the count-in is starting.".to_string(),
+            CalibrationPhase::Listening => {
+                let now = performance_now_ms();
+                let Some(run) = calibration_run.get_untracked() else {
+                    return "Listening…".to_string();
+                };
+                let matching = match_calibration_hits(
+                    &run.cues,
+                    run.window_ms,
+                    now.min(run.end_ms),
+                    &run.hits,
+                );
+                let measured_total = run.cues.iter().filter(|cue| !cue.practice).count();
+                let open = run
+                    .cues
+                    .iter()
+                    .filter(|cue| !cue.practice && now < cue.performance_ms + run.window_ms)
+                    .count();
+                format!(
+                    "Practice {}/2 · Calibrating {}/{} · {} measured beat(s) remaining. Strike on each click.",
+                    matching.practice_hits,
+                    matching.errors.len(),
+                    measured_total,
+                    open
+                )
+            }
+            CalibrationPhase::Result(outcome) => {
+                if outcome.passed {
+                    format!(
+                        "Consistent result — suggested offset {:+.0} ms from {} matched beats ({} missed, {} rejected, {} extra). Apply it or retry.",
+                        outcome.offset_ms,
+                        outcome.matched,
+                        outcome.missed,
+                        outcome.rejected,
+                        outcome.extra
+                    )
+                } else {
+                    format!(
+                        "{} — {} matched, {} missed, {} rejected, {} extra. Your previous offset is unchanged.",
+                        outcome.reason,
+                        outcome.matched,
+                        outcome.missed,
+                        outcome.rejected,
+                        outcome.extra
+                    )
+                }
+            }
+            CalibrationPhase::Failed(message) => message,
+        }
+    });
+    let calibration_apply_for_view = StoredValue::new_local(Rc::new({
+        let phase = calibration_phase;
+        let latency = latency_ms;
+        let save = save_cal_apply;
+        move || {
+            if let CalibrationPhase::Result(outcome) = phase.get_untracked()
+                && outcome.passed
+            {
+                latency.set(outcome.offset_ms);
+                save();
+                phase.set(CalibrationPhase::Idle);
+            }
+        }
+    }) as Rc<dyn Fn()>);
     let save_on_time = save_current_settings.clone();
     let save_excellent = save_current_settings.clone();
     let save_auto_statistics = save_current_settings.clone();
@@ -7430,7 +7974,45 @@ fn App() -> impl IntoView {
               <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=settings_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
               <div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{midi_modal_open.set(true);focus_midi_modal_close();}>"MIDI connection setup…"</button></div>
             </section>
-            <section><h3>"Latency calibration"</h3><p class="help">"Tap your snare or J with each of eight clicks. This estimates input offset; it cannot remove all external hardware latency."</p><strong class="cal-value">{move || format!("{:+.0} ms",latency_ms.get())}</strong><div class="button-row"><button on:click=move |_|{calibration_errors.set(vec![]);let promise=start_calibration();spawn_local(async move{if let Ok(value)=JsFuture::from(promise).await{let array=Array::from(&value);calibration_targets.set(array.iter().filter_map(|item|item.as_f64()).collect());}});}>"Start 8-tap calibration"</button><button on:click=move |_|{latency_ms.set(0.0);calibration_targets.set(vec![]);save_cal_reset();}>"Reset"</button></div><label>"Manual offset"<input type="range" min="-200" max="200" step="1" prop:value=move || latency_ms.get() on:input=move |event|{latency_ms.set(event_target_value(&event).parse().unwrap_or(0.0));save_cal_manual();}/></label></section>
+            <section><h3>"Latency calibration"</h3>
+              <p class="help">"Listen to the clicks and strike your snare on each beat — or press <kbd>J</kbd> for the keyboard demo. Wait for the count-in: your first two hits are practice and won't count, then ten beats are measured. Calibration aligns your strikes with what you hear through the current audio output and the selected MIDI input; it estimates a practical playing offset, cannot isolate external hardware latency, and should be redone if your audio output or MIDI input changes."</p>
+              <p class="help">{move || format!("Active input: {} · Audio output: {}", midi_status.get(), audio_state_label())}</p>
+              <strong class="cal-value">{move || format!("{:+.0} ms",latency_ms.get())}</strong>
+              <p class="cal-status" role="status" aria-live="polite">{move || calibration_status_text.get()}</p>
+              <div class="button-row">
+                {move || {
+                  let start=calibration_start_for_view.get_value();
+                  let cancel=calibration_cancel_for_view.get_value();
+                  let apply=calibration_apply_for_view.get_value();
+                  match calibration_phase.get() {
+                  CalibrationPhase::CountIn | CalibrationPhase::Listening => view!{
+                    <button class="danger" on:click=move |_|cancel()>"Cancel calibration"</button>
+                  }.into_any(),
+                  CalibrationPhase::Result(outcome) => {
+                    let apply_button = if outcome.passed {
+                      view!{<button on:click=move |_|apply()>"Apply suggested offset"</button>}.into_any()
+                    } else {
+                      ().into_any()
+                    };
+                    view!{
+                      {apply_button}
+                      <button on:click=move |_|start()>"Retry"</button>
+                      <button on:click=move |_|cancel()>"Cancel"</button>
+                    }.into_any()
+                  }
+                  CalibrationPhase::Failed(_) => view!{
+                    <button on:click=move |_|start()>"Retry"</button>
+                    <button on:click=move |_|cancel()>"Close"</button>
+                  }.into_any(),
+                  CalibrationPhase::Idle => view!{
+                    <button on:click=move |_|start()>"Start calibration"</button>
+                  }.into_any(),
+                  }
+                }}
+              </div>
+              <label>"Manual offset"<input type="range" min="-200" max="200" step="1" prop:value=move || latency_ms.get() on:input=move |event|{latency_ms.set(event_target_value(&event).parse().unwrap_or(0.0));save_cal_manual();}/></label>
+              <div class="button-row"><button on:click=move |_|{latency_ms.set(0.0);calibration_cancel_for_view.get_value()();save_cal_reset();}>"Reset"</button></div>
+            </section>
             <section><h3>"Timing feedback"</h3><p class="help">{format!("Perfect hits are green (±{DEFAULT_PERFECT_MS:.0} ms by default), Good hits light green, Early hits orange and Late hits purple. Unplayed notes remain neutral. Matching closes outside ±{DEFAULT_MATCH_MS:.0} ms.")}</p><label>{move || format!("Perfect window · ±{:.0} ms",excellent_ms.get())}<input type="range" min="5" max="40" step="1" prop:value=move || excellent_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_PERFECT_MS).min(on_time_ms.get_untracked());excellent_ms.set(value);save_excellent();}/></label><label>{move || format!("Good window · ±{:.0} ms",on_time_ms.get())}<input type="range" min="20" max="60" step="1" prop:value=move || on_time_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_GOOD_MS);on_time_ms.set(value);if excellent_ms.get_untracked()>value{excellent_ms.set(value);}save_on_time();}/></label></section>
             <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p><div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button class="danger" on:click=move |_|{pending_clear_history.set(true);}>"Clear history"</button></div><button class="wide-button" on:click=move |_|{pending_reset_settings.set(true);}>"Reset settings & mappings"</button></section>
             <section id="diagnostics-settings"><h3>"Playhead diagnostics"</h3>
@@ -7668,6 +8250,177 @@ mod tests {
             state: state.into(),
             connection: connection.into(),
         }
+    }
+
+    // Guided calibration (issue 163): deterministic matching, robust
+    // statistics and the quality gate. Cue times follow the bridge schedule:
+    // two practice beats then ten measured beats, 750 ms apart (80 BPM).
+    fn calibration_cue_set() -> Vec<CalibrationCue> {
+        (0..12)
+            .map(|index| CalibrationCue {
+                performance_ms: index as f64 * 750.0,
+                practice: index < 2,
+            })
+            .collect()
+    }
+
+    fn measured_cue_times() -> Vec<f64> {
+        (2..12).map(|index| index as f64 * 750.0).collect()
+    }
+
+    #[test]
+    fn calibration_perfect_hits_measure_zero_offset() {
+        let cues = calibration_cue_set();
+        let matching =
+            match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 9000.0, &measured_cue_times());
+        assert_eq!(matching.errors, vec![0.0; 10]);
+        assert_eq!(matching.practice_hits, 0);
+        assert_eq!(matching.missed, 0);
+        assert_eq!(matching.extra, 0);
+        let stats = calibration_statistics(&matching.errors);
+        assert_eq!(stats.offset_ms, 0.0);
+        assert!(stats.passed);
+    }
+
+    #[test]
+    fn calibration_consistent_offset_is_recovered_with_sign() {
+        let cues = calibration_cue_set();
+        let hits: Vec<f64> = measured_cue_times().iter().map(|cue| cue + 45.0).collect();
+        let stats = calibration_statistics(
+            &match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 9000.0, &hits).errors,
+        );
+        assert_eq!(stats.offset_ms, 45.0);
+        assert!(stats.passed);
+        let early: Vec<f64> = measured_cue_times().iter().map(|cue| cue - 30.0).collect();
+        let stats = calibration_statistics(
+            &match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 9000.0, &early).errors,
+        );
+        assert_eq!(stats.offset_ms, -30.0);
+        assert!(stats.passed);
+    }
+
+    #[test]
+    fn calibration_warm_up_hits_are_excluded_by_design() {
+        let cues = calibration_cue_set();
+        let mut hits = vec![0.0 + 300.0, 750.0 + 290.0]; // practice beats, wildly off
+        hits.extend(measured_cue_times());
+        let matching = match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 9000.0, &hits);
+        assert_eq!(matching.practice_hits, 2);
+        assert_eq!(matching.errors, vec![0.0; 10]);
+        assert_eq!(matching.extra, 0);
+        let stats = calibration_statistics(&matching.errors);
+        assert_eq!(stats.offset_ms, 0.0);
+        assert!(stats.passed);
+    }
+
+    #[test]
+    fn calibration_missing_beats_do_not_shift_the_mapping() {
+        let cues = calibration_cue_set();
+        // Miss the 2nd and 7th measured beats; the rest are perfect.
+        let hits: Vec<f64> = measured_cue_times()
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != 0 && *index != 5)
+            .map(|(_, cue)| *cue)
+            .collect();
+        let matching = match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 9000.0, &hits);
+        assert_eq!(matching.errors, vec![0.0; 8]);
+        assert_eq!(matching.missed, 2);
+        let stats = calibration_statistics(&matching.errors);
+        assert_eq!(stats.offset_ms, 0.0);
+        assert!(stats.passed);
+    }
+
+    #[test]
+    fn calibration_bounces_and_unrelated_hits_stay_extra() {
+        let cues = calibration_cue_set();
+        let mut hits = measured_cue_times();
+        // A bounce duplicates the first measured beat.
+        hits.push(hits[0] + 3.0);
+        // An unrelated pad and a premature strike never match anything.
+        hits.push(400.0); // before the first practice window opens
+        hits.push(8_700.0); // after the last window closed
+        let matching = match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 9000.0, &hits);
+        assert_eq!(matching.errors.len(), 10);
+        assert_eq!(matching.extra, 3);
+        assert_eq!(matching.errors, vec![0.0; 10]);
+    }
+
+    #[test]
+    fn calibration_late_hits_outside_the_window_miss() {
+        let cues = calibration_cue_set();
+        let mut hits = measured_cue_times();
+        hits[0] += 301.0; // just outside the ±300 ms window
+        let matching = match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 9000.0, &hits);
+        assert_eq!(matching.errors.len(), 9);
+        assert_eq!(matching.missed, 1);
+        assert_eq!(matching.extra, 1);
+    }
+
+    #[test]
+    fn calibration_window_edges_are_inclusive() {
+        let cues = calibration_cue_set();
+        let hits: Vec<f64> = measured_cue_times().iter().map(|cue| cue + 300.0).collect();
+        let matching = match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 9000.0, &hits);
+        assert_eq!(matching.errors, vec![300.0; 10]);
+    }
+
+    #[test]
+    fn calibration_open_windows_are_not_misses_yet() {
+        let cues = calibration_cue_set();
+        let matching = match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 1_600.0, &[]);
+        // At 1.6 s only practice beat 2's window is open; nothing measurable
+        // has closed yet.
+        assert_eq!(matching.missed, 0);
+        let matching = match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 1_800.0, &[]);
+        assert_eq!(matching.missed, 1);
+    }
+
+    #[test]
+    fn calibration_outliers_are_rejected_but_do_not_fail_the_gate() {
+        let cues = calibration_cue_set();
+        let mut hits = measured_cue_times();
+        hits[3] += 290.0; // an accidental strike still inside the window
+        let stats = calibration_statistics(
+            &match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 9000.0, &hits).errors,
+        );
+        assert_eq!(stats.offset_ms, 0.0);
+        assert_eq!(stats.rejected, 1);
+        assert_eq!(stats.kept, 9);
+        assert!(stats.passed);
+    }
+
+    #[test]
+    fn calibration_excessive_jitter_fails_the_gate() {
+        // Alternating ±100 ms taps: median 0, MAD 100 > 40 ms.
+        let errors: Vec<f64> = (0..10)
+            .map(|index| if index % 2 == 0 { 100.0 } else { -100.0 })
+            .collect();
+        let stats = calibration_statistics(&errors);
+        assert!(!stats.passed);
+        assert_eq!(stats.offset_ms, 0.0);
+    }
+
+    #[test]
+    fn calibration_low_sample_counts_fail_the_gate() {
+        let cues = calibration_cue_set();
+        // Only six consistent hits: four measured beats missed.
+        let hits: Vec<f64> = measured_cue_times().iter().take(6).copied().collect();
+        let matching = match_calibration_hits(&cues, CALIBRATION_WINDOW_MS, 9000.0, &hits);
+        assert_eq!(matching.missed, 4);
+        let stats = calibration_statistics(&matching.errors);
+        assert_eq!(stats.kept, 6);
+        assert!(!stats.passed);
+        assert_eq!(stats.offset_ms, 0.0);
+    }
+
+    #[test]
+    fn calibration_empty_and_extreme_estimates_fail_the_gate() {
+        assert!(!calibration_statistics(&[]).passed);
+        // A 400 ms "offset" could not be applied through the ±200 ms manual
+        // slider, so it must not be offered as a valid suggestion.
+        let errors = vec![400.0; 10];
+        assert!(!calibration_statistics(&errors).passed);
     }
 
     #[test]
