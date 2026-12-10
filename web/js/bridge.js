@@ -156,8 +156,8 @@ const metronomeSampleFiles = {
 // Acoustic kit recordings from the same Virtuosity Drums mid-mic library as
 // the snare, one entry per velocity zone (soft, medium, hard, accent). Crash,
 // ride and pedal hi-hat exist only as three source zones, so their top zone
-// repeats the hardest recording. tom2 (mid tom) uses four velocity layers
-// from Karoryfer Samples' Gogodze Phu Vol II middle tom; see ATTRIBUTION.md.
+// repeats the hardest recording. tom2 (mid tom) is offline-derived from the
+// tom1 (high tom) layers, pitch-shifted down four semitones; see ATTRIBUTION.md.
 // The kick stays a single layer: the original deterministic synthesised thud
 // (regenerate with scripts/generate-kick-sample.mjs), restored after the
 // acoustic Virtuosity kick layers were rejected in audition (issue 140).
@@ -167,8 +167,8 @@ const drumLayerFiles = {
   open_hat: ['audio/open-hat-soft.wav', 'audio/open-hat-medium.wav', 'audio/open-hat-hard.wav', 'audio/open-hat-accent.wav'],
   pedal_hat: ['audio/pedal-hat-soft.wav', 'audio/pedal-hat-medium.wav', 'audio/pedal-hat-hard.wav', 'audio/pedal-hat-hard.wav'],
   tom1: ['audio/tom1-soft.wav', 'audio/tom1-medium.wav', 'audio/tom1-hard.wav', 'audio/tom1-accent.wav'],
-  // Four acoustic velocity layers from Karoryfer Samples' Gogodze Phu Vol II
-  // middle tom (source layers 1/2/3/5; see ATTRIBUTION.md).
+  // Four velocity layers derived offline from the tom1 (high tom) layers,
+  // pitch-shifted down four semitones (see ATTRIBUTION.md).
   tom2: ['audio/tom2-soft.wav', 'audio/tom2-medium.wav', 'audio/tom2-hard.wav', 'audio/tom2-accent.wav'],
   tom3: ['audio/tom3-soft.wav', 'audio/tom3-medium.wav', 'audio/tom3-hard.wav', 'audio/tom3-accent.wav'],
   crash: ['audio/crash-soft.wav', 'audio/crash-medium.wav', 'audio/crash-hard.wav', 'audio/crash-hard.wav'],

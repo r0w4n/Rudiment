@@ -24,12 +24,14 @@ Licence: **CC0 1.0 Universal (Public Domain)**.
 ## Acoustic kit samples (kick, hi-hats, toms, crash, ride)
 
 The closed/open/pedal hi-hats, high tom, mid tom, floor tom, crash and
-ride use velocity layers; every instrument except the mid tom draws from the
-**same** Virtuosity Drums recordings as the snare above — the `mid`
+ride use velocity layers; every instrument draws from the **same**
+Virtuosity Drums recordings as the snare above — the `mid`
 microphone perspective throughout, so the kit shares one consistent room
 sound. Each layer is an unmodified recording except for the offline
-preparation listed below; relative dynamics between an instrument's layers
-are preserved (a harder strike is a louder, brighter recording).
+preparation listed below (the mid tom is additionally offline-derived from
+the high tom; see its section below); relative dynamics between an
+instrument's layers are preserved (a harder strike is a louder, brighter
+recording).
 
 Bundled files map to upstream `Samples/mid/…` FLAC recordings:
 
@@ -39,6 +41,7 @@ Bundled files map to upstream `Samples/mid/…` FLAC recordings:
 | `open-hat-{soft,medium,hard,accent}.wav` | `mid/hh/mid_hh_open_vl{1,2,3,4}_rr2.flac` |
 | `pedal-hat-{soft,medium,hard}.wav` | `mid/hh/mid_hh_pedal_vl{1,2,3}_rr2.flac` (three zones; the app's top zone repeats `vl3`) |
 | `tom1-{soft,medium,hard,accent}.wav` | `mid/htom/mid_htom_center_vl{1,2,3,4}.flac` |
+| `tom2-{soft,medium,hard,accent}.wav` | derived offline from `tom1-{soft,medium,hard,accent}.wav` (see below) |
 | `tom3-{soft,medium,hard,accent}.wav` | `mid/ltom/mid_ltom_center_vl{1,2,3,4}.flac` |
 | `crash-{soft,medium,hard}.wav` | `mid/crash/mid_crash_crash_vl{1,2,3}_rr2.flac` (three zones; top zone repeats `vl3`) |
 | `ride-{soft,medium,hard}.wav` | `mid/ride/mid_ride_ride_vl{1,2,3}_rr2.flac` (three zones; top zone repeats `vl3`) |
@@ -51,7 +54,7 @@ fade-out (hi-hats 0.35 s, open hat and cymbals 2.5 s, high tom
 1.1 s, floor tom 1.7 s), and applied **one scale factor per instrument** so
 its loudest layer peaks near 0.8–0.85 — never per-layer normalisation, so
 layer dynamics survive. Files are 16-bit mono PCM at the source's 48 kHz.
-The bundled layers total about 3.9 MB (~8 MB decoded in memory).
+The bundled layers total about 4.2 MB (~8.5 MB decoded in memory).
 
 Known limitations:
 
@@ -88,65 +91,58 @@ original recipe). The acoustic kick layers (`kick-{soft,medium,hard,accent}.wav`
 were removed, and `scripts/prepare-virtuosity-samples.py` no longer has a kick
 entry so the rejected recordings cannot be reinstated accidentally.
 
-## Mid tom (tom2): Karoryfer Samples Gogodze Phu Vol II
+## Mid tom (tom2): derived from the Virtuosity high tom
 
-Virtuosity Drums records only two toms (high and floor), so the mid tom comes
-from Karoryfer Samples' **Gogodze Phu Vol II** v1.001 — a CC0 kit of kick,
-snare, three rack toms and hi-hat. The bundled layers are the **middle rack
-tom** (`tm`; the high tom is `th`, the floor tom `tl`) from the **overhead
-(`oh_mic`) microphone** — the cleanest full-kit perspective, closest to the
-Virtuosity mid mic used everywhere else. The deliberately lo-fi/phase-offset
-"b" mixes and other mic perspectives were not used.
+Virtuosity Drums records only two toms (high and floor). The earlier trial
+bundling the Karoryfer Samples **Gogodze Phu Vol II** v1.001 middle rack tom
+(overhead microphone, issue 139) was rejected in audition: those source toms
+are physically dampened, so the mid tom decayed to −40 dB in ~0.10–0.29 s
+against ~0.9–1.1 s for the high tom and ~1.6 s for the floor tom — a short,
+choked hit that does not match the rest of the kit. The bundled mid tom is
+now derived offline from the same-kit Virtuosity high-tom layers so pitch,
+attack, resonance, loudness and room character all match the neighbouring
+toms.
 
-| Rudiment file | Upstream file |
+| Rudiment file | Derived from (same source recording) |
 | --- | --- |
-| `tom2-soft.wav` | `Samples/oh_mic/tm_vl1_rr1.wav` |
-| `tom2-medium.wav` | `Samples/oh_mic/tm_vl2_rr1.wav` |
-| `tom2-hard.wav` | `Samples/oh_mic/tm_vl3_rr1.wav` |
-| `tom2-accent.wav` | `Samples/oh_mic/tm_vl5_rr1.wav` |
+| `tom2-soft.wav` | `tom1-soft.wav` (`mid/htom/mid_htom_center_vl1.flac`) |
+| `tom2-medium.wav` | `tom1-medium.wav` (`mid/htom/mid_htom_center_vl2.flac`) |
+| `tom2-hard.wav` | `tom1-hard.wav` (`mid/htom/mid_htom_center_vl3.flac`) |
+| `tom2-accent.wav` | `tom1-accent.wav` (`mid/htom/mid_htom_center_vl4.flac`) |
 
-The source ships five velocity layers with four round-robin takes each; the
-four app zones use source layers 1, 2, 3 and 5 (round-robin take 1
-throughout). Layer 4 is skipped because it sits only ~2 dB above layer 3 —
-the smallest level step in the set — so 1/2/3/5 preserves the most even
-dynamics spread (~3 dB, ~3.5 dB, ~6 dB between zones). No recording was
-synthesised or re-pitched.
+Offline preparation (in `scripts/prepare-derived-tom2.py`) starts from the
+bundled CC0 high-tom layers (themselves prepared as described above), trims
+to onset with 5 ms of pre-roll and a 1 ms fade-in again for safety, shifts
+the pitch down **4 semitones** by varispeed resampling (reading the input at
+n/2^(4/12) with Catmull-Rom interpolation at the source's 48 kHz; slowing
+down cannot alias), caps length at 1.5 s with a 60 ms fade-out, and applies
+**one scale factor** so the loudest layer peaks at 0.8, matching the
+tom1/tom3 delivery level — never per-layer normalisation, so the ~14 dB
+soft-to-loudest spread is inherited from the high tom unchanged. No EQ,
+reverb or per-layer processing is applied; varispeed preserves the waveform
+shape, transient and mid-mic room character exactly, and lengthens the decay
+by the same factor. The bundled layers total about 506 KB.
 
-Offline preparation (in `scripts/prepare-gogodze-tom2.py`) trimmed each
-recording to the onset with 5 ms of pre-roll and a 1 ms fade-in, removed the
-below −48 dB tail, capped length at 1.0 s with a 60 ms fade-out, and applied
-**one scale factor** (≈1.51×) so the loudest layer peaks at 0.8, matching the
-tom1/tom3 delivery level — never per-layer normalisation, so the recorded
-~12 dB soft-to-loudest spread survives. The source is already mono 16-bit
-44.1 kHz PCM; nothing else was processed, EQ'd or pitch-shifted. The bundled
-layers total about 173 KB.
+Objective measurements of the bundled files (fundamental is the dominant low
+spectral bin, decay is the time for the peak-referenced 10 ms-frame envelope
+to fall below −40 dB; peak lists the per-layer linear peak amplitudes):
 
-Objective measurements (bundled files; fundamental is the dominant low
-spectral bin, decay is the time for the peak-referenced envelope to fall
-below −40 dB):
+| File | Fundamental | Decay to −40 dB | Peak |
+| --- | --- | --- | --- |
+| `tom1-{soft..accent}.wav` | ~181 Hz | 0.93–1.06 s | 0.80 / 0.48 / 0.45 / 0.17 |
+| `tom2-*.wav` before (Gogodze trial) | ~135 Hz | 0.13–0.29 s | 0.80 / 0.41 / 0.27 / 0.19 |
+| `tom2-{soft..accent}.wav` now | 143–144 Hz | 1.17–1.34 s | 0.80 / 0.48 / 0.45 / 0.17 |
+| `tom3-{soft..accent}.wav` | ~113 Hz | 1.64–1.66 s | 0.80 / 0.70 / 0.43 / 0.24 |
 
-| File | Fundamental | Decay to −40 dB |
-| --- | --- | --- |
-| `tom1-accent.wav` (Virtuosity high tom) | ~180 Hz | ~0.8 s |
-| `tom2-accent.wav` (Gogodze mid tom) | ~134 Hz | ~0.10–0.16 s |
-| `tom3-accent.wav` (Virtuosity floor tom) | ~113 Hz | ~1.6 s |
-
-The Gogodze mid tom therefore sits between the existing high and floor toms
-in pitch. Known limitation: the source toms are physically dampened, so the
-Gogodze mid tom decays several times faster than either Virtuosity tom; that
-short, choked character is inherent to the recording and was not concealed
-with reverb, EQ or processing. Trial status: this is a user-audition trial of
-this library; if it is rejected, the documented follow-up options are
-pitch-shifting the existing high/low tom recordings or sourcing another CC0
-recording.
-
-Source: Gogodze Phu Vol II by Karoryfer Samples (Karoryfer Lecolds), version
-1.001. Licence: **CC0 1.0 Universal (Public Domain)**.
-
-- Official library page: https://shop.karoryfer.com/pages/free-gogodze-phu-vol-ii
-- v1.001 archive: https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/releases/download/v1.001/Karoryfer_Gogodze_Phu_vol_II.v1.001.zip
-- Karoryfer free-samples CC0 statement: https://shop.karoryfer.com/pages/free-samples
-- CC0 legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+Pitch now descends naturally across the toms (181 → 143 → 113 Hz, ~4
+semitones per step) and the decay sits between its neighbours instead of
+being several times shorter. Known limitation: varispeed pitch-down also
+slows the attack and room tail by the same 4/12 factor, so the derived tom
+is marginally "larger" sounding than a true mid-tom recording would be; no
+listening audition has yet confirmed the result — that is what the PR
+preview is for. Trial status: if this derivation is rejected, the remaining
+documented option is sourcing another appropriately licensed coherent
+acoustic middle-tom recording.
 
 ## Sampled metronome
 
