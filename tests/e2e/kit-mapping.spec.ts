@@ -57,6 +57,7 @@ const kitHits = (): Hit[] => [
   { beat: 7, notation_beat: 7, notation_duration_beats: 0.5, instrument: 'crash', note: 49, hand: 'R' },
   { beat: 8, notation_beat: 8, notation_duration_beats: 0.5, instrument: 'ride', note: 51, hand: 'R' },
   { beat: 9, notation_beat: 9, notation_duration_beats: 0.5, instrument: 'unknown', note: 82, hand: 'R' },
+  { beat: 10, notation_beat: 10, notation_duration_beats: 0.5, instrument: 'pedal_hat', articulation: 'pedal', note: 44, hand: 'R' },
 ];
 
 const noteheadYs = async (page: Page): Promise<Record<string, number>> => measureYs(page, kitHits());
@@ -314,4 +315,222 @@ test('imported kit MIDI engraves each instrument off the snare line', async ({ p
   const [tom3, crash, ride] = row(1);
   expect(y(crash)).toBeLessThan(y(ride));
   expect(y(ride)).toBeLessThan(y(tom3));
+});
+
+// Unmatched (extra / wrong-instrument) markers must sit at the position of
+// the instrument actually struck, even on a snare-only score where that
+// instrument never appears in the written exercise. Staff top margins are
+// content-aware (notes engraved above the top line enlarge them), so
+// coordinates are only comparable relative to a system's own staff lines:
+// each marker's cy is compared with the engraved notehead y of the same
+// instrument at the same offset from its system's staff. Both coordinates are
+// that instrument's conventional VexFlow staff position, independent of the
+// glyph drawn there.
+type MarkerJudgement = {
+  expected_beat: null;
+  actual_beat: number;
+  judgement: 'extra' | 'wrong_instrument';
+  error_ms: number;
+  excellent: boolean;
+  event_id: string;
+  instrument: string;
+  confirmed?: boolean;
+};
+
+type MarkerPosition = { instrument: string; row: number; beat: number; cy: number };
+
+type StaffBounds = Array<{ top: number; bottom: number }>;
+
+const snareHits = (count: number): Hit[] =>
+  Array.from({ length: count }, (_, index) => ({
+    beat: index * 0.5,
+    notation_beat: index * 0.5,
+    notation_duration_beats: 0.5,
+    instrument: 'snare',
+    note: 38,
+    hand: index % 2 === 0 ? 'R' : 'L',
+  }));
+
+const renderExercise = (page: Page, exercise: unknown): Promise<void> =>
+  page.evaluate((input) => {
+    (window as unknown as { rudiment: { renderScore(exercise: unknown): void } }).rudiment.renderScore(input);
+  }, exercise);
+
+// Engraved notehead y per instrument and system row, plus each system's staff
+// bounds, from the current score.
+const engravedGeometry = (): { ys: Record<string, number[]>; bounds: StaffBounds } => {
+  const ys: Record<string, number[]> = {};
+  for (const group of document.querySelectorAll<SVGGElement>('#notation svg .score-note')) {
+    const row = Number(group.dataset.systemRow ?? 0);
+    const heads = group.querySelectorAll('.vf-notehead > text');
+    (ys[group.dataset.instruments!] ??= []).push(Number(heads[heads.length - 1]?.getAttribute('y') ?? Number.NaN));
+  }
+  const bounds = JSON.parse(
+    document.querySelector<SVGSVGElement>('#notation svg')!.dataset.staffBounds!,
+  ) as StaffBounds;
+  return { ys, bounds };
+};
+
+const markerYs = async (page: Page, judgements: MarkerJudgement[], singleLine = false): Promise<MarkerPosition[]> => {
+  const hits = snareHits(singleLine ? 16 : 32);
+  await renderExercise(page, singleLine
+    ? { title: 'Snare only', staff_mode: 'single_line', meter_numerator: 16, meter_denominator: 4, hits }
+    : { title: 'Snare only', meter_numerator: 4, meter_denominator: 4, hits });
+  await page.evaluate((items: MarkerJudgement[]) => {
+    (window as unknown as { rudiment: { updateScore(beat: number, items: unknown[]): void } }).rudiment.updateScore(0, items);
+  }, judgements);
+  await expect
+    .poll(() => page.evaluate(() => document.querySelectorAll('.unmatched-hit-marker').length))
+    .toBe(judgements.length);
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll<SVGCircleElement>('.unmatched-hit-marker')).map((circle) => ({
+      instrument: circle.dataset.instrument ?? '',
+      row: Number(circle.dataset.systemRow ?? 0),
+      beat: Number(circle.dataset.beat),
+      cy: Number(circle.getAttribute('cy')),
+    })),
+  );
+};
+
+test('wrong-instrument and extra markers render at the struck instrument’s staff position on a snare-only score', async ({ page }) => {
+  await page.goto('/');
+  // One bar of the whole kit: the engraved instruments anchor the staff-relative
+  // offsets every marker must hit on the snare-only score's own staff.
+  await renderExercise(page, { title: 'Full kit', meter_numerator: 16, meter_denominator: 4, hits: kitHits() });
+  const kit = await page.evaluate(engravedGeometry);
+  // Percussion positions are fixed half-space steps from the middle staff
+  // line, so offsets measured from the middle line transfer between renders.
+  const middleLine = (bounds: StaffBounds, row: number) =>
+    bounds[row].top + (bounds[row].bottom - bounds[row].top) / 2;
+  const offsets = Object.fromEntries(
+    Object.entries(kit.ys).map(([instrument, rows]) => [instrument, rows[0] - middleLine(kit.bounds, 0)]),
+  );
+  const instruments = ['kick', 'snare', 'closed_hat', 'open_hat', 'pedal_hat', 'tom1', 'tom2', 'tom3', 'crash', 'ride'];
+  const markers = await markerYs(page, instruments.map((instrument, index) => ({
+    expected_beat: null,
+    // Wrong-instrument strikes near expected notes (odd quarter offsets) and
+    // extras during rests all carry the actual struck instrument. The offsets
+    // stay inside the first bar so every marker lands on system row 0.
+    actual_beat: index * 0.25 + 0.125,
+    judgement: index % 2 === 0 ? 'wrong_instrument' : 'extra',
+    error_ms: 0,
+    excellent: false,
+    event_id: `wrong-${instrument}`,
+    instrument,
+  })));
+  expect(markers).toHaveLength(instruments.length);
+  const snare = await page.evaluate(engravedGeometry);
+  for (const marker of markers) {
+    expect(marker.row, `${marker.instrument} row`).toBe(0);
+    const offset = marker.cy - middleLine(snare.bounds, 0);
+    expect(offset, marker.instrument).toBeCloseTo(offsets[marker.instrument], 1);
+    // A non-snare strike must never be shown on the snare slot.
+    if (marker.instrument !== 'snare') expect(offset, `${marker.instrument} vs snare`).not.toBeCloseTo(offsets.snare, 1);
+  }
+  // Accessible identification names the actual struck instrument.
+  const labels = await page.locator('.unmatched-hit-marker').evaluateAll((circles) =>
+    circles.map((circle) => [circle.dataset.instrument!, circle.getAttribute('aria-label') ?? '']),
+  );
+  for (const [instrument, label] of labels) {
+    expect(label, instrument).toMatch(/^Unmatched .+ strike at beat/);
+    if (instrument !== 'snare') expect(label, instrument).not.toMatch(/snare/);
+  }
+  // Unknown percussion keeps its own accessible identification.
+  const [unknown] = await markerYs(page, [
+    { expected_beat: null, actual_beat: 0.25, judgement: 'wrong_instrument', error_ms: 0, excellent: false, event_id: 'unknown', instrument: 'unknown' },
+  ]);
+  expect(unknown.instrument).toBe('unknown');
+  await expect(page.locator('.unmatched-hit-marker')).toHaveAttribute('aria-label', /unknown percussion/);
+});
+
+test('unmatched markers stay at the struck instrument’s position across systems, confirmed updates and reflow', async ({ page }) => {
+  await page.goto('/');
+  // Two-plus bars of the whole kit: bar 2's engraved closed-hat offset from
+  // bar 2's own staff is the reference for the marker struck into system 1.
+  // The repeated kit is offset by 4.5 beats so repeated and original hits
+  // never share an onset group and every instrument keeps its own notehead
+  // per system row.
+  await renderExercise(page, {
+    title: 'Full kit',
+    meter_numerator: 4,
+    meter_denominator: 4,
+    hits: [...kitHits(), ...kitHits().map((hit) => ({ ...hit, beat: hit.beat + 4.5, notation_beat: hit.beat + 4.5 }))],
+  });
+  const kit = await page.evaluate(engravedGeometry);
+  const middleLine = (bounds: StaffBounds, row: number) =>
+    bounds[row].top + (bounds[row].bottom - bounds[row].top) / 2;
+  const rowOffsets: Record<string, number[]> = {};
+  for (const [instrument, rows] of Object.entries(kit.ys))
+    rowOffsets[instrument] = rows.map((y, row) => y - middleLine(kit.bounds, row));
+  // Simultaneous correct and incorrect strikes: each wrong closed-hat marker
+  // renders at the hi-hat position of its own system.
+  const markers = await markerYs(page, [
+    { expected_beat: null, actual_beat: 0.25, judgement: 'wrong_instrument', error_ms: 0, excellent: false, event_id: 'row0-hat', instrument: 'closed_hat' },
+    { expected_beat: null, actual_beat: 4.25, judgement: 'wrong_instrument', error_ms: 0, excellent: false, event_id: 'row1-hat', instrument: 'closed_hat' },
+  ]);
+  expect(await page.locator('.unmatched-hit-marker').count()).toBe(2);
+  const snare = await page.evaluate(engravedGeometry);
+  const row0 = markers.find((marker) => marker.row === 0)!;
+  const row1 = markers.find((marker) => marker.row === 1)!;
+  expect(row0.cy - middleLine(snare.bounds, 0)).toBeCloseTo(rowOffsets.closed_hat[0], 1);
+  expect(row1.cy - middleLine(snare.bounds, 1)).toBeCloseTo(rowOffsets.closed_hat[1], 1);
+  // A confirmed rewrite of both strikes (same event ids) reuses the markers
+  // without moving or duplicating them.
+  await page.evaluate(() => {
+    (window as unknown as { rudiment: { updateScore(beat: number, items: unknown[]): void } }).rudiment.updateScore(0, [
+      { expected_beat: null, actual_beat: 0.25, judgement: 'wrong_instrument', error_ms: 0, excellent: false, event_id: 'row0-hat', instrument: 'closed_hat', confirmed: true },
+      { expected_beat: null, actual_beat: 4.25, judgement: 'wrong_instrument', error_ms: 0, excellent: false, event_id: 'row1-hat', instrument: 'closed_hat', confirmed: true },
+    ]);
+  });
+  await expect(page.locator('.unmatched-hit-marker')).toHaveCount(2);
+  const confirmed = (await page.evaluate(() =>
+    Array.from(document.querySelectorAll<SVGCircleElement>('.unmatched-hit-marker')).map((circle) => Number(circle.getAttribute('cy'))),
+  )) as number[];
+  expect(confirmed.filter((cy) => Math.abs(cy - row0.cy) < 0.05)).toHaveLength(1);
+  expect(confirmed.filter((cy) => Math.abs(cy - row1.cy) < 0.05)).toHaveLength(1);
+  // Responsive reflow re-renders the score and re-applies the judgements;
+  // every marker keeps the struck instrument's position relative to its
+  // system row.
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await expect.poll(() => page.locator('.unmatched-hit-marker').count(), { timeout: 5_000 }).toBe(2);
+  const reflowed = (await page.evaluate(() =>
+    Array.from(document.querySelectorAll<SVGCircleElement>('.unmatched-hit-marker')).map((circle) => ({
+      row: Number(circle.dataset.systemRow ?? 0),
+      cy: Number(circle.getAttribute('cy')),
+    })),
+  )) as Array<{ row: number; cy: number }>;
+  const reflowBounds = await page.evaluate(engravedGeometry);
+  expect(reflowed.find((marker) => marker.row === 1)!.cy - middleLine(reflowBounds.bounds, 1))
+    .toBeCloseTo(rowOffsets.closed_hat[1], 1);
+  expect(reflowed.find((marker) => marker.row === 0)!.cy - middleLine(reflowBounds.bounds, 0))
+    .toBeCloseTo(rowOffsets.closed_hat[0], 1);
+});
+
+test('single-line snare scores keep wrong-instrument markers off the snare line', async ({ page }) => {
+  await page.goto('/');
+  await renderExercise(page, { title: 'Full kit', meter_numerator: 16, meter_denominator: 4, hits: kitHits() });
+  const kit = await page.evaluate(engravedGeometry);
+  const middleLine = (bounds: StaffBounds, row: number) =>
+    bounds[row].top + (bounds[row].bottom - bounds[row].top) / 2;
+  const offsets = Object.fromEntries(
+    Object.entries(kit.ys).map(([instrument, rows]) => [instrument, rows[0] - middleLine(kit.bounds, 0)]),
+  );
+  const markers = await markerYs(page, [
+    { expected_beat: null, actual_beat: 0.25, judgement: 'wrong_instrument', error_ms: 0, excellent: false, event_id: 'hat', instrument: 'closed_hat' },
+    { expected_beat: null, actual_beat: 1.25, judgement: 'wrong_instrument', error_ms: 0, excellent: false, event_id: 'kick', instrument: 'kick' },
+  ], true);
+  // The single-line presentation is preserved (one visible staff line), and
+  // the markers use the underlying five-line geometry anchored to the
+  // displayed snare line: the hi-hat above it, the kick below it, at the same
+  // middle-line-relative heights the five-line notation engraves them — never
+  // silently on the snare line.
+  await expect(page.locator('#notation svg')).toHaveAttribute('data-staff-lines', '1');
+  const snare = await page.evaluate(engravedGeometry);
+  const closedHat = markers.find((marker) => marker.instrument === 'closed_hat')!;
+  const kick = markers.find((marker) => marker.instrument === 'kick')!;
+  // In single-line scores the reported staff bounds span the displayed line,
+  // so the marker offsets there are already middle-line relative.
+  expect(closedHat.cy - snare.bounds[0].top).toBeCloseTo(offsets.closed_hat, 1);
+  expect(kick.cy - snare.bounds[0].top).toBeCloseTo(offsets.kick, 1);
+  expect(closedHat.cy).toBeLessThan(kick.cy);
 });
