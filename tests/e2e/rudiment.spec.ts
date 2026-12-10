@@ -1125,6 +1125,18 @@ test('inconsistent calibration runs cannot overwrite the previous offset',async(
   });
   await expect(page.locator('.cal-warning')).toContainText('Results inconsistent',{timeout:15000});
   await expect(page.locator('.cal-value')).toHaveText('-150 ms');
+  // Retry restarts the same guided flow (fresh stubbed cues) without saving
+  // the rejected value; the status reappears and the offset stays untouched.
+  await page.evaluate(()=>{
+    const invoke=performance.now();
+    const cues=Array.from({length:12},()=>invoke+3000);
+    (window as any).rudiment.__cues=cues;
+    (window as any).rudiment.startCalibration=()=>Promise.resolve(cues);
+  });
+  await page.getByRole('button',{name:'Retry calibration'}).click();
+  await expect(page.locator('.cal-status .cal-label')).toContainText(/Preparing|Get ready|Practice|Calibrating/,{timeout:15000});
+  await expect(page.locator('.cal-value')).toHaveText('-150 ms');
+  await expect(page.locator('.cal-value')).toHaveText('-150 ms');
   await page.getByRole('button',{name:'Cancel calibration'}).click();
   await expect(page.getByRole('button',{name:'Start guided calibration'})).toBeVisible();
   await expect(page.locator('.cal-value')).toHaveText('-150 ms');
