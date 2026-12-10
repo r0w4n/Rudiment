@@ -1075,17 +1075,59 @@ test('practice time persists active playback but excludes pauses and settings', 
   await expect(page.locator('.practice-time-card strong')).toHaveText('0 minutes');
 });
 
-test('keyboard calibration hits still work with settings open',async({page})=>{
+test('guided keyboard calibration flow: practice exclusion, extras, misses and apply',async({page})=>{
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
+  // Two practice cues and eight measured cues share an instant; the final
+  // two measured beats are far ahead and expire as misses. The strike
+  // schedule is anchored to the stashed cue times so pairing is
+  // deterministic: two premature strikes (during the count-in) and twelve
+  // on-beat strikes.
   await page.evaluate(()=>{
-    (window as any).rudiment.startCalibration=()=>Promise.resolve(Array(8).fill(performance.now()-100));
+    const invoke=performance.now();
+    const cues=[...Array(10).fill(invoke+1000),invoke+5200,invoke+5200];
+    (window as any).rudiment.__cues=cues;
+    (window as any).rudiment.startCalibration=()=>Promise.resolve(cues);
   });
-  await page.getByRole('button',{name:'Start 8-tap calibration'}).click();
-  await page.waitForTimeout(100);
-  await page.evaluate(()=>{for(let index=0;index<8;index++)window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true}));});
+  await page.getByRole('button',{name:'Start guided calibration'}).click();
+  await expect(page.locator('.cal-status .cal-label')).toContainText(/Preparing|Calibrating|Practice|Get ready/);
+  await page.evaluate(()=>{
+    const cues=(window as any).rudiment.__cues;
+    const strike=(at:number)=>setTimeout(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true})),at-performance.now());
+    strike(cues[0]-350);strike(cues[0]-350);
+    for(let index=0;index<12;index++)strike(cues[0]+100);
+  });
+  await expect(page.locator('.cal-suggested')).toHaveText(/\+[1-9]\d+ ms/,{timeout:15000});
+  // Fourteen strikes: two premature (during the count-in), twelve on-beat —
+  // the last two on-beat strikes find no open cue and become extras.
+  await expect(page.locator('.cal-result')).toContainText('From 8 of 10 measured beats · 2 missed · 0 rejected as outliers · 4 uncounted extra hits');
+  await page.getByRole('button',{name:'Apply offset'}).click();
   await expect(page.locator('.cal-value')).toHaveText(/\+[1-9]\d+ ms/);
   await expect(page.getByRole('button',{name:/Start performance/})).toBeVisible();
+});
+
+test('inconsistent calibration runs cannot overwrite the previous offset',async({page})=>{
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await page.locator('#settings-dialog').getByLabel('Manual offset').fill('-150');
+  await expect(page.locator('.cal-value')).toHaveText('-150 ms');
+  await page.evaluate(()=>{
+    const invoke=performance.now();
+    const cues=Array.from({length:12},()=>invoke+1000);
+    (window as any).rudiment.__cues=cues;
+    (window as any).rudiment.startCalibration=()=>Promise.resolve(cues);
+  });
+  await page.getByRole('button',{name:'Start guided calibration'}).click();
+  // Two practice hits and only three measured hits: below the quality gate.
+  await page.evaluate(()=>{
+    const cues=(window as any).rudiment.__cues;
+    for(let index=0;index<5;index++)setTimeout(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true})),cues[0]+100-performance.now());
+  });
+  await expect(page.locator('.cal-warning')).toContainText('Results inconsistent',{timeout:15000});
+  await expect(page.locator('.cal-value')).toHaveText('-150 ms');
+  await page.getByRole('button',{name:'Cancel calibration'}).click();
+  await expect(page.getByRole('button',{name:'Start guided calibration'})).toBeVisible();
+  await expect(page.locator('.cal-value')).toHaveText('-150 ms');
 });
 
 test('bar selection has no surrounding lines except for keyboard focus',async({page})=>{
