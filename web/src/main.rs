@@ -3318,6 +3318,27 @@ fn keyboard_targets_control(event: &web_sys::KeyboardEvent) -> bool {
         .is_some()
 }
 
+// Keyboard demo kit: every kit element has a shortcut. `j` keeps its
+// established snare role; the rest use letter mnemonics and follow the drum
+// kit's physical layout — T/Y/U sit left to right like high/mid/floor toms
+// descending in pitch. `r`, Space and dialog-local shortcuts stay reserved,
+// and a held key never repeats (the handler ignores synthetic key repeats).
+fn keyboard_drum_binding(key: &str) -> Option<(Instrument, Articulation)> {
+    match key {
+        "k" => Some((Instrument::Kick, Articulation::Center)),
+        "j" => Some((Instrument::Snare, Articulation::Center)),
+        "h" => Some((Instrument::ClosedHat, Articulation::Closed)),
+        "o" => Some((Instrument::OpenHat, Articulation::Open)),
+        "n" => Some((Instrument::PedalHat, Articulation::Pedal)),
+        "t" => Some((Instrument::Tom1, Articulation::Unspecified)),
+        "y" => Some((Instrument::Tom2, Articulation::Unspecified)),
+        "u" => Some((Instrument::Tom3, Articulation::Unspecified)),
+        "p" => Some((Instrument::Ride, Articulation::Unspecified)),
+        "c" => Some((Instrument::Crash, Articulation::Unspecified)),
+        _ => None,
+    }
+}
+
 // Library search and filter controls accept free typing, so dialog-level
 // shortcuts (j/r/space) must not swallow their keystrokes.
 fn keyboard_targets_form_field(event: &web_sys::KeyboardEvent) -> bool {
@@ -7381,7 +7402,9 @@ fn App() -> impl IntoView {
                 _ => return,
             }
         }
-        if settings_open.get_untracked() && event.key().to_lowercase() != "j" {
+        if settings_open.get_untracked()
+            && keyboard_drum_binding(&event.key().to_lowercase()).is_none()
+        {
             return;
         }
         let target = event
@@ -7408,18 +7431,6 @@ fn App() -> impl IntoView {
             return;
         }
         match event.key().to_lowercase().as_str() {
-            "j" => {
-                event.prevent_default();
-                key_hit(
-                    web_sys::window().unwrap().performance().unwrap().now(),
-                    Instrument::Snare,
-                    Articulation::Center,
-                    108,
-                    InputSource::Demo,
-                    None,
-                    None,
-                );
-            }
             " " => {
                 event.prevent_default();
                 match phase.get_untracked().as_str() {
@@ -7435,6 +7446,20 @@ fn App() -> impl IntoView {
             "r" => {
                 event.prevent_default();
                 key_reset_run();
+            }
+            // Every other key with a kit binding is a demo drum strike; keys
+            // without one are left to the browser and any focused control.
+            key if let Some((instrument, articulation)) = keyboard_drum_binding(key) => {
+                event.prevent_default();
+                key_hit(
+                    web_sys::window().unwrap().performance().unwrap().now(),
+                    instrument,
+                    articulation,
+                    108,
+                    InputSource::Demo,
+                    None,
+                    None,
+                );
             }
             _ => {}
         }
@@ -8478,6 +8503,66 @@ mod tests {
             &[port("kit", "connected", "closed")],
             Some("kit")
         ));
+    }
+
+    #[test]
+    fn keyboard_bindings_cover_every_mappable_kit_element_and_keep_snare_on_j() {
+        use rudiment_core::Instrument;
+        // The historical snare demo key must not move.
+        assert_eq!(
+            keyboard_drum_binding("j"),
+            Some((Instrument::Snare, Articulation::Center))
+        );
+        // Upper and lower case both map: the handler lower-cases the event key.
+        assert_eq!(
+            keyboard_drum_binding("J"),
+            None,
+            "handler lower-cases first"
+        );
+        assert_eq!(
+            keyboard_drum_binding("K"),
+            None,
+            "handler lower-cases first"
+        );
+        // Every mapped kit element keeps its natural articulation.
+        assert_eq!(
+            keyboard_drum_binding("k"),
+            Some((Instrument::Kick, Articulation::Center))
+        );
+        assert_eq!(
+            keyboard_drum_binding("h"),
+            Some((Instrument::ClosedHat, Articulation::Closed))
+        );
+        assert_eq!(
+            keyboard_drum_binding("o"),
+            Some((Instrument::OpenHat, Articulation::Open))
+        );
+        assert_eq!(
+            keyboard_drum_binding("n"),
+            Some((Instrument::PedalHat, Articulation::Pedal))
+        );
+        for (key, instrument) in [
+            ("t", Instrument::Tom1),
+            ("y", Instrument::Tom2),
+            ("u", Instrument::Tom3),
+        ] {
+            assert_eq!(
+                keyboard_drum_binding(key),
+                Some((instrument, Articulation::Unspecified))
+            );
+        }
+        assert_eq!(
+            keyboard_drum_binding("p"),
+            Some((Instrument::Ride, Articulation::Unspecified))
+        );
+        assert_eq!(
+            keyboard_drum_binding("c"),
+            Some((Instrument::Crash, Articulation::Unspecified))
+        );
+        // Transport shortcuts stay reserved for their existing behaviour.
+        for reserved in ["r", " ", "escape", "tab"] {
+            assert_eq!(keyboard_drum_binding(reserved), None);
+        }
     }
 
     #[test]

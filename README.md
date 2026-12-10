@@ -60,6 +60,18 @@ reference strokes:
 - <kbd>Space</kbd> — start, pause and resume
 - <kbd>R</kbd> — restart from the beginning (when not typing in a form field)
 
+Every kit element has a demo key, so you can play fills and grooves without a
+connected kit. Strike them in time with the score and they are scored just
+like real hits:
+
+- <kbd>K</kbd> — kick
+- <kbd>J</kbd> — snare
+- <kbd>T</kbd> / <kbd>Y</kbd> / <kbd>U</kbd> — high, mid and floor tom
+  (left to right, like the toms on a kit)
+- <kbd>H</kbd> — closed hi-hat · <kbd>O</kbd> — open hi-hat · <kbd>N</kbd> —
+  hi-hat pedal
+- <kbd>P</kbd> — ride · <kbd>C</kbd> — crash
+
 Keyboard demo input is for trying Rudiment out; it is scored just like real
 hits, but it is not a substitute for a connected kit.
 
