@@ -1,15 +1,15 @@
 # Dependency decisions — Rudiment V3
 
-This record is updated from executable spikes and product tests. Versions are pinned in `package-lock.json` / `Cargo.lock`.
+This record preserves the original dependency decisions and product-test evidence. Current installed versions are pinned in `package-lock.json` / `Cargo.lock`.
 
 ## Engraving: alphaTab 1.9.0 → VexFlow 5.0.0 fallback
 
-- Candidate test: `npm run spike:alphatab`, then serve `spikes/alphatab-dist` and open it in Chrome.
+- Historical candidate test: a standalone alphaTab spike rendered the four-bar percussion exercise in Chrome. The retired spike and its build script remain available in Git history.
 - Input: the exact normalized event shape produced by `rudiment-core` for the bundled four-bar paradiddle, converted to percussion alphaTex with R/L beat text and accents.
 - alphaTab result: percussion, beaming, four horizontal bars and annotations render. The pinned API exposes `IExternalMediaSynthOutput.updatePosition` only through its enabled player pipeline.
 - Blocking observations for Rudiment: changing per-hit model colors requires `renderScore`, which relayouts the horizontal score; the external cursor requires alphaTab's generated playback/MIDI timeline and player state in addition to Rudiment's authoritative Rust/Tone timeline. Both violate the gate's stable per-hit overlays and strict single-clock/simple-cleanup goals without a significant synchronization layer.
-- Decision: use VexFlow 5.0.0 with app-owned SVG feedback overlays, playhead and scrolling. This preserves one canonical event timeline and permits DOM-class updates without score relayout. alphaTab remains a dev-only dependency solely so the recorded spike is reproducible; it is not bundled into production.
-- Caveat: Rudiment owns score-follow scrolling and supports the documented PoC grid (quarter/eighth/sixteenth); tuplets and dense polyphony are rejected with warnings.
+- Decision: use VexFlow 5.0.0 with app-owned SVG feedback overlays, playhead and scrolling. This preserves one canonical event timeline and permits DOM-class updates without score relayout. alphaTab was retained as a development-only dependency for spike reproduction, but has now been removed along with the retired spike. It was not bundled into production.
+- Original PoC caveat: Rudiment owns score-follow scrolling; at the time of the evaluation, the supported grid was quarter/eighth/sixteenth and tuplets and dense polyphony were rejected with warnings. Refer to current code and tests for supported notation.
 
 ## Audio: Tone.js 15.1.22
 

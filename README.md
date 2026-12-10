@@ -274,8 +274,6 @@ Useful documentation:
   licences and attribution
 - [DEPENDENCY_DECISIONS.md](DEPENDENCY_DECISIONS.md) — why each dependency was
   chosen
-- [RUDIMENT_CODEX_POC_SPEC_V3.md](RUDIMENT_CODEX_POC_SPEC_V3.md) — the original
-  MVP scope and acceptance baseline
 
 Contributions are welcome: fork the repository, make your change in a feature
 branch, and open a pull request. Please keep licence terms in mind — the Rust
