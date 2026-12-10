@@ -571,6 +571,15 @@ const CAL_OUTLIER_SIGMA_SCALE: f64 = 3.0;
 const CAL_MAD_TO_SIGMA: f64 = 1.4826;
 const CAL_OUTLIER_FLOOR_MS: f64 = 25.0;
 
+/// The displayed measurement ordinal for one measured cue, 1/10 through
+/// 10/10. It is derived from the audio-scheduled cue's own timer — never from
+/// a hit or a closed window — so the sequence stays stable between clicks
+/// regardless of early, late, duplicate, missed or unrelated hits.
+fn measured_cue_ordinal(cue_index: usize) -> usize {
+    debug_assert!(cue_index >= CAL_PRACTICE_BEATS);
+    cue_index - CAL_PRACTICE_BEATS + 1
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CalibrationStage {
     Idle,
@@ -648,6 +657,9 @@ impl CalibrationSession {
         Self { cues, extras: 0 }
     }
 
+    // Retained for deterministic session accounting in the calibration tests;
+    // the visible ordinals no longer read them (issue 286).
+    #[cfg_attr(not(test), allow(dead_code))]
     fn practice_hit_count(&self) -> usize {
         self.cues
             .iter()
@@ -665,7 +677,10 @@ impl CalibrationSession {
     }
 
     /// Measured beats whose window has closed - consumed by a hit or marked
-    /// missed - driving the visible "Calibrating n/10" progress.
+    /// missed. Kept for deterministic session accounting in tests; the
+    /// visible measurement ordinal is driven by the audio-scheduled cue
+    /// timers, never by window closures (issue 286).
+    #[cfg_attr(not(test), allow(dead_code))]
     fn measured_windows_closed(&self) -> usize {
         self.cues
             .iter()
@@ -964,6 +979,17 @@ mod calibration_tests {
         session.close_window(5);
         assert_eq!(session.measured_windows_closed(), 4);
         assert_eq!(session.outcome().missed, CAL_MEASURED_BEATS - 2);
+    }
+
+    // Issue 286: the visible measurement sequence is exactly 1 through 10 in
+    // order, one ordinal per audio-scheduled measured cue, with no skipped,
+    // premature or repeated ordinal. Hits and closed windows never move it.
+    #[test]
+    fn measured_cue_ordinals_present_one_through_ten() {
+        let ordinals: Vec<usize> = (CAL_PRACTICE_BEATS..CAL_PRACTICE_BEATS + CAL_MEASURED_BEATS)
+            .map(measured_cue_ordinal)
+            .collect();
+        assert_eq!(ordinals, (1..=CAL_MEASURED_BEATS).collect::<Vec<usize>>());
     }
 
     #[test]
@@ -3430,6 +3456,98 @@ fn schedule_path_advance_tick(
     }
 }
 
+/// The one guided-latency-calibration surface, shared by the settings drawer
+/// and the first-run onboarding page (issue 286) so both drive the same
+/// session, persistence and controls instead of duplicating measurement
+/// logic. At most one instance is mounted at a time: the onboarding one only
+/// exists while onboarding is open, so no duplicate live regions, DOM ids or
+/// test selectors ever coexist. The audible cue timers own the visible
+/// count-in and measurement ordinals; matched hits, closed windows and
+/// statistics stay in the session and never move the counters.
+#[component]
+fn CalibrationSection(
+    latency_ms: RwSignal<f64>,
+    calibration_stage: RwSignal<CalibrationStage>,
+    calibration_pulse: RwSignal<usize>,
+    calibration_count_in_left: RwSignal<usize>,
+    calibration_cue_number: RwSignal<usize>,
+    calibration_result: RwSignal<Option<CalibrationOutcome>>,
+    calibration_error: RwSignal<Option<String>>,
+    start: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    apply: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    retry: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    cancel: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    reset: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    save_manual: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+) -> impl IntoView {
+    view! {
+      <p class="help">"Listen to the clicks and strike your snare on each beat — or press J to follow along with the keyboard. After a four-beat count-in, ten beats are measured. This tunes the offset for your current listening setup (speakers or headphones) and MIDI input, so recalibrate when either changes. It is a practical alignment offset, not a hardware latency measurement."</p>
+      <strong class="cal-value">{move || format!("{:+.0} ms",latency_ms.get())}</strong>
+      <Show when=move || calibration_stage.get()==CalibrationStage::Idle && calibration_result.get().is_none()>
+        <div class="button-row">
+          <button on:click=move |_|{let start=start.get_value();start();}>"Start guided calibration"</button>
+          <button on:click=move |_|{let reset=reset.get_value();reset();}>"Reset"</button>
+        </div>
+      </Show>
+      <Show when=move || calibration_error.get().is_some()>
+        <p class="cal-warning" role="alert">{move || calibration_error.get().unwrap_or_default()}</p>
+      </Show>
+      <Show when=move || matches!(calibration_stage.get(),CalibrationStage::Preparing|CalibrationStage::CountIn|CalibrationStage::Practice|CalibrationStage::Measuring)>
+        <div class="cal-status" aria-live="polite">
+          <span class=move || format!("cal-beat {}",if calibration_pulse.get().is_multiple_of(2){"cal-pulse-a"}else{"cal-pulse-b"})>
+            {move || match calibration_stage.get(){
+              CalibrationStage::CountIn=>calibration_count_in_left.get().to_string(),
+              // The two settling cues are an internal measurement detail
+              // (issue 286): unnumbered pulses carrying the same concise
+              // instruction as the measured phase, then the measurement
+              // sequence 1/10 through 10/10 driven by the cue timers.
+              CalibrationStage::Practice=>"·".to_string(),
+              CalibrationStage::Measuring=>calibration_cue_number.get().to_string(),
+              _=>"·".to_string(),
+            }}
+          </span>
+          <div class="cal-copy">
+            <span class="cal-label">{move || match calibration_stage.get(){
+              CalibrationStage::Preparing=>"Preparing audio…".to_string(),
+              CalibrationStage::CountIn=>"Get ready — listen for the count-in".to_string(),
+              CalibrationStage::Practice=>"Strike on each click".to_string(),
+              CalibrationStage::Measuring=>format!("Calibrating {}/{}",calibration_cue_number.get(),CAL_MEASURED_BEATS),
+              _=>String::new(),
+            }}</span>
+            <small class="help">"Strike on each click; the click is the timing reference."</small>
+          </div>
+          <button aria-label="Cancel calibration" on:click=move |_|{let cancel=cancel.get_value();cancel();}>"Cancel"</button>
+        </div>
+      </Show>
+      <Show when=move || calibration_result.get().is_some()>
+        <div class="cal-result">
+          <Show when=move || calibration_result.get().is_some_and(|outcome|outcome.consistent)>
+            <div>
+              <strong class="cal-suggested">{move || {let outcome=calibration_result.get().unwrap_or_default();format!("{:+.0} ms",outcome.suggested_offset_ms.unwrap_or(0.0))}}</strong>
+              <p class="help">{move || {let outcome=calibration_result.get().unwrap_or_default();format!("From {} of {} measured beats · {} missed · {} rejected as outliers · {} uncounted extra hits. Timing is consistent — apply this offset?",outcome.valid,CAL_MEASURED_BEATS,outcome.missed,outcome.rejected,outcome.extras)}}</p>
+            </div>
+            <div class="button-row">
+              <button on:click=move |_|{let apply=apply.get_value();apply();}>"Apply offset"</button>
+              <button on:click=move |_|{let retry=retry.get_value();retry();}>"Retry calibration"</button>
+              <button on:click=move |_|{let cancel=cancel.get_value();cancel();}>"Cancel calibration"</button>
+            </div>
+          </Show>
+          <Show when=move || calibration_result.get().is_some_and(|outcome|!outcome.consistent)>
+            <div>
+              <p class="cal-warning" role="alert">"Results inconsistent — try again."</p>
+              <p class="help">{move || {let outcome=calibration_result.get().unwrap_or_default();format!("Only {} of {} measured beats were usable · {} missed · {} rejected · {} extra hits. Your saved offset is unchanged.",outcome.valid+outcome.rejected,CAL_MEASURED_BEATS,outcome.missed,outcome.rejected,outcome.extras)}}</p>
+            </div>
+            <div class="button-row">
+              <button on:click=move |_|{let retry=retry.get_value();retry();}>"Retry calibration"</button>
+              <button on:click=move |_|{let cancel=cancel.get_value();cancel();}>"Cancel calibration"</button>
+            </div>
+          </Show>
+        </div>
+      </Show>
+      <label>"Manual offset"<input type="range" min="-200" max="200" step="1" prop:value=move || latency_ms.get() on:input=move |event|{latency_ms.set(event_target_value(&event).parse().unwrap_or(0.0));let save=save_manual.get_value();save();}/></label>
+    }
+}
+
 /// The one MIDI configuration surface, shared by the settings drawer and the
 /// MIDI connection modal so settings cannot drift apart. It renders the
 /// connection state, device selection, pad mapping and diagnostics, and can
@@ -4343,8 +4461,12 @@ fn App() -> impl IntoView {
     let calibration_session = Rc::new(RefCell::new(None::<CalibrationSession>));
     let calibration_stage = RwSignal::new(CalibrationStage::Idle);
     let calibration_count_in_left = RwSignal::new(CAL_COUNT_IN_BEATS);
-    let calibration_practice_done = RwSignal::new(0usize);
-    let calibration_progress = RwSignal::new(0usize);
+    // Issue 286: the visible measurement ordinal is driven by the audio-
+    // scheduled cue timers themselves. Matched hits, closed measurement
+    // windows and result statistics stay in the session; no signal advances
+    // on a hit or a window closure, so each ordinal changes exactly once at
+    // its corresponding audible beat and never repeats or skips.
+    let calibration_cue_number = RwSignal::new(0usize);
     let calibration_pulse = RwSignal::new(0usize);
     let calibration_result = RwSignal::new(None::<CalibrationOutcome>);
     let calibration_error = RwSignal::new(None::<String>);
@@ -4386,7 +4508,7 @@ fn App() -> impl IntoView {
     let cal_cancel_epoch = calibration_epoch.clone();
     let cal_cancel_timers = calibration_timers.clone();
     let cal_cancel_session = calibration_session.clone();
-    let cal_cancel = Rc::new(move || {
+    let cal_cancel: Rc<dyn Fn()> = Rc::new(move || {
         let was_active = calibration_stage.get_untracked() != CalibrationStage::Idle;
         if !was_active {
             return;
@@ -4398,17 +4520,18 @@ fn App() -> impl IntoView {
         *cal_cancel_session.borrow_mut() = None;
         calibration_result.set(None);
         calibration_error.set(None);
-        calibration_practice_done.set(0);
-        calibration_progress.set(0);
+        calibration_cue_number.set(0);
         calibration_stage.set(CalibrationStage::Idle);
     });
 
-    // Leaving settings always stops a running calibration: audio stops,
-    // state is released and the previous offset is preserved.
+    // Leaving an active calibration surface stops a running calibration:
+    // audio stops, state is released and the previous offset is preserved.
+    // While onboarding is open the shared calibration surface lives there,
+    // so a closed settings drawer alone must not cancel it (issue 286).
     let cal_cancel_for_close = cal_cancel.clone();
     let cal_cancel_for_midi = cal_cancel.clone();
     Effect::new(move |_| {
-        if !settings_open.get() {
+        if !settings_open.get() && !onboarding_open.get() {
             cal_cancel_for_close();
         }
     });
@@ -4431,8 +4554,7 @@ fn App() -> impl IntoView {
         cal_start_timers.borrow_mut().clear();
         calibration_result.set(None);
         calibration_error.set(None);
-        calibration_practice_done.set(0);
-        calibration_progress.set(0);
+        calibration_cue_number.set(0);
         calibration_count_in_left.set(CAL_COUNT_IN_BEATS);
         calibration_stage.set(CalibrationStage::Preparing);
         let epoch = cal_start_epoch.get();
@@ -4485,11 +4607,17 @@ fn App() -> impl IntoView {
                     if timer_epoch.get() != epoch {
                         return;
                     }
-                    calibration_stage.set(if practice {
-                        CalibrationStage::Practice
+                    // Issue 286: each audible cue timer drives the visible
+                    // state — the two settling cues pulse unnumbered, and
+                    // every measured cue presents its own ordinal exactly
+                    // when the click sounds, never on a hit or a closed
+                    // window.
+                    if practice {
+                        calibration_stage.set(CalibrationStage::Practice);
                     } else {
-                        CalibrationStage::Measuring
-                    });
+                        calibration_cue_number.set(measured_cue_ordinal(index));
+                        calibration_stage.set(CalibrationStage::Measuring);
+                    }
                     calibration_pulse.update(|pulse| *pulse += 1);
                 });
             }
@@ -4500,7 +4628,6 @@ fn App() -> impl IntoView {
             for (index, &cue_time) in cues.iter().enumerate().skip(CAL_PRACTICE_BEATS) {
                 let delay = cue_time + CAL_WINDOW_MS + CAL_WINDOW_CLOSE_MARGIN_MS - now;
                 let session = pending_session.clone();
-                let progress = calibration_progress;
                 let finished = index == last_cue;
                 let cal_finish = cal_finish.clone();
                 let timer_epoch = pending_epoch.clone();
@@ -4510,7 +4637,6 @@ fn App() -> impl IntoView {
                     }
                     if let Some(session) = session.borrow_mut().as_mut() {
                         session.close_window(index);
-                        progress.set(session.measured_windows_closed());
                     }
                     if finished {
                         cal_finish(epoch);
@@ -6303,23 +6429,12 @@ fn App() -> impl IntoView {
                     };
                     session.record(timestamp)
                 };
-                let windows_closed = calibration_session
-                    .borrow()
-                    .as_ref()
-                    .map(|session| session.measured_windows_closed())
-                    .unwrap_or(0);
                 match hit {
-                    CalibrationHit::Practice { .. } => {
-                        calibration_practice_done.set(
-                            calibration_session
-                                .borrow()
-                                .as_ref()
-                                .map(|session| session.practice_hit_count())
-                                .unwrap_or(0),
-                        );
-                    }
+                    // Issue 286: hits never drive the visible ordinals — the
+                    // audio-scheduled cue timers own those. Hits only update
+                    // the session's own matching bookkeeping.
+                    CalibrationHit::Practice { .. } => {}
                     CalibrationHit::Measured { .. } => {
-                        calibration_progress.set(windows_closed);
                         let measured_matched = calibration_session
                             .borrow()
                             .as_ref()
@@ -6682,6 +6797,12 @@ fn App() -> impl IntoView {
     let callback_diagnostics_last_publish_ms = Rc::clone(&diagnostics_last_publish_ms);
     let callback_diagnostics_flush_pending = Rc::clone(&diagnostics_flush_pending);
     let callback_diagnostics_flush = Rc::clone(&diagnostics_flush);
+    // Issue 286: the previously reported selected input, so a state event
+    // that merely repeats the same selection (an unrelated device appeared
+    // or vanished) never cancels a running guided calibration. The first
+    // selection report is not a change either: a kit becoming available
+    // must not interrupt an in-flight attempt.
+    let callback_last_selected = Rc::new(RefCell::new(None::<String>));
     let midi_callback: Rc<Closure<dyn FnMut(JsValue)>> = Rc::new(Closure::wrap(Box::new(
         move |value: JsValue| {
             let Ok(event) = serde_wasm_bindgen::from_value::<MidiEnvelope>(value) else {
@@ -6692,10 +6813,25 @@ fn App() -> impl IntoView {
                 selected_midi.set(event.selected_id.clone());
                 midi_permission.set(event.permission.clone());
                 midi_wrapper_version.set(event.wrapper_version.clone());
+                let selected_changed = {
+                    let mut last = callback_last_selected.borrow_mut();
+                    let changed = event
+                        .selected_id
+                        .as_deref()
+                        .is_some_and(|id| last.as_deref().is_some_and(|previous| previous != id));
+                    if event.selected_id.is_some() {
+                        *last = event.selected_id.clone();
+                    }
+                    changed
+                };
                 // Returning users who previously configured a kit should go
                 // straight to practice once that exact input is available.
                 // Fresh profiles (no stored input id) still see onboarding.
+                // A guided calibration must never be interrupted by the
+                // auto-dismiss: the surface stays until the user finishes
+                // or deliberately leaves it (issue 286).
                 if onboarding_open.get_untracked()
+                    && calibration_stage.get_untracked() == CalibrationStage::Idle
                     && event.error.is_none()
                     && event.selected_id.is_some()
                     && configured_midi_input_id().as_deref() == event.selected_id.as_deref()
@@ -6716,7 +6852,10 @@ fn App() -> impl IntoView {
                     // A disconnected drum kit must not leave a guided
                     // calibration running against a vanished input; the
                     // cancel is a no-op when calibration is not active.
-                    if event.disconnected_id.is_some() {
+                    // A genuinely changed selection mid-calibration is the
+                    // same connection change: stop the attempt cleanly and
+                    // leave the saved offset untouched (issue 286).
+                    if event.disconnected_id.is_some() || selected_changed {
                         cal_cancel_for_midi();
                     }
                     if let Some(id) = event.selected_id {
@@ -7564,16 +7703,27 @@ fn App() -> impl IntoView {
         cal_cancel_for_retry();
         cal_start_for_retry();
     });
-    // The settings view needs these inside `<Show>` children, whose closures
-    // must stay `Fn + Send + Sync`; the codebase pattern is a `Copy` stored
-    // handle fetched inside each event closure.
+    // The Reset button is shared with the onboarding calibration surface
+    // (issue 286): it clears the current offset like the manual slider's
+    // negative extreme and stops any residual guided state.
+    let cal_reset_latency = latency_ms;
+    let cal_reset_targets = calibration_targets;
+    let cal_reset_save = save_cal_reset.clone();
+    let cal_reset: Rc<dyn Fn()> = Rc::new(move || {
+        cal_reset_latency.set(0.0);
+        cal_reset_targets.set(Vec::new());
+        cal_reset_save();
+    });
+    // The calibration view closures sit inside `<Show>` children, whose
+    // closures must stay `Fn + Send + Sync`; the codebase pattern is a
+    // `Copy` stored handle fetched inside each event closure. The same
+    // handles serve the onboarding calibration surface (issue 286).
     let cal_start_view = StoredValue::new_local(cal_start);
     let cal_apply_view = StoredValue::new_local(cal_apply);
     let cal_retry_view = StoredValue::new_local(cal_retry);
     let cal_cancel_view = StoredValue::new_local(cal_cancel);
-    // The Reset button also sits inside `<Show>` children and must not move
-    // its save closure out of the re-renderable children environment.
-    let save_cal_reset_view = StoredValue::new_local(save_cal_reset);
+    let cal_reset_view = StoredValue::new_local(cal_reset);
+    let save_cal_manual_view = StoredValue::new_local(save_cal_manual);
     let save_on_time = save_current_settings.clone();
     let save_excellent = save_current_settings.clone();
     let save_auto_statistics = save_current_settings.clone();
@@ -7623,6 +7773,18 @@ fn App() -> impl IntoView {
             <p class="help">"Optional. Connect your kit now, or continue without MIDI and use keyboard or demo input. If your browser asks to use MIDI, allow it so Rudiment can see your drums."</p>
             <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=onboarding_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
           </section>
+          // Issue 286: the same guided calibration surface as the Settings
+          // drawer, offered during startup setup. It is optional — keyboard
+          // users and returning profiles go straight to practice. It is
+          // mounted only while onboarding is open, so the two surfaces never
+          // coexist in the DOM and no duplicate ids or live regions appear.
+          <Show when=move || onboarding_open.get()>
+            <section class="onboarding-calibration">
+              <h2>"Latency calibration"</h2>
+              <p class="help">"Optional. Tune the offset now, or practice without it — you can recalibrate any time in the Settings drawer."</p>
+              <CalibrationSection latency_ms=latency_ms calibration_stage=calibration_stage calibration_pulse=calibration_pulse calibration_count_in_left=calibration_count_in_left calibration_cue_number=calibration_cue_number calibration_result=calibration_result calibration_error=calibration_error start=cal_start_view apply=cal_apply_view retry=cal_retry_view cancel=cal_cancel_view reset=cal_reset_view save_manual=save_cal_manual_view/>
+            </section>
+          </Show>
           <label class="toggle-row onboarding-skip"><input type="checkbox" prop:checked=move || onboarding_skip.get() on:change=move |event|onboarding_skip.set(event_target_checked(&event))/><span>"Don't show me this again"</span></label>
           <div class="onboarding-actions">
             <button id="onboarding-enter" class="primary" on:click=move |_|enter_practice_action()>"Enter practice workspace"</button>
@@ -8247,7 +8409,7 @@ fn App() -> impl IntoView {
               <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=settings_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
               <div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{midi_modal_open.set(true);focus_midi_modal_close();}>"MIDI connection setup…"</button></div>
             </section>
-            <section><h3>"Latency calibration"</h3><p class="help">"Listen to the clicks and strike your snare on each beat — or press J to follow along with the keyboard. Wait for the four count-in beats: your first two hits are practice and don't count, then ten beats are measured. This tunes the offset for your current listening setup (speakers or headphones) and MIDI input, so recalibrate when either changes. It is a practical alignment offset, not a hardware latency measurement."</p><strong class="cal-value">{move || format!("{:+.0} ms",latency_ms.get())}</strong><Show when=move || calibration_stage.get()==CalibrationStage::Idle && calibration_result.get().is_none()><div class="button-row"><button on:click=move |_|{let start=cal_start_view.get_value();start();}>"Start guided calibration"</button><button on:click=move |_|{latency_ms.set(0.0);calibration_targets.set(vec![]);let reset=save_cal_reset_view.get_value();reset();}>"Reset"</button></div></Show><Show when=move || calibration_error.get().is_some()><p class="cal-warning" role="alert">{move || calibration_error.get().unwrap_or_default()}</p></Show><Show when=move || matches!(calibration_stage.get(),CalibrationStage::Preparing|CalibrationStage::CountIn|CalibrationStage::Practice|CalibrationStage::Measuring)><div class="cal-status" aria-live="polite"><span class=move || format!("cal-beat {}",if calibration_pulse.get().is_multiple_of(2){"cal-pulse-a"}else{"cal-pulse-b"})>{move || match calibration_stage.get(){CalibrationStage::CountIn=>calibration_count_in_left.get().to_string(),CalibrationStage::Practice=>(calibration_practice_done.get()+1).min(CAL_PRACTICE_BEATS).to_string(),CalibrationStage::Measuring=>(calibration_progress.get()+1).min(CAL_MEASURED_BEATS).to_string(),_=>"·".to_string()}}</span><div class="cal-copy"><span class="cal-label">{move || match calibration_stage.get(){CalibrationStage::Preparing=>"Preparing audio…".to_string(),CalibrationStage::CountIn=>"Get ready — listen for the count-in".to_string(),CalibrationStage::Practice=>format!("Practice {}/{} — these hits don't count",(calibration_practice_done.get()+1).min(CAL_PRACTICE_BEATS),CAL_PRACTICE_BEATS),CalibrationStage::Measuring=>format!("Calibrating {}/{}",(calibration_progress.get()+1).min(CAL_MEASURED_BEATS),CAL_MEASURED_BEATS),_=>String::new()}}</span><small class="help">"Strike on each click; the click is the timing reference."</small></div><button aria-label="Cancel calibration" on:click=move |_|{let cancel=cal_cancel_view.get_value();cancel();}>"Cancel"</button></div></Show><Show when=move || calibration_result.get().is_some()><div class="cal-result"><Show when=move || calibration_result.get().is_some_and(|outcome|outcome.consistent)><div><strong class="cal-suggested">{move || {let outcome=calibration_result.get().unwrap_or_default();format!("{:+.0} ms",outcome.suggested_offset_ms.unwrap_or(0.0))}}</strong><p class="help">{move || {let outcome=calibration_result.get().unwrap_or_default();format!("From {} of {} measured beats · {} missed · {} rejected as outliers · {} uncounted extra hits. Timing is consistent — apply this offset?",outcome.valid,CAL_MEASURED_BEATS,outcome.missed,outcome.rejected,outcome.extras)}}</p></div><div class="button-row"><button on:click=move |_|{let apply=cal_apply_view.get_value();apply();}>"Apply offset"</button><button on:click=move |_|{let retry=cal_retry_view.get_value();retry();}>"Retry calibration"</button><button on:click=move |_|{let cancel=cal_cancel_view.get_value();cancel();}>"Cancel calibration"</button></div></Show><Show when=move || calibration_result.get().is_some_and(|outcome|!outcome.consistent)><div><p class="cal-warning" role="alert">"Results inconsistent — try again."</p><p class="help">{move || {let outcome=calibration_result.get().unwrap_or_default();format!("Only {} of {} measured beats were usable · {} missed · {} rejected · {} extra hits. Your saved offset is unchanged.",outcome.valid+outcome.rejected,CAL_MEASURED_BEATS,outcome.missed,outcome.rejected,outcome.extras)}}</p></div><div class="button-row"><button on:click=move |_|{let retry=cal_retry_view.get_value();retry();}>"Retry calibration"</button><button on:click=move |_|{let cancel=cal_cancel_view.get_value();cancel();}>"Cancel calibration"</button></div></Show></div></Show><label>"Manual offset"<input type="range" min="-200" max="200" step="1" prop:value=move || latency_ms.get() on:input=move |event|{latency_ms.set(event_target_value(&event).parse().unwrap_or(0.0));save_cal_manual();}/></label></section>
+            <section><h3>"Latency calibration"</h3><CalibrationSection latency_ms=latency_ms calibration_stage=calibration_stage calibration_pulse=calibration_pulse calibration_count_in_left=calibration_count_in_left calibration_cue_number=calibration_cue_number calibration_result=calibration_result calibration_error=calibration_error start=cal_start_view apply=cal_apply_view retry=cal_retry_view cancel=cal_cancel_view reset=cal_reset_view save_manual=save_cal_manual_view/></section>
             <section><h3>"Timing feedback"</h3><p class="help">{format!("Perfect hits are green (±{DEFAULT_PERFECT_MS:.0} ms by default), Good hits light green, Early hits orange and Late hits purple. Unplayed notes remain neutral. Matching closes outside ±{DEFAULT_MATCH_MS:.0} ms.")}</p><label>{move || format!("Perfect window · ±{:.0} ms",excellent_ms.get())}<input type="range" min="5" max="40" step="1" prop:value=move || excellent_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_PERFECT_MS).min(on_time_ms.get_untracked());excellent_ms.set(value);save_excellent();}/></label><label>{move || format!("Good window · ±{:.0} ms",on_time_ms.get())}<input type="range" min="20" max="60" step="1" prop:value=move || on_time_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_GOOD_MS);on_time_ms.set(value);if excellent_ms.get_untracked()>value{excellent_ms.set(value);}save_on_time();}/></label></section>
             <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p><div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button class="danger" on:click=move |_|{pending_clear_history.set(true);}>"Clear history"</button></div><button class="wide-button" on:click=move |_|{pending_reset_settings.set(true);}>"Reset settings & mappings"</button></section>
             <section id="diagnostics-settings"><h3>"Playhead diagnostics"</h3>
