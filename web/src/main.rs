@@ -539,6 +539,11 @@ const PATH_ADVANCE_COUNTDOWN_MS: f64 = 5000.0;
 /// Tick interval of the visible countdown; fast enough to render whole
 /// seconds smoothly without doing meaningful per-tick work.
 const PATH_ADVANCE_TICK_MS: i32 = 200;
+/// Issue 284: how long the three-star success announcement stays visible over
+/// the workspace after the results modal closes during the transition. Long
+/// enough to read while the next exercise loads, then it clears itself so a
+/// stale message never lingers into unrelated practice.
+const PATH_ADVANCE_ANNOUNCEMENT_MS: i32 = 6000;
 const SCORING_DELIVERY_GRACE_MS: f64 = 32.0;
 const SCORING_TAIL_MS: f64 = 2.0 * DEFAULT_MATCH_MS + SCORING_DELIVERY_GRACE_MS + 2.0;
 const LIVE_UNMATCHED_FEEDBACK_LIMIT: usize = 256;
@@ -1394,6 +1399,26 @@ impl AdaptiveSplash {
                 splash_bpm(status.bpm)
             ),
             detail: Self::detail_from_status(status),
+        }
+    }
+
+    /// Issue 284: the pathway advancement announcement, in the same
+    /// short-heading-plus-detail presentation as the adaptive phase
+    /// transitions. The destination is the actually selected next step.
+    fn path_advance(next_title: &str) -> Self {
+        Self {
+            heading: "Congratulations \u{2014} three stars!".into(),
+            detail: format!("Moving on to {next_title}."),
+        }
+    }
+
+    /// Issue 284: the distinct pathway-completion announcement for the final
+    /// step's three-star result. It never implies another exercise or another
+    /// path is starting.
+    fn path_complete(path_title: &str) -> Self {
+        Self {
+            heading: "Congratulations \u{2014} three stars!".into(),
+            detail: format!("{path_title} complete \u{2014} every step earned."),
         }
     }
 }
@@ -4319,15 +4344,75 @@ fn App() -> impl IntoView {
     let path_advance_deadline: RwSignal<Option<f64>> = RwSignal::new(None);
     let path_advance_paused: RwSignal<bool> = RwSignal::new(false);
     let path_advance_remaining: RwSignal<Option<f64>> = RwSignal::new(None);
+    // Issue 284: the shared success announcement for a qualifying three-star
+    // pathway result. It reuses the adaptive transition presentation
+    // (issue 208) and is shown prominently in the results modal while the
+    // countdown runs, then — after the modal closes with the advancement —
+    // stays visible over the workspace while the next exercise loads, before
+    // clearing itself. Cancellation, pausing, dismissal, a new run or a
+    // lower result clear it, so it never claims an advancement that is not
+    // happening.
+    let path_announcement: RwSignal<Option<AdaptiveSplash>> = RwSignal::new(None);
+    // Guards the announcement's self-clear timer: every set or clear bumps
+    // the epoch, so a superseded timer is inert and can never remove a newer
+    // announcement.
+    let path_announcement_epoch: Rc<Cell<u64>> = Rc::new(Cell::new(0));
+    let clear_path_announcement: Rc<dyn Fn()> = {
+        let announcement = path_announcement;
+        let epoch = path_announcement_epoch.clone();
+        Rc::new(move || {
+            epoch.set(epoch.get() + 1);
+            announcement.set(None);
+        })
+    };
+    let show_path_announcement: Rc<dyn Fn(AdaptiveSplash)> = {
+        let announcement = path_announcement;
+        let epoch = path_announcement_epoch.clone();
+        Rc::new(move |splash: AdaptiveSplash| {
+            epoch.set(epoch.get() + 1);
+            announcement.set(Some(splash));
+        })
+    };
+    let clear_path_announcement_after: Rc<dyn Fn()> = {
+        let epoch = path_announcement_epoch.clone();
+        let clear = clear_path_announcement.clone();
+        Rc::new(move || {
+            let generation = epoch.get();
+            let clear = clear.clone();
+            let epoch = epoch.clone();
+            let callback = Closure::once_into_js(move || {
+                if epoch.get() == generation {
+                    clear();
+                }
+            });
+            if let Some(window) = web_sys::window() {
+                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+                    callback.unchecked_ref::<Function>(),
+                    PATH_ADVANCE_ANNOUNCEMENT_MS,
+                );
+            }
+        })
+    };
+
+    // Issue 284: set when an advancement hands off to the shared bundled
+    // file-load mechanism; the load callback re-states the announcement from
+    // the exercise that actually loaded, so the message survives the
+    // transition that load itself performs.
+    let path_advance_load_flag: Rc<Cell<bool>> = Rc::new(Cell::new(false));
 
     let cancel_path_advance: Rc<dyn Fn()> = {
         let token = path_advance_token.clone();
+        let clear_announcement = clear_path_announcement.clone();
         Rc::new(move || {
             token.set(token.get() + 1);
             path_advance_target.set(None);
             path_advance_deadline.set(None);
             path_advance_paused.set(false);
             path_advance_remaining.set(None);
+            // Issue 284: a cancelled countdown must never leave an
+            // announcement claiming an advancement that is no longer
+            // happening.
+            clear_announcement();
         })
     };
     // The single advancement entry point shared by the manual "Next exercise"
@@ -4337,6 +4422,7 @@ fn App() -> impl IntoView {
     // initialisation (adaptive off, full bar selection, single pass).
     let fire_path_advance: Rc<dyn Fn()> = {
         let cancel = cancel_path_advance.clone();
+        let load_flag = path_advance_load_flag.clone();
         Rc::new(move || {
             let Some((path_id, exercise_id)) = path_advance_target.get_untracked() else {
                 return;
@@ -4355,6 +4441,12 @@ fn App() -> impl IntoView {
                 stats_open,
                 &cancel,
             );
+            // Issue 284: the announcement is re-stated by the shared file-load
+            // callback once the next exercise actually loaded (the same
+            // callback would otherwise clear it as an exercise change), so
+            // the success message stays visible across the transition and
+            // then self-clears.
+            load_flag.set(true);
             load_bundled_path_step(
                 path_id,
                 exercise_id,
@@ -4388,9 +4480,12 @@ fn App() -> impl IntoView {
     };
     // Pausing stops the ticking chain by bumping the generation and freezes
     // the visible remaining time; the manual action stays available and the
-    // countdown can be resumed or cancelled.
+    // countdown can be resumed or cancelled. Issue 284: while paused, the
+    // announcement must not claim the learner is advancing, so it clears and
+    // is re-stated on resume.
     let pause_path_advance: Rc<dyn Fn()> = {
         let token = path_advance_token.clone();
+        let clear_announcement = clear_path_announcement.clone();
         Rc::new(move || {
             if path_advance_deadline.get_untracked().is_some()
                 && !path_advance_paused.get_untracked()
@@ -4401,12 +4496,14 @@ fn App() -> impl IntoView {
                     path_advance_remaining
                         .set(Some(((deadline - performance_now_ms()) / 1000.0).max(0.0)));
                 }
+                clear_announcement();
             }
         })
     };
     let resume_path_advance: Rc<dyn Fn()> = {
         let start = start_path_advance.clone();
         let fire = fire_path_advance.clone();
+        let show = show_path_announcement.clone();
         Rc::new(move || {
             if !path_advance_paused.get_untracked() {
                 return;
@@ -4417,6 +4514,14 @@ fn App() -> impl IntoView {
                 fire();
             } else {
                 start(remaining * 1000.0);
+                // Issue 284: resuming re-arms the advancing claim from the
+                // still-armed target.
+                if let Some((_, exercise_id)) = path_advance_target.get_untracked() {
+                    let next_title = learning_paths::catalogue_entry(exercise_id)
+                        .map(|entry| entry.title.clone())
+                        .unwrap_or_else(|| exercise_id.to_string());
+                    show(AdaptiveSplash::path_advance(&next_title));
+                }
             }
         })
     };
@@ -4873,9 +4978,11 @@ fn App() -> impl IntoView {
 
     let scoring_for_finish = scoring_engine.clone();
     // Issue 181: the finish handler arms (or cancels) the pathway advancement
-    // countdown; the Rc handles are cloned for the closure.
+    // countdown; issue 284 adds the success announcement. The Rc handles are
+    // cloned for the closure.
     let cancel_for_finish = cancel_path_advance.clone();
     let start_for_finish = start_path_advance.clone();
+    let show_for_finish = show_path_announcement.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         phase.set("finishing".into());
@@ -4973,13 +5080,30 @@ fn App() -> impl IntoView {
             let next_step = learning_path_origin.get_untracked().and_then(|path_id| {
                 learning_paths::next_recommended_step(&path_id, &history_value)
             });
-            if fresh_stars == 3
-                && let Some(step) = next_step
-            {
-                path_advance_target.set(Some((step.path_id, step.exercise_id)));
-                start_for_finish(PATH_ADVANCE_COUNTDOWN_MS);
-            } else {
-                cancel_for_finish();
+            // Issue 284: any non-qualifying outcome clears any leftover
+            // announcement before a qualifying one is stated below.
+            cancel_for_finish();
+            if fresh_stars == 3 {
+                if let Some(step) = next_step {
+                    // Issue 284: acknowledge the three-star achievement and
+                    // explain the imminent next step — named from the actual
+                    // selected target — alongside the existing countdown.
+                    let next_title = learning_paths::catalogue_entry(step.exercise_id)
+                        .map(|entry| entry.title.clone())
+                        .unwrap_or_else(|| step.exercise_id.to_string());
+                    show_for_finish(AdaptiveSplash::path_advance(&next_title));
+                    path_advance_target.set(Some((step.path_id, step.exercise_id)));
+                    start_for_finish(PATH_ADVANCE_COUNTDOWN_MS);
+                } else if let Some(path_id) = learning_path_origin.get_untracked() {
+                    // Issue 284: the final step's three-star result completes
+                    // the whole pathway: a distinct congratulatory completion
+                    // message that never implies another exercise or another
+                    // path is starting, and no automatic path selection.
+                    let path_title = learning_paths::path(&path_id)
+                        .map(|definition| definition.title.to_string())
+                        .unwrap_or_else(|| path_id.clone());
+                    show_for_finish(AdaptiveSplash::path_complete(&path_title));
+                }
             }
         } else {
             result_dismiss_after_ms.set(f64::INFINITY);
@@ -6138,9 +6262,15 @@ fn App() -> impl IntoView {
         let presenter_for_start = presenter.clone();
         let filler_slot_for_start = filler_sequence_slot.clone();
         let filler_active_for_start = placeholder_is_filler.clone();
+        let clear_announcement_for_start = clear_path_announcement.clone();
         Rc::new(move |count_bars, continue_transport| {
             result_modal_open.set(false);
             selection_changed.set(false);
+            // Issue 284: starting, restarting or retrying from the results
+            // footer clears a leftover announcement, so a stale message never
+            // lingers over unrelated practice. (The advancement itself never
+            // launches a run, so the transition announcement survives it.)
+            clear_announcement_for_start();
             // A decided attempt launch replaces any assessment filler
             // placeholder (issue 158).
             filler_slot_for_start.borrow_mut().take();
@@ -6660,6 +6790,12 @@ fn App() -> impl IntoView {
     // Issue 181: any exercise load supersedes a pending automatic pathway
     // advancement, so a countdown can never fire into a replaced exercise.
     let cancel_for_file = cancel_path_advance.clone();
+    // Issue 284: an advancement's own load is the one transition where the
+    // success announcement must survive the load callback's cancellation, so
+    // the callback re-states it from the exercise that actually loaded.
+    let show_for_file = show_path_announcement.clone();
+    let clear_announcement_after_for_file = clear_path_announcement_after.clone();
+    let path_advance_load_flag_for_file = path_advance_load_flag.clone();
     let file_callback: Rc<MidiFileCallback> = Rc::new(Closure::wrap(Box::new(
         move |bytes: Uint8Array,
               name: String,
@@ -6669,6 +6805,9 @@ fn App() -> impl IntoView {
             let initiated_path = pending_path_load.get_untracked();
             pending_path_load.set(None);
             path_origin_for_file.set(initiated_path.clone());
+            // Issue 284: an advancement's own load re-states the announcement
+            // below; every other load clears it like the cancellation it is.
+            let advancing_load = path_advance_load_flag_for_file.take();
             cancel_for_file();
             if library_open.get_untracked() {
                 pending_import_delete.set(None);
@@ -6806,6 +6945,17 @@ fn App() -> impl IntoView {
                     exercise.set(parsed);
                     result_modal_open.set(false);
                     phase.set("idle".into());
+                    // Issue 284: the advancement's own transition re-states
+                    // the success announcement from the exercise that
+                    // actually loaded, so it stays visible while the next
+                    // exercise arrives and then self-clears. Any other load
+                    // keeps the cancellation's clearing.
+                    if advancing_load {
+                        show_for_file(AdaptiveSplash::path_advance(
+                            &exercise.get_untracked().title,
+                        ));
+                        clear_announcement_after_for_file();
+                    }
                     if !restoring_import.get_untracked() {
                         save_for_file();
                     }
@@ -7887,6 +8037,23 @@ fn App() -> impl IntoView {
                   <span class="adaptive-splash-detail">{splash.detail}</span>
                 </aside>
               })}
+              // Issue 284: the pathway success announcement outlives the
+              // results modal during the automatic transition and stays
+              // visible while the next exercise loads, in the same
+              // unobtrusive overlay presentation as the adaptive transitions.
+              // While the modal is open the announcement lives inside the
+              // modal instead, so the two never duplicate at once.
+              {move || {
+                if result_modal_open.get() {
+                  return ().into_any();
+                }
+                path_announcement.get().map(|splash| view!{
+                  <aside class="adaptive-splash learning-path-splash" role="status">
+                    <strong class="adaptive-splash-heading">{splash.heading}</strong>
+                    <span class="adaptive-splash-detail">{splash.detail}</span>
+                  </aside>
+                }).into_any()
+              }}
               <div class=move || if import_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().unwrap_or_default()}</div>
               <div class="position-row">
                 <div class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-control open"}else{"bar-selection-control"}>
@@ -7979,6 +8146,12 @@ fn App() -> impl IntoView {
                     let cancel=cancel_for_view.get_value();
                     view!{
                       <aside class="learning-path-result" aria-label="Learning path progress">
+                        {move || path_announcement.get().map(|splash|view!{
+                          <p class="learning-path-announcement" role="status">
+                            <strong class="learning-path-announcement-heading">{splash.heading}</strong>
+                            <span class="learning-path-announcement-detail">{splash.detail}</span>
+                          </p>
+                        })}
                         <span class="learning-path-result-path">{definition.title}</span>
                         <p role="status">{status}</p>
                         // The prominent manual action: immediately available,
@@ -8009,6 +8182,12 @@ fn App() -> impl IntoView {
                   }else{
                     view!{
                       <aside class="learning-path-result" aria-label="Learning path progress">
+                        {move || path_announcement.get().map(|splash|view!{
+                          <p class="learning-path-announcement" role="status">
+                            <strong class="learning-path-announcement-heading">{splash.heading}</strong>
+                            <span class="learning-path-announcement-detail">{splash.detail}</span>
+                          </p>
+                        })}
                         <span class="learning-path-result-path">{definition.title}</span>
                         <p role="status">{format!("{status} \u{b7} path complete")}</p>
                         <button on:click=move |_|{result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);learning_paths_detail.set(true);learning_paths_open.set(true);focus_learning_paths_close();}>"Open learning paths"</button>
