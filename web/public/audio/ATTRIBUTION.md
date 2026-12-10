@@ -141,9 +141,13 @@ being several times shorter. Known limitation: varispeed pitch-down also
 slows the attack and room tail by the same 4/12 factor, so the derived tom
 is marginally "larger" sounding than a true mid-tom recording would be; no
 listening audition has yet confirmed the result — that is what the PR
-preview is for. Trial status: if this derivation is rejected, the remaining
-documented option is sourcing another appropriately licensed coherent
-acoustic middle-tom recording.
+preview is for. For the preview audition, compare the three toms at one
+fixed MIDI velocity (live input at the same velocity, or the built-in tom
+fill exercise); the rejected before audio remains available for A/B
+listening from this repository's history (the `web/public/audio/tom2-*.wav`
+files as of commit `b3d1ee4`). Trial status: if this derivation is rejected,
+the remaining documented option is sourcing another appropriately licensed
+coherent acoustic middle-tom recording.
 
 ## Sampled metronome
 
