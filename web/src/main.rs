@@ -59,6 +59,12 @@ struct DrainLedger {
     origin_ms: f64,
     sequence: Arc<BarSequence>,
     last_revision: Cell<u64>,
+    /// Event ids of the judgements this ledger merged into the running
+    /// successor's projection while it drained (issue 278 A). They are the
+    /// outgoing attempt's settled tail feedback; once its summary is
+    /// complete they are erased so they cannot persist as stale feedback
+    /// into the repeated attempt.
+    settled_event_ids: Vec<String>,
 }
 type DrainSlot = Rc<RefCell<Option<DrainLedger>>>;
 /// A decided attempt whose launch was deferred to the running placeholder's
@@ -2839,6 +2845,26 @@ fn merge_live_feedback(current: &mut Vec<LiveJudgement>, update: Vec<LiveJudgeme
     changed
 }
 
+/// Remove judgements whose event id is listed in `ids`, reporting whether the
+/// projection changed (issue 278 A). The boundary drain's settled tail
+/// feedback belongs to the outgoing attempt; once its summary is complete the
+/// repeated attempt must begin unjudged, while judgements the successor
+/// itself produced (different event ids, including re-judgements of the same
+/// notes) survive untouched.
+fn remove_drained_events(visible: &mut Vec<LiveJudgement>, ids: &[String]) -> bool {
+    if ids.is_empty() {
+        return false;
+    }
+    let before = visible.len();
+    visible.retain(|judgement| {
+        judgement
+            .event_id
+            .as_ref()
+            .is_none_or(|event_id| !ids.contains(event_id))
+    });
+    before != visible.len()
+}
+
 /// Keyed, revisioned presentation state for the live feedback projection.
 ///
 /// The authoritative projection stays in the `live` signal and is merged in
@@ -2953,6 +2979,24 @@ impl FeedbackPresenter {
 
     fn mark_dirty(&self) {
         self.dirty.set(true);
+    }
+
+    /// Remove judgements by event id, keyed and in place (issue 278 A). The
+    /// drained boundary ledger merges the outgoing attempt's settled tail
+    /// feedback into the successor's projection so a boundary hit stays
+    /// briefly visible; once the outgoing attempt's summary is complete those
+    /// judgements belong to the previous attempt and must not persist as
+    /// stale feedback into the repeated one. Entries the successor itself
+    /// re-judged carry different event ids and survive.
+    fn remove_event_ids(&self, ids: &[String]) -> bool {
+        let mut changed = false;
+        self.live.update(|visible| {
+            changed = remove_drained_events(visible, ids);
+        });
+        if changed {
+            self.bump();
+        }
+        changed
     }
 
     fn mark_clean(&self) {
@@ -5303,7 +5347,16 @@ fn App() -> impl IntoView {
                                         // The retained attempt settled these
                                         // notes now; show them even though the
                                         // running successor owns the visible
-                                        // loop iteration.
+                                        // loop iteration. Every merged
+                                        // judgement's event id is recorded so
+                                        // the outgoing attempt's tail feedback
+                                        // can be erased exactly when its
+                                        // summary is complete (issue 278 A).
+                                        ledger.settled_event_ids.extend(
+                                            update
+                                                .iter()
+                                                .filter_map(|judgement| judgement.event_id.clone()),
+                                        );
                                         presenter_frame.merge(update, |_| false);
                                     }
                                     Err(error) => scoring_error = Some(error),
@@ -5332,6 +5385,7 @@ fn App() -> impl IntoView {
                     if drained {
                         match ledger.scorer.finish() {
                             Ok(summary) => {
+                                let drained_ids = std::mem::take(&mut ledger.settled_event_ids);
                                 drop(ledger);
                                 let advance = advance_holder_for_drain.borrow().as_ref().cloned();
                                 if let Some(advance) = advance {
@@ -5344,6 +5398,16 @@ fn App() -> impl IntoView {
                                     run_generation.set(run_generation.get_untracked() + 1);
                                     return;
                                 }
+                                // Issue 278 (A): the outgoing attempt's settled
+                                // tail feedback was merged onto these frames
+                                // during the drain and the attempt that owns it
+                                // is now complete. On a same-bar repeat the
+                                // confirmed placeholder continues as the new
+                                // attempt, so erase exactly those judgements:
+                                // every note of the new attempt begins
+                                // unjudged, while the successor's own hits
+                                // (keyed separately) stay visible.
+                                presenter_frame.remove_event_ids(&drained_ids);
                             }
                             Err(error) => {
                                 set_practice_active(false);
@@ -5847,6 +5911,7 @@ fn App() -> impl IntoView {
                             origin_ms: run_start_ms_for_handoff.get_untracked(),
                             sequence: drain_sequence_for_handoff.clone(),
                             scorer,
+                            settled_event_ids: Vec::new(),
                         });
                         // An assessment placeholder is the one-bar filler;
                         // any other placeholder already is the decided scope
@@ -10709,6 +10774,59 @@ mod tests {
             })
             .collect();
         assert!(merge_live_feedback(&mut projection, overflow));
+    }
+
+    /// Issue 278 (A): the boundary drain merges the outgoing attempt's
+    /// settled tail feedback into the running successor's projection. Once
+    /// the outgoing summary is complete, exactly those judgements are erased
+    /// so the repeated attempt begins unjudged - while the successor's own
+    /// judgements, including a fresh re-judgement of the same expected note
+    /// under a different event id, survive untouched.
+    #[test]
+    fn drained_tail_feedback_is_erased_without_touching_successor_judgements() {
+        let judgement = |expected_id: Option<&str>, event_id: &str| LiveJudgement {
+            expected_id: expected_id.map(str::to_string),
+            iteration: Some(0),
+            expected_beat: expected_id.map(|_| 1.0),
+            actual_beat: Some(1.0),
+            instrument: Instrument::Snare,
+            judgement: Judgement::Late,
+            error_ms: 12.0,
+            excellent: false,
+            note_score: 70.0,
+            event_id: Some(event_id.into()),
+            confirmed: true,
+        };
+        // The outgoing attempt's final two notes settled during the drain and
+        // were merged onto the successor's frames; the successor has already
+        // judged its own first note, and re-judged one of the tail notes
+        // under a fresh event id (the keyed merge replaced the drained
+        // entry).
+        let mut projection = vec![
+            judgement(Some("bar-0-note-14"), "bar-0-note-14:3221.400:12"),
+            judgement(Some("bar-0-note-15"), "bar-0-note-15:3327.900:13"),
+            judgement(Some("bar-0-note-0"), "bar-0-note-0:3335.100:0"),
+            judgement(Some("bar-0-note-15"), "bar-0-note-15:3340.200:1"),
+        ];
+        let drained_ids = [
+            "bar-0-note-14:3221.400:12".to_string(),
+            "bar-0-note-15:3327.900:13".to_string(),
+        ];
+
+        assert!(remove_drained_events(&mut projection, &drained_ids));
+        let event_ids: Vec<_> = projection
+            .iter()
+            .map(|judgement| judgement.event_id.as_deref().unwrap())
+            .collect();
+        assert_eq!(
+            event_ids,
+            ["bar-0-note-0:3335.100:0", "bar-0-note-15:3340.200:1"]
+        );
+        // Erasing again is a no-op and schedules no commit.
+        assert!(!remove_drained_events(&mut projection, &drained_ids));
+        // An empty ledger never touches the projection.
+        assert!(!remove_drained_events(&mut projection, &[]));
+        assert_eq!(projection.len(), 2);
     }
 
     /// Quantify the projection cost that each visual commit serializes at
