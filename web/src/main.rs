@@ -4196,7 +4196,7 @@ fn App() -> impl IntoView {
     // announcement.
     let path_announcement_epoch: Rc<Cell<u64>> = Rc::new(Cell::new(0));
     let clear_path_announcement: Rc<dyn Fn()> = {
-        let announcement = path_announcement.clone();
+        let announcement = path_announcement;
         let epoch = path_announcement_epoch.clone();
         Rc::new(move || {
             epoch.set(epoch.get() + 1);
@@ -4204,7 +4204,7 @@ fn App() -> impl IntoView {
         })
     };
     let show_path_announcement: Rc<dyn Fn(AdaptiveSplash)> = {
-        let announcement = path_announcement.clone();
+        let announcement = path_announcement;
         let epoch = path_announcement_epoch.clone();
         Rc::new(move |splash: AdaptiveSplash| {
             epoch.set(epoch.get() + 1);
@@ -6771,7 +6771,9 @@ fn App() -> impl IntoView {
                     // exercise arrives and then self-clears. Any other load
                     // keeps the cancellation's clearing.
                     if advancing_load {
-                        show_for_file(AdaptiveSplash::path_advance(&exercise.get_untracked().title));
+                        show_for_file(AdaptiveSplash::path_advance(
+                            &exercise.get_untracked().title,
+                        ));
                         clear_announcement_after_for_file();
                     }
                     if !restoring_import.get_untracked() {
