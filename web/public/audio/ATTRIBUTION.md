@@ -124,15 +124,16 @@ shape, transient and mid-mic room character exactly, and lengthens the decay
 by the same factor. The bundled layers total about 506 KB.
 
 Objective measurements of the bundled files (fundamental is the dominant low
-spectral bin, decay is the time for the peak-referenced 10 ms-frame envelope
-to fall below −40 dB; peak lists the per-layer linear peak amplitudes):
+spectral bin, decay is the time from the peak frame to the first 10 ms-frame
+envelope sample below −40 dB, referenced to the file's own peak; per-layer
+values are listed in soft → medium → hard → accent order):
 
-| File | Fundamental | Decay to −40 dB | Peak |
+| File | Fundamental | Decay to −40 dB | Peak (soft/medium/hard/accent) |
 | --- | --- | --- | --- |
-| `tom1-{soft..accent}.wav` | ~181 Hz | 0.93–1.06 s | 0.80 / 0.48 / 0.45 / 0.17 |
-| `tom2-*.wav` before (Gogodze trial) | ~135 Hz | 0.13–0.29 s | 0.80 / 0.41 / 0.27 / 0.19 |
-| `tom2-{soft..accent}.wav` now | 143–144 Hz | 1.17–1.34 s | 0.80 / 0.48 / 0.45 / 0.17 |
-| `tom3-{soft..accent}.wav` | ~113 Hz | 1.64–1.66 s | 0.80 / 0.70 / 0.43 / 0.24 |
+| `tom1-{soft..accent}.wav` | ~180–181 Hz | 0.82–1.07 s | 0.17 / 0.45 / 0.48 / 0.80 |
+| `tom2-*.wav` before (Gogodze trial) | ~135 Hz | 0.13–0.29 s | 0.19 / 0.27 / 0.41 / 0.80 |
+| `tom2-{soft..accent}.wav` now | 143–144 Hz | 1.03–1.35 s | 0.17 / 0.45 / 0.48 / 0.80 |
+| `tom3-{soft..accent}.wav` | ~113 Hz | 1.65–1.67 s | 0.24 / 0.43 / 0.70 / 0.80 |
 
 Pitch now descends naturally across the toms (181 → 143 → 113 Hz, ~4
 semitones per step) and the decay sits between its neighbours instead of
