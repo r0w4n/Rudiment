@@ -190,6 +190,12 @@
 .onboarding-midi{margin:0 0 14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
 .onboarding-midi h2{margin:0 0 6px;font:700 16px Manrope,sans-serif}
 .onboarding-midi .midi-config{margin-top:8px}
+.onboarding-calibration{margin:0 0 14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.onboarding-calibration h2{margin:0 0 6px;font:700 16px Manrope,sans-serif}
+.onboarding-calibration .button-row button,.onboarding-calibration .cal-status button{min-height:36px;padding:7px 10px;border:1px solid #39453f;border-radius:9px;background:#1b211e;color:#c2cbc6;font-size:11px}
+.onboarding-calibration .button-row button:hover,.onboarding-calibration .cal-status button:hover{background:#222b27;border-color:#56665e}
+.onboarding-calibration label{display:flex;flex-direction:column;gap:7px;color:#aab5af;font-size:11px;margin-top:13px}
+.onboarding-calibration input[type=range]{accent-color:var(--teal);width:100%}
 .onboarding-skip{margin-top:4px}
 .onboarding-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
 .onboarding-actions button{min-height:44px;padding:0 18px;border:1px solid #3a4741;border-radius:10px;background:#202722;color:#d5ddd9;font-size:12px;font-weight:800}
