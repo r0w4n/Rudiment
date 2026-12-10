@@ -1,7 +1,7 @@
 import * as Tone from 'tone';
 import { WebMidi } from 'webmidi';
 import { openDB } from 'idb';
-import { Renderer, Stave, StaveNote, GraceNote, GraceNoteGroup, Voice, Formatter, Beam, Annotation, AnnotationVerticalJustify, Articulation, BarlineType, Dot, Fraction, Tuplet, Metrics } from 'vexflow';
+import { Renderer, Stave, StaveNote, GraceNote, GraceNoteGroup, Voice, Formatter, Beam, Annotation, AnnotationVerticalJustify, Articulation, BarlineType, Dot, Fraction, Tuplet, Metrics, VexFlow } from 'vexflow';
 import { createPresentationHost } from './presentation-host.mjs';
 import { createHighwaySvg } from './highway-svg.mjs';
 
@@ -1433,6 +1433,19 @@ function tupletsFor(slots) {
   flush();
   return groups.map(notes=>new Tuplet(notes,{numNotes:3,notesOccupied:2,bracketed:true}));
 }
+// Conventional percussion staff positions, keyed by the classified
+// instrument name Rust reports for live strikes. Each instrument engraves at
+// one position, shared by every GM note of that instrument above, so the kit
+// reads as the standard descending ladder — bass f/4, floor tom a/4, snare
+// c/5, mid tom d/5, high tom e/5, then cymbals above (ride f/5/x, hi-hat
+// g/5/x, crash a/5/x). No non-snare instrument may share the snare's c/5
+// slot, and unknown instruments must not be misrepresented as snare, so they
+// use the "other" cross-notehead glyph rather than the plain snare notehead.
+const instrumentStaffKeys={kick:'f/4',snare:'c/5',closed_hat:'g/5/x',open_hat:'g/5/x',pedal_hat:'g/5/x',ride:'f/5/x',crash:'a/5/x',tom:'d/5',tom1:'e/5',tom2:'d/5',tom3:'a/4',other_percussion:'c/5/x',unknown:'c/5/x'};
+// Accessible names for unmatched-marker feedback, matching the engraving
+// vocabulary (never "snare" for a non-snare strike).
+const instrumentMarkerLabels={kick:'kick',snare:'snare',closed_hat:'closed hi-hat',open_hat:'open hi-hat',pedal_hat:'pedal hi-hat',ride:'ride',crash:'crash',tom:'tom',tom1:'high tom',tom2:'mid tom',tom3:'floor tom',other_percussion:'other percussion',unknown:'unknown percussion'};
+const instrumentMarkerLabel=instrument=>instrumentMarkerLabels[instrument]??'other percussion';
 function pitchForHit(hit) {
   const note=Number(hit.note),byNote={
     35:'f/4',36:'f/4',37:'c/5/x',38:'c/5',39:'a/5/x',40:'c/5',
@@ -1448,14 +1461,7 @@ function pitchForHit(hit) {
   if(Number.isInteger(note)&&byNote[note])return byNote[note];
   // Instrument fallback for hits without a usable GM note number (for
   // example live kit strikes classified through device-specific bindings).
-  // Each instrument engraves at one conventional percussion position, shared
-  // by every GM note of that instrument above, so the kit reads as the
-  // standard descending ladder — bass f/4, floor tom a/4, snare c/5, mid tom
-  // d/5, high tom e/5, then cymbals above (ride f/5/x, hi-hat g/5/x, crash
-  // a/5/x). No non-snare instrument may share the snare's c/5 slot, and
-  // unknown instruments must not be misrepresented as snare, so they use the
-  // "other" cross-notehead glyph rather than the plain snare notehead.
-  return ({kick:'f/4',snare:'c/5',closed_hat:'g/5/x',open_hat:'g/5/x',pedal_hat:'g/5/x',ride:'f/5/x',crash:'a/5/x',tom:'d/5',tom1:'e/5',tom2:'d/5',tom3:'a/4',other_percussion:'c/5/x',unknown:'c/5/x'})[hit.instrument]??'c/5/x';
+  return instrumentStaffKeys[hit.instrument]??'c/5/x';
 }
 function instrumentForHit(hit) {
   // Rust classifies MIDI notes; engraving must not silently reinterpret them.
@@ -1859,7 +1865,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
     noteByBeatInstrument.set(`${Number(meta.beat).toFixed(6)}|${instrumentForHit(meta.hit)}`,meta);
     notesByRow[meta.row]?.push(meta);
   }
-  scoreData={notes:notesMeta,notesByRow,noteByExpectedId,noteByBeatInstrument,headYCache:new WeakMap(),appliedExpectedJudgements:new Map(),appliedUnmatchedMarkers:new Map(),markerLayer:markers,paintedGroups:new Set(),svg,playhead:line,playheadOverlay:overlay,totalBeats:barCount*metersPerBar,meter:metersPerBar,container:element,bars:barLayouts,viewportWidth:width,viewportHeight,rowHeight:scoreRowHeight,maxScroll:Math.max(0,height-viewportHeight),cameraY:element.scrollTop,preserveCameraBar:null,preserveViewportOnRewind:false,lastPlayheadRow:-1,lastPlayheadVisible:false,exercise,lastBeat:-Infinity,lastJudgements:[]};
+  scoreData={notes:notesMeta,notesByRow,noteByExpectedId,noteByBeatInstrument,headYCache:new WeakMap(),appliedExpectedJudgements:new Map(),appliedUnmatchedMarkers:new Map(),markerLayer:markers,staves,paintedGroups:new Set(),svg,playhead:line,playheadOverlay:overlay,totalBeats:barCount*metersPerBar,meter:metersPerBar,container:element,bars:barLayouts,viewportWidth:width,viewportHeight,rowHeight:scoreRowHeight,maxScroll:Math.max(0,height-viewportHeight),cameraY:element.scrollTop,preserveCameraBar:null,preserveViewportOnRewind:false,lastPlayheadRow:-1,lastPlayheadVisible:false,exercise,lastBeat:-Infinity,lastJudgements:[]};
   playheadDebug.attachContainer(element);
   if(scoreScrollContainer!==element){
     scoreScrollContainer?.removeEventListener('scroll',onScoreScroll);
@@ -2230,6 +2236,23 @@ function noteHeadY(meta,fallback){
   scoreData.headYCache?.set(head,value);return value;
 }
 function unmatchedMarkerKey(result){return result.event_id??`${Number(result.actual_beat).toFixed(6)}|${result.judgement??''}|${result.instrument??''}`;}
+// An unmatched strike must appear at the position of the instrument actually
+// struck, not the nearest expected note: on a snare-only score a hi-hat error
+// has to sit at the hi-hat height even though no hi-hat note exists anywhere
+// in the written exercise. VexFlow engraves noteheads with
+// stave.getYForNote(VexFlow.keyProperties(key, clef).line), so computing the
+// marker the same way keeps marker and notation geometry in one coordinate
+// map, on the strike's own system row. A strike judged before any instrument
+// classification (no instrument field) keeps the historical nearest-note
+// anchoring.
+function instrumentStaffY(instrument,row){
+  const stave=scoreData.staves?.[row];
+  if(!stave)return null;
+  const key=instrumentStaffKeys[instrument];
+  if(!key)return null;
+  const props=VexFlow.keyProperties(key,'percussion');
+  return stave.getYForNote(props.line);
+}
 // Compare the fields an unmatched marker renders. A strike keeps its event
 // identity across provisional-to-confirmed updates, so a correction rewrites
 // one circle's attributes instead of recreating the layer.
@@ -2242,9 +2265,9 @@ function sameUnmatchedMarker(left,right){
     &&left.event_id===right.event_id;
 }
 function layoutUnmatchedMarker(circle,result){
-  const position=positionAtBeat(result.actual_beat),nearest=nearestNoteInRow(position.row,result.actual_beat);
-  const y=noteHeadY(nearest,(position.y1+position.y2)/2);
-  circle.setAttribute('cx',String(position.x));circle.setAttribute('cy',String(y));circle.dataset.beat=String(result.actual_beat);circle.dataset.systemRow=String(position.row);circle.dataset.judgement=result.judgement;circle.setAttribute('aria-label',`Unmatched strike at beat ${Number(result.actual_beat).toFixed(2)}`);
+  const position=positionAtBeat(result.actual_beat),staveY=instrumentStaffY(result.instrument,position.row);
+  const y=staveY??noteHeadY(nearestNoteInRow(position.row,result.actual_beat),(position.y1+position.y2)/2);
+  circle.setAttribute('cx',String(position.x));circle.setAttribute('cy',String(y));circle.dataset.beat=String(result.actual_beat);circle.dataset.systemRow=String(position.row);circle.dataset.judgement=result.judgement;circle.dataset.instrument=result.instrument??'';circle.setAttribute('aria-label',`Unmatched ${instrumentMarkerLabel(result.instrument)} strike at beat ${Number(result.actual_beat).toFixed(2)}`);
 }
 function createUnmatchedMarker(result){
   const circle=document.createElementNS('http://www.w3.org/2000/svg','circle');circle.setAttribute('class','unmatched-hit-marker');circle.setAttribute('r','4');
