@@ -1125,6 +1125,46 @@ test('calibration cancel, retry and manual settings regression',async({page})=>{
   await expect(page.locator('.cal-value')).toHaveText('+0 ms');
 });
 
+test('calibration aborts cleanly when the selected MIDI input disconnects',async({page})=>{
+  await page.addInitScript(()=>{
+    const makeInput=(id:string,name:string)=>{
+      const input={id,name,manufacturer:'Test',type:'input',state:'connected',connection:'open',onmidimessage:null as null|((event:unknown)=>void),onstatechange:null,open:async()=>input,close:async()=>input,
+        dispatch:(data:number[])=>input.onmidimessage?.({data:new Uint8Array(data),timeStamp:performance.now()})};
+      return input;
+    };
+    const kit=makeInput('kit-cal','Cal Kit');
+    const stateListeners:Array<(event:unknown)=>void>=[];
+    const access={inputs:new Map([[kit.id,kit]]),outputs:new Map(),sysexEnabled:false,onstatechange:null as null|((event:unknown)=>void),
+      addEventListener:(type:string,callback:(event:unknown)=>void)=>{if(type==='statechange')stateListeners.push(callback);},removeEventListener:()=>{},
+      disconnect:()=>{access.inputs.delete(kit.id);kit.state='disconnected';kit.connection='pending';const event={port:kit,timeStamp:performance.now()};access.onstatechange?.(event);stateListeners.forEach(callback=>callback(event));}};
+    Object.defineProperty(navigator,'requestMIDIAccess',{configurable:true,value:async()=>access});
+    Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
+    Object.assign(window,{__rudimentFakeAccess:access});
+  });
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Cal Kit · connected');
+  const before=await page.locator('.cal-value').textContent();
+  // Cues far in the future so the run is still armed when the selected input
+  // disconnects.
+  await page.evaluate(()=>{
+    const now=performance.now();
+    const cues:{performanceTime:number,practice:boolean}[]=[];
+    for(let index=0;index<12;index++)cues.push({performanceTime:now+9000+index*10,practice:index<2});
+    (window as any).rudiment.startCalibration=()=>Promise.resolve({countInPerf:[now+40],cues,beatMs:750});
+  });
+  const status=page.locator('.cal-status');
+  await page.getByRole('button',{name:'Start calibration'}).click();
+  await expect(status).toContainText(/Calibrating|Practice/,{timeout:5000});
+  // The selected input disconnects mid-run: the still-scheduled clicks must
+  // be silenced immediately and the state machine released.
+  await page.evaluate(()=>(window as any).__rudimentFakeAccess.disconnect());
+  await expect(page.getByRole('button',{name:'Start calibration'})).toBeVisible();
+  await expect(status).toContainText('Ready');
+  // The previous offset stays untouched.
+  await expect(page.locator('.cal-value')).toHaveText(before!);
+});
+
 test('bar selection has no surrounding lines except for keyboard focus',async({page})=>{
   await page.goto('/');
   const first=page.getByRole('button',{name:'Select bar 1',exact:true});

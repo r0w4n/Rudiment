@@ -5581,7 +5581,16 @@ fn App() -> impl IntoView {
     let drain_for_navigation = drain_slot.clone();
     let pending_launch_for_navigation = pending_launch.clone();
     let presenter_for_navigation = presenter.clone();
+    // Navigation (e.g. importing a library exercise) must also stop armed
+    // calibration clicks and release its state (issue 163 cleanup criterion).
+    let calibration_abort_for_navigation = calibration_abort.clone();
     let stop_for_navigation: Rc<dyn Fn()> = Rc::new(move || {
+        if matches!(
+            calibration_phase.get_untracked(),
+            CalibrationPhase::CountIn | CalibrationPhase::Listening
+        ) {
+            calibration_abort_for_navigation();
+        }
         if matches!(
             phase.get_untracked().as_str(),
             "running" | "count_in" | "starting" | "paused"
@@ -6381,6 +6390,10 @@ fn App() -> impl IntoView {
     let callback_diagnostics_last_publish_ms = Rc::clone(&diagnostics_last_publish_ms);
     let callback_diagnostics_flush_pending = Rc::clone(&diagnostics_flush_pending);
     let callback_diagnostics_flush = Rc::clone(&diagnostics_flush);
+    // A selected-input disconnect while guided calibration is armed must stop
+    // its still-scheduled clicks (issue 163 cleanup criterion); the abort
+    // closure is cloned here because the callback below consumes its captures.
+    let calibration_abort_for_midi = calibration_abort.clone();
     let midi_callback: Rc<Closure<dyn FnMut(JsValue)>> = Rc::new(Closure::wrap(Box::new(
         move |value: JsValue| {
             let Ok(event) = serde_wasm_bindgen::from_value::<MidiEnvelope>(value) else {
@@ -6411,6 +6424,21 @@ fn App() -> impl IntoView {
                         )
                     {
                         midi_pause();
+                    }
+                    // A selected-input disconnect while guided calibration is
+                    // armed silences the still-scheduled clicks, clears the
+                    // window timer and releases the state machine; the
+                    // previous offset stays untouched (issue 163 cleanup
+                    // criterion). `disconnected_id` is only set when the
+                    // selected input disconnects, so other ports changing
+                    // never interrupt an armed calibration.
+                    if event.disconnected_id.is_some()
+                        && matches!(
+                            calibration_phase.get_untracked(),
+                            CalibrationPhase::CountIn | CalibrationPhase::Listening
+                        )
+                    {
+                        calibration_abort_for_midi();
                     }
                     if let Some(id) = event.selected_id {
                         let port = event.ports.iter().find(|port| port.id == id);
