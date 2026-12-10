@@ -418,6 +418,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .summary-stars{display:flex;gap:12px;margin-top:8px;color:#f6bd51}
 .summary-stars.mastery{color:#f4f6f5}
 .summary-stars svg{width:38px;height:38px;filter:none}
+.summary-best{display:flex;flex-direction:column;align-items:center;margin-top:8px}
+.summary-best-label{color:#8b9992;font:800 10px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.summary-best .summary-stars{margin-top:5px}
+.summary-best-score{margin-top:5px;color:#8b9992;font:700 11px Manrope,sans-serif;font-variant-numeric:tabular-nums}
 .summary-classification{margin-top:6px;color:#eef2ef;font:800 20px Manrope,sans-serif}
 .summary-achievement>p{margin:3px 0 0;color:#8f9d96;font-size:12px;line-height:1.45}
 .new-high-score{display:inline-flex;align-items:center;margin-top:8px;padding:6px 10px;border:1px solid #25745f;border-radius:8px;background:#153a30;color:#70dfc4;font:800 10px Manrope,sans-serif}
