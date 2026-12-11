@@ -242,3 +242,60 @@ test('metronome popover drops the tempo range text and anchors Preview bottom-ri
   expect(layout.preview.bottom, 'preview inside the panel').toBeLessThan(layout.popover.bottom);
 });
 
+// PR #296 revision feedback: in short landscape viewports the full-width
+// metronome rows grew the compact popover past the space below the trigger,
+// so the viewport clamp translated it over the trigger and the popover then
+// intercepted the trigger's own clicks (double-click no longer toggled).
+// The popover must stay clear of its trigger and inside the viewport there.
+test('compact metronome popover fits short landscape viewports without covering its trigger', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto('/');
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover).toHaveClass(/metronome-compact/);
+  const geometry = await popover.evaluate((element) => {
+    const trigger = document.getElementById('visual-metronome')!;
+    const box = element.getBoundingClientRect();
+    const target = trigger.getBoundingClientRect();
+    // The trigger's own centre must still hit the trigger, not the popover.
+    const hit = document.elementFromPoint(target.left + target.width / 2, target.top + target.height / 2);
+    return {
+      fits: box.top >= 0 && box.left >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight,
+      scrolls: element.scrollHeight - element.clientHeight,
+      triggerHit: hit?.closest('#visual-metronome') != null,
+      clearOfTrigger: box.top >= target.bottom,
+    };
+  });
+  expect(geometry.fits, 'popover inside the landscape viewport').toBe(true);
+  expect(geometry.scrolls, 'popover does not scroll internally').toBe(0);
+  expect(geometry.clearOfTrigger, 'popover opens below the trigger').toBe(true);
+  expect(geometry.triggerHit, 'trigger stays clickable while the popover is open').toBe(true);
+  // The double-click toggle behaviour that regressed: the second trigger
+  // click must close the popover instead of being swallowed by it.
+  await page.locator('#visual-metronome').click();
+  await expect(popover).toBeHidden();
+});
+
+// PR #296 revision feedback: media queries cannot observe CSS zoom, so at
+// 200% zoom the full-size popover overflowed the effectively halved viewport.
+// positionMetronomePopover mirrors the compact layout when the zoom-adjusted
+// visible height is compact-sized; the geometry itself is asserted by the
+// 200%-zoom test in rudiment.spec.ts, here the class switch is verified.
+test('metronome popover applies the compact layout under 200% zoom', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  await page.evaluate(() => { document.documentElement.style.zoom = '200%'; });
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover).toHaveClass(/metronome-compact/);
+  const fits = await popover.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return box.top >= 0 && box.left >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight;
+  });
+  expect(fits, 'zoomed popover inside the visible viewport').toBe(true);
+  await page.evaluate(() => { document.documentElement.style.zoom = ''; });
+  await expect(popover).not.toHaveClass(/metronome-compact/);
+});
+

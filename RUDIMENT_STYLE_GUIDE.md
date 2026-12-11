@@ -343,6 +343,7 @@ Requirements:
 - **Preview sits at the bottom-right of the popover** (owner revision, 11 December 2026; it is no longer placed in the header row, which holds only the title and close action). It is an outlined secondary control with play/stop indication as appropriate; no Save button; no boxed tempo card.
 - Labelled native switch/checkbox semantics for “Click during exercise” with clear on/off states; two-column count-in/subdivision; full-width timbre and volume rows.
 - Existing safe timing semantics (count-in/subdivision/timbre applying on the next start or resume) are unchanged.
+- **Short-viewport compact adaptation.** On visible viewport heights of 600px or less the popover keeps the approved arrangement and order but tightens spacing, control heights and the reserved Preview band so the full single-column set still fits below its trigger without internal scrolling or viewport overflow. Media queries cannot observe CSS zoom, so the compact layout is also applied when the zoom-adjusted visible height is compact-sized (for example 200% browser zoom on a 720px-tall window); the popover must never overlap or intercept its own trigger.
 
 #### 4.7.2 Rejected variation
 

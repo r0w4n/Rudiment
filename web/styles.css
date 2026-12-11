@@ -547,15 +547,44 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 /* Short viewports (phone portrait and landscape) need the taller tempo
    section to stay inside the popover without covering the transport/footer
    controls beneath it or scrolling internally. Compact spacing keeps the
-   full-width slider and its 36px-class touch targets intact. */
+   full-width slider and its 36px-class touch targets intact. The single
+   column of full-width rows (issue 295) is taller than the old packing, so
+   compact mode also tightens the reserved Preview band, row gaps and control
+   heights; the popover must still fit below the metronome trigger in a
+   ~390px-tall landscape window or the viewport clamp pushes it over the
+   trigger, which then intercepts the trigger's own clicks. */
 @media(max-height:600px){
-  .metronome-popover{padding:8px;gap:3px;padding-bottom:42px}
+  .metronome-popover{padding:8px;gap:2px;padding-bottom:34px}
   .metronome-popover .metronome-count-in,.metronome-popover .metronome-subdivision,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{gap:3px}
-  .metronome-popover select{height:30px}
-  .metronome-popover .metronome-tempo{padding-top:4px;gap:3px}
-  .metronome-popover .metronome-tempo-step{height:34px}
-  .metronome-popover .metronome-tempo-value input{min-height:34px}
+  .metronome-popover select{height:26px}
+  .metronome-popover .metronome-enabled{min-height:26px}
+  .metronome-popover .bar-selection-close{min-height:22px}
+  .metronome-popover .inline-select button{bottom:8px;right:8px}
+  .metronome-popover .metronome-tempo{padding-top:2px;gap:2px;padding-bottom:5px}
+  .metronome-popover .metronome-tempo-step{height:32px}
+  .metronome-popover .metronome-tempo-value input{min-height:32px}
+  .metronome-popover .tempo-default-reset{min-height:20px}
+  .metronome-popover .tempo-slider-wrap{row-gap:3px}
 }
+/* Media queries cannot observe CSS zoom: at 200% zoom a 720px-tall window
+   shows a ~360px viewport, but max-height media queries keep seeing 720px and
+   the full-size popover then overflows the visible viewport. Mirror the
+   compact short-viewport layout with a class whenever the zoom-adjusted
+   visible height is compact-sized; positionMetronomePopover toggles it with
+   the same 600px breakpoint. Keep these declarations in sync with the media
+   block above. */
+.metronome-popover.metronome-compact{
+  padding:8px;gap:2px;padding-bottom:34px}
+.metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:3px}
+.metronome-compact select{height:26px}
+.metronome-compact .metronome-enabled{min-height:26px}
+.metronome-compact .bar-selection-close{min-height:22px}
+.metronome-compact .inline-select button{bottom:8px;right:8px}
+.metronome-compact .metronome-tempo{padding-top:2px;gap:2px;padding-bottom:5px}
+.metronome-compact .metronome-tempo-step{height:32px}
+.metronome-compact .metronome-tempo-value input{min-height:32px}
+.metronome-compact .tempo-default-reset{min-height:20px}
+.metronome-compact .tempo-slider-wrap{row-gap:3px}
 .metronome-scheduling-help{display:block;color:inherit;font-size:10px;line-height:1.4;margin-top:8px}
 .tempo-field{display:grid;gap:7px;font-size:11px;font-weight:600;color:#aab5af}
 .drawer-scroll .tempo-field{margin-top:13px}
