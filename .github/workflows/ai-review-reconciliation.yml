@@ -7,18 +7,11 @@ on:
     types: [completed]
   push:
     branches: [main]
-  issues:
-    types: [edited, labeled, unlabeled, reopened, closed]
-  issue_comment:
-    types: [created, edited, deleted]
-  pull_request_target:
-    types: [edited, synchronize, labeled, unlabeled, ready_for_review, converted_to_draft, reopened]
-  pull_request_review:
-    types: [submitted, dismissed]
-  pull_request_review_comment:
-    types: [created, edited, deleted]
+  # The controller only acts on workflow completions, default-branch pushes,
+  # the hourly sweep and manual dispatch. pull_request_target is blocked on
+  # public repositories, and the removed PR/issue events were no-op wake-ups.
   schedule:
-    - cron: '2-59/5 * * * *'
+    - cron: '7 * * * *'
   workflow_dispatch:
 permissions: {}
 jobs:
