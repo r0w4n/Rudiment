@@ -10,7 +10,8 @@ workflows, independently reviewed, and previewed in the browser through a
 separate GitHub Pages deployment (see the preview isolation model for the
 browser-origin boundary this does and does not provide). It becomes
 ready-for-review only after the trusted Central handover validates the exact
-reviewed head and the current requirements.
+reviewed head against the claimed issue contract (see
+["The claimed issue contract"](#the-claimed-issue-contract)).
 Authorised review feedback can be sent back to OpenCode on that same PR; the
 resulting commit reruns the same checks and replaces the existing preview.
 
@@ -30,8 +31,8 @@ never touched by previews.
    `pull_request` workflows without GitHub's held-for-approval gate. Central
    owns the draft-to-ready lifecycle: after Rudiment's mandatory CI and the
    independent review succeed on the exact head, the trusted handover
-   revalidates the reviewed head and the current requirements and only then
-   marks the PR ready for review.
+   revalidates the reviewed head against the claimed issue contract and only
+   then marks the PR ready for review.
 2. The existing PR workflows run automatically with no manual approval:
    `quality.yml`, `performance.yml`, `codeql.yml`, and `security.yml` when its
    dependency paths match, plus `.github/workflows/ai-pr-preview.yml`.
@@ -50,6 +51,19 @@ never touched by previews.
 Human-created pull requests keep their normal behaviour; the preview workflow
 only acts on same-repository branches named `ai/*`.
 
+## The claimed issue contract
+
+A new AI task claims the labelled issue when the OpenCode agent starts. At
+claim time Central freezes the original issue title, body, labels and owner
+comments, and that claimed contract is the requirements reference for the
+whole task: the independent review and any later `/ai revise` revision or
+automatic CI-failure remediation validate the pull request against what was
+claimed, not against the issue's later state.
+
+Later edits to the original issue do not retroactively change the running
+task. They are follow-up work for a new `ai-task` issue, which starts a new
+claim and a new pull request.
+
 ## Draft lifecycle, independent review and guarded merge
 
 AI implementation pull requests start as drafts so unreviewed changes are
@@ -58,9 +72,20 @@ and independent review is routed through
 `.github/workflows/adversarial-review.yml` to Central's bounded review, which
 synchronises the branch against `main` before reviewing. Central owns the
 draft-to-ready lifecycle: only after review validates the exact reviewed head
-against the current requirements does the trusted handover mark the pull
+against the claimed issue contract does the trusted handover mark the pull
 request ready for review, which re-triggers the repository's `pull_request`
 workflows (so an interrupted promotion wakes independent review again).
+
+When the OpenCode agent claims the labelled issue, Central freezes the issue's
+title, body, labels and owner comments as the task's contract (see
+["The claimed issue contract"](#the-claimed-issue-contract)); independent
+review and later revisions validate the pull request against that claimed
+contract, and edits to the original issue afterwards are follow-up work for a
+new `ai-task` issue.
+
+Central also owns the reverse step: once a pull request has been marked ready
+for review, the owner can convert it back to draft to hold delivery; the flow
+resumes only when the owner marks it ready again.
 
 `.github/workflows/ai-branch-sync.yml` keeps `ai/issue-<n>` branches
 synchronised with `main` on pushes to `main`, on `ready_for_review` and on a
