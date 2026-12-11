@@ -8,8 +8,11 @@
   /* Theme-aware settings-overlay tokens (issue 295): every settings menu,
      contextual popover and drawer renders on this raised surface. The values
      implement the approved dark-theme surface; a future light app theme
-     overrides this block only, mapping to the light surface tokens above. */
-  --surface-raised:#1b2521;--surface-raised-input:#24312b;--border-raised:#394b43;--border-raised-input:#4e6058;--border-raised-soft:#2e3d36;--ink-raised:#eef4f0;--muted-raised:#a7b4ad;--accent-raised:#70d9c2;--shadow-raised:0 18px 44px #00000066,0 2px 8px #0000004d;
+     overrides this block only, mapping to the light surface tokens above.
+     `--border-raised-input` is intentionally lighter than the mock-up outline:
+     as the control boundary it must keep a 3:1 ratio (WCAG 1.4.11) against
+     both raised surfaces, which the muted panel border does not reach. */
+  --surface-raised:#1b2521;--surface-raised-input:#24312b;--border-raised:#394b43;--border-raised-input:#6a847a;--border-raised-soft:#2e3d36;--ink-raised:#eef4f0;--muted-raised:#a7b4ad;--accent-raised:#70d9c2;--shadow-raised:0 18px 44px #00000066,0 2px 8px #0000004d;
   --feedback-perfect:#2fcf88;--feedback-good:#73d993;--feedback-early:#ef8a3e;--feedback-late:#a879dd;--feedback-missed:#d83d35;
   --feedback-missed-chart:#ff7068;
   --font-ui:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
