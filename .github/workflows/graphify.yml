@@ -18,5 +18,4 @@ concurrency:
 
 jobs:
   index:
-    # Coordinated release: pin the Central implementation under review in PR #80.
-    uses: r0w4n/central-ai-workflow/.github/workflows/graphify.yml@3a53c8af1fcc2ed02b125352c477f2815cbee558
+    uses: r0w4n/central-ai-workflow/.github/workflows/graphify.yml@main
