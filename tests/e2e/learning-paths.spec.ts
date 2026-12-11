@@ -366,10 +366,12 @@ test('a path-initiated performance adds path context, and only a three-star resu
 
   // Issue 181: the stars of this very performance decide progression. The
   // demo-scored run's exact tier depends on real input timing, so the test
-  // asserts the correct behaviour for whichever tier it produced.
-  const starsLabel = (await resultDialog.locator('.summary-stars').getAttribute('aria-label')) ?? '';
+  // asserts the correct behaviour for whichever tier it produced. The modal's
+  // stars show the exercise's best-ever achievement (issue 279), so the
+  // attempt's own tier is read from the session classification copy instead.
+  const classification = ((await resultDialog.locator('.summary-classification').textContent()) ?? '').trim();
   const savedCount = () => page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length);
-  if (/^3 of 3 gold stars/.test(starsLabel)) {
+  if (classification === 'Exercise complete!' || classification === 'Mastered!') {
     // Three stars: the prominent manual action and the visible countdown.
     const nextAction = context.getByRole('button', { name: /^Next exercise · / });
     await expect(nextAction).toBeVisible();

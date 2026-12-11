@@ -26,12 +26,13 @@ recording-level contributor is not identified in the available sample
 metadata. Source files, direct URLs, processing details, and bundled names
 are listed in `web/public/audio/ATTRIBUTION.md`.
 
-## Mid tom recordings
+## Mid tom samples
 
-The four bundled mid-tom WAVs are CC0 1.0 recordings from Karoryfer Samples'
-**Gogodze Phu Vol II** v1.001 (middle rack tom, overhead microphone).
-Upstream files, preparation details and objective measurements are listed in
-`web/public/audio/ATTRIBUTION.md`.
+Virtuosity Drums has no native middle tom, so the four bundled mid-tom WAVs
+are offline-derived from the bundled high-tom layers: pitch-shifted down
+4 semitones by deterministic varispeed resampling so they sit between the
+high and floor toms in pitch, decay and character. Preparation details and
+objective measurements are listed in `web/public/audio/ATTRIBUTION.md`.
 
 ## Historical rudiment reference set
 

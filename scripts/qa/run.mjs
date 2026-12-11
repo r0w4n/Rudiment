@@ -26,6 +26,7 @@ const checks = {
       'tests/unit/highway-controller.test.mjs',
       'tests/unit/build-provenance.test.mjs',
       'tests/unit/frame-metrics.test.mjs',
+      'tests/unit/tom2-derived-samples.test.mjs',
     ],
   },
   build: { label: 'Production WASM/browser build', command: 'npm', args: ['run', 'build'] },
@@ -62,6 +63,11 @@ const checks = {
       // scope/tempo adoption and the configured count-in successor.
       'tests/e2e/adaptive-handoff-dense.spec.ts',
       'tests/e2e/adaptive-count-in.spec.ts',
+      // Issue #278: real-app regression coverage for adaptive bar remediation
+      // - stale tail feedback reset on same-bar repeats, complete per-attempt
+      // MIDI hit ownership across repeated boundaries, and coherent
+      // highlight/footer/playhead/scoring advancement.
+      'tests/e2e/adaptive-remediation-feedback-reset.spec.ts',
       'tests/e2e/presentation.spec.ts',
       'tests/e2e/wake-lock.spec.ts',
       // Issue 228 audit (F1): these 18 regression suites previously ran only
