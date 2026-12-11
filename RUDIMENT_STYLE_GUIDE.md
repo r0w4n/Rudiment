@@ -205,7 +205,9 @@ Define reusable button variants:
 |---|---|---|
 | `primary` | Filled bright mint, dark high-contrast label | Start performance, Import MIDI |
 | `secondary-dark` | Deep charcoal/green, outlined | Restart, Next |
-| `secondary-light` | Warm/light background, green-muted border | All bars, Preview |
+| `secondary-raised` | Raised control fill or transparent with a 1px `--color-raised-border`-class outline and mint label | All bars, Preview |
+
+Every settings control — including these secondary buttons — renders on the theme-aware raised surface (§2.1, §11); there is no light popover variant in the current dark application theme. If a light application theme is introduced later it overrides the raised-surface token block only (see §2.1), and the secondary variant maps to the corresponding light-theme control fill and border.
 | `ghost` | Minimal border/fill until hover | Small secondary actions |
 | `icon` | Square, centred icon | Folder, stats, settings, close |
 | `danger` | Reserved red treatment for destructive action | Delete imported exercise (not shown) |

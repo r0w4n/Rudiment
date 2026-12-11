@@ -506,9 +506,21 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    itself owns the click. Keep their boxes from intercepting hits that land on
    neighbours when a wide meter's content exceeds the compact widget width. */
 .metronome-anchor>.visual-metronome :is(.visual-metronome-beats,.visual-metronome-label){pointer-events:none}
-.metronome-popover{top:calc(100% + 5px);bottom:auto;left:50%;transform:translate(calc(-50% + var(--metronome-offset-x,0px)),var(--metronome-offset-y,0px));width:min(420px,calc(100vw - 32px));display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-fields);max-height:none;overflow:visible}
-.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help{grid-column:1/-1}
-.metronome-popover .bar-selection-popover-head{margin:0}
+.metronome-popover{top:calc(100% + 5px);bottom:auto;left:50%;transform:translate(calc(-50% + var(--metronome-offset-x,0px)),var(--metronome-offset-y,0px));width:min(420px,calc(100vw - 32px));display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-fields);max-height:none;overflow:visible;
+  /* The bottom-right Preview action is absolutely positioned over the panel
+     (see .inline-select button below), so the full-width volume row needs a
+     reserved band of space below it: 13px padding + 26px button + one
+     field gap of breathing room. The compact media query re-declares it after
+     its `padding` shorthand. */
+  padding-bottom:47px}
+/* Issue 295 approved arrangement (guide §4.7.1): header row first, tempo
+   section leading the controls, full-width click toggle, a two-column
+   count-in/subdivision row, then full-width timbre and volume. Grid
+   auto-placement pairs the remaining half-width fields, so markup order is
+   unchanged. The header gets `order:-2` so the `order:-1` tempo section stays
+   the first control while the title/close row keeps the top of the panel. */
+.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help,.metronome-popover .metronome-enabled,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{grid-column:1/-1}
+.metronome-popover .bar-selection-popover-head{margin:0;order:-2}
 .metronome-popover>label,.metronome-popover>.tempo-field{min-width:0;margin:0}
 .metronome-popover .metronome-enabled{align-self:end;min-height:34px}
 .metronome-popover .toggle-row{display:flex;align-items:center;justify-content:space-between}
@@ -537,7 +549,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    controls beneath it or scrolling internally. Compact spacing keeps the
    full-width slider and its 36px-class touch targets intact. */
 @media(max-height:600px){
-  .metronome-popover{padding:8px;gap:3px}
+  .metronome-popover{padding:8px;gap:3px;padding-bottom:42px}
   .metronome-popover .metronome-count-in,.metronome-popover .metronome-subdivision,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{gap:3px}
   .metronome-popover select{height:30px}
   .metronome-popover .metronome-tempo{padding-top:4px;gap:3px}

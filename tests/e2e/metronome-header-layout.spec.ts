@@ -146,16 +146,50 @@ test('settings popovers use the raised theme-aware surface with tempo first', as
   const popover = page.locator('#metronome-popover');
   await expect(popover).toBeVisible();
   const metronome = await popover.evaluate((element) => {
-    const tempo = element.querySelector<HTMLElement>('.metronome-tempo')!;
-    const toggle = element.querySelector<HTMLElement>('.metronome-enabled')!;
+    const rect = (target: Element) => {
+      const box = target.getBoundingClientRect();
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    };
+    const pick = (selector: string) => rect(element.querySelector(selector)!);
     return {
       surface: getComputedStyle(element).backgroundColor,
-      tempoTop: tempo.getBoundingClientRect().top,
-      toggleTop: toggle.getBoundingClientRect().top,
+      head: pick('.bar-selection-popover-head'),
+      tempo: pick('.metronome-tempo'),
+      toggle: pick('.metronome-enabled'),
+      countIn: pick('.metronome-count-in'),
+      subdivision: pick('.metronome-subdivision'),
+      timbre: pick('.metronome-timbre'),
+      volume: pick('.metronome-volume'),
+      preview: pick('.inline-select button'),
     };
   });
+  const closeTo = (value: number, expected: number) => Math.abs(value - expected) <= 1;
+  const spansPanel = (row: { left: number; right: number }, label: string) => {
+    expect(closeTo(row.left, metronome.head.left), `${label} starts at the panel's left edge`).toBe(true);
+    expect(closeTo(row.right, metronome.head.right), `${label} spans to the panel's right edge`).toBe(true);
+  };
   expect(metronome.surface, 'metronome popover surface').toBe(RAISED_SURFACE);
-  expect(metronome.tempoTop, 'tempo section renders before the click toggle').toBeLessThan(metronome.toggleTop);
+  // Approved layout (issue 295, guide §4.7.1): the title/close header row is
+  // the top of the panel, the tempo section leads the controls, then a
+  // full-width click toggle, a two-column count-in/subdivision row and
+  // full-width timbre and volume rows.
+  expect(metronome.head.top, 'header renders above the tempo section').toBeLessThan(metronome.tempo.top);
+  expect(metronome.tempo.top, 'tempo section renders before the click toggle').toBeLessThan(metronome.toggle.top);
+  spansPanel(metronome.toggle, 'click toggle');
+  spansPanel(metronome.timbre, 'click timbre');
+  spansPanel(metronome.volume, 'metronome volume');
+  expect(metronome.countIn.top, 'count-in and subdivision share a row')
+    .toBeLessThan(metronome.timbre.top);
+  expect(closeTo(metronome.countIn.top, metronome.subdivision.top), 'count-in and subdivision share a row').toBe(true);
+  expect(metronome.countIn.right, 'count-in sits left of subdivision without overlap')
+    .toBeLessThanOrEqual(metronome.subdivision.left);
+  expect(closeTo(metronome.subdivision.right, metronome.head.right), 'subdivision ends at the panel edge').toBe(true);
+  expect(metronome.toggle.bottom, 'toggle row precedes the count-in row').toBeLessThanOrEqual(metronome.countIn.top);
+  expect(metronome.timbre.top, 'timbre row follows the count-in row').toBeGreaterThanOrEqual(metronome.subdivision.bottom);
+  expect(metronome.volume.top, 'volume row follows the timbre row').toBeGreaterThanOrEqual(metronome.timbre.bottom);
+  // The reserved band keeps the bottom-right Preview clear of the volume row.
+  expect(metronome.volume.bottom, 'Preview band clears the full-width volume row')
+    .toBeLessThanOrEqual(metronome.preview.top);
 
   await popover.getByRole('button', { name: 'Close metronome settings' }).click();
   await page.locator('#bar-selection-trigger').click();
