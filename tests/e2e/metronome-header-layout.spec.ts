@@ -133,3 +133,37 @@ test('the metronome popover stays on-screen when the trigger is left-aligned', a
   });
   expect(fits, 'metronome popover clipped by the viewport').toBe(true);
 });
+
+// Issue 295: all settings surfaces share the approved raised dark overlay.
+// The metronome leads with its tempo section; the bar popover uses the same
+// surface. The light-surface tokens must not return on these panels.
+const RAISED_SURFACE = 'rgb(27, 37, 33)'; // --surface-raised: #1b2521
+
+test('settings popovers use the raised theme-aware surface with tempo first', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  await expect(popover).toBeVisible();
+  const metronome = await popover.evaluate((element) => {
+    const tempo = element.querySelector<HTMLElement>('.metronome-tempo')!;
+    const toggle = element.querySelector<HTMLElement>('.metronome-enabled')!;
+    return {
+      surface: getComputedStyle(element).backgroundColor,
+      tempoTop: tempo.getBoundingClientRect().top,
+      toggleTop: toggle.getBoundingClientRect().top,
+    };
+  });
+  expect(metronome.surface, 'metronome popover surface').toBe(RAISED_SURFACE);
+  expect(metronome.tempoTop, 'tempo section renders before the click toggle').toBeLessThan(metronome.toggleTop);
+
+  await popover.getByRole('button', { name: 'Close metronome settings' }).click();
+  await page.locator('#bar-selection-trigger').click();
+  const bars = page.locator('#bar-selection-popover');
+  await expect(bars).toBeVisible();
+  expect(
+    await bars.evaluate((element) => getComputedStyle(element).backgroundColor),
+    'bar-selection popover surface',
+  ).toBe(RAISED_SURFACE);
+});
+

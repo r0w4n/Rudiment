@@ -3,8 +3,13 @@
   --bg:#101412;--panel:#171c19;--panel-2:#1d2320;--line:#2b332f;--ink:#f4f0e7;--muted:#9ea9a3;
   --teal:#72d1bd;--teal-dark:#143d35;--amber:#e7ad66;--red:#ee8176;--paper:#f4f0e6;--paper-ink:#161a18;
   --surface-light:#f8f7f2;--surface-light-input:#fff;--border-light:#748078;--ink-light:#39443e;--muted-light:#5d6962;
-  --focus-light:#246c5b;--radius-control:8px;--radius-popover:12px;
+  --focus-light:#246c5b;--radius-control:8px;--radius-popover:15px;
   --border-popover:#ccd2cd;--shadow-popover:0 14px 34px #29352f2b,0 2px 7px #29352f1c;--space-fields:8px;
+  /* Theme-aware settings-overlay tokens (issue 295): every settings menu,
+     contextual popover and drawer renders on this raised surface. The values
+     implement the approved dark-theme surface; a future light app theme
+     overrides this block only, mapping to the light surface tokens above. */
+  --surface-raised:#1b2521;--surface-raised-input:#24312b;--border-raised:#394b43;--border-raised-input:#4e6058;--border-raised-soft:#2e3d36;--ink-raised:#eef4f0;--muted-raised:#a7b4ad;--accent-raised:#70d9c2;--shadow-raised:0 18px 44px #00000066,0 2px 8px #0000004d;
   --feedback-perfect:#2fcf88;--feedback-good:#73d993;--feedback-early:#ef8a3e;--feedback-late:#a879dd;--feedback-missed:#d83d35;
   --feedback-missed-chart:#ff7068;
   --font-ui:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
@@ -329,12 +334,12 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-file-info{align-self:center;justify-self:end;z-index:12}
 .score-file-info summary{width:30px;height:28px;border:0;background:transparent;color:#46514b;border-radius:0;box-shadow:none;transition:color .15s}
 .score-file-info summary:hover,.score-file-info[open] summary{border:0;background:transparent;color:#187c64;box-shadow:none}
-.score-file-info-popover{top:33px;width:min(520px,calc(100vw - 44px));gap:var(--space-fields);padding:13px 14px;border-color:var(--border-popover);border-radius:13px;background:var(--surface-light);color:#3c4741;box-shadow:var(--shadow-popover)}
-.score-file-info-popover>strong{font:700 11px Manrope;color:#37423d}
-.score-file-info-popover>span{font-size:10px;color:#748078}
-.score-file-info-popover .track-picker{justify-content:space-between;color:#536059;font-size:10px}
-.score-file-info-popover .track-picker select{border-color:#c7cec8;background:#fff;color:#39443e}
-.score-file-info-popover .file-warnings{margin:2px 0 0;padding:10px 12px 10px 30px;border:0;border-radius:10px;background:#f5e8cd;color:#76562d;font-size:10px;line-height:1.55}
+.score-file-info-popover{top:33px;width:min(520px,calc(100vw - 44px));gap:var(--space-fields);padding:13px 14px;border-color:var(--border-raised);border-radius:var(--radius-popover);background:var(--surface-raised);color:var(--ink-raised);box-shadow:var(--shadow-raised)}
+.score-file-info-popover>strong{font:700 11px Manrope;color:var(--ink-raised)}
+.score-file-info-popover>span{font-size:10px;color:var(--muted-raised)}
+.score-file-info-popover .track-picker{justify-content:space-between;color:var(--muted-raised);font-size:10px}
+.score-file-info-popover .track-picker select{border-color:var(--border-raised-input);background:var(--surface-raised-input);color:var(--ink-raised)}
+.score-file-info-popover .file-warnings{margin:2px 0 0;padding:10px 12px 10px 30px;border:0;border-radius:10px;background:#3b2f19;color:#e8c78a;font-size:10px;line-height:1.55}
 @media(max-width:700px){.score-file-info-popover{position:fixed;top:58px;right:10px;width:calc(100vw - 20px)}}
 .score-meta>.score-file-info{position:absolute;top:2px;right:10px;width:30px;height:28px;align-self:auto;justify-self:auto}
 .score-file-info>summary{display:grid!important;width:30px;min-width:30px;height:28px;box-sizing:border-box;list-style:none!important;list-style-type:none!important;-webkit-appearance:none;appearance:none}
@@ -355,27 +360,27 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .bar-selection-trigger{display:block;width:100%;min-height:26px;padding:0;overflow:hidden;border:0;background:transparent;color:#56615b;font:inherit;letter-spacing:inherit;text-align:left;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;outline:none}
 .bar-selection-trigger:hover,.bar-selection-trigger:focus-visible{color:#287d69}
-.bar-selection-popover{position:absolute;z-index:20;left:-9px;bottom:calc(100% + 10px);box-sizing:border-box;width:min(310px,calc(100vw - 32px));padding:13px;border:1px solid var(--border-popover);border-radius:var(--radius-popover);background:var(--surface-light);color:#3c4741;box-shadow:var(--shadow-popover);font-size:10px;letter-spacing:0;text-transform:none;color-scheme:light}
+.bar-selection-popover{position:absolute;z-index:20;left:-9px;bottom:calc(100% + 10px);box-sizing:border-box;width:min(310px,calc(100vw - 32px));padding:13px;border:1px solid var(--border-raised);border-radius:var(--radius-popover);background:var(--surface-raised);color:var(--ink-raised);box-shadow:var(--shadow-raised);font-size:10px;letter-spacing:0;text-transform:none;color-scheme:dark}
 .bar-selection-popover-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
 .bar-selection-popover-head strong{font:700 12px Manrope}
-.bar-selection-popover .bar-selection-close{display:grid;flex:0 0 26px;width:26px;min-height:26px;margin:0;padding:0;place-items:center;border:0;border-radius:6px;background:transparent;color:#65716a}
-.bar-selection-popover .bar-selection-close:hover,.bar-selection-popover .bar-selection-close:focus-visible{background:#e7ece8;color:#24352e}
+.bar-selection-popover .bar-selection-close{display:grid;flex:0 0 26px;width:26px;min-height:26px;margin:0;padding:0;place-items:center;border:0;border-radius:6px;background:transparent;color:var(--muted-raised)}
+.bar-selection-popover .bar-selection-close:hover,.bar-selection-popover .bar-selection-close:focus-visible{background:#ffffff14;color:var(--ink-raised)}
 .bar-checkboxes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;max-height:min(190px,35dvh);overflow:auto}
-.bar-selection-popover .bar-checkboxes label{display:flex;align-items:center;gap:5px;min-height:32px;padding:4px;color:var(--ink-light);font-size:10px}
-.bar-checkboxes input{accent-color:var(--focus-light)}
-.bar-selection-popover label{display:grid;gap:5px;color:#6a756f;font-size:9px;font-weight:700}
-.bar-selection-popover select{width:100%;height:34px;padding:0 8px;border:1px solid var(--border-light);border-radius:var(--radius-control);background:var(--surface-light-input);color:var(--ink-light);font:600 10px var(--font-ui)}
-.bar-selection-popover .select-all-bars{width:100%;min-height:32px;margin-top:9px;border:1px solid var(--border-light);border-radius:var(--radius-control);background:#edf3ef;color:#2c6255;font:700 10px Manrope}
-.bar-selection-popover .select-all-bars:hover{background:#e2eee8}
-.bar-selection-popover small{display:block;margin-top:8px;color:#748078;line-height:1.4}
+.bar-selection-popover .bar-checkboxes label{display:flex;align-items:center;gap:5px;min-height:32px;padding:4px;color:var(--ink-raised);font-size:10px}
+.bar-checkboxes input{accent-color:var(--accent-raised)}
+.bar-selection-popover label{display:grid;gap:5px;color:var(--muted-raised);font-size:9px;font-weight:700}
+.bar-selection-popover select{width:100%;height:34px;padding:0 8px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:var(--surface-raised-input);color:var(--ink-raised);font:600 10px var(--font-ui)}
+.bar-selection-popover .select-all-bars{width:100%;min-height:32px;margin-top:9px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:var(--surface-raised-input);color:var(--accent-raised);font:700 10px Manrope}
+.bar-selection-popover .select-all-bars:hover{background:#ffffff0d}
+.bar-selection-popover small{display:block;margin-top:8px;color:var(--muted-raised);line-height:1.4}
 .loop-control{position:relative;justify-self:end;min-width:0}
 .loop-control-trigger{display:block;min-height:26px;padding:0;border:0;background:transparent;color:#56615b;font:700 10px Inter;letter-spacing:.07em;text-align:right;white-space:nowrap;cursor:pointer}
 .loop-control-trigger:hover{color:#287d69}
 .loop-control-trigger:disabled{cursor:not-allowed;opacity:.6}
 .loop-selection-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
-.loop-option{min-height:32px;padding:0;border:1px solid var(--border-light);border-radius:var(--radius-control);background:var(--surface-light-input);color:var(--ink-light);font:700 10px var(--font-ui);cursor:pointer}
-.loop-option:hover{background:#e2eee8}
-.loop-option.selected{border-color:#2c6255;background:#edf3ef;color:#2c6255}
+.loop-option{min-height:32px;padding:0;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:var(--surface-raised-input);color:var(--ink-raised);font:700 10px var(--font-ui);cursor:pointer}
+.loop-option:hover{background:#2f3d37}
+.loop-option.selected{border-color:var(--accent-raised);background:#70d9c224;color:#c9f6ea}
 .score-measure-number{fill:#666d68;transition:opacity .18s}
 .score-measure-number.selected-bar-number{fill:#187c64!important;font-weight:800}
 .score-barline{stroke:#343a36}
@@ -508,21 +513,22 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-popover .inline-select select{min-width:0}
 .metronome-popover .inline-select button{position:absolute;top:13px;right:48px;height:26px}
 .metronome-popover .metronome-scheduling-help{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.metronome-popover .inline-select button{padding:0 10px;border:1px solid var(--border-light);border-radius:var(--radius-control);background:#edf3ef;color:#2c6255;font:700 10px Manrope}
-.metronome-popover input[type=range]{width:100%;accent-color:#287d69}
-/* #54: the metronome pop-up gives tempo a dedicated full-width section at the
-   bottom: a 30-250 BPM slider that snaps to 5 BPM while dragging or tapping,
-   plus -/+ buttons that keep every 1 BPM step reachable. */
-.metronome-popover>.metronome-tempo{grid-column:1/-1;display:grid;gap:6px;min-width:0;margin:0;padding-top:9px;border-top:1px solid var(--border-popover)}
-.metronome-tempo-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-family:var(--font-ui);font-size:9px;font-weight:700;color:var(--muted-light)}
+.metronome-popover .inline-select button{padding:0 10px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:transparent;color:var(--accent-raised);font:700 10px Manrope}
+.metronome-popover input[type=range]{width:100%;accent-color:var(--accent-raised)}
+/* #54: the metronome pop-up gives tempo a dedicated full-width section.
+   Issue 295 approves tempo-first ordering: the section is lifted to the top
+   of the grid with `order:-1` (markup unchanged) and the divider moves to
+   its bottom edge, separating it from the click/count-in controls below. */
+.metronome-popover>.metronome-tempo{order:-1;grid-column:1/-1;display:grid;gap:6px;min-width:0;margin:0;padding-bottom:9px;border-bottom:1px solid var(--border-raised-soft)}
+.metronome-tempo-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-family:var(--font-ui);font-size:9px;font-weight:700;color:var(--muted-raised)}
 .metronome-tempo-adjust{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;min-width:0}
 .metronome-tempo>.tempo-slider-wrap{box-sizing:border-box;min-width:0;margin:0}
-.metronome-tempo-step{box-sizing:border-box;width:44px;height:36px;display:grid;place-items:center;padding:0;border:1px solid var(--border-light);border-radius:var(--radius-control);background:#edf3ef;color:#2c6255;font:800 16px Manrope,var(--font-ui);line-height:1}
+.metronome-tempo-step{box-sizing:border-box;width:44px;height:36px;display:grid;place-items:center;padding:0;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:var(--surface-raised-input);color:var(--ink-raised);font:800 16px Manrope,var(--font-ui);line-height:1}
 .metronome-tempo-value{display:flex;align-items:baseline;justify-content:center;gap:5px}
-.metronome-tempo-value input{width:4ch;min-width:44px;min-height:36px;padding:0;border:0;background:transparent;color:var(--ink-light);font:800 22px Manrope,var(--font-ui);font-variant-numeric:tabular-nums;text-align:center;appearance:textfield;-moz-appearance:textfield}
+.metronome-tempo-value input{width:4ch;min-width:44px;min-height:36px;padding:0;border:0;background:transparent;color:var(--ink-raised);font:800 22px Manrope,var(--font-ui);font-variant-numeric:tabular-nums;text-align:center;appearance:textfield;-moz-appearance:textfield}
 .metronome-tempo-value input::selection{background:var(--teal);color:#09241d}
 .metronome-tempo-value input::-webkit-inner-spin-button{display:none}
-.metronome-tempo-value span{font-size:10px;font-weight:700;color:var(--muted-light)}
+.metronome-tempo-value span{font-size:10px;font-weight:700;color:var(--muted-raised)}
 /* Short viewports (phone portrait and landscape) need the taller tempo
    section to stay inside the popover without covering the transport/footer
    controls beneath it or scrolling internally. Compact spacing keeps the
@@ -552,19 +558,19 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .tempo-default-tick::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border:4px solid transparent;border-top:5px solid var(--teal);border-bottom:0}
 .tempo-default-reset{justify-self:center;min-height:26px;padding:2px 8px;border:0;border-radius:var(--radius-control);background:transparent;color:inherit;font-family:var(--font-ui);font-size:10px;font-weight:700;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
 .tempo-default-reset.is-at-default{text-decoration:none}
-.metronome-tempo .tempo-default-reset{color:#2c6255}
+.metronome-tempo .tempo-default-reset{color:var(--accent-raised)}
 .metronome-tempo .tempo-default-reset.is-at-default{background:var(--teal);color:#09241d}
-.tempo-default-reset:focus-visible{outline:2px solid var(--focus-light);outline-offset:2px}
+.tempo-default-reset:focus-visible{outline:2px solid var(--accent-raised);outline-offset:2px}
 .tempo-value input{width:4ch;min-width:24px;min-height:24px;padding:0;border:0;background:transparent;color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums;text-align:center;appearance:textfield;-moz-appearance:textfield}
 .tempo-value input::selection{background:var(--teal);color:#09241d}
 .tempo-value input::-webkit-inner-spin-button{display:none}
 .drawer-scroll .tempo-value input[type=number]{width:4ch;height:auto;padding:0;border:0;border-radius:0;background:transparent;text-align:center}
-.metronome-popover .tempo-field{color:#6a756f;font-size:9px;font-weight:700}
-.metronome-popover .tempo-value input{color:#39443e}
-.bar-selection-popover label,.metronome-popover .tempo-field{color:#5d6962}
-.bar-selection-popover small{color:#5d6962}
+.metronome-popover .tempo-field{color:var(--muted-raised);font-size:9px;font-weight:700}
+.metronome-popover .tempo-value input{color:var(--ink-raised)}
+.bar-selection-popover label,.metronome-popover .tempo-field{color:var(--muted-raised)}
+.bar-selection-popover small{color:var(--muted-raised)}
 .metronome-preview-error{display:block;margin-top:8px;color:#ee8176;font-size:10px;line-height:1.4}
-.metronome-popover .metronome-preview-error{color:#8e2c27}
+.metronome-popover .metronome-preview-error{color:#f0a49b}
 .bar-selection-trigger:hover,.bar-selection-trigger:focus-visible{color:#246c5b}
 .bar-selection-trigger:focus-visible{outline:2px solid #287d69;outline-offset:2px}
 .bar-selection-control.open>.bar-selection-trigger:not(:focus-visible){color:#56615b}
@@ -573,15 +579,15 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .stats-session{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:12px 4px;background:transparent;color:inherit;text-align:left;border-radius:6px}
 .stats-session:hover{background:#ffffff08}
 
-/* Light-surface focus must remain visible against the paper and popovers. */
+/* Raised-surface focus must remain visible against the dark overlay. */
 .bar-selection-popover :is(button,input,select):focus-visible,.visual-metronome:focus-visible{
-  outline:2px solid var(--focus-light);outline-offset:2px
+  outline:2px solid var(--accent-raised);outline-offset:2px
 }
 .app :is(button,input,select,summary),.bar-selection-popover-head strong,.metronome-popover .tempo-field,
 .app :is(.drawer-head,.stats-modal-header,.summary-header,.summary-card) :is(h2,h3){font-family:var(--font-ui)}
 .metronome-popover .inline-select button,.start-button small{font-family:var(--font-ui)}
 .transport :is(.start-button,.adaptive-button,.restart-button){font-family:var(--font-ui)!important}
-.bar-selection-popover label,.metronome-popover .tempo-field,.bar-selection-popover small{color:var(--muted-light)}
+.bar-selection-popover label,.metronome-popover .tempo-field,.bar-selection-popover small{color:var(--muted-raised)}
 .bar-selection-popover button:active,.transport .restart-button:active{filter:brightness(.93)}
 .bar-selection-popover button:disabled,.transport button:disabled{cursor:not-allowed;opacity:.6}
 
