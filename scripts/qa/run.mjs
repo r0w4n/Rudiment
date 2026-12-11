@@ -26,6 +26,7 @@ const checks = {
       'tests/unit/highway-controller.test.mjs',
       'tests/unit/build-provenance.test.mjs',
       'tests/unit/frame-metrics.test.mjs',
+      'tests/unit/tom2-derived-samples.test.mjs',
     ],
   },
   build: { label: 'Production WASM/browser build', command: 'npm', args: ['run', 'build'] },
