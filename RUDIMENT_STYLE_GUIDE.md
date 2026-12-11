@@ -206,11 +206,11 @@ Define reusable button variants:
 | `primary` | Filled bright mint, dark high-contrast label | Start performance, Import MIDI |
 | `secondary-dark` | Deep charcoal/green, outlined | Restart, Next |
 | `secondary-raised` | Raised control fill or transparent with a 1px `--color-raised-border`-class outline and mint label | All bars, Preview |
-
-Every settings control — including these secondary buttons — renders on the theme-aware raised surface (§2.1, §11); there is no light popover variant in the current dark application theme. If a light application theme is introduced later it overrides the raised-surface token block only (see §2.1), and the secondary variant maps to the corresponding light-theme control fill and border.
 | `ghost` | Minimal border/fill until hover | Small secondary actions |
 | `icon` | Square, centred icon | Folder, stats, settings, close |
 | `danger` | Reserved red treatment for destructive action | Delete imported exercise (not shown) |
+
+Every settings control — including these secondary buttons — renders on the theme-aware raised surface (§2.1, §11); there is no light popover variant in the current dark application theme. If a light application theme is introduced later it overrides the raised-surface token block only (see §2.1), and the secondary variant maps to the corresponding light-theme control fill and border.
 
 Every button needs default, hover, pressed, focus-visible, disabled and (where relevant) loading states. Do not use hover as the only cue for an action.
 
@@ -320,7 +320,7 @@ Metronome                                        [×]
 Tempo
 [ − ]                 60 BPM                  [ + ]
 ────────────────────── tempo slider ───────────────
-30 BPM              Default: 60 BPM          250 BPM
+                    Default: 60 BPM
 ──────────────────── subtle divider ───────────────
 Click during exercise                          [on]
 
@@ -338,7 +338,7 @@ Volume                                          70%
 Requirements:
 
 - Dark theme renders the opaque raised charcoal/green surface (`--color-raised-surface`) with a thin muted outline and soft restrained shadow; light theme would use the corresponding light surface. Radius follows the popover band (14–18px).
-- **Tempo first.** The stepper/slider section leads the panel, with the slider endpoints (min BPM, the exercise default with its reset affordance, max BPM) represented beneath the track, followed by a subtle divider before the click controls. The tempo heading reads just **“Tempo”**; the min–max “30–250 BPM” range text was removed from the heading by owner revision (11 December 2026).
+- **Tempo first.** The stepper/slider section leads the panel, followed by a subtle divider before the click controls. The tempo heading reads just **“Tempo”**; the min–max “30–250 BPM” range text was removed from the heading by owner revision (11 December 2026). Beneath the track the exercise default is marked by a tick and its label doubles as the reset affordance; the slider's min/max endpoints are exposed through its tooltip and accessible value range rather than rendered endpoint labels.
 - Large centrally aligned tabular BPM readout between balanced minus/plus controls; full-width slider; the existing default-tempo tick/reset behaviour is the required default affordance.
 - **Preview sits at the bottom-right of the popover** (owner revision, 11 December 2026; it is no longer placed in the header row, which holds only the title and close action). It is an outlined secondary control with play/stop indication as appropriate; no Save button; no boxed tempo card.
 - Labelled native switch/checkbox semantics for “Click during exercise” with clear on/off states; two-column count-in/subdivision; full-width timbre and volume rows.
