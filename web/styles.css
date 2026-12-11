@@ -514,7 +514,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-popover .toggle-row{display:flex;align-items:center;justify-content:space-between}
 .metronome-popover .inline-select{display:flex;gap:6px}
 .metronome-popover .inline-select select{min-width:0}
-.metronome-popover .inline-select button{position:absolute;top:13px;right:48px;height:26px}
+.metronome-popover .inline-select button{position:absolute;bottom:13px;right:13px;height:26px}
 .metronome-popover .metronome-scheduling-help{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .metronome-popover .inline-select button{padding:0 10px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:transparent;color:var(--accent-raised);font:700 10px Manrope}
 .metronome-popover input[type=range]{width:100%;accent-color:var(--accent-raised)}

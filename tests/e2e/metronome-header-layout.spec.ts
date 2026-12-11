@@ -167,3 +167,44 @@ test('settings popovers use the raised theme-aware surface with tempo first', as
   ).toBe(RAISED_SURFACE);
 });
 
+// Owner revision (11 December 2026): the metronome popover heading keeps only
+// the title and close action — no min–max range text — and the Preview action
+// is anchored at the popover's bottom-right instead of the header row.
+test('metronome popover drops the tempo range text and anchors Preview bottom-right', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  await expect(popover).toBeVisible();
+
+  const layout = await popover.evaluate((element) => {
+    const box = (target: Element) => {
+      const rect = target.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+    };
+    const preview = element.querySelector<HTMLElement>('.inline-select button')!;
+    const timbreSelect = element.querySelector<HTMLElement>('.metronome-timbre select')!;
+    return {
+      popover: box(element),
+      preview: box(preview),
+      timbreSelect: box(timbreSelect),
+      rangeCount: element.querySelectorAll('.metronome-tempo-range').length,
+      tempoLabel: element.querySelector<HTMLElement>('.metronome-tempo-label')?.textContent,
+      previewLabel: preview.textContent,
+    };
+  });
+
+  expect(layout.rangeCount, 'tempo range text removed from the tempo heading').toBe(0);
+  expect(layout.tempoLabel, 'tempo heading label').toBe('Tempo');
+  expect(layout.previewLabel, 'preview action kept').toBe('Preview');
+  // Preview sits below the timbre row, in the panel's bottom-right corner,
+  // aligned with the 13px panel padding (+1px border).
+  expect(layout.preview.top, 'preview below the timbre row').toBeGreaterThan(layout.timbreSelect.bottom);
+  expect(layout.popover.right - layout.preview.right, 'preview hugs the right padding edge').toBeGreaterThanOrEqual(12);
+  expect(layout.popover.right - layout.preview.right, 'preview hugs the right padding edge').toBeLessThanOrEqual(18);
+  expect(layout.popover.bottom - layout.preview.bottom, 'preview hugs the bottom padding edge').toBeGreaterThanOrEqual(12);
+  expect(layout.popover.bottom - layout.preview.bottom, 'preview hugs the bottom padding edge').toBeLessThanOrEqual(18);
+  // It must stay inside the panel.
+  expect(layout.preview.bottom, 'preview inside the panel').toBeLessThan(layout.popover.bottom);
+});
+

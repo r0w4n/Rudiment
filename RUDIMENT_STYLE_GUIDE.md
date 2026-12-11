@@ -313,7 +313,7 @@ Shared behaviour:
 Top to bottom (values illustrative; use actual application values and supported options):
 
 ```text
-Metronome                          [▶ Preview] [×]
+Metronome                                        [×]
 
 Tempo
 [ − ]                 60 BPM                  [ + ]
@@ -330,14 +330,15 @@ Click timbre
 
 Volume                                          70%
 [quiet icon] ────────── volume slider ── [loud icon]
+                                              [▶ Preview]
 ```
 
 Requirements:
 
 - Dark theme renders the opaque raised charcoal/green surface (`--color-raised-surface`) with a thin muted outline and soft restrained shadow; light theme would use the corresponding light surface. Radius follows the popover band (14–18px).
-- **Tempo first.** The stepper/slider section leads the panel, with the slider endpoints (min BPM, the exercise default with its reset affordance, max BPM) represented beneath the track, followed by a subtle divider before the click controls.
+- **Tempo first.** The stepper/slider section leads the panel, with the slider endpoints (min BPM, the exercise default with its reset affordance, max BPM) represented beneath the track, followed by a subtle divider before the click controls. The tempo heading reads just **“Tempo”**; the min–max “30–250 BPM” range text was removed from the heading by owner revision (11 December 2026).
 - Large centrally aligned tabular BPM readout between balanced minus/plus controls; full-width slider; the existing default-tempo tick/reset behaviour is the required default affordance.
-- Preview is an outlined secondary control with play/stop indication as appropriate; no Save button; no boxed tempo card.
+- **Preview sits at the bottom-right of the popover** (owner revision, 11 December 2026; it is no longer placed in the header row, which holds only the title and close action). It is an outlined secondary control with play/stop indication as appropriate; no Save button; no boxed tempo card.
 - Labelled native switch/checkbox semantics for “Click during exercise” with clear on/off states; two-column count-in/subdivision; full-width timbre and volume rows.
 - Existing safe timing semantics (count-in/subdivision/timbre applying on the next start or resume) are unchanged.
 
