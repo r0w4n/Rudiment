@@ -13,7 +13,6 @@ export default [
       'node_modules/**',
       'performance-results/**',
       'quality-results/**',
-      'spikes/alphatab-dist/**',
       'target/**',
       'test-results/**',
       'web/public/bridge.js',
