@@ -77,3 +77,5 @@ The fast suite enforces required metrics, sample minima, matching scenario workl
 - `pages.yml`: repeats release gates, builds the Pages-relative asset graph once, and deploys only from its successful build job.
 
 Jobs use the local setup action and the same npm entry points as developers. Reports, Playwright failures, performance JSON/Markdown, and traces are retained as workflow artifacts. GitHub's native checks and notifications identify failed jobs; no third-party notification service is required.
+
+Separately from these application checks, the central AI review workflow publishes `central-ai/engineering-review` and `central-ai/merge-eligibility` commit statuses on the exact head of an AI-authored pull request, reflecting its own review and delivery assessment. Rudiment's existing CI checks above remain the mandatory application quality gates; these AI statuses are supplementary reporting, not currently required by the `main` ruleset, and native GitHub auto-merge is not active.
