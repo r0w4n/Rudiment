@@ -25,9 +25,11 @@
 //!    of musical practice (whole repetitions only, at least two for short
 //!    pieces / one for long ones, bounded at six). Issue 240 separates
 //!    progression readiness from perfect mastery: a completed attempt at
-//!    95% accuracy or better advances the tempo by the fixed increase,
-//!    capped at the progression target; 80% to <95% repeats at the same
-//!    tempo; below 80% only genuinely weak bars are remediated. Bar
+//!    95% accuracy or better with no failed required bar and no
+//!    wrong-instrument hit advances the tempo by the fixed increase, capped
+//!    at the progression target; 80% to <95% timing-only repeats at the same
+//!    tempo; a failed required bar never counts and a recurring one is
+//!    remediated; below 80% only genuinely weak bars are remediated. Bar
 //!    evaluation still uses the existing mastery criteria (issue 233):
 //!    remediation covers only the bars with failed required hits, in
 //!    original exercise order, and a single isolated error in an otherwise
@@ -344,6 +346,9 @@ pub struct AdaptiveController {
     guided_bars: Vec<usize>,
     /// Consecutive failed attempts on the active bar. Reset on any bar pass.
     failed_streak: u32,
+    /// Consecutive failed attempts at the supported minimum tempo. Bounds
+    /// the guided loop at the floor instead of repeating one bar forever.
+    floor_failed_attempts: u32,
     last_stars: u8,
     /// Whole-piece repetitions completed in the current consolidation.
     consolidation_reps: u32,
@@ -439,6 +444,7 @@ impl AdaptiveController {
             guided_index: 0,
             guided_bars,
             failed_streak: 0,
+            floor_failed_attempts: 0,
             last_stars: 0,
             consolidation_reps: 0,
             consolidation_seconds: 0.0,
@@ -493,6 +499,7 @@ impl AdaptiveController {
         self.guided_index = 0;
         self.guided_bars = self.original_bars.clone();
         self.failed_streak = 0;
+        self.floor_failed_attempts = 0;
         self.bar_failures = vec![0; self.total_bars];
         self.reset_cycle_state();
         self.last_attempt_accuracy = None;
@@ -527,6 +534,7 @@ impl AdaptiveController {
         self.guided_index = 0;
         self.guided_bars = self.original_bars.clone();
         self.failed_streak = 0;
+        self.floor_failed_attempts = 0;
         self.last_stars = 0;
         self.bar_failures = vec![0; self.total_bars];
         self.last_attempt_accuracy = None;
@@ -701,9 +709,19 @@ impl AdaptiveController {
                 ),
             );
         }
+        // A temporary challenge is never mastery: a clean challenge attempt
+        // continues the bounded challenge (or retests at the progression
+        // target) without touching the progression target.
+        if self.phase == AdaptivePhase::Acceleration {
+            return self.on_acceleration(100.0, previous, false, false);
+        }
         let next = self.increase(previous);
         let progressed = next > previous + 0.000_001;
-        self.target_bpm = next;
+        // The progression target only ever rises. A clean attempt below an
+        // already established target (for example during consolidation at a
+        // reduced tempo) advances the practice tempo but must never lower the
+        // earned target.
+        self.target_bpm = self.target_bpm.max(next);
         self.current_bpm = next;
         self.manageable_bpm = next;
         self.reset_cycle_state();
@@ -805,7 +823,14 @@ impl AdaptiveController {
         performed: &[usize],
         summary: &SessionSummary,
     ) -> AdaptiveDecision {
-        if accuracy >= CONSOLIDATION_ADVANCE_ACCURACY_PCT {
+        let (matched, missed) = self.bar_attempt_counts(performed, summary);
+        let failed_bars = self.failed_remediation_bars_from(&matched, &missed);
+        // The readiness threshold is a pass rule, not an accuracy-only rule:
+        // a failed required bar or a wrong-instrument hit is a genuine defect
+        // and cannot demonstrate progression readiness, however high the
+        // percentage. Timing-only imperfections stay acceptable.
+        let defect_free = failed_bars.is_empty() && summary.wrong_instrument == 0;
+        if accuracy >= CONSOLIDATION_ADVANCE_ACCURACY_PCT && defect_free {
             let next = round_bpm(previous + self.settings.tempo_increase_bpm).min(self.target_bpm);
             if next > previous + 0.000_001 {
                 self.manageable_bpm = previous;
@@ -828,8 +853,6 @@ impl AdaptiveController {
             // equivalent to earning perfect mastery, so the strong
             // repetition follows the standard consolidation flow below.
         }
-        let (matched, missed) = self.bar_attempt_counts(performed, summary);
-        let failed_bars = self.failed_remediation_bars_from(&matched, &missed);
         // A single isolated error: one failed bar whose deficit is exactly
         // one unmatched note and whose weakness has not recurred before.
         let isolated = match failed_bars.as_slice() {
@@ -889,6 +912,43 @@ impl AdaptiveController {
                 );
             }
             return self.begin_bar_remediation(failed_bars, previous, accuracy);
+        }
+        // At or above the manageable standard, genuine defects still block
+        // progression: a repetition with a failed required bar never counts
+        // as progress, so the documented 87.5% consolidation/reassessment
+        // cycle cannot restart. A new weakness repeats the repetition; a
+        // recurring one is remediated. An unattributable wrong-instrument
+        // hit repeats without counting. Timing-only imperfections keep the
+        // approved repeat band below.
+        if !failed_bars.is_empty() {
+            let recurring = failed_bars.iter().any(|bar| {
+                self.bar_failures.get(*bar).copied().unwrap_or(0) >= RECURRING_BAR_FAILURES
+            });
+            if recurring {
+                return self.begin_bar_remediation(failed_bars, previous, accuracy);
+            }
+            return self.decision(
+                AdaptiveAction::Repeat,
+                previous,
+                self.original_bars.clone(),
+                format!(
+                    "{:.0}% accuracy at {} BPM with a failed required bar — repeating without counting the repetition.",
+                    accuracy,
+                    format_bpm(previous)
+                ),
+            );
+        }
+        if summary.wrong_instrument > 0 {
+            return self.decision(
+                AdaptiveAction::Repeat,
+                previous,
+                self.original_bars.clone(),
+                format!(
+                    "{:.0}% accuracy at {} BPM with a wrong-instrument hit — repeating without counting the repetition.",
+                    accuracy,
+                    format_bpm(previous)
+                ),
+            );
         }
         self.manageable_bpm = previous;
         self.consolidation_reps += 1;
@@ -1250,7 +1310,10 @@ impl AdaptiveController {
         self.recent_full_accuracy = None;
         self.no_progress_attempts = 0;
         self.enter_bar_practice();
-        let focus = self.original_bars[self.guided_index];
+        // `enter_bar_practice` rotates the queue to start at the focus bar, so
+        // the announced bar must come from the rotated queue rather than the
+        // unrotated selection (which would always announce bar 0).
+        let focus = self.guided_bars[self.guided_index];
         self.decision(
             if clamped {
                 AdaptiveAction::Repeat
@@ -1321,6 +1384,7 @@ impl AdaptiveController {
         self.guided_bars = failed_bars.clone();
         self.guided_index = 0;
         self.failed_streak = 0;
+        self.floor_failed_attempts = 0;
         self.no_progress_attempts = 0;
         self.recent_full_accuracy = None;
         // A recovery consolidation after a failed challenge retests at the
@@ -1370,6 +1434,7 @@ impl AdaptiveController {
         let expected = self.expected_per_bar.get(bar).copied().unwrap_or(0);
         if missed == 0 && wrong_instrument == 0 && matched == expected {
             self.failed_streak = 0;
+            self.floor_failed_attempts = 0;
             self.guided_index += 1;
             if let Some(next) = self.guided_bars.get(self.guided_index) {
                 return self.decision(
@@ -1404,6 +1469,11 @@ impl AdaptiveController {
             *count += 1;
         }
         self.failed_streak += 1;
+        if self.current_bpm <= self.min_bpm + 0.000_001 {
+            self.floor_failed_attempts += 1;
+        } else {
+            self.floor_failed_attempts = 0;
+        }
         let failures = self.settings.failures_before_slowdown;
         if self.failed_streak.is_multiple_of(failures) {
             let group = self.failed_streak;
@@ -1415,6 +1485,7 @@ impl AdaptiveController {
             self.failed_streak = 0;
             if reduced < self.current_bpm - 0.000_001 {
                 self.current_bpm = reduced;
+                self.floor_failed_attempts = 0;
                 return self.decision(
                     AdaptiveAction::ReduceTempo,
                     reduced,
@@ -1424,6 +1495,27 @@ impl AdaptiveController {
                         bar + 1,
                         group,
                         format_bpm(reduced)
+                    ),
+                );
+            }
+            // Bounded recovery at the supported floor: after two full
+            // failure groups on one bar there is nothing left to slow down,
+            // so the session returns to whole-piece practice at the floor
+            // instead of repeating the same bar forever. The learner can
+            // still practise continuously; only the trapped loop ends.
+            let floor_attempts = self.floor_failed_attempts;
+            if floor_attempts >= failures.saturating_mul(2) {
+                self.floor_failed_attempts = 0;
+                self.begin_consolidation();
+                return self.decision(
+                    AdaptiveAction::BeginConsolidation,
+                    self.current_bpm,
+                    self.original_bars.clone(),
+                    format!(
+                        "Minimum tempo reached after {} failed attempts on bar {} — returning to whole-piece practice at {} BPM.",
+                        floor_attempts,
+                        bar + 1,
+                        format_bpm(self.current_bpm)
                     ),
                 );
             }
@@ -1456,9 +1548,18 @@ impl AdaptiveController {
     /// most accumulated failures.
     fn enter_bar_practice(&mut self) {
         self.phase = AdaptivePhase::BarPractice;
-        self.guided_bars = self.original_bars.clone();
-        self.guided_index = self.focus_index();
+        // Start at the most difficult bar but wrap around the whole
+        // selection: a focus bar late in the piece must not skip the earlier
+        // bars, so every selected bar is practised once per pass.
+        let focus = self.focus_index();
+        self.guided_bars = self.original_bars[focus..]
+            .iter()
+            .chain(self.original_bars[..focus].iter())
+            .copied()
+            .collect();
+        self.guided_index = 0;
         self.failed_streak = 0;
+        self.floor_failed_attempts = 0;
         self.no_progress_attempts = 0;
         self.recent_full_accuracy = None;
         self.reset_cycle_state();
@@ -2357,8 +2458,12 @@ mod tests {
         assert_eq!(decision.bpm, 51.0);
     }
 
+    /// At the supported minimum tempo the tempo never drops below the floor,
+    /// and the guided loop is bounded: after two full failure groups on one
+    /// bar the session recovers to whole-piece practice instead of repeating
+    /// the same bar forever. The learner can still practise continuously.
     #[test]
-    fn failures_at_the_supported_minimum_do_not_reduce_further() {
+    fn minimum_tempo_is_bounded_and_recovers_to_whole_piece_practice() {
         let mut controller = make_controller();
         controller.start();
         controller.observe(&assessment_attempt(
@@ -2371,26 +2476,27 @@ mod tests {
             16,
         ));
         let mut bpm = 56.0;
-        let mut last = None;
-        for _ in 0..21 {
+        let mut recovery = None;
+        for _ in 0..40 {
             let decision = controller.observe(&failed_attempt(&[0], 0, bpm, &counts4(), 4.0));
             bpm = decision.bpm;
             assert!(bpm >= 30.0, "bpm {bpm} below supported minimum");
-            last = Some(decision);
+            if decision.action == AdaptiveAction::BeginConsolidation {
+                recovery = Some(decision);
+                break;
+            }
         }
-        assert_eq!(bpm, 30.0);
-        // The final reduction attempt was clamped at the floor.
-        let decision = last.expect("at least one failure observed");
+        let decision = recovery.expect("the floor loop must recover after a bound");
         assert_eq!(decision.bpm, 30.0);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(
-            decision.explanation,
-            "Minimum tempo reached — repeating bar 1 at 30 BPM."
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.bars, vec![0, 1, 2, 3]);
+        assert!(
+            decision
+                .explanation
+                .contains("Minimum tempo reached after 6 failed attempts on bar 1"),
+            "{}",
+            decision.explanation
         );
-        // Further failures keep repeating the bar at the floor.
-        let decision = controller.observe(&failed_attempt(&[0], 0, bpm, &counts4(), 4.0));
-        assert_eq!(decision.bpm, 30.0);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
     }
 
     #[test]
@@ -4056,8 +4162,8 @@ mod tests {
             controller
         };
 
-        // 99 of 100 expected notes correct: readiness to progress, not a
-        // reason to remediate the imperfect bar.
+        // 99 of 100 expected notes correct with a timing-only imperfection:
+        // readiness to progress, not a reason to remediate a bar.
         let mut controller = at_floor(&counts);
         let decision = controller.observe(&assessment_attempt(
             &[0, 1, 2, 3],
@@ -4066,7 +4172,7 @@ mod tests {
             4.0,
             99,
             0,
-            0,
+            1,
         ));
         assert_eq!(decision.phase, AdaptivePhase::Consolidation);
         assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
@@ -4074,7 +4180,7 @@ mod tests {
         assert_eq!(decision.explanation, "99% accuracy — increasing to 40 BPM.");
         assert_eq!(decision.attempt_accuracy, Some(99.0));
         assert_eq!(controller.target_bpm(), 60.0, "no mastery granted");
-        // Exactly 95% advances as well.
+        // Exactly 95% timing-only advances as well.
         let mut controller = at_floor(&counts);
         let decision = controller.observe(&assessment_attempt(
             &[0, 1, 2, 3],
@@ -4083,7 +4189,7 @@ mod tests {
             4.0,
             95,
             0,
-            0,
+            5,
         ));
         assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
         assert_eq!(decision.bpm, 40.0);
@@ -4171,8 +4277,8 @@ mod tests {
             4.0,
             76,
             0,
-            0,
-        )); // 76/80 = 95%
+            4,
+        )); // 76/80 = 95% timing-only
         assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
         assert_eq!(decision.bpm, 41.0);
         // …and the climb stops exactly at the target without overshooting.
@@ -4183,8 +4289,8 @@ mod tests {
             4.0,
             77,
             0,
-            0,
-        )); // 77/80 = 96.25%
+            3,
+        )); // 77/80 = 96.25% timing-only
         assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
         assert_eq!(decision.bpm, 45.0, "capped at the progression target");
         assert_eq!(controller.target_bpm(), 45.0);
@@ -4200,8 +4306,8 @@ mod tests {
             4.0,
             76,
             0,
-            0,
-        )); // 95%
+            4,
+        )); // 95% timing-only: every bar matched
         assert_eq!(decision.phase, AdaptivePhase::Acceleration);
         assert_eq!(decision.bpm, 50.0, "temporary +5 BPM challenge");
         assert_eq!(controller.target_bpm(), 45.0, "no spurious mastery");
@@ -4321,8 +4427,11 @@ mod tests {
         for bar in 0..4usize {
             controller.observe(&clean_attempt(&[bar], 72.0, &counts4(), 4.0));
         }
+        // Timing-only imperfections: every required note is matched, so the
+        // approved repeat band has no perfection gate. A failed required bar
+        // is handled separately below.
         let imperfect = |bpm: f64| {
-            assessment_attempt(&[0, 1, 2, 3], bpm, &counts4(), 4.0, 14, 0, 0) // 87.5%
+            assessment_attempt(&[0, 1, 2, 3], bpm, &counts4(), 4.0, 14, 0, 2) // 87.5%
         };
         let decision = controller.observe(&imperfect(72.0));
         assert_eq!(
@@ -4363,5 +4472,279 @@ mod tests {
             "challenge despite imperfect repetitions"
         );
         assert_eq!(controller.target_bpm(), 80.0, "no spurious mastery");
+    }
+
+    /// Decision property: the progression target is monotonic. A later clean
+    /// attempt at a reduced practice tempo advances the practice tempo but
+    /// never lowers the target already earned.
+    #[test]
+    fn progression_target_never_decreases_across_clean_attempts() {
+        let mut controller = make_controller();
+        controller.start();
+        let decision = controller.observe(&clean_attempt(&[0, 1, 2, 3], 80.0, &counts4(), 4.0));
+        assert_eq!(decision.bpm, 90.0);
+        assert_eq!(controller.target_bpm(), 90.0);
+        // A poor attempt at the earned tempo reduces to 63 and remediates.
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            90.0,
+            &counts4(),
+            4.0,
+            0,
+            0,
+            0,
+        ));
+        assert_eq!(decision.bpm, 63.0);
+        for bar in 0..4usize {
+            controller.observe(&clean_attempt(&[bar], 63.0, &counts4(), 4.0));
+        }
+        // The clean full-piece pass at 63 raises the practice tempo to 73,
+        // but the established 90 BPM target must survive unchanged.
+        let decision = controller.observe(&clean_attempt(&[0, 1, 2, 3], 63.0, &counts4(), 4.0));
+        assert_eq!(decision.bpm, 73.0);
+        assert_eq!(controller.target_bpm(), 90.0, "target is monotonic");
+    }
+
+    /// Decision property: a temporary challenge is never mastery. A clean
+    /// challenge attempt steps the challenge forward without raising the
+    /// progression target.
+    #[test]
+    fn clean_challenge_attempt_never_grants_mastery() {
+        let mut controller = make_controller();
+        controller.start();
+        let timing_only =
+            |bpm: f64| assessment_attempt(&[0, 1, 2, 3], bpm, &counts4(), 4.0, 14, 0, 2);
+        let decision = controller.observe(&timing_only(80.0));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        controller.observe(&timing_only(80.0));
+        controller.observe(&timing_only(80.0));
+        let decision = controller.observe(&timing_only(80.0));
+        assert_eq!(decision.phase, AdaptivePhase::Acceleration);
+        assert_eq!(decision.bpm, 85.0);
+        let decision = controller.observe(&clean_attempt(&[0, 1, 2, 3], 85.0, &counts4(), 4.0));
+        assert_eq!(
+            controller.target_bpm(),
+            80.0,
+            "challenge never grants mastery"
+        );
+        assert_eq!(decision.phase, AdaptivePhase::Acceleration);
+        assert_eq!(decision.bpm, 90.0, "the challenge steps forward instead");
+    }
+
+    /// Decision property: the documented 87.5% consolidation cycle no longer
+    /// restarts. A repetition with a failed required bar does not count, and
+    /// a recurring weakness is remediated instead of challenging or
+    /// reassessing.
+    #[test]
+    fn failed_required_bar_breaks_the_875_consolidation_cycle() {
+        let mut controller = make_controller();
+        controller.start();
+        // 90% timing-only: consolidate at the original tempo.
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            14,
+            0,
+            2,
+        ));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        let imperfect = |bpm: f64| {
+            assessment_attempt(&[0, 1, 2, 3], bpm, &counts4(), 4.0, 14, 0, 0) // 87.5%
+        };
+        let decision = controller.observe(&imperfect(80.0));
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(controller.consolidation_reps, 0, "no repetition counted");
+        let decision = controller.observe(&imperfect(80.0));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.bars, vec![3], "the failed bar is remediated");
+        assert_eq!(controller.target_bpm(), 80.0);
+        assert_eq!(controller.challenge_steps, 0, "no challenge cycle");
+    }
+
+    /// Decision property: 95% with a failed required bar does not promote.
+    #[test]
+    fn ninety_five_percent_with_a_failed_required_bar_does_not_promote() {
+        let counts = vec![20, 20, 20, 20];
+        let mut controller = AdaptiveController::new(
+            AdaptiveSettings::default(),
+            80.0,
+            vec![0, 1, 2, 3],
+            4,
+            counts.clone(),
+            4.0,
+        );
+        controller.start();
+        controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts,
+            4.0,
+            0,
+            0,
+            0,
+        ));
+        for bar in 0..4usize {
+            controller.observe(&clean_attempt(&[bar], 56.0, &counts, 4.0));
+        }
+        assert_eq!(controller.phase(), AdaptivePhase::Consolidation);
+        // 76 of 80 correct is exactly 95%, but four required notes are absent.
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            56.0,
+            &counts,
+            4.0,
+            76,
+            0,
+            0,
+        ));
+        assert_ne!(decision.action, AdaptiveAction::IncreaseTempo);
+        assert_eq!(decision.bpm, 56.0);
+        assert_eq!(controller.target_bpm(), 80.0, "no unearned mastery");
+        assert!(
+            decision.explanation.contains("failed required bar"),
+            "{}",
+            decision.explanation
+        );
+    }
+
+    /// Decision property: 95% with a wrong-instrument hit does not promote
+    /// and does not count the repetition.
+    #[test]
+    fn ninety_five_percent_with_a_wrong_instrument_hit_does_not_promote() {
+        let counts = vec![20, 20, 20, 20];
+        let mut controller = AdaptiveController::new(
+            AdaptiveSettings::default(),
+            80.0,
+            vec![0, 1, 2, 3],
+            4,
+            counts.clone(),
+            4.0,
+        );
+        controller.start();
+        controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts,
+            4.0,
+            0,
+            0,
+            0,
+        ));
+        for bar in 0..4usize {
+            controller.observe(&clean_attempt(&[bar], 56.0, &counts, 4.0));
+        }
+        let mut results = Vec::new();
+        for bar in 0..4usize {
+            for index in 0..20usize {
+                let judgement = if bar * 20 + index < 76 {
+                    Judgement::Perfect
+                } else {
+                    Judgement::Late
+                };
+                results.push(hit(bar, index, judgement, 4.0));
+            }
+        }
+        results.push(wrong_instrument_hit(0.5));
+        let decision = controller.observe(&attempt(&[0, 1, 2, 3], 56.0, results, 0));
+        assert_ne!(decision.action, AdaptiveAction::IncreaseTempo);
+        assert_eq!(decision.action, AdaptiveAction::Repeat);
+        assert_eq!(decision.bpm, 56.0);
+        assert_eq!(controller.consolidation_reps, 0, "repetition not counted");
+        assert_eq!(controller.target_bpm(), 80.0);
+        assert!(
+            decision.explanation.contains("wrong-instrument"),
+            "{}",
+            decision.explanation
+        );
+    }
+
+    /// Decision property: a rest-only bar is neither focused nor remediated,
+    /// and it passes guided practice without any expected notes.
+    #[test]
+    fn rest_only_bar_is_never_remediated() {
+        let counts = vec![4, 0];
+        let mut controller = AdaptiveController::new(
+            AdaptiveSettings::default(),
+            80.0,
+            vec![0, 1],
+            2,
+            counts.clone(),
+            4.0,
+        );
+        controller.start();
+        // 75% in bar 0 enters bar practice; bar 1 is a rest.
+        let decision =
+            controller.observe(&assessment_attempt(&[0, 1], 80.0, &counts, 4.0, 3, 0, 0));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(decision.bars, vec![0], "the rest bar has no failures");
+        let decision = controller.observe(&clean_attempt(&[0], 56.0, &counts, 4.0));
+        assert_eq!(decision.action, AdaptiveAction::AdvanceBar);
+        assert_eq!(
+            decision.bars,
+            vec![1],
+            "the rest bar is the next guided bar"
+        );
+        let decision = controller.observe(&attempt(&[1], 56.0, Vec::new(), 0));
+        assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
+        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
+    }
+
+    /// Decision property: weak-bar focus wraps the whole selection instead of
+    /// skipping the bars before the most difficult one.
+    #[test]
+    fn weak_bar_focus_wraps_the_whole_selection() {
+        let mut controller = make_controller();
+        controller.bar_failures[2] = 5;
+        controller.enter_bar_practice();
+        assert_eq!(controller.guided_bars, vec![2, 3, 0, 1]);
+        assert_eq!(controller.guided_index, 0);
+        for (position, bar) in [2usize, 3, 0, 1].into_iter().enumerate() {
+            let decision = controller.observe(&clean_attempt(&[bar], 80.0, &counts4(), 4.0));
+            if position < 3 {
+                assert_eq!(decision.action, AdaptiveAction::AdvanceBar, "bar {bar}");
+            } else {
+                assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
+            }
+        }
+    }
+
+    /// Decision property: entering remediation through the public observe path
+    /// with a nonzero focus bar announces that bar first and then covers every
+    /// selected bar exactly once instead of skipping the rotated tail.
+    #[test]
+    fn remediation_entry_announces_focus_bar_and_covers_every_bar() {
+        let mut controller = make_controller();
+        controller.start();
+        controller.bar_failures[2] = 5;
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            10,
+            0,
+            0,
+        ));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(
+            decision.bars,
+            vec![2],
+            "the announced bar is the focused bar, not bar 0"
+        );
+        let mut visited = vec![decision.bars[0]];
+        for _ in 0..3 {
+            let decision = controller.observe(&clean_attempt(
+                &[visited[visited.len() - 1]],
+                72.0,
+                &counts4(),
+                4.0,
+            ));
+            assert_eq!(decision.action, AdaptiveAction::AdvanceBar);
+            visited.push(decision.bars[0]);
+        }
+        assert_eq!(visited, vec![2, 3, 0, 1], "every bar is covered once");
     }
 }
