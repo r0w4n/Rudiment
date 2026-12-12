@@ -74,7 +74,13 @@ grep -q 'channel = "1.99.1"' "$root/rust-toolchain.toml"
 # An App-authenticated revision push emits pull_request/synchronize, which
 # reuses the existing project-owned checks and replaces the same preview URL.
 grep -q 'types: \[opened, synchronize, reopened, closed\]' "$preview"
-grep -q 'PREVIEW_PATH: pr-\${{ github.event.pull_request.number }}' "$preview"
+# Application build stays in Rudiment; trusted publication/cleanup is Central.
+grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/pr-preview.yml@main' "$preview"
+grep -qF 'preview_base_url: https://r0w4n.github.io/Rudiment-previews' "$preview"
+grep -qF 'comment_marker:' "$preview"
+grep -qF 'required_globs:' "$preview"
+grep -qF 'trunk build index.html' "$preview"
+! grep -q 'APP_PRIVATE_KEY' <<<"$(sed -n '/^  build:$/,/^  publish:$/p' "$preview")"
 grep -q 'pull_request:' "$root/.github/workflows/quality.yml"
 grep -q 'pull_request:' "$root/.github/workflows/performance.yml"
 grep -q 'pull_request:' "$root/.github/workflows/codeql.yml"
