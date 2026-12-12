@@ -281,53 +281,65 @@ pub fn path_steps(path_id: &str) -> Option<Vec<PathStep>> {
     Some(steps)
 }
 
+/// Whether a saved session is eligible for a persistent best-ever rating.
+///
+/// Star and high-score semantics are scoring-version scoped, so only scored
+/// performances under the current version count; retired versions are not
+/// comparable. Shared by the path and best-achievement selectors so the rule
+/// exists once.
+pub fn eligible_for_best(session: &SessionRecord) -> bool {
+    session.scoring_version == SCORING_VERSION && session.summary.score.is_some()
+}
+
+/// One logical exercise identity across saved sessions.
+///
+/// A non-empty content hash is authoritative (including the legacy paradiddle
+/// alias handled by [`exercise_hash_matches`]); records without one fall back
+/// to the stable exercise ID. Empty identities never match.
+pub fn same_exercise(left: &SessionRecord, right: &SessionRecord) -> bool {
+    if !left.exercise_hash.is_empty() && !right.exercise_hash.is_empty() {
+        exercise_hash_matches(&left.exercise_hash, &right.exercise_hash)
+    } else {
+        !left.exercise_id.is_empty() && left.exercise_id == right.exercise_id
+    }
+}
+
 /// Does one saved session belong to a built-in exercise?
 ///
 /// Canonical records carry the manifest's stable `exercise_id`; legacy records
 /// (recorded before the identity unification, or via imports of the same
 /// catalogued asset) may instead only carry the catalogued content hash,
-/// including the paradiddle legacy-hash alias.
+/// including the paradiddle legacy-hash alias. Catalogue matching therefore
+/// accepts either identity, deliberately more permissively than
+/// [`same_exercise`] compares two saved sessions.
 fn record_matches_builtin(session: &SessionRecord, entry: &BuiltinRudiment) -> bool {
     session.exercise_id == entry.id || exercise_hash_matches(&session.exercise_hash, &entry.sha256)
+}
+
+/// Best-ever gold stars across the saved history for a built-in exercise, or
+/// `None` when no eligible scored performance exists.
+fn best_scored_stars(exercise_id: &str, history: &[SessionRecord]) -> Option<u8> {
+    let entry = catalogue_entry(exercise_id)?;
+    history
+        .iter()
+        .filter(|session| eligible_for_best(session))
+        .filter(|session| record_matches_builtin(session, entry))
+        .map(|session| performance_rating(&session.summary).stars)
+        .max()
 }
 
 /// Best-ever gold stars (0–3) across the saved history for a built-in
 /// exercise. Missing, empty or corrupt history contributes 0 stars.
 pub fn best_gold_stars(exercise_id: &str, history: &[SessionRecord]) -> u8 {
-    let Some(entry) = catalogue_entry(exercise_id) else {
-        return 0;
-    };
-    history
-        .iter()
-        .filter(|session| session.scoring_version == SCORING_VERSION)
-        .filter(|session| record_matches_builtin(session, entry))
-        .filter(|session| session.summary.score.is_some())
-        .map(|session| performance_rating(&session.summary).stars)
-        .max()
-        .unwrap_or(0)
-}
-
-/// Whether an exercise has ever produced a scored saved performance.
-fn attempted(exercise_id: &str, history: &[SessionRecord]) -> bool {
-    let Some(entry) = catalogue_entry(exercise_id) else {
-        return false;
-    };
-    history.iter().any(|session| {
-        session.scoring_version == SCORING_VERSION
-            && record_matches_builtin(session, entry)
-            && session.summary.score.is_some()
-    })
+    best_scored_stars(exercise_id, history).unwrap_or(0)
 }
 
 /// Status of one resolved step against the saved history.
 pub fn step_status(step: &PathStep, history: &[SessionRecord]) -> StepStatus {
-    let best_stars = best_gold_stars(step.exercise_id, history);
-    if best_stars >= 3 {
-        StepStatus::Completed
-    } else if attempted(step.exercise_id, history) {
-        StepStatus::Attempted { best_stars }
-    } else {
-        StepStatus::Unattempted
+    match best_scored_stars(step.exercise_id, history) {
+        Some(stars) if stars >= 3 => StepStatus::Completed,
+        Some(best_stars) => StepStatus::Attempted { best_stars },
+        None => StepStatus::Unattempted,
     }
 }
 
@@ -605,6 +617,45 @@ mod tests {
         assert_eq!(stars_for_score(55.0), 1);
         assert_eq!(stars_for_score(80.0), 2);
         assert_eq!(stars_for_score(99.0), 3);
+    }
+
+    #[test]
+    fn session_identity_prefers_hash_and_falls_back_to_exercise_id() {
+        let mut left = record("left", "exercise-a", 80.0);
+        let mut right = record("right", "exercise-b", 80.0);
+        left.exercise_hash = "shared-content".into();
+        right.exercise_hash = "shared-content".into();
+        assert!(same_exercise(&left, &right), "matching hashes win");
+        right.exercise_hash.clear();
+        assert!(
+            !same_exercise(&left, &right),
+            "a missing hash falls back to the differing exercise id"
+        );
+        right.exercise_id = left.exercise_id.clone();
+        assert!(same_exercise(&left, &right), "matching ids match");
+        left.exercise_id.clear();
+        right.exercise_id.clear();
+        assert!(
+            !same_exercise(&left, &right),
+            "empty identities never match"
+        );
+    }
+
+    #[test]
+    fn best_rating_eligibility_is_scored_and_current_version_only() {
+        let mut session = record("r1", "f01_singles_quarters", 80.0);
+        assert!(eligible_for_best(&session));
+        session.summary.score = None;
+        assert!(
+            !eligible_for_best(&session),
+            "unscored sessions are excluded"
+        );
+        session.summary.score = Some(80.0);
+        session.scoring_version = "v3".into();
+        assert!(
+            !eligible_for_best(&session),
+            "retired scoring versions are not comparable"
+        );
     }
 
     #[test]

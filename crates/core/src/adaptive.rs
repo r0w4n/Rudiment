@@ -175,10 +175,6 @@ pub enum AdaptivePhase {
     Deceleration,
     /// Whole-piece retest at the current progression target.
     Reassessment,
-    /// Kept for integration compatibility; the training loop never completes
-    /// automatically — it continues until the user stops or the supported
-    /// maximum tempo is reached.
-    Completed,
     /// Periodic diagnostic full-piece attempt at the original session tempo
     /// (issue 241). A measurement against the captured baseline only: it
     /// never gates progression, and a poor result resumes the earned
@@ -196,7 +192,6 @@ impl AdaptivePhase {
             Self::Acceleration => "Acceleration",
             Self::Deceleration => "Deceleration",
             Self::Reassessment => "Reassessment",
-            Self::Completed => "Completed",
             Self::Diagnostic => "Progress check",
         }
     }
@@ -263,7 +258,6 @@ pub struct AdaptiveDecision {
     pub target_bpm: f64,
     pub stars: u8,
     pub explanation: String,
-    pub completed: bool,
     /// Accuracy (0–100, Perfect/Good over expected notes) of the
     /// just-completed attempt, but only when the attempt covered the whole
     /// selection: guided single-bar attempts have no comparable full-piece
@@ -582,20 +576,6 @@ impl AdaptiveController {
                     self.on_full_piece(&performed, &attempt.summary)
                 }
             }
-            AdaptivePhase::Completed => AdaptiveDecision {
-                phase: self.phase,
-                action: AdaptiveAction::Repeat,
-                bpm: self.current_bpm,
-                bars: self.original_bars.clone(),
-                target_bpm: self.target_bpm,
-                stars,
-                explanation: "Adaptive training already ended; start a new session.".to_string(),
-                completed: true,
-                attempt_accuracy: None,
-                attempt_bpm: self.last_attempt_bpm,
-                improvement_points: None,
-                baseline_accuracy: None,
-            },
         }
     }
 
@@ -676,10 +656,7 @@ impl AdaptiveController {
             }
             // Defensive fallback for unexpected phase/performance
             // combinations: treat the attempt like a standard assessment.
-            AdaptivePhase::Inactive
-            | AdaptivePhase::BarPractice
-            | AdaptivePhase::Diagnostic
-            | AdaptivePhase::Completed => {
+            AdaptivePhase::Inactive | AdaptivePhase::BarPractice | AdaptivePhase::Diagnostic => {
                 self.on_standard_assessment(accuracy, previous, genuine_defects)
             }
         }
@@ -1677,7 +1654,6 @@ impl AdaptiveController {
             target_bpm: self.target_bpm,
             stars: self.last_stars,
             explanation,
-            completed: false,
             attempt_accuracy: self.last_attempt_accuracy,
             attempt_bpm: self.last_attempt_bpm,
             improvement_points: self.last_improvement,
@@ -2044,7 +2020,6 @@ mod tests {
             decision.explanation,
             "100% accuracy — increasing to 90 BPM."
         );
-        assert!(!decision.completed);
     }
 
     /// Accuracy boundaries from the decision table at a 100 BPM session:
@@ -2543,10 +2518,6 @@ mod tests {
         let mut bpm = 80.0;
         loop {
             let decision = controller.observe(&clean_attempt(&[0, 1, 2, 3], bpm, &counts4(), 4.0));
-            assert!(
-                !decision.completed,
-                "training must not complete automatically"
-            );
             assert_eq!(decision.phase, AdaptivePhase::Assessment);
             bpm = decision.bpm;
             if bpm >= 110.0 {
@@ -2576,7 +2547,6 @@ mod tests {
             decision.explanation,
             "Maximum tempo reached — repeating full piece at 110 BPM."
         );
-        assert!(!decision.completed);
     }
 
     #[test]
@@ -2621,7 +2591,6 @@ mod tests {
         assert_eq!(decision.bpm, 52.0);
         let decision = controller.observe(&clean_attempt(&[0], 52.0, &[4], 4.0));
         assert_eq!(decision.bpm, 62.0);
-        assert!(!decision.completed);
     }
 
     #[test]
