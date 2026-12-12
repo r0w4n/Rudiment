@@ -86,7 +86,7 @@ grep -q 'PREVIEW_PATH: pr-\${{ github.event.pull_request.number }}' "$preview"
 grep -q 'pull_request:' "$root/.github/workflows/quality.yml"
 grep -q 'pull_request:' "$root/.github/workflows/performance.yml"
 grep -q 'pull_request:' "$root/.github/workflows/codeql.yml"
-# Dependency audits run on every PR inside the existing required quality job.
+# Dependency audits run on completed PR snapshots inside the existing required quality job.
 # The standalone security workflow covers scheduled and dependency-change audits.
 quality="$root/.github/workflows/quality.yml"
 security="$root/.github/workflows/security.yml"
@@ -142,11 +142,30 @@ grep -qF 'uses: ./.github/workflows/ai-review-reconciliation.yml' <<<"$after_clo
 grep -qF 'types: [completed]' "$review_recovery"
 grep -q '^  push:$' "$review_recovery"
 grep -qF 'branches: [main]' "$review_recovery"
-grep -qF 'types: [opened, synchronize, reopened, ready_for_review]' "$quality"
+grep -qF 'types: [opened, synchronize, reopened]' "$quality"
+! grep -q 'ready_for_review' <<<"$quality_triggers"
 # All Central entry points follow protected main; never independently pin
 # discovery or execution to a stale release.
 grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/bounded-review.yml@main' "$review_router"
 grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/adversarial-review.yml@main' "$review_router"
 test "$(grep -cE 'uses: r0w4n/central-ai-workflow/\.github/workflows/[^ ]+@main$' "$review_router")" -eq 2
 ! grep -q 'checkout\|download-artifact\|restore.*cache' "$review_recovery"
-echo 'PASS: CI, remediation and base events wake one trusted controller, draft promotion runs CI, and review callers follow protected central main'
+echo 'PASS: CI, remediation and base events wake one trusted controller, draft promotion does not rerun CI, and review callers follow protected central main'
+
+# Every expensive PR job uses the same narrow early-draft predicate. In
+# particular synchronize must run even if publication has not cleared the body
+# marker yet. These are structural checks; hosted event coverage is separate.
+for workflow in quality performance codeql ai-pr-preview; do
+  file="$root/.github/workflows/$workflow.yml"
+  expected=1
+  if [ "$workflow" = quality ]; then expected=2; fi
+  test "$(grep -Fc "(github.event.action == 'opened' || github.event.action == 'reopened')" "$file")" -eq "$expected"
+  test "$(grep -Fc "github.event.pull_request.draft == true" "$file")" -eq "$expected"
+  test "$(grep -Fc "github.event.pull_request.user.login == 'central-ai-publisher[bot]'" "$file")" -eq "$expected"
+  test "$(grep -Fc "startsWith(github.event.pull_request.head.ref, 'ai/issue-')" "$file")" -eq "$expected"
+  test "$(grep -Fc "contains(github.event.pull_request.body, '<!-- central-ai-implementation-pending -->')" "$file")" -eq "$expected"
+  test "$(grep -Fc "format('{0}', github.event.pull_request.changed_files) == '0'" "$file")" -eq "$expected"
+done
+# Preview reporting may only announce a successful build and publication.
+grep -qF "if: needs.build.result == 'success'" "$preview"
+echo 'PASS: early empty AI drafts defer expensive checks; synchronize remains eligible'
