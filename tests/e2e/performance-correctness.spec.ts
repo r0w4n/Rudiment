@@ -1,4 +1,4 @@
-import { test, expect, selectDisplayMode } from './fixtures';
+import { test, expect, selectDisplayMode, setCountIn, setLatencyOffset} from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -57,9 +57,8 @@ test('buffered output and calibrated MIDI agree with the audible beat',async({pa
   });
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
-  const settings=page.locator('#settings-dialog');
-  await settings.getByLabel('Count-in').selectOption('0');
-  await settings.getByLabel('Manual offset').fill('150');
+  await setCountIn(page, '0');
+  await setLatencyOffset(page, '150');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect.poll(()=>page.evaluate(()=>Math.abs((window as any).__beatError))).toBeLessThan(.035);
@@ -70,7 +69,7 @@ test('high-rate MIDI feedback paints by the next frame and Restart clears it',as
   await installMidiKit(page);
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
@@ -106,7 +105,7 @@ test('feedback SVG paint runs as a task after the coalescing frame renders, not 
   });
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
@@ -132,7 +131,7 @@ test('live hit feedback never rewinds the playhead within a bar',async({page})=>
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('120');
   await page.getByLabel('Close metronome settings').click();
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect(page.locator('#playhead')).toHaveClass(/visible/);
@@ -188,7 +187,7 @@ test('dense MIDI traffic and a delayed frame recover both views to the audio tim
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
   await page.getByLabel('Close metronome settings').click();
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.05);
