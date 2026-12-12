@@ -8,9 +8,12 @@ are named constants in that module.
 ## Separate tempo concepts
 
 - **Progression (mastery) tempo** (`target_bpm`): only a clean full-piece
-  pass under the fixed standard advances it (+10 BPM, supported max).
-  Temporary challenges never grant mastery.
+  pass under the fixed standard advances it (+10 BPM, supported max). It is
+  monotonic: a later clean attempt at a reduced practice tempo never lowers
+  an already established target. Temporary challenges never grant mastery.
 - **Current practice tempo** (`current_bpm`): what is being played now.
+- **Challenge tempo**: a temporary tempo above the manageable tempo during
+  Acceleration. It is never the progression target.
 - **Last manageable tempo** (`manageable_bpm`): the most recent tempo where
   a whole-piece attempt reached at least 80% accuracy without genuinely
   absent notes or wrong-instrument hits. Recovery returns here.
@@ -24,13 +27,15 @@ are named constants in that module.
 | | | ≥80%, <100% | Consolidation at same tempo (bounded cycle) |
 | | | 4th consecutive ≥80% attempt without progress | factual plateau indication, repeat at same tempo |
 | | | <80% | existing % reduction table → Bar practice |
-| Bar practice | one bar | pass | next bar; last bar → Consolidation (same tempo) |
-| | | fail (missed/wrong instrument) | repeat bar; every 3 failures −5 BPM |
+| Bar practice | one bar | pass | next bar; last bar → Consolidation (same tempo). Weak-bar focus starts at the most difficult bar and wraps the whole selection |
+| | | fail (missed/wrong instrument) | repeat bar; every 3 failures −5 BPM; at the floor, two full failure groups → bounded recovery to whole-piece practice at the floor |
 | Consolidation | whole piece at manageable tempo | bars with failed required hits (missed/unmatched) | bar remediation of only those bars, in original order, at the same tempo; mastering the last one → Consolidation again (issue 233) |
-| | | every bar met the mastery criteria, ≥80%, no genuine defects | repetition counts; done at ≥30 s of whole repetitions (min 2 short / 1 long piece, max 6 reps) → Acceleration, or Reassessment after a failed challenge |
+| | | ≥95% and no failed required bar and no wrong-instrument hit | repetition counts and advances toward the target; done at ≥30 s of whole repetitions (min 2 short / 1 long piece, max 6 reps) → Acceleration, or Reassessment after a failed challenge |
+| | | ≥95% with a failed required bar | repetition not counted; a recurring weakness is remediated |
+| | | 80–<95%, every bar matched (timing-only) | repetition counts (the approved repeat band has no perfection gate) |
 | | | every bar met the mastery criteria, ≥80% with wrong-instrument hits (unattributable) | repeat (repetition not counted) |
 | | | every bar met the mastery criteria, <80% | Deceleration (−5 BPM); at the supported floor the whole piece repeats — no bar is remediated |
-| Acceleration | whole piece at manageable +5·n BPM | clean 100% | mastery: +10 BPM from the passed tempo |
+| Acceleration | whole piece at manageable +5·n BPM | clean 100% | challenge steps forward (capped at 3) then Reassessment at the progression target; never mastery |
 | | | ≥80%, no defects | another challenge step, capped at 3, then Reassessment at progression target |
 | | | <80%, or ≥15-point decline vs previous full-piece attempt, or defects | severe → immediately Consolidation at manageable tempo + pending Reassessment; mild → Deceleration −5 BPM toward manageable |
 | Deceleration | whole piece at reduced tempo | ≥80% | Consolidation (recovered) |
