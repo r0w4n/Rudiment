@@ -204,6 +204,24 @@ test('Space after clicking a practice control starts practice without re-activat
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
+// Blocking overlays and browser-modified shortcuts must never reach the
+// global practice shortcuts: Space behind onboarding cannot start hidden
+// playback, and Ctrl/Meta/Alt combinations stay native to the browser.
+test('global shortcuts stay inert behind onboarding and with browser modifiers', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('rudiment-onboarding-skipped', 'false'));
+  await page.goto('/');
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await page.keyboard.press('Control+Space');
+  await expect(startButton(page)).toContainText(/Start (practice|performance)/);
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+});
+
 // Issue 212: deliberate keyboard navigation keeps native button activation.
 test('Space on a keyboard-focused control activates it natively without starting practice', async ({
   page,
