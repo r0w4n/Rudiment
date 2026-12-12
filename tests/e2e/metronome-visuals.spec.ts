@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect , setCountIn} from './fixtures';
 
 // Regression tests for the visual metronome's beat-time correctness:
 // - the beat-dot pulses must arm exactly on integer beats (subdivision
@@ -17,7 +17,7 @@ import { test, expect } from './fixtures';
 async function startPractice(page: any, options: { subdivision?: string; bpm?: string; countIn?: string } = {}) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption(options.countIn ?? '0');
+  await setCountIn(page, options.countIn ?? '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   if (options.bpm) {
@@ -136,7 +136,7 @@ test("the first exercise bar's downbeat lights the accent dot after the count-in
   // per-dot chronological order.
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('1');
+  await setCountIn(page, '1');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');

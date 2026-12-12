@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect , setCountIn} from './fixtures';
 
 // Issue 127: repeating a bar in adaptive guided practice must not open an
 // audible pause before the next downbeat. The successor attempt is launched
@@ -107,7 +107,7 @@ function barDurationOfAttempt(entries: ClickScheduleEntry[], downbeatTime: numbe
 
 async function disableCountIn(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   // Reference playback "On written notes" schedules each written drum note as
   // a reference voice, so the referenceSchedule assertions below observe
   // actual scheduled reference audio rather than inferring it from clicks.

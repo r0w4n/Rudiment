@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect , setCountIn} from './fixtures';
 
 // Issue 279: the Session Complete screen shows the exercise's best-ever
 // achievement, not the latest attempt's stars. A weaker session must never
@@ -74,7 +74,7 @@ test('a weaker completed session keeps the exercise’s best-achievement stars',
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start performance/ }).click();
   await page.evaluate(async () => {

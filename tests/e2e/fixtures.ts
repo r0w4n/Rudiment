@@ -44,3 +44,44 @@ export async function expandLibraryFilters(page: Page) {
 }
 
 export { baseExpect as expect };
+
+// Issue 297: metronome, MIDI drum and latency controls left the global
+// Settings drawer. These helpers drive the same persisted controls through
+// their contextual surfaces (the metronome popover) without depending on
+// which drawer happens to be open in a given test.
+export async function setCountIn(page: Page, value: string) {
+  await page.locator('#metronome-popover .metronome-count-in select').evaluate((select, next) => {
+    (select as HTMLSelectElement).value = next;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }, value);
+}
+
+export async function openLatencyCalibration(page: Page) {
+  if (await page.locator('#settings-dialog').isVisible()) {
+    await page.getByRole('button', { name: 'Close settings' }).first().click();
+  }
+  if (!(await page.locator('#metronome-popover').isVisible())) {
+    await page.locator('#visual-metronome').click();
+  }
+  const details = page.locator('#metronome-popover details.metronome-latency');
+  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
+    await details.locator('summary').click();
+  }
+  return details;
+}
+
+export async function setLatencyOffset(page: Page, value: string) {
+  await page.locator('#metronome-popover details.metronome-latency input[type=range]').evaluate((input, next) => {
+    (input as HTMLInputElement).value = next;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, value);
+}
+
+// Advanced playhead diagnostics are collapsed by default each time Settings
+// opens (issue 297), so tests that toggle them must expand the disclosure.
+export async function expandDiagnostics(page: Page) {
+  const details = page.locator('#diagnostics-settings');
+  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
+    await details.locator('summary').click();
+  }
+}

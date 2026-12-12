@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect } from './fixtures';
+import { test, expect , setCountIn} from './fixtures';
 
 // Issue 166 (stage 2 of #164): the Learning Paths entry point sits beside the
 // library button, opens a modal that lists every committed path with real
@@ -335,7 +335,7 @@ test('a path-initiated performance adds path context, and only a three-star resu
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
   await page.getByLabel('Close metronome settings').click();
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start performance/ }).click();
   await page.evaluate(async () => {

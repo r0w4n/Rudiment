@@ -1,4 +1,4 @@
-import { expect, selectDisplayMode, test } from './fixtures';
+import { expect, expandDiagnostics, selectDisplayMode, test , setCountIn} from './fixtures';
 
 const HIGHWAY_SVG = '#highway svg';
 
@@ -8,6 +8,7 @@ test('the Disable highway view toggle unmounts the highway and restores it witho
   // mode exactly as before this diagnostic existed.
   await selectDisplayMode(page, 'Notation');
   await page.getByRole('button', { name: 'Open settings' }).click();
+  await expandDiagnostics(page);
   const toggle = page.locator('#diagnostics-settings').getByLabel('Disable highway view');
   await expect(toggle).not.toBeChecked();
   // Toggling on in notation mode changes nothing about the display mode.
@@ -26,6 +27,7 @@ test('the Disable highway view toggle unmounts the highway and restores it witho
   // Turning the toggle off restores the persisted display mode through the
   // same mount path, with no duplicate renderer.
   await page.getByRole('button', { name: 'Open settings' }).click();
+  await expandDiagnostics(page);
   await toggle.uncheck();
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await expect(page.locator(HIGHWAY_SVG)).toHaveCount(1);
@@ -34,6 +36,7 @@ test('the Disable highway view toggle unmounts the highway and restores it witho
   await page.reload();
   await expect(page.locator(HIGHWAY_SVG)).toBeVisible();
   await page.getByRole('button', { name: 'Open settings' }).click();
+  await expandDiagnostics(page);
   await expect(toggle).not.toBeChecked();
   // The URL parameter seeds the same state as the toggle.
   await page.goto('/?highway-disable=1');
@@ -44,7 +47,8 @@ test('the Disable highway view toggle unmounts the highway and restores it witho
 test('playback, notation and hit feedback continue with the highway disabled', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await expandDiagnostics(page);
+  await setCountIn(page, '0');
   await page.locator('#settings-dialog').getByLabel('Disable highway view').check();
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await expect(page.locator(HIGHWAY_SVG)).toHaveCount(0);
@@ -72,7 +76,8 @@ test('highway render samples stop while disabled and resume on re-enable', async
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await expandDiagnostics(page);
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
@@ -80,6 +85,7 @@ test('highway render samples stop while disabled and resume on re-enable', async
     .poll(() => page.evaluate(() => (window as any).rudiment.performanceDiagnostics().highway_render_ms?.length ?? 0))
     .toBeGreaterThan(2);
   await page.getByRole('button', { name: 'Open settings' }).click();
+  await expandDiagnostics(page);
   await page.locator('#settings-dialog').getByLabel('Disable highway view').check();
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   // Opening the drawer paused the run; the diagnostic also unmounted the
@@ -102,6 +108,7 @@ test('highway render samples stop while disabled and resume on re-enable', async
   // Re-enabling mounts the renderer again through the same path; restart the
   // finished run so per-frame rendering resumes.
   await page.getByRole('button', { name: 'Open settings' }).click();
+  await expandDiagnostics(page);
   await page.locator('#settings-dialog').getByLabel('Disable highway view').uncheck();
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await expect(page.locator(HIGHWAY_SVG)).toHaveCount(1);

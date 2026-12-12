@@ -178,19 +178,15 @@ test('switching exercises updates the default marker and label, including import
   await expectTickAtRatio(page, reopened.slider, 60);
 });
 
-test('the settings drawer shows the same default indicator and reset', async ({ page }) => {
+test('global settings no longer duplicates metronome controls', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
   const drawer = page.locator('#settings-dialog');
   await expect(drawer).toBeVisible();
-  const defaultReset = drawer.locator('.tempo-default-reset');
-  const bpmInput = drawer.getByLabel('Tempo in BPM');
-  const slider = drawer.getByLabel('Tempo slider');
-  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
-  await setTempoViaInput(page, bpmInput, '45');
-  await expect(defaultReset).toHaveText('Default: 60 BPM');
-  await defaultReset.click();
-  await expect(slider).toHaveValue('60');
-  await expect(bpmInput).toHaveValue('60');
-  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+  // Issue 297: tempo, count-in and the other metronome controls live only in
+  // the contextual metronome popover now.
+  await expect(drawer.getByLabel('Tempo in BPM')).toHaveCount(0);
+  await expect(drawer.getByLabel('Count-in')).toHaveCount(0);
+  await expect(drawer.getByLabel('Metronome volume')).toHaveCount(0);
+  await expect(page.locator('#metronome-popover').getByLabel('Count-in')).toBeAttached();
 });

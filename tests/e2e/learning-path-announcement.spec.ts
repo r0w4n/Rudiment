@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect } from './fixtures';
+import { test, expect , setCountIn} from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Issue 284: a qualifying three-star result in an active Learning Path gives
@@ -97,7 +97,7 @@ async function configureFastRun(page: Page) {
   await page.getByLabel('Close metronome settings').click();
   await page.getByRole('button', { name: 'Open settings' }).click();
   const settings = page.locator('#settings-dialog');
-  await settings.getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   // The written reference notes feed the hit harness below.
   await settings.getByLabel('Reference drum timing').selectOption('notes');
   await page.getByRole('button', { name: 'Close settings' }).first().click();

@@ -27,14 +27,15 @@ const MIDI_ENVIRONMENT = () => {
 
 const openDiagnostics = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByText('MIDI diagnostics').click();
-  await expect(page.locator('#settings-dialog .diagnostics code').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
+  await expect(page.locator('#midi-connection-modal .diagnostics code').first()).toBeVisible();
 };
 
 test('hidden MIDI diagnostics perform no diagnostic-list mutations while messages stream', async ({ page }) => {
   await page.addInitScript(MIDI_ENVIRONMENT);
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Acceptance Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Acceptance Kit · connected');
 
   const startsDelta = async (body: (input: { dispatch(data: number[], timestamp?: number): void }) => void, settle = 300) =>
     page.evaluate(async ({ bodySource, settle }) => {
@@ -93,7 +94,7 @@ test('hidden MIDI diagnostics perform no diagnostic-list mutations while message
 test('visible diagnostics stay bounded, show hidden traffic and republish while open', async ({ page }) => {
   await page.addInitScript(MIDI_ENVIRONMENT);
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Acceptance Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Acceptance Kit · connected');
 
   // Traffic received while the view is hidden is retained in the bounded
   // non-reactive ring and appears when the view is opened.
@@ -105,7 +106,7 @@ test('visible diagnostics stay bounded, show hidden traffic and republish while 
     await new Promise(resolve => setTimeout(resolve, 150));
   });
   await openDiagnostics(page);
-  const rows = page.locator('#settings-dialog .diagnostics code');
+  const rows = page.locator('#midi-connection-modal .diagnostics code');
   await expect(rows).toHaveCount(12);
   await expect(rows.first()).toContainText('velocity 114');
 
@@ -117,10 +118,10 @@ test('visible diagnostics stay bounded, show hidden traffic and republish while 
   await expect(rows).toHaveCount(12);
 
   // Reopening after closing the disclosure shows the recent traffic again.
-  await page.locator('#settings-dialog').getByText('MIDI diagnostics').click();
-  await expect(page.locator('#settings-dialog .diagnostics code')).toHaveCount(0);
-  await page.locator('#settings-dialog').getByText('MIDI diagnostics').click();
-  await expect(page.locator('#settings-dialog .diagnostics code').first()).toContainText('velocity 55');
+  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
+  await expect(page.locator('#midi-connection-modal .diagnostics code')).toHaveCount(0);
+  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
+  await expect(page.locator('#midi-connection-modal .diagnostics code').first()).toContainText('velocity 55');
 });
 
 // Forensic support for the physical-MIDI timestamp audit (issue 41): the
@@ -132,7 +133,7 @@ test('visible diagnostics stay bounded, show hidden traffic and republish while 
 test('diagnostics surface wrapper stamp domain, receipt delay and burst audit', async ({ page }) => {
   await page.addInitScript(MIDI_ENVIRONMENT);
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Acceptance Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Acceptance Kit · connected');
 
   // A burst of three messages in the same tick, one stamp deliberately
   // epoch-like (foreign domain), one note-off and one CC, so the audit covers
@@ -146,13 +147,13 @@ test('diagnostics surface wrapper stamp domain, receipt delay and burst audit', 
   });
   await openDiagnostics(page);
 
-  const audit = page.locator('#settings-dialog .diagnostics .midi-stamp-audit');
+  const audit = page.locator('#midi-connection-modal .diagnostics .midi-stamp-audit');
   await expect(audit).toContainText('WebMidi.js');
   await expect(audit).toContainText('foreign-domain 1');
   await expect(audit).toContainText('bursts 1');
   await expect(audit).toContainText('max Δreceipt');
 
-  const rows = page.locator('#settings-dialog .diagnostics code');
+  const rows = page.locator('#midi-connection-modal .diagnostics code');
   await expect(rows).toHaveCount(3);
   // Every row carries the receipt skew beside the wrapper stamp.
   await expect(rows.first()).toContainText('Δreceipt');

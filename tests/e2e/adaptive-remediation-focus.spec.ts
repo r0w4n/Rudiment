@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect , setCountIn} from './fixtures';
 
 // Issue 195: while adaptive learning is in single-bar remediation, the sheet
 // music must keep the full exercise visible but subdue every bar except the
@@ -208,7 +208,7 @@ test('adaptive remediation emphasises the active bar and restores normal contras
 
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
   await page.getByRole('button', { name: 'Adaptive training' }).click();

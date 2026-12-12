@@ -1,4 +1,4 @@
-import { expect, test, selectDisplayMode } from './fixtures';
+import { expect, test, selectDisplayMode , setCountIn} from './fixtures';
 import type { Page } from '@playwright/test';
 
 // The combined loop progress/count control opens its own popover; pick a
@@ -15,7 +15,7 @@ test('Highway replaces notation, persists and keeps the transport running', asyn
   // action buttons (#100); switching views must not pause or restart a running
   // practice session.
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   const viewToggle = page.locator('#view-toggle');
   await expect(viewToggle).toHaveAttribute('aria-label', 'Switch to Highway');
@@ -56,7 +56,7 @@ test('Highway replaces notation, persists and keeps the transport running', asyn
 test('Highway uses the transport position beneath a fixed centre playhead', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.highway-note').first()).toBeVisible();
@@ -104,12 +104,11 @@ test('Highway rests at the count-in position without jumping on start', async ({
   });
   await expect.poll(position).toBeCloseTo(-4, 3);
   await page.getByRole('button', { name: 'Open settings' }).click();
-  const countIn = page.locator('#settings-dialog').getByLabel('Count-in');
-  await countIn.selectOption('2');
+  await setCountIn(page, '2');
   await expect.poll(position).toBeCloseTo(-8, 3);
-  await countIn.selectOption('0');
+  await setCountIn(page, '0');
   await expect.poll(position).toBeCloseTo(0, 3);
-  await countIn.selectOption('1');
+  await setCountIn(page, '1');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 3', { exact: true }).check();
@@ -151,7 +150,7 @@ test('Highway freezes at the paused count-in position and resumes without jumpin
   // A slow tempo keeps the four-beat count-in long enough to pause inside it,
   // and a 1180px iPad-landscape viewport exercises the responsive layout.
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('1');
+  await setCountIn(page, '1');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
@@ -265,7 +264,7 @@ test('Highway colours the expected note directly without secondary hit markers',
 test('authoritative misses remain neutral in Highway while Notation receives the same result', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
@@ -297,7 +296,7 @@ test('authoritative misses remain neutral in Highway while Notation receives the
 test('unmatched live strikes render as lane-aligned red dots and clear on restart', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
@@ -336,7 +335,7 @@ test('unmatched live strikes render as lane-aligned red dots and clear on restar
 test('Highway colours only the scored repetition and disposes when switched away', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
@@ -381,7 +380,7 @@ test('a confirmed judgement survives pause and resume with the scorer preserved'
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
@@ -539,7 +538,7 @@ test('Highway repositions stable note IDs when a noncontiguous selection changes
   await page.goto('/');
   // Keep the later selected bar in the visible range while testing mapping.
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await selectDisplayMode(page, 'Highway');
   await page.getByLabel('Select bars').click();
@@ -618,7 +617,7 @@ test('real transport, noncontiguous selection and Rust feedback reach a mounted 
   });
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model?.notes.length)).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   // Leave enough wall-clock time between the loop boundary and its first note
@@ -696,7 +695,7 @@ test('real transport, noncontiguous selection and Rust feedback reach a mounted 
 test('a late-mounted or failing renderer does not own the transport', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(0.1);
@@ -736,7 +735,7 @@ test('paused selection seeks through the normal app flow and restart resets the 
     (window as any).rudiment.mountPresentationRenderer({ initialize() {}, update(model: unknown) { state.model = model; }, resize() {}, dispose() {} });
   });
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.position)).toBeGreaterThan(0.1);
@@ -776,7 +775,7 @@ test('simulated Web MIDI still reaches the shared scorer and notation while a re
     (window as any).rudiment.mountPresentationRenderer({ initialize() {}, update(model: unknown) { state.model = model; }, resize() {}, dispose() {} });
   });
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await expect.poll(() => page.evaluate(() => typeof (window as any).__presentationInput.onmidimessage)).toBe('function');
   await page.getByRole('button', { name: /Start practice/ }).click();

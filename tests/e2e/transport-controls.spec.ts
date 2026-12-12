@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect } from './fixtures';
+import { test, expect , setCountIn} from './fixtures';
 
 // Issue 138: the transport carries exactly three controls - an icon-only
 // Restart, the Adaptive training toggle and one contextual primary action
@@ -33,7 +33,7 @@ const toggleStyle = (page: Page) =>
 
 async function disableCountIn(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
