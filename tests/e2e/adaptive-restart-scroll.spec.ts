@@ -1,4 +1,4 @@
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 import type { Page } from '@playwright/test';
 
 async function setTempo(page: Page, value: string) {

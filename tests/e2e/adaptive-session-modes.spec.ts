@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Adaptive training is a transport toggle (issue 138): selecting it is
 // independent of playback, and Start then opens an adaptive session. These

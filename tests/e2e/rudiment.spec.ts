@@ -1,4 +1,4 @@
-import { expandDiagnostics, expandLibraryFilters, FILTERS_TOGGLE_NAME, test, expect , setCountIn, openLatencyCalibration} from './fixtures';
+import { expandDiagnostics, expandLibraryFilters, FILTERS_TOGGLE_NAME, test, expect, setCountIn, openLatencyCalibration} from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 

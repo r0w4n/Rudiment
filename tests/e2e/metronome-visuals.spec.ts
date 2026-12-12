@@ -1,4 +1,4 @@
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Regression tests for the visual metronome's beat-time correctness:
 // - the beat-dot pulses must arm exactly on integer beats (subdivision

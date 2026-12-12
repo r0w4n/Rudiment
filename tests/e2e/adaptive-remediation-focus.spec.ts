@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 195: while adaptive learning is in single-bar remediation, the sheet
 // music must keep the full exercise visible but subdue every bar except the

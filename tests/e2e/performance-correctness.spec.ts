@@ -1,4 +1,4 @@
-import { test, expect, selectDisplayMode , setCountIn, setLatencyOffset} from './fixtures';
+import { test, expect, selectDisplayMode, setCountIn, setLatencyOffset} from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 

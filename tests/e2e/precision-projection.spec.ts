@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect , setCountIn, setLatencyOffset} from './fixtures';
+import { test, expect, setCountIn, setLatencyOffset} from './fixtures';
 
 // Issue 209: adaptive timing precision is a practice-only projection of the
 // fixed canonical scoring. With Adaptive Learning enabled the visible

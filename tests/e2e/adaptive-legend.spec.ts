@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 150: the beat/note feedback key (legend) that issue 144 mistook for a
 // phantom button beneath Reset is restored with its original meaning, and the

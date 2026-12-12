@@ -1,4 +1,4 @@
-import { expect, test, selectDisplayMode , setCountIn} from './fixtures';
+import { expect, test, selectDisplayMode, setCountIn} from './fixtures';
 import type { Page } from '@playwright/test';
 
 // The combined loop progress/count control opens its own popover; pick a

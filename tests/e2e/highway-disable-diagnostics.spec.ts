@@ -1,4 +1,4 @@
-import { expect, expandDiagnostics, selectDisplayMode, test , setCountIn} from './fixtures';
+import { expect, expandDiagnostics, selectDisplayMode, test, setCountIn} from './fixtures';
 
 const HIGHWAY_SVG = '#highway svg';
 

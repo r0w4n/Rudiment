@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 162: adaptive training must count the production scorer's
 // wrong-instrument results before rewarding a clean pass. The scorer emits

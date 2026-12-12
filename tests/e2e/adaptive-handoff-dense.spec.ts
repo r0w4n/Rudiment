@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 158 (PR #170 revision): a real-app end-to-end proof that a complete
 // on-time sixteenth-note bar survives the seamless adaptive handoff.

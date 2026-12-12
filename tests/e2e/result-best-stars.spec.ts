@@ -1,4 +1,4 @@
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 279: the Session Complete screen shows the exercise's best-ever
 // achievement, not the latest attempt's stars. A weaker session must never

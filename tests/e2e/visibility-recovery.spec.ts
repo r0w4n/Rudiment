@@ -1,4 +1,4 @@
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Regression coverage for issue #29: backgrounding during playback could leave

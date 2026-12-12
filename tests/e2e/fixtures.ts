@@ -57,8 +57,11 @@ export async function setCountIn(page: Page, value: string) {
 }
 
 export async function openLatencyCalibration(page: Page) {
-  if (await page.locator('#settings-dialog').isVisible()) {
+  // The drawer stays in the DOM (translated off-screen) when closed, so check
+  // its open class rather than layout visibility.
+  if (await page.locator('#settings-dialog.open').count()) {
     await page.getByRole('button', { name: 'Close settings' }).first().click();
+    await page.waitForFunction(() => !document.querySelector('#settings-dialog')?.classList.contains('open'));
   }
   if (!(await page.locator('#metronome-popover').isVisible())) {
     await page.locator('#visual-metronome').click();

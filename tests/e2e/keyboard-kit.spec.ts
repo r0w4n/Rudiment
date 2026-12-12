@@ -1,4 +1,4 @@
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // The keyboard demo kit must cover every mappable kit element while `j`
 // keeps its established snare role (issue 280 revision feedback). Each key

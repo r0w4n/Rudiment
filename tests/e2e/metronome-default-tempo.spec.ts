@@ -189,4 +189,34 @@ test('global settings no longer duplicates metronome controls', async ({ page })
   await expect(drawer.getByLabel('Count-in')).toHaveCount(0);
   await expect(drawer.getByLabel('Metronome volume')).toHaveCount(0);
   await expect(page.locator('#metronome-popover').getByLabel('Count-in')).toBeAttached();
+
+  // MIDI drum configuration and latency calibration moved to their contextual
+  // surfaces instead of being deleted.
+  await expect(drawer.getByRole('heading', { name: 'MIDI drums' })).toHaveCount(0);
+  await expect(drawer.getByRole('heading', { name: 'Latency calibration' })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: 'Start guided calibration' })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: 'Open MIDI connection setup' })).toBeVisible();
+  await expect(page.locator('#metronome-popover details.metronome-latency')).toBeAttached();
+
+  // Diagnostics is a native disclosure, collapsed every time Settings opens,
+  // and works from the keyboard with standard expanded/collapsed semantics.
+  const diagnostics = drawer.locator('#diagnostics-settings');
+  const diagnosticsSummary = diagnostics.locator('summary');
+  const performanceCounters = diagnostics.getByLabel('Performance counters');
+  await expect(diagnosticsSummary).toHaveText('Diagnostics');
+  await expect(diagnostics).not.toHaveAttribute('open', '');
+  await expect(performanceCounters).toBeHidden();
+  await diagnosticsSummary.focus();
+  await page.keyboard.press('Enter');
+  await expect(diagnostics).toHaveAttribute('open', '');
+  await expect(performanceCounters).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(diagnostics).not.toHaveAttribute('open', '');
+
+  // Reopening global Settings always starts collapsed again.
+  await diagnosticsSummary.click();
+  await expect(diagnostics).toHaveAttribute('open', '');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await expect(page.locator('#diagnostics-settings')).not.toHaveAttribute('open', '');
 });

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Issue 284: a qualifying three-star result in an active Learning Path gives

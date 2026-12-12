@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 127: repeating a bar in adaptive guided practice must not open an
 // audible pause before the next downbeat. The successor attempt is launched

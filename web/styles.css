@@ -519,7 +519,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    auto-placement pairs the remaining half-width fields, so markup order is
    unchanged. The header gets `order:-2` so the `order:-1` tempo section stays
    the first control while the title/close row keeps the top of the panel. */
-.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help,.metronome-popover .metronome-enabled,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{grid-column:1/-1}
+.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help,.metronome-popover .metronome-enabled,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume,.metronome-popover .metronome-latency{grid-column:1/-1}
+.metronome-latency{margin-top:4px;padding-top:8px;border-top:1px solid var(--line)}
+.metronome-latency summary{padding:4px 0;color:var(--muted-raised);font:700 10px Manrope;cursor:pointer}
+.metronome-latency[open] summary{margin-bottom:8px}
 .metronome-popover .bar-selection-popover-head{margin:0;order:-2}
 .metronome-popover>label,.metronome-popover>.tempo-field{min-width:0;margin:0}
 .metronome-popover .metronome-enabled{align-self:end;min-height:34px}

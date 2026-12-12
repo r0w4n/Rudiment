@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 166 (stage 2 of #164): the Learning Paths entry point sits beside the
 // library button, opens a modal that lists every committed path with real

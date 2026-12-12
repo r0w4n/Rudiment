@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue #278 symptoms A/B/C: single-bar adaptive remediation must behave
 // correctly across same-bar repeats and bar advancement.

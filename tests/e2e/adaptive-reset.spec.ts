@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect , setCountIn} from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 130: Reset during Adaptive Training must restart the current adaptive
 // activity instead of initialising a new adaptive session. The active
