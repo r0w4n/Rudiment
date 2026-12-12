@@ -23,6 +23,9 @@ on:
       - Performance regression checks
       - CodeQL static security analysis
       - Dependency security
+      # Preview checks live on the same head; monitoring their completion is
+      # what guarantees the router's final wakeup in re-enter mode.
+      - AI PR preview
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -43,6 +46,8 @@ concurrency:
   # queue briefly and re-verify state before dispatching.
   group: ai-ci-remediation-${{ github.event.workflow_run.head_branch || inputs.pr_number }}
   cancel-in-progress: false
+  # Preserve pending wakeups: the default single slot would replace them.
+  queue: max
 
 jobs:
   evaluate:
@@ -61,6 +66,9 @@ jobs:
       approved_base: ${{ github.event.repository.default_branch }}
       caller_workflow: opencode-ai-task.yml
       remediation_max_attempts: '3'
+      # Every check-producing workflow is monitored above, so a completion
+      # re-enters the router instead of holding a runner.
+      quiesce_policy: reenter
       pr_number: ${{ inputs.pr_number }}
       dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 

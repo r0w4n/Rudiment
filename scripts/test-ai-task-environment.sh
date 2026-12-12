@@ -193,4 +193,13 @@ test "$(grep -h 'required_checks:' "$root"/.github/workflows/adversarial-review.
 ! grep -rqE 'approved_base(_branch)?: main$' "$root/.github/workflows"
 grep -qF 'approved_base: ${{ github.event.repository.default_branch }}' "$root/.github/workflows/ai-ci-remediation.yml"
 grep -qF 'approved_base_branch: ${{ github.event.repository.default_branch }}' "$root/.github/workflows/opencode-ai-task.yml"
+# Native event filters cannot use expressions, so `branches: [main]` is a
+# documented exception. Pin its exact extent so a new hardcoded default branch
+# cannot appear silently.
+test "$(grep -rh 'branches: \[main\]' "$root/.github/workflows"/*.yml | wc -l | tr -d ' ')" -eq 5
+# When the repository variable is set, its live value must be a usable list;
+# Central's checker compares it with native protection during rollout.
+if [ -n "${AI_REQUIRED_CHECKS:-}" ]; then
+  jq -e 'type == "array" and length > 0 and (unique | length) == length' <<<"${AI_REQUIRED_CHECKS}" >/dev/null
+fi
 echo 'PASS: shared delivery configuration is owned once and follows native default-branch metadata'
