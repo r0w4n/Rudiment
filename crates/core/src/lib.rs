@@ -4688,6 +4688,57 @@ mod tests {
     }
 
     #[test]
+    fn v4_rebase_origin_keeps_retimed_targets_aligned_with_a_negative_origin() {
+        // Pause/resume rebases the scoring origin. The origin can be negative
+        // (practice started at a later bar than the performance clock) and the
+        // exercise can change tempo, so the unconfirmed notes must follow the
+        // new origin through the tempo map - a shifted target either side of a
+        // tempo change would otherwise turn a correct hit into a miss.
+        let expected = dense_expected(2, 4_000.0);
+        let tempo_map = [
+            TempoChange {
+                tick: 0,
+                beat: 0.0,
+                bpm: 60.0,
+            },
+            TempoChange {
+                tick: 960,
+                beat: 2.0,
+                bpm: 120.0,
+            },
+        ];
+        let mut scorer = IncrementalScorer::new(
+            &expected,
+            60.0,
+            -5_000.0,
+            ScoringConfig::default(),
+            &tempo_map,
+        );
+        let first_target = -5_000.0 + elapsed_ms_at_beat(expected[0].beat, 60.0, &tempo_map);
+        scorer
+            .observe(obs(first_target, Instrument::Snare), first_target)
+            .unwrap();
+        scorer
+            .advance_event_time(first_target + 2.0 * DEFAULT_MATCH_MS + 1.0)
+            .unwrap();
+        assert_eq!(scorer.unsettled_expected(), 1);
+
+        let next_origin = -5_500.0;
+        scorer.rebase_origin(next_origin);
+        assert_eq!(scorer.origin_ms(), next_origin);
+
+        let second_target = next_origin + elapsed_ms_at_beat(expected[1].beat, 60.0, &tempo_map);
+        scorer
+            .observe(obs(second_target, Instrument::Snare), second_target)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.expected, 2);
+        assert_eq!(summary.matched, 2);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+    }
+
+    #[test]
     fn v4_projects_unmatched_hits_before_confirming_them() {
         let mut future = dense_expected(1, 100.0);
         future[0].beat = 1.0;
