@@ -108,7 +108,6 @@ jobs:
       # Run Rudiment's local setup action. It installs and verifies the
       # development environment without redundantly compiling the application.
       setup: true
-      graphify: false
       # Central owns the draft-to-ready lifecycle after verified independent review.
     secrets:
       OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
