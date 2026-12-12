@@ -415,6 +415,55 @@ test('a confirmed judgement survives pause and resume with the scorer preserved'
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
 });
 
+test('pause and resume preserve scoring from a later bar with a negative run origin', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('40');
+  await page.getByLabel('Close metronome settings').click();
+  // Practising bar 2 alone starts the segment at beat 4, so beat 0 maps
+  // before the performance clock and the run origin is negative.
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).uncheck();
+  await page.getByLabel('Bar 2', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await selectLoops(page, '2');
+  await selectDisplayMode(page, 'Highway');
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  const beat = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat as number);
+  await expect.poll(beat).toBeGreaterThan(4.0);
+  const hit = async (target: number) => page.evaluate(async (targetBeat) => {
+    const app = (window as any).rudiment;
+    while (app.audioDiagnostics().currentBeat < targetBeat - 0.03) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+  }, target);
+  // Bar 2's notes sit at beats 4.0, 4.5, ... 7.5; hit the middle note so the
+  // scorer exists and the next note is still ahead.
+  await hit(5);
+  const first = page.locator('.highway-note[data-note-id="p-1-2"][data-iteration="0"]');
+  await expect(first).toHaveAttribute('data-judgement', /perfect|good|early|late/);
+  const assessment = await first.getAttribute('data-judgement');
+  const pauseBeat = await beat();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Resume', exact: true }).click();
+  expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  // Losing the negative origin would resume as a fresh run and discard the
+  // scorer, resetting this already-confirmed judgement.
+  await expect(first).toHaveAttribute('data-judgement', assessment!);
+  await expect(first).toHaveCount(1);
+  // The resumed position continues from the pause rather than restarting at
+  // bar 2's first beat, so the next note is neither duplicated nor missed.
+  expect(await beat()).toBeGreaterThanOrEqual(pauseBeat - 0.25);
+  const next = page.locator('.highway-note[data-note-id="p-1-3"][data-iteration="0"]');
+  await expect(next).toHaveAttribute('data-judgement', 'expected');
+  await hit(5.5);
+  await expect(next).toHaveAttribute('data-judgement', /perfect|good|early|late/);
+  await expect(page.locator('.highway-unmatched-hit')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+});
+
 test('unsupported instruments are announced and a later snare exercise remounts', async ({ page }) => {
   // GM 39 is a hand clap: classified as other_percussion, which has no
   // dedicated highway lane, so it must still be rejected and announced.
