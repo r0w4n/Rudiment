@@ -3571,6 +3571,53 @@ mod tests {
         assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
     }
 
+    /// Issue 307 through the production scorer: a perfect attempt on the
+    /// noncontiguous selection [1, 3] is expanded onto timeline bars 1 and 2
+    /// and must score 100% rather than 50%, so the tempo rises instead of
+    /// falling.
+    #[test]
+    fn real_scorer_perfect_noncontiguous_selection_scores_full_accuracy() {
+        let bar_beats = 4.0;
+        let bpm = 60.0;
+        let beat_ms = 60_000.0 / bpm;
+        let first = 1usize;
+        let mut expected = Vec::new();
+        let mut observed = Vec::new();
+        for (position, bar) in [1usize, 3].into_iter().enumerate() {
+            let timeline_start = (first + position) as f64 * bar_beats;
+            let shift = timeline_start - bar as f64 * bar_beats;
+            for mut hit in snare_quarters(bar, bar_beats) {
+                hit.beat += shift;
+                hit.notation_beat += shift;
+                observed.push(observed_kit(crate::Instrument::Snare, hit.beat * beat_ms));
+                expected.push(hit);
+            }
+        }
+        let summary = crate::score_session(&expected, &observed, bpm, 0.0, 0.0);
+        assert_eq!(summary.matched, 8);
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.wrong_instrument, 0);
+
+        let mut controller = AdaptiveController::new(
+            AdaptiveSettings::default(),
+            bpm,
+            vec![1, 3],
+            4,
+            vec![4, 4, 4, 4],
+            bar_beats,
+        );
+        controller.start();
+        let decision = controller.observe(&AdaptiveAttempt {
+            summary,
+            performed_bars: vec![1, 3],
+            current_bpm: bpm,
+        });
+        assert_eq!(decision.attempt_accuracy, Some(100.0));
+        assert_eq!(decision.bpm, 70.0, "a perfect attempt must not slow down");
+        assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
+    }
+
     // ------------------------------------------------------------------
     // Issue 241: periodic diagnostic reassessment at the original tempo.
     // ------------------------------------------------------------------
