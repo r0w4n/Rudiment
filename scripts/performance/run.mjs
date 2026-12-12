@@ -320,7 +320,7 @@ const report={
     latencySemantics:'Distinct latency kinds are reported separately: event-to-DOM-mutation (MutationObserver, pre-paint; the legacy *_event_to_paint_ms keys retain the old mutation-or-250 ms-timeout measurement for budget continuity, with the timeout share in scenario mutationLatency), animation-frame callback timing, and renderer work times. Compositor paint/presentation and input-to-visible latency are NOT measured: headless Chromium exposes no presented-pixel telemetry, so those are reported as unsupported rather than estimated from callback regularity (#42).',
     estimated:'Dropped-frame counts are estimated from animation-frame intervals beyond 1.5x the measured refresh median (fallback 16.7 ms), which no longer counts ordinary fractional refresh jitter as dropped frames; this is still an estimate, not compositor telemetry. Audio output and USB/driver latency are not measured. Frame pacing does not establish presented-frame smoothness on physical devices.',
     repeats,durationMs:tier==='endurance'?durationMs:null},
-  environment:{platform:process.platform,release:os.release(),arch:os.arch(),cpus:os.cpus().length,node:process.version,browser:{channel:'chrome',version:browserVersion},commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain'))},
+  environment:{platform:process.platform,release:os.release(),arch:os.arch(),cpus:os.cpus().length,cpuModel:os.cpus()[0]?.model?.trim()??null,node:process.version,browser:{channel:'chrome',version:browserVersion},commit:git('rev-parse','HEAD'),dirty:Boolean(git('status','--porcelain'))},
   scenarios:results,
   metrics:Object.fromEntries(Object.entries(metrics).map(([name,values])=>[name,{...summary(values),values}])),
 };
