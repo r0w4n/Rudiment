@@ -255,8 +255,6 @@ pub struct AdaptiveDecision {
     pub action: AdaptiveAction,
     pub bpm: f64,
     pub bars: Vec<usize>,
-    pub target_bpm: f64,
-    pub stars: u8,
     pub explanation: String,
     /// Accuracy (0–100, Perfect/Good over expected notes) of the
     /// just-completed attempt, but only when the attempt covered the whole
@@ -338,7 +336,6 @@ pub struct AdaptiveController {
     guided_bars: Vec<usize>,
     /// Consecutive failed attempts on the active bar. Reset on any bar pass.
     failed_streak: u32,
-    last_stars: u8,
     /// Whole-piece repetitions completed in the current consolidation.
     consolidation_reps: u32,
     /// Musical seconds accumulated by whole-piece consolidation repetitions.
@@ -433,7 +430,6 @@ impl AdaptiveController {
             guided_index: 0,
             guided_bars,
             failed_streak: 0,
-            last_stars: 0,
             consolidation_reps: 0,
             consolidation_seconds: 0.0,
             challenge_steps: 0,
@@ -521,7 +517,6 @@ impl AdaptiveController {
         self.guided_index = 0;
         self.guided_bars = self.original_bars.clone();
         self.failed_streak = 0;
-        self.last_stars = 0;
         self.bar_failures = vec![0; self.total_bars];
         self.last_attempt_accuracy = None;
         self.last_improvement = None;
@@ -548,8 +543,6 @@ impl AdaptiveController {
 
     /// Consume one completed attempt and return the next adaptive step.
     pub fn observe(&mut self, attempt: &AdaptiveAttempt) -> AdaptiveDecision {
-        let stars = crate::performance_rating(&attempt.summary).stars;
-        self.last_stars = stars;
         // Announcement inputs reset per attempt: a single-bar practice
         // attempt never reports a full-piece accuracy or an improvement
         // delta, so bar and full-piece figures are never conflated.
@@ -1651,8 +1644,6 @@ impl AdaptiveController {
             action,
             bpm,
             bars,
-            target_bpm: self.target_bpm,
-            stars: self.last_stars,
             explanation,
             attempt_accuracy: self.last_attempt_accuracy,
             attempt_bpm: self.last_attempt_bpm,
