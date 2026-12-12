@@ -82,6 +82,12 @@ test('a malformed saved field keeps valid settings and is not overwritten by aut
   await expect.poll(async () => typeof ((await readSettings(page))?.value?.precision as { schema_version?: unknown })?.schema_version).toBe('number');
   const saved = (await readSettings(page))?.value;
   expect(saved?.snareReferenceMode).toBe('notes');
+
+  // The recovered record survives a reload: the valid tempo is not replaced by
+  // the 60 BPM default on the next load.
+  await page.reload();
+  await page.locator('#visual-metronome').click();
+  await expect(page.locator('#metronome-popover').getByLabel('Tempo in BPM')).toHaveValue('111');
 });
 
 test('a rejected settings transaction surfaces an error instead of reporting success', async ({ page }) => {
@@ -92,6 +98,24 @@ test('a rejected settings transaction surfaces an error instead of reporting suc
         throw new DOMException('Quota exceeded', 'QuotaExceededError');
       }
       return key === undefined ? put.call(this, value) : put.call(this, value, key);
+    };
+  });
+  await page.goto('/');
+  await expect(page.locator('.error-row')).toBeVisible();
+  await expect(page.locator('.error-row')).toContainText('Settings could not be saved');
+});
+
+test('an aborted settings transaction surfaces an error instead of reporting success', async ({ page }) => {
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      const request = key === undefined ? put.call(this, value) : put.call(this, value, key);
+      if (this.name === 'settings' && (value as { key?: string })?.key === 'app') {
+        // The request itself succeeds; only the transaction abort rejects, so
+        // this fails unless persistence awaits the real transaction outcome.
+        this.transaction.abort();
+      }
+      return request;
     };
   });
   await page.goto('/');
