@@ -4,6 +4,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
+    # Native event filters cannot read default-branch metadata; this
+    # literal is the documented exception (see docs/pr-check-test-audit.md).
     branches: [main]
   schedule:
     - cron: '13 4 * * 3'
