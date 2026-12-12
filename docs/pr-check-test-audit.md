@@ -361,8 +361,10 @@ This section records the follow-up to F1/F5 after the runtime review found
   under F1, now owned by the adaptive remediation follow-up (#307/#311). It
   is listed in `temporaryBrowserExclusions` in `scripts/qa/suites.mjs` with
   that issue link and must be removed by the owning issue.
-- **After:** 39 spec files are gated by `qa:browser` (five added, +14 tests),
-  one by `qa:a11y`, one remains temporarily excluded, and one is diagnostic.
+- **After:** 40 spec files are gated by `qa:browser` (five added by this
+  reconciliation, plus `settings-persistence` from issue 306 in the merged
+  base), one by `qa:a11y`, one remains temporarily excluded, and one is
+  diagnostic.
   Re-running the same six-suite command after the repair produced 14 passed
   and only the excluded adaptive failure, in 1.6 minutes wall time at two
   workers. Representative runtime therefore grows by roughly the duration of

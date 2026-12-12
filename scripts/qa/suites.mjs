@@ -50,6 +50,9 @@ export const browserSuites = [
   'tests/e2e/playhead-system-bounds.spec.ts',
   'tests/e2e/precision-projection.spec.ts',
   'tests/e2e/responsive-landscape.spec.ts',
+  // Issue 306: malformed saved settings, rejected/aborted writes, reload and
+  // reset scope all run against the production IndexedDB paths.
+  'tests/e2e/settings-persistence.spec.ts',
   'tests/e2e/stats-recent-layout.spec.ts',
   'tests/e2e/visibility-recovery.spec.ts',
   // Issue 305 reconciliation: these suites were collected by `test:e2e` but
