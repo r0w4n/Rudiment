@@ -69,9 +69,11 @@ test('loop control names include the selected visible option', async ({ page }) 
   }
 });
 
-test('paper controls retain a visible keyboard focus outline', async ({ page }) => {
+test('controls retain a visible keyboard focus outline in both themes', async ({ page }) => {
   await page.goto('/');
   await page.keyboard.press('Tab');
+  // Paper controls keep the deep-green outline; controls inside the raised
+  // dark settings overlays use the mint accent token (issue 295).
   const expectFocusOutline = async (selector: string, color = 'rgb(36, 108, 91)') => {
     const control = page.locator(selector);
     await control.focus();
@@ -91,15 +93,18 @@ test('paper controls retain a visible keyboard focus outline', async ({ page }) 
   await expectFocusOutline('.loop-control-trigger', 'rgb(114, 209, 189)');
   await page.locator('#bar-selection-trigger').click();
   await page.keyboard.press('Tab');
-  await expectFocusOutline('#bar-selection-popover .bar-selection-close');
+  await expectFocusOutline('#bar-selection-popover .bar-selection-close', 'rgb(112, 217, 194)');
   await page.keyboard.press('Escape');
   await page.locator('#visual-metronome').click();
   await page.keyboard.press('Tab');
-  await expectFocusOutline('#metronome-popover .bar-selection-close');
-  await expectFocusOutline('#metronome-popover input[aria-label="Tempo in BPM"]');
+  await expectFocusOutline('#metronome-popover .bar-selection-close', 'rgb(112, 217, 194)');
+  await expectFocusOutline('#metronome-popover input[aria-label="Tempo in BPM"]', 'rgb(112, 217, 194)');
 });
 
-test('light popover fields use a light native scheme and contrast-safe colors', async ({ page }) => {
+test('popover fields use a dark native scheme and contrast-safe colors', async ({ page }) => {
+  // Issue 295 replaces the legacy light settings popover with the approved
+  // theme-aware raised surface; dark mode renders `color-scheme: dark` fields
+  // whose foregrounds and control boundaries still meet WCAG 2.2 AA.
   await page.goto('/');
   await page.locator('#visual-metronome').click();
   const popup = page.locator('#metronome-popover');
@@ -115,33 +120,34 @@ test('light popover fields use a light native scheme and contrast-safe colors', 
         border: computed.borderTopColor,
       };
     });
-    expect(style.scheme).toBe('light');
+    expect(style.scheme).toBe('dark');
     expect(contrastRatio(style.foreground, style.background)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(style.border, style.background)).toBeGreaterThanOrEqual(3);
-    expect(contrastRatio(style.border, 'rgb(248, 247, 242)')).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(style.border, 'rgb(27, 37, 33)')).toBeGreaterThanOrEqual(3);
   }
   const panelColors = await popup.locator('.metronome-count-in').evaluate((element) => ({
     foreground: getComputedStyle(element).color,
     background: getComputedStyle(element.closest('.bar-selection-popover')!).backgroundColor,
   }));
   expect(contrastRatio(panelColors.foreground, panelColors.background)).toBeGreaterThanOrEqual(4.5);
-  expect(contrastRatio('rgb(36, 108, 91)', panelColors.background)).toBeGreaterThanOrEqual(3);
+  expect(contrastRatio('rgb(112, 217, 194)', panelColors.background)).toBeGreaterThanOrEqual(3);
   const previewStyle = await popup.getByRole('button', { name: 'Preview' }).evaluate((element) => {
     const style = getComputedStyle(element);
     return {
       font: style.fontFamily,
       foreground: style.color,
-      background: style.backgroundColor,
       border: style.borderTopColor,
     };
   });
   expect(previewStyle.font).toContain('system-ui');
-  expect(contrastRatio(previewStyle.foreground, previewStyle.background)).toBeGreaterThanOrEqual(4.5);
+  // The Preview button is transparent over the raised panel, so its text and
+  // outline are validated against the panel colour they actually render on.
+  expect(contrastRatio(previewStyle.foreground, panelColors.background)).toBeGreaterThanOrEqual(4.5);
   expect(contrastRatio(previewStyle.border, panelColors.background)).toBeGreaterThanOrEqual(3);
   await page.getByLabel('Select bars').click();
   const barFields = page.locator('#bar-selection-popover input[type="checkbox"]');
   await expect(barFields).toHaveCount(4);
-  await expect(barFields.first()).toHaveCSS('color-scheme', 'light');
+  await expect(barFields.first()).toHaveCSS('color-scheme', 'dark');
   const barColors = await barFields.first().evaluate((element) => ({
     foreground: getComputedStyle(element.closest('label')!).color,
     background: getComputedStyle(element.closest('.bar-selection-popover')!).backgroundColor,
