@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -82,6 +82,15 @@ test('environment compatibility requires platform, architecture, browser major a
     ).reasons.join(),
     /baseline browser major is unknown/,
   );
+});
+
+test('the checked-in fast baseline is compatible with the Linux CI runner', async () => {
+  const baseline = JSON.parse(await readFile(path.join(root, 'tests', 'performance', 'baseline.json'), 'utf8'));
+  assert.equal(typeof baseline.environment.browser, 'object');
+  assert.notEqual(browserMajor(baseline.environment.browser), null);
+  assert.equal(baseline.environment.platform, 'linux');
+  assert.equal(baseline.environment.arch, 'x64');
+  assert.deepEqual(compareEnvironment(baseline.environment, baseline.environment).reasons, []);
 });
 
 test('a deliberately regressed compatible sample fails the enforced relative check', async () => {
