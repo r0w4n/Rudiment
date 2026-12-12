@@ -501,6 +501,16 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-summary-card{padding:18px 14px}.summary-score strong{font-size:52px}
   .breakdown-card{padding:16px 14px}.breakdown-row{grid-template-columns:minmax(0,1fr) auto;gap:5px 10px}.breakdown-row>strong{text-align:right}.breakdown-row>em{grid-column:1}.breakdown-row>b{grid-column:2}
 }
+/* Short desktop viewports: keep the header and actions fixed while the added
+   run/best and timing detail still fit without scrolling the summary. */
+@media(max-height:760px){
+  .summary-content{gap:10px}
+  .score-summary-card{padding-block:12px}
+  .summary-run{flex-direction:row;align-items:baseline;gap:8px;margin-top:6px}
+  .summary-run-stars{margin-top:0}
+  .progress-card{padding:10px 20px 8px}
+  .progress-chart{height:150px}
+}
 
 #midi-library-trigger{grid-area:library}
 #stats-trigger{grid-area:stats}
