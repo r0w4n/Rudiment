@@ -208,8 +208,6 @@ pub enum AdaptiveAction {
     ReduceTempo,
     /// Continue with the next bar in bar practice.
     AdvanceBar,
-    /// Return to whole-piece assessment after the guided bars were passed.
-    BeginAssessment,
     /// Begin or continue whole-piece consolidation repetitions.
     BeginConsolidation,
     /// Retest the whole piece at the current progression target.
@@ -228,7 +226,6 @@ impl AdaptiveAction {
             Self::Repeat => "Repeat",
             Self::ReduceTempo => "Slow down",
             Self::AdvanceBar => "Next bar",
-            Self::BeginAssessment => "Full-piece assessment",
             Self::BeginConsolidation => "Consolidation",
             Self::BeginReassessment => "Reassessment",
             Self::IncreaseTempo => "Speed up",

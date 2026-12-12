@@ -1599,7 +1599,6 @@ fn adaptive_count_in_bars(
             AdaptiveAction::Start
             | AdaptiveAction::Repeat
             | AdaptiveAction::AdvanceBar
-            | AdaptiveAction::BeginAssessment
             | AdaptiveAction::BeginConsolidation
             | AdaptiveAction::BeginReassessment
             | AdaptiveAction::BeginDiagnostic => 0,
@@ -4155,7 +4154,6 @@ fn App() -> impl IntoView {
     // moment the transport starts running so it never obscures playing notes
     // or adds playback delay.
     let adaptive_splash = RwSignal::new(None::<AdaptiveSplash>);
-    let adaptive_original_bars = RwSignal::new(Vec::<usize>::new());
     let adaptive_original_bpm = RwSignal::new(60.0);
     let adaptive_original_loops = RwSignal::new(1u8);
     let adaptive_controller = Rc::new(RefCell::new(None::<AdaptiveController>));
@@ -4696,7 +4694,6 @@ fn App() -> impl IntoView {
     // startup modal is retired; first-run setup now lives on the onboarding
     // page.
     let midi_modal_open = RwSignal::new(false);
-    let midi_permission = RwSignal::new(None::<String>);
     // Wrapper version reported by the bridge so diagnostics can record exactly
     // which MIDI wrapper produced the audited timestamps.
     let midi_wrapper_version = RwSignal::new(None::<String>);
@@ -6430,7 +6427,6 @@ fn App() -> impl IntoView {
                         sequence.bar_beats,
                     );
                     let decision = controller.start();
-                    adaptive_original_bars.set(bars);
                     adaptive_original_bpm.set(target_bpm);
                     adaptive_original_loops.set(loops.get_untracked());
                     adaptive_controller_for_start
@@ -7106,7 +7102,6 @@ fn App() -> impl IntoView {
             if event.kind == "state" {
                 midi_ports.set(event.ports.clone());
                 selected_midi.set(event.selected_id.clone());
-                midi_permission.set(event.permission.clone());
                 midi_wrapper_version.set(event.wrapper_version.clone());
                 let selected_changed = {
                     let mut last = callback_last_selected.borrow_mut();
