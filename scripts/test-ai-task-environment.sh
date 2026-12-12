@@ -203,3 +203,8 @@ if [ -n "${AI_REQUIRED_CHECKS:-}" ]; then
   jq -e 'type == "array" and length > 0 and (unique | length) == length' <<<"${AI_REQUIRED_CHECKS}" >/dev/null
 fi
 echo 'PASS: shared delivery configuration is owned once and follows native default-branch metadata'
+
+# Experimental Agentic Workflow definitions are retired from the delivery
+# surface (#128); their sources and evidence live in Central.
+test -z "$(find "$root/.github/workflows" -maxdepth 1 -name 'gh-aw-*' -print -quit)"
+echo 'PASS: experimental Agentic Workflow definitions are retired from the delivery surface'
