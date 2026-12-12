@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue #278 symptoms A/B/C: single-bar adaptive remediation must behave
 // correctly across same-bar repeats and bar advancement.
@@ -377,7 +377,7 @@ test('repeated remedial bar resets feedback, registers all sixteen hits and adva
   // reference grid (audioDiagnostics().referenceSchedule) instead of a
   // wall-clock extrapolation.
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.locator('#settings-dialog').getByLabel('Reference drum timing').selectOption('notes');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 

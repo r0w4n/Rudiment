@@ -86,7 +86,7 @@ grep -q 'PREVIEW_PATH: pr-\${{ github.event.pull_request.number }}' "$preview"
 grep -q 'pull_request:' "$root/.github/workflows/quality.yml"
 grep -q 'pull_request:' "$root/.github/workflows/performance.yml"
 grep -q 'pull_request:' "$root/.github/workflows/codeql.yml"
-# Dependency audits run on every PR inside the existing required quality job.
+# Dependency audits run on completed PR snapshots inside the existing required quality job.
 # The standalone security workflow covers scheduled and dependency-change audits.
 quality="$root/.github/workflows/quality.yml"
 security="$root/.github/workflows/security.yml"
@@ -142,11 +142,26 @@ grep -qF 'uses: ./.github/workflows/ai-review-reconciliation.yml' <<<"$after_clo
 grep -qF 'types: [completed]' "$review_recovery"
 grep -q '^  push:$' "$review_recovery"
 grep -qF 'branches: [main]' "$review_recovery"
-grep -qF 'types: [opened, synchronize, reopened, ready_for_review]' "$quality"
+grep -qF 'types: [opened, synchronize, reopened]' "$quality"
+! grep -q 'ready_for_review' <<<"$quality_triggers"
 # All Central entry points follow protected main; never independently pin
 # discovery or execution to a stale release.
 grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/bounded-review.yml@main' "$review_router"
 grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/adversarial-review.yml@main' "$review_router"
 test "$(grep -cE 'uses: r0w4n/central-ai-workflow/\.github/workflows/[^ ]+@main$' "$review_router")" -eq 2
 ! grep -q 'checkout\|download-artifact\|restore.*cache' "$review_recovery"
-echo 'PASS: CI, remediation and base events wake one trusted controller, draft promotion runs CI, and review callers follow protected central main'
+echo 'PASS: CI, remediation and base events wake one trusted controller, draft promotion does not rerun CI, and review callers follow protected central main'
+
+# Consumers use the shared Central policy rather than interpreting lifecycle markers.
+for workflow in quality performance codeql ai-pr-preview; do
+  file="$root/.github/workflows/$workflow.yml"
+  grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main' "$file"
+  grep -qF 'automation_pr_author: central-ai-publisher[bot]' "$file"
+  expected=1
+  if [ "$workflow" = quality ]; then expected=2; fi
+  test "$(grep -Fc 'needs: validation-eligibility' "$file")" -eq "$expected"
+  test "$(grep -Fc "needs.validation-eligibility.outputs.run_validation == 'true'" "$file")" -eq "$expected"
+  ! grep -qF 'central-ai-implementation-pending' "$file"
+done
+grep -qF "if: needs.build.result == 'success'" "$preview"
+echo 'PASS: expensive PR jobs consume shared Central validation eligibility'
