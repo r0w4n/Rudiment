@@ -118,7 +118,12 @@ jobs:
 
   cleanup:
     name: Remove preview when the PR closes
-    if: github.event.action == 'closed'
+    # Only AI previews exist: never mint the App token or touch the sticky
+    # comment for a fork, manual PR or an early draft that never built one.
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'ai/')
     permissions:
       contents: read
       pull-requests: write
