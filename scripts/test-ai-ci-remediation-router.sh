@@ -30,7 +30,7 @@ SCRIPT="$tmp/router-script.sh"
 awk '
   /^      - name: Evaluate checks and dispatch the AI task workflow$/ {step=1; next}
   step && !run && /^        run: \|/ {run=1; next}
-  step && run && /^        [^ ]/ {exit}
+  step && run && /[^ ]/ && match($0, /[^ ]/) <= 10 {exit}
   step && run {print substr($0, 11)}
 ' "$router" >"$SCRIPT"
 [ -s "$SCRIPT" ] || { echo "FAIL: could not extract the router script"; exit 1; }
@@ -53,6 +53,7 @@ CHECKS_GREEN='{"total_count":2,"check_runs":[{"id":1,"name":"Quality assurance",
 CHECKS_PENDING='{"total_count":2,"check_runs":[{"id":1,"name":"Quality assurance","status":"completed","conclusion":"failure","details_url":""},{"id":2,"name":"Performance regression checks","status":"in_progress","conclusion":null,"details_url":""}]}'
 DISPATCH_BODY_FILE="$tmp/dispatch-body.json"
 CALL_LOG="$tmp/gh-calls.log"
+GREEN_OUTPUT="$tmp/green-output"
 export DISPATCH_BODY_FILE CALL_LOG
 
 # --- gh stub --------------------------------------------------------------------
@@ -100,6 +101,7 @@ STUB
 }
 
 run_router() { # extra env assignments as arguments
+  : >"$GREEN_OUTPUT"
   env \
     REPOSITORY=r0w4n/Rudiment \
     AUTOMATION_PR_AUTHOR='central-ai-publisher[bot]' \
@@ -108,6 +110,7 @@ run_router() { # extra env assignments as arguments
     REMEDIATION_MAX_ATTEMPTS=3 \
     QUIESCE_TIMEOUT_SECONDS=0 \
     QUIESCE_POLL_SECONDS=60 \
+    GITHUB_OUTPUT="$GREEN_OUTPUT" \
     DRY_RUN= \
     "$@" \
     PATH="$tmp/bin:$PATH" \
@@ -147,6 +150,7 @@ check "the dispatch carries the attempt limit" \
 check "the triggering run id is forwarded through remediation_run_id" \
   "[ \"\$(jq -r '.inputs.remediation_run_id' '$DISPATCH_BODY_FILE')\" = 46150276705 ]"
 check "the dispatch is not a dry run" "[ \"\$(jq -r '.inputs.dry_run' '$DISPATCH_BODY_FILE')\" = false ]"
+check "a failed check cannot queue green episode closure" "[ ! -s '$GREEN_OUTPUT' ]"
 check "no PR comment is posted" "! grep -q 'issues/48/comments' '$CALL_LOG'"
 
 # --- 2. Green checks close the episode ------------------------------------------
@@ -159,19 +163,24 @@ OUT="$(run_router \
   TRIGGER_HEAD_SHA="$SHA" \
   TRIGGER_RUN_ID=46150276636 \
   REMEDIATION_RUN_ID=46150276636 2>&1)"
-check "green checks dispatch checks-passed" \
-  "grep -q 'Dispatched checks-passed remediation for PR #48' <<<\"\$OUT\""
-check "the checks-passed dispatch is recorded" \
-  "[ \"\$(jq -r '.inputs.remediation_event' '$DISPATCH_BODY_FILE')\" = checks-passed ]"
+check "green checks select the PR for the same-run closure job" \
+  "grep -qx 'green_pr=48' '$GREEN_OUTPUT'"
+expect_no_dispatch && ok "green checks do not dispatch a second workflow" || ko "green checks do not dispatch a second workflow"
+
+OUT="$(run_router \
+  EVENT_NAME=workflow_run TRIGGER_CONCLUSION=success \
+  TRIGGER_HEAD_BRANCH=ai/issue-37 TRIGGER_HEAD_SHA="$SHA" DRY_RUN=true 2>&1)"
+check "dry run does not queue green episode closure" "[ ! -s '$GREEN_OUTPUT' ]"
 
 # --- 3. Human-created PRs, forks and foreign branches stay excluded --------------
 make_stub "[${PR48_HUMAN}]" "$PR48_HUMAN" "$CHECKS_FAILED"
 rm -f "$DISPATCH_BODY_FILE" "$CALL_LOG"
 OUT="$(run_router \
-  EVENT_NAME=workflow_run TRIGGER_CONCLUSION=failure \
+  EVENT_NAME=workflow_run TRIGGER_CONCLUSION=success \
   TRIGGER_HEAD_BRANCH=ai/issue-37 TRIGGER_HEAD_SHA="$SHA" TRIGGER_RUN_ID=1 2>&1)"
 check "a human-created PR is not remediated" "grep -q 'not an authorised AI pull request' <<<\"\$OUT\""
 expect_no_dispatch && ok "a human-created PR triggers no dispatch" || ko "a human-created PR triggers no dispatch"
+check "a human-created PR cannot queue green episode closure" "[ ! -s '$GREEN_OUTPUT' ]"
 
 make_stub "[${PR48_FORK}]" "$PR48_FORK" "$CHECKS_FAILED"
 rm -f "$DISPATCH_BODY_FILE" "$CALL_LOG"
@@ -235,10 +244,11 @@ expect_no_dispatch && ok "an empty PR lookup result dispatches nothing" || ko "a
 make_stub "[${PR48_MOVED}]" "$PR48_MOVED" "$CHECKS_FAILED"
 rm -f "$DISPATCH_BODY_FILE" "$CALL_LOG"
 OUT="$(run_router \
-  EVENT_NAME=workflow_run TRIGGER_CONCLUSION=failure \
+  EVENT_NAME=workflow_run TRIGGER_CONCLUSION=success \
   TRIGGER_HEAD_BRANCH=ai/issue-37 TRIGGER_HEAD_SHA="$SHA" TRIGGER_RUN_ID=1 2>&1)"
 check "an event for a superseded head is dropped" "grep -q 'not the PR head' <<<\"\$OUT\""
 expect_no_dispatch && ok "a superseded head dispatches nothing" || ko "a superseded head dispatches nothing"
+check "a superseded head cannot queue green episode closure" "[ ! -s '$GREEN_OUTPUT' ]"
 
 # Pending checks outlive the (zero-length) quiesce budget; evaluation still
 # runs on the current results and the timeout is reported.
