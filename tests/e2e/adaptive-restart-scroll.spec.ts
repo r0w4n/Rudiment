@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 import type { Page } from '@playwright/test';
 
 async function setTempo(page: Page, value: string) {
@@ -67,7 +67,7 @@ test('adaptive restart after a mid-bar failure scrolls the score up to the focus
   console.log('BAR COUNT:', barLabels);
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
   await page.evaluate(() => {

@@ -519,7 +519,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    auto-placement pairs the remaining half-width fields, so markup order is
    unchanged. The header gets `order:-2` so the `order:-1` tempo section stays
    the first control while the title/close row keeps the top of the panel. */
-.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help,.metronome-popover .metronome-enabled,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{grid-column:1/-1}
+.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help,.metronome-popover .metronome-enabled,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume,.metronome-popover .metronome-latency{grid-column:1/-1}
+.metronome-latency{margin-top:4px;padding-top:8px;border-top:1px solid var(--line)}
+.metronome-latency summary{padding:4px 0;color:var(--muted-raised);font:700 10px Manrope;cursor:pointer}
+.metronome-latency[open] summary{margin-bottom:8px}
 .metronome-popover .bar-selection-popover-head{margin:0;order:-2}
 .metronome-popover>label,.metronome-popover>.tempo-field{min-width:0;margin:0}
 .metronome-popover .metronome-enabled{align-self:end;min-height:34px}
@@ -554,8 +557,11 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    ~390px-tall landscape window or the viewport clamp pushes it over the
    trigger, which then intercepts the trigger's own clicks. */
 @media(max-height:600px){
-  .metronome-popover{padding:8px;gap:2px;padding-bottom:34px}
-  .metronome-popover .metronome-count-in,.metronome-popover .metronome-subdivision,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{gap:3px}
+  .metronome-popover{padding:2px 8px 34px;gap:1px}
+  .metronome-popover:has(.metronome-latency[open]){max-height:calc(100dvh - 63px);overflow-y:auto;overscroll-behavior:contain}
+  .metronome-popover .metronome-count-in,.metronome-popover .metronome-subdivision,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{gap:1px}
+  .metronome-popover .metronome-latency{margin-top:0;padding-top:1px}
+  .metronome-popover .metronome-latency summary{padding:0;line-height:1.1;font-size:9px}
   .metronome-popover select{height:26px}
   .metronome-popover .metronome-enabled{min-height:26px}
   .metronome-popover .bar-selection-close{min-height:22px}
@@ -574,8 +580,11 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    the same 600px breakpoint. Keep these declarations in sync with the media
    block above. */
 .metronome-popover.metronome-compact{
-  padding:8px;gap:2px;padding-bottom:34px}
-.metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:3px}
+  padding:2px 8px 34px;gap:1px}
+.metronome-popover.metronome-compact:has(.metronome-latency[open]){max-height:calc(100dvh - 63px);overflow-y:auto;overscroll-behavior:contain}
+.metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:1px}
+.metronome-compact .metronome-latency{margin-top:0;padding-top:1px}
+.metronome-compact .metronome-latency summary{padding:0;line-height:1.1;font-size:9px}
 .metronome-compact select{height:26px}
 .metronome-compact .metronome-enabled{min-height:26px}
 .metronome-compact .bar-selection-close{min-height:22px}
