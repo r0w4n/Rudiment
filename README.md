@@ -101,7 +101,8 @@ crash, ride), then hit that pad. Unchanged General MIDI notes remain available
 as fallbacks, and learned mappings persist on your device.
 
 If your hits feel consistently early or late, use the guided latency
-calibration in **Settings → Latency calibration**. Rudiment plays a four-beat
+calibration in the **Latency calibration** section of the metronome popover
+(also offered during first-run setup). Rudiment plays a four-beat
 count-in, then twelve clicks at 80 BPM: your first two strikes are practice
 and don't count, then ten beats are measured. Strike your snare (or press
 <kbd>J</kbd>) on each click — the click is the timing reference. Rudiment
