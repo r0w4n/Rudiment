@@ -26,6 +26,10 @@ export const browserSuites = [
   // MIDI hit ownership across repeated boundaries, and coherent
   // highlight/footer/playhead/scoring advancement.
   'tests/e2e/adaptive-remediation-feedback-reset.spec.ts',
+  // Issue #311: restored adaptive remediation focus coverage from the
+  // temporary #305 exclusion - weak-bar emphasis after a failed whole-piece
+  // attempt.
+  'tests/e2e/adaptive-remediation-focus.spec.ts',
   'tests/e2e/presentation.spec.ts',
   'tests/e2e/wake-lock.spec.ts',
   // Issue 228 audit (F1): regression suites that previously ran only through a
