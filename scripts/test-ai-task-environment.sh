@@ -152,20 +152,16 @@ test "$(grep -cE 'uses: r0w4n/central-ai-workflow/\.github/workflows/[^ ]+@main$
 ! grep -q 'checkout\|download-artifact\|restore.*cache' "$review_recovery"
 echo 'PASS: CI, remediation and base events wake one trusted controller, draft promotion does not rerun CI, and review callers follow protected central main'
 
-# Every expensive PR job uses the same narrow early-draft predicate. In
-# particular synchronize must run even if publication has not cleared the body
-# marker yet. These are structural checks; hosted event coverage is separate.
+# Consumers use the shared Central policy rather than interpreting lifecycle markers.
 for workflow in quality performance codeql ai-pr-preview; do
   file="$root/.github/workflows/$workflow.yml"
+  grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main' "$file"
+  grep -qF 'automation_pr_author: central-ai-publisher[bot]' "$file"
   expected=1
   if [ "$workflow" = quality ]; then expected=2; fi
-  test "$(grep -Fc "(github.event.action == 'opened' || github.event.action == 'reopened')" "$file")" -eq "$expected"
-  test "$(grep -Fc "github.event.pull_request.draft == true" "$file")" -eq "$expected"
-  test "$(grep -Fc "github.event.pull_request.user.login == 'central-ai-publisher[bot]'" "$file")" -eq "$expected"
-  test "$(grep -Fc "startsWith(github.event.pull_request.head.ref, 'ai/issue-')" "$file")" -eq "$expected"
-  test "$(grep -Fc "contains(github.event.pull_request.body, '<!-- central-ai-implementation-pending -->')" "$file")" -eq "$expected"
-  test "$(grep -Fc "format('{0}', github.event.pull_request.changed_files) == '0'" "$file")" -eq "$expected"
+  test "$(grep -Fc 'needs: validation-eligibility' "$file")" -eq "$expected"
+  test "$(grep -Fc "needs.validation-eligibility.outputs.run_validation == 'true'" "$file")" -eq "$expected"
+  ! grep -qF 'central-ai-implementation-pending' "$file"
 done
-# Preview reporting may only announce a successful build and publication.
 grep -qF "if: needs.build.result == 'success'" "$preview"
-echo 'PASS: early empty AI drafts defer expensive checks; synchronize remains eligible'
+echo 'PASS: expensive PR jobs consume shared Central validation eligibility'
