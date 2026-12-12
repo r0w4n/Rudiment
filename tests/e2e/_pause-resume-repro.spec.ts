@@ -1,4 +1,4 @@
-import { test } from './fixtures';
+import { test, setCountIn} from './fixtures';
 import type { Page } from '@playwright/test';
 
 async function setTempo(page: Page, value: string) {
@@ -34,7 +34,7 @@ test('repro: pause/resume first-click accent mismatch', async ({ page }) => {
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   // Throttle only during playback so element-stability checks in setup pass.
   const cdp = await page.context().newCDPSession(page);
