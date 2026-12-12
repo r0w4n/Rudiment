@@ -29,7 +29,15 @@ jobs:
       github.event.action != 'closed' &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'ai/')
+      startsWith(github.event.pull_request.head.ref, 'ai/') &&
+      !(github.event_name == 'pull_request' &&
+      (github.event.action == 'opened' || github.event.action == 'reopened') &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.user.login == 'central-ai-publisher[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'ai/issue-') &&
+      contains(github.event.pull_request.body, '<!-- central-ai-implementation-pending -->') &&
+      format('{0}', github.event.pull_request.changed_files) == '0')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
