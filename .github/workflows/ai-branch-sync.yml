@@ -1,6 +1,8 @@
 name: Synchronize AI pull request branches
 on:
   push:
+    # Native event filters cannot read default-branch metadata; this
+    # literal is the documented exception (see docs/pr-check-test-audit.md).
     branches: [main]
   workflow_run:
     workflows: [OpenCode AI task, Adversarial AI review routing]
