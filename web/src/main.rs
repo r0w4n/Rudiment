@@ -3525,7 +3525,7 @@ fn schedule_path_advance_tick(
     }
 }
 
-/// The one guided-latency-calibration surface, shared by the settings drawer
+/// The one guided-latency-calibration surface, shared by the metronome popover
 /// and the first-run onboarding page (issue 286) so both drive the same
 /// session, persistence and controls instead of duplicating measurement
 /// logic. At most one instance is mounted at a time: the onboarding one only
@@ -3617,7 +3617,7 @@ fn CalibrationSection(
     }
 }
 
-/// The one MIDI configuration surface, shared by the settings drawer and the
+/// The one MIDI configuration surface, shared by first-run onboarding and the
 /// MIDI connection modal so settings cannot drift apart. It renders the
 /// connection state, device selection, pad mapping and diagnostics, and can
 /// retry the connection. Attempting a MIDI-dependent activity (pad mapping)
@@ -4677,12 +4677,16 @@ fn App() -> impl IntoView {
 
     // Leaving an active calibration surface stops a running calibration:
     // audio stops, state is released and the previous offset is preserved.
-    // While onboarding is open the shared calibration surface lives there,
-    // so a closed settings drawer alone must not cancel it (issue 286).
+    // The shared surface lives in onboarding, the settings drawer or the
+    // metronome popover, so closing one of those alone must not cancel an
+    // attempt that another open surface still shows (issue 286, issue 297).
     let cal_cancel_for_close = cal_cancel.clone();
     let cal_cancel_for_midi = cal_cancel.clone();
     Effect::new(move |_| {
-        if !settings_open.get() && !onboarding_open.get() {
+        if !settings_open.get()
+            && !onboarding_open.get()
+            && context_popup.get() != Some(ContextPopup::Metronome)
+        {
             cal_cancel_for_close();
         }
     });
@@ -7569,9 +7573,6 @@ fn App() -> impl IntoView {
     }
     control_interaction.forget();
     let outside_context_popup = Closure::wrap(Box::new(move |event: web_sys::Event| {
-        let target = event
-            .target()
-            .and_then(|target| target.dyn_into::<web_sys::Element>().ok());
         let Some(popup) = context_popup.get_untracked() else {
             return;
         };
@@ -7580,9 +7581,14 @@ fn App() -> impl IntoView {
             ContextPopup::Metronome => ".metronome-context",
             ContextPopup::Loops => ".loop-control",
         };
-        let inside = target
-            .and_then(|element| element.closest(selector).ok().flatten())
-            .is_some();
+        // Inspect the dispatch-time composed path rather than the live target
+        // tree: activating a control can remove or replace it before this
+        // document listener runs (starting guided calibration does), and a
+        // detached target would otherwise make an inside click look outside.
+        let inside = event.composed_path().iter().any(|node| {
+            node.dyn_ref::<web_sys::Element>()
+                .is_some_and(|element| element.matches(selector).unwrap_or(false))
+        });
         if !inside {
             context_popup.set(None);
         }
