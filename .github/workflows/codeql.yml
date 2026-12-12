@@ -13,6 +13,16 @@ permissions:
 
 jobs:
   analyze:
+    # Only defer a verified empty early Central draft; synchronize always runs.
+    if: >-
+      !(github.event_name == 'pull_request' &&
+      (github.event.action == 'opened' || github.event.action == 'reopened') &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.user.login == 'central-ai-publisher[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'ai/issue-') &&
+      contains(github.event.pull_request.body, '<!-- central-ai-implementation-pending -->') &&
+      format('{0}', github.event.pull_request.changed_files) == '0')
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
