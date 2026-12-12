@@ -1347,10 +1347,16 @@ const audio = {
   // bumps a generation so an in-flight unlock can no longer schedule cues and
   // silences every still-scheduled calibration click.
   async calibration() {
-    await this.ensure();
-    await this.waitForMetronome('woodblock');
-    await this.waitForMetronome('crisp');
+    // Capture the generation before any await (issue 308): a cancellation
+    // during the Preparing stage must be observed after the audio unlock and
+    // sample loads, otherwise the attempt schedules ghost clicks after the
+    // user has already cancelled.
     const generation=this.calibrationGeneration??0;
+    await this.ensure();
+    if((this.calibrationGeneration??0)!==generation)return [];
+    await this.waitForMetronome('woodblock');
+    if((this.calibrationGeneration??0)!==generation)return [];
+    await this.waitForMetronome('crisp');
     if((this.calibrationGeneration??0)!==generation)return [];
     const beatSeconds=.75, start=this.raw.currentTime+.6, cues=[], sink=new Set();
     this.calibrationVoices=sink;

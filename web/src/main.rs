@@ -811,13 +811,40 @@ fn median(values: &[f64]) -> f64 {
     }
 }
 
+/// One scheduled calibration callback. The timeout handle is retained next to
+/// its closure so cancellation can clear the browser timer before the closure
+/// is dropped (issue 308): dropping a `Closure` while its timeout is still
+/// pending leaves the browser holding freed WASM callback memory, which
+/// surfaces later as recurring uncaught closure errors.
+struct CalibrationTimer {
+    handle: i32,
+    _closure: Closure<dyn Fn()>,
+}
+
+/// Shared timer registry for one guided calibration attempt.
+type CalibrationTimers = Rc<RefCell<Vec<CalibrationTimer>>>;
+
+/// Cancel every pending calibration timeout, then release its closure. The
+/// timeout is always cleared first, so no callback can ever be invoked after
+/// its WASM closure has been dropped.
+fn clear_calibration_timers(timers: &CalibrationTimers) {
+    let pending = timers.borrow_mut().drain(..).collect::<Vec<_>>();
+    if pending.is_empty() {
+        return;
+    }
+    let window = web_sys::window();
+    for timer in pending {
+        if let Some(window) = window.as_ref() {
+            window.clear_timeout_with_handle(timer.handle);
+        }
+        drop(timer);
+    }
+}
+
 /// Schedule one calibration timer. Timers are retained until the next
 /// attempt, guard themselves with the session epoch, and only ever close cue
 /// windows or refresh progress labels - a hit's measurement always comes from
 /// its own timestamp compared against the audio-scheduled cue time.
-/// Shared timer registry for one guided calibration attempt.
-type CalibrationTimers = Rc<RefCell<Vec<Closure<dyn Fn()>>>>;
-
 #[allow(clippy::type_complexity)]
 fn schedule_calibration_timer(
     timers: &CalibrationTimers,
@@ -828,11 +855,16 @@ fn schedule_calibration_timer(
         return;
     };
     let closure = Closure::wrap(Box::new(task) as Box<dyn Fn()>);
-    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+    let Ok(handle) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
         closure.as_ref().unchecked_ref::<Function>(),
         delay_ms.max(0.0).round() as i32,
-    );
-    timers.borrow_mut().push(closure);
+    ) else {
+        return;
+    };
+    timers.borrow_mut().push(CalibrationTimer {
+        handle,
+        _closure: closure,
+    });
 }
 
 #[cfg(test)]
@@ -4622,7 +4654,7 @@ fn App() -> impl IntoView {
     let calibration_result = RwSignal::new(None::<CalibrationOutcome>);
     let calibration_error = RwSignal::new(None::<String>);
     let calibration_epoch = Rc::new(Cell::new(0usize));
-    let calibration_timers = Rc::new(RefCell::new(Vec::<Closure<dyn Fn()>>::new()));
+    let calibration_timers = Rc::new(RefCell::new(Vec::<CalibrationTimer>::new()));
 
     // Guided calibration control (issue 274). Finalisation is idempotent and
     // guarded by the session epoch, so a late window-closure timer or a
@@ -4666,7 +4698,7 @@ fn App() -> impl IntoView {
         }
         stop_calibration();
         cal_cancel_epoch.set(cal_cancel_epoch.get() + 1);
-        cal_cancel_timers.borrow_mut().clear();
+        clear_calibration_timers(&cal_cancel_timers);
         calibration_targets.set(Vec::new());
         *cal_cancel_session.borrow_mut() = None;
         calibration_result.set(None);
@@ -4706,7 +4738,7 @@ fn App() -> impl IntoView {
         // Guard against retries that overlap still-scheduled clicks.
         stop_calibration();
         cal_start_epoch.set(cal_start_epoch.get() + 1);
-        cal_start_timers.borrow_mut().clear();
+        clear_calibration_timers(&cal_start_timers);
         calibration_result.set(None);
         calibration_error.set(None);
         calibration_cue_number.set(0);
