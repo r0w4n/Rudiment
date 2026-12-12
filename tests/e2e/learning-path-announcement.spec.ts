@@ -212,10 +212,11 @@ async function reachThreeStarResult(page: Page) {
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
   await expect(resultDialog).toBeVisible({ timeout: 30000 });
   // The harness input is exact, so the fresh run is a clean mastery. The
-  // stars widget labels a mastery differently from an ordinary three-star.
+  // stars widget labels a mastery differently from an ordinary three-star,
+  // and issue 279 prefixed the label with the best-achievement context.
   await expect(resultDialog.locator('.summary-stars')).toHaveAttribute(
     'aria-label',
-    /^(Mastery, three white stars|3 of 3 gold stars)$/,
+    /^Best achievement: (mastery, three white stars|3 of 3 gold stars)$/,
     { timeout: 10000 },
   );
   const context = resultDialog.locator('.learning-path-result');
@@ -352,7 +353,7 @@ test('a sub-three-star attempt and a dismissed modal never announce an advanceme
   await expect(context.getByRole('button', { name: /^Next exercise · / })).toHaveCount(0);
   await expect(resultDialog.locator('.summary-stars')).toHaveAttribute(
     'aria-label',
-    '0 of 3 gold stars',
+    'Best achievement: none yet',
   );
 
   // Dismissing keeps the workspace untouched and leaves no stale message.

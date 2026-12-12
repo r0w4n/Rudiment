@@ -63,7 +63,7 @@ verifiable from the checkout**; flagged in _Open questions_.
 | Production build (`npm run build`)                          | `qa:browser`/`qa:a11y`/`qa:performance` dependency; explicit step in CI | Yes                                   | fingerprint-verified reuse between Playwright invocations                  |
 | Playwright browser correctness (33 spec files, 2 workers)   | `qa:browser`                                                            | Yes (required)                        | extended in F1; 1 suite pending a fix, see F1                              |
 | Playwright axe accessibility suite                          | `qa:a11y`                                                               | Yes (required, same job as browser)   |                                                                            |
-| Fast performance suite (real Chrome, absolute budgets)      | `qa:performance`                                                        | Yes (required `fast` job)             | relative comparison diagnostic-only until a Linux/x64 baseline is recorded |
+| Fast performance suite (real Chrome, absolute budgets)      | `qa:performance`                                                        | Yes (required `fast` job)             | relative comparison enforced on matching platform/architecture/CPU/browser major |
 | Full/endurance performance tiers                            | `perf:full`, `perf:endurance`                                           | Scheduled/manual only                 |                                                                            |
 | Pre-push hook (`qa:pre-push`)                               | `npm run hooks:install` then `git push`                                 | Local only, advisory                  | CI repeats all mandatory checks                                            |
 | Diagnostic repro specs                                      | direct invocation only                                                  | No                                    | `_`-prefixed; see F2                                                       |
@@ -186,14 +186,18 @@ own successful build. PR checks cannot provide that. Disposition:
 **retain**; the cost is one post-merge build, and `cancel-in-progress`
 concurrency is already configured.
 
-### F5 — Performance relative comparison is diagnostic-only in CI — retained until baseline replacement
+### F5 — Performance relative comparison is diagnostic-only in CI — baseline metadata repaired
 
-The checked-in baseline is macOS/ARM and predates structured browser-version
-metadata, so Linux CI enforces only absolute budgets (documented in
-`QA.md`). Disposition: **retain**, with the already-identified action:
-record a reviewed Linux/x64 baseline produced by the same workflow before
-making CI-relative gates authoritative. Do not weaken the absolute budgets
-in the meantime.
+The previous checked-in baseline was macOS/ARM and predated structured
+browser-version metadata, so Linux CI enforced only absolute budgets
+(documented in `QA.md`). Disposition: **resolved** by re-recording the
+Linux/x64 fast baseline with structured `{ channel, version }` browser
+metadata and the runner CPU model. Relative gates require the same platform,
+architecture, CPU model, browser major and workload signature; matching
+hardware now enforces them, while a different CPU model or browser major is
+reported as diagnostic. Absolute budgets remain enforced. Repeat fast runs on
+one runner class still vary for notation rendering, so relative failures
+should be read alongside the absolute budgets.
 
 ### F6 — CodeQL Rust autobuild on every PR is the slowest required check — retained
 
@@ -331,3 +335,75 @@ cheapest automated counterpart that is honest about its limits:
 
 No check was removed, weakened or made optional; no merge safeguard was
 changed (and none could be from this checkout).
+
+## Issue 305 reconciliation (December 2026)
+
+This section records the follow-up to F1/F5 after the runtime review found
+310/316 browser tests passing with six deterministic failures outside CI.
+
+### Browser-suite coverage
+
+- **Before:** 34 spec files were gated by `qa:browser`, one by `qa:a11y`, and
+  one was a diagnostic `_`-prefixed repro. Six collected suites ran only
+  through a local full `test:e2e`: `adaptive-remediation-focus`,
+  `calibration-ordinal`, `keyboard-kit`, `learning-path-announcement`,
+  `result-best-stars` and `sticking-system-clearance`.
+- **Measurement:** a fresh production build on this Linux/x64 runner was
+  verified by the build-provenance fingerprint, then the six suites ran in one
+  Playwright invocation with two workers: 15 tests, 9 passed, 6 failed,
+  2.0 minutes wall time. The failures reproduce the runtime review exactly.
+- **Classification and repair:** the five `learning-path-announcement`
+  failures were stale expectations, not application defects. Issue 279
+  changed the result-summary star labels to `Best achievement: …` (including
+  `none yet`), while the suite still expected the older unprefixed labels.
+  The assertions were aligned with the current accessible labels and the
+  suite now passes.
+- **Confirmed defect, temporarily excluded:** `adaptive-remediation-focus`
+  still fails at `expectRestoredContrast`: `#notation
+  svg[data-adaptive-focus-bar]` remains present after the session moves to
+  whole-piece consolidation. This is the product regression already recorded
+  under F1, now owned by the adaptive remediation follow-up (#307/#311). It
+  is listed in `temporaryBrowserExclusions` in `scripts/qa/suites.mjs` with
+  that issue link and must be removed by the owning issue.
+- **After:** 40 spec files are gated by `qa:browser` (five added by this
+  reconciliation, plus `settings-persistence` from issue 306 in the merged
+  base), one by `qa:a11y`, one remains temporarily excluded, and one is
+  diagnostic.
+  Re-running the same six-suite command after the repair produced 14 passed
+  and only the excluded adaptive failure, in 1.6 minutes wall time at two
+  workers. Representative runtime therefore grows by roughly the duration of
+  the five passing suites; PR CI remains the authoritative measurement on the
+  hosted runner.
+
+`scripts/qa/suites.mjs` is now the single manifest for browser suites,
+accessibility suites, temporary exclusions and JavaScript unit files.
+`tests/unit/test-coverage-policy.test.mjs` reconciles that manifest with the
+files actually collected from `tests/e2e/` and `tests/unit/`, so a future
+suite cannot silently miss CI and an exclusion cannot be added without an
+owning issue and a concrete reason. The explicit-list policy is retained
+(rather than automatic glob collection) because it keeps slow diagnostics and
+temporarily excluded suites deliberate and reviewable.
+
+### Performance baseline compatibility (F5)
+
+`scripts/performance/compatibility.mjs` centralizes browser-major parsing and
+environment comparison. Structured `{ channel, version }` metadata and legacy
+Chrome user-agent strings are accepted; an older executable path such as
+`chromium-1194/chrome-mac/Chromium.app` identifies a Playwright revision, not
+a Chrome major, so it is reported as unknown rather than guessed to be
+compatible. CPU model identity is compared when both reports provide it:
+GitHub runners share a platform and architecture but not necessarily CPU
+throughput, and a missing model is not treated as a proven mismatch.
+`tests/unit/performance-compare.test.mjs` demonstrates these behaviours: a
+deliberately regressed sample with matching platform, architecture, CPU model,
+browser major and workload fails the enforced relative check, a different CPU
+model keeps relative checks diagnostic, and an incompatible sample is reported
+honestly as diagnostic and still fails if it exceeds an absolute budget.
+
+The checked-in fast baseline is a real Linux/x64 report with structured
+browser metadata and CPU identity, recorded by `npm run perf:fast:measure` on
+the GitHub runner. Matching hardware therefore enforces the relative gate,
+while a different CPU model or browser major is reported as diagnostic;
+absolute budgets remain in force. Repeat runs on one runner class still vary
+for notation rendering, so relative failures should be read alongside those
+absolute budgets.

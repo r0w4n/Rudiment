@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { accessibilitySuites, browserSuites, jsUnitTests } from './suites.mjs';
 
 const checks = {
   eslint: { label: 'JavaScript/TypeScript lint', command: 'npm', args: ['run', 'lint'] },
@@ -21,13 +22,7 @@ const checks = {
   'js-unit': {
     label: 'JavaScript unit tests',
     command: 'node',
-    args: [
-      '--test',
-      'tests/unit/highway-controller.test.mjs',
-      'tests/unit/build-provenance.test.mjs',
-      'tests/unit/frame-metrics.test.mjs',
-      'tests/unit/tom2-derived-samples.test.mjs',
-    ],
+    args: ['--test', ...jsUnitTests],
   },
   build: { label: 'Production WASM/browser build', command: 'npm', args: ['run', 'build'] },
   'npm-audit': {
@@ -44,69 +39,13 @@ const checks = {
   browser: {
     label: 'Browser correctness tests',
     command: 'npx',
-    args: [
-      'playwright',
-      'test',
-      'tests/e2e/server.spec.ts',
-      'tests/e2e/midi-startup.spec.ts',
-      'tests/e2e/rudiment.spec.ts',
-      'tests/e2e/transport-controls.spec.ts',
-      'tests/e2e/performance-correctness.spec.ts',
-      'tests/e2e/notation-spacing.spec.ts',
-      'tests/e2e/metronome-visuals.spec.ts',
-      'tests/e2e/metronome-tempo-display.spec.ts',
-      'tests/e2e/metronome-default-tempo.spec.ts',
-      'tests/e2e/adaptive-continuity.spec.ts',
-      'tests/e2e/learning-paths.spec.ts',
-      // Issue 158: real-app handoff coverage must run in the executed browser
-      // suite - dense on-time scoring across the boundary, deferred
-      // scope/tempo adoption and the configured count-in successor.
-      'tests/e2e/adaptive-handoff-dense.spec.ts',
-      'tests/e2e/adaptive-count-in.spec.ts',
-      // Issue #278: real-app regression coverage for adaptive bar remediation
-      // - stale tail feedback reset on same-bar repeats, complete per-attempt
-      // MIDI hit ownership across repeated boundaries, and coherent
-      // highlight/footer/playhead/scoring advancement.
-      'tests/e2e/adaptive-remediation-feedback-reset.spec.ts',
-      'tests/e2e/presentation.spec.ts',
-      'tests/e2e/wake-lock.spec.ts',
-      // Issue 228 audit (F1): these 18 regression suites previously ran only
-      // when someone invoked the full `test:e2e` locally; they were measured
-      // on a clean, freshly built base and added to the gate so kit mapping,
-      // adaptive session modes/transitions, library search/favourites,
-      // responsive landscape, playhead/precision projection, backgrounding
-      // recovery and the remaining adaptive suites have PR protection.
-      // Measured added cost is ~2 minutes of wall time with two workers.
-      // `adaptive-remediation-focus.spec.ts` is deliberately not listed: it
-      // fails deterministically on a fresh build of main (adaptive focus bar
-      // is not cleared when the session moves to whole-piece consolidation);
-      // see docs/pr-check-test-audit.md before gating it.
-      'tests/e2e/adaptive-bar-practice-entry.spec.ts',
-      'tests/e2e/adaptive-legend.spec.ts',
-      'tests/e2e/adaptive-reset.spec.ts',
-      'tests/e2e/adaptive-restart-scroll.spec.ts',
-      'tests/e2e/adaptive-session-modes.spec.ts',
-      'tests/e2e/adaptive-wrong-instrument.spec.ts',
-      'tests/e2e/bar-progress-footer.spec.ts',
-      'tests/e2e/highway-disable-diagnostics.spec.ts',
-      'tests/e2e/kit-mapping.spec.ts',
-      'tests/e2e/library-search-favourites.spec.ts',
-      'tests/e2e/metronome-header-layout.spec.ts',
-      'tests/e2e/midi-diagnostics-gating.spec.ts',
-      'tests/e2e/playhead-projection.spec.ts',
-      'tests/e2e/playhead-system-bounds.spec.ts',
-      'tests/e2e/precision-projection.spec.ts',
-      'tests/e2e/responsive-landscape.spec.ts',
-      'tests/e2e/stats-recent-layout.spec.ts',
-      'tests/e2e/visibility-recovery.spec.ts',
-      '--output=test-results/browser',
-    ],
+    args: ['playwright', 'test', ...browserSuites, '--output=test-results/browser'],
     dependsOn: ['build'],
   },
   a11y: {
     label: 'WCAG accessibility automation',
     command: 'npx',
-    args: ['playwright', 'test', 'tests/e2e/accessibility.spec.ts', '--output=test-results/a11y'],
+    args: ['playwright', 'test', ...accessibilitySuites, '--output=test-results/a11y'],
     dependsOn: ['build'],
   },
   performance: {
