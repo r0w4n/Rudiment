@@ -26,7 +26,7 @@ Rust tests cover SMF parsing, absolute tick conversion, metadata, lyric ambiguit
 5. Start with a drum hit or `J`; pause/resume with Space, then test Stop and Restart. A natural completion must save a real 0–100 result in a readable, non-scrolling modal without leaving the practice workspace. The first new hit should dismiss the results modal; a second hit should begin the next run.
 6. Practise the same tempo/input twice; confirm the second result compares against the previous run. Reload and check that the history count remains.
 7. Open MIDI library. Confirm the 13 built-in exercises are paginated and filterable by difficulty, contain no reference-image links, and load R/L sticking and accents through the same import callback. Import or drag `single-stroke-roll.mid` onto the score and try the ambiguous fixture to inspect its warning.
-8. Open settings: preview all three click timbres, toggle the exercise click and app snare independently, change loops, run the guided calibration (four count-in beats, two practice strikes, ten measured beats) and Reset it.
+8. Open settings: preview all three click timbres, toggle the exercise click and app snare independently and change loops. On the startup MIDI setup page, run the guided calibration (four count-in beats, two practice strikes, ten measured beats) and Reset it.
 9. Import `web/public/exercises/quarter-note-reference.mid`. Confirm eight quarter notes render even though each raw MIDI gate is only 110 ticks. Open the MIDI library, reload the saved file, reload the browser and verify it restores the last selected import; delete it from the library and confirm the prompt.
 
 ## Sampled metronome browser checklist

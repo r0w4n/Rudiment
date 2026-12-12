@@ -25,6 +25,12 @@ test('fresh profile shows onboarding immediately without waiting for MIDI', asyn
   await expect(page.locator('.onboarding-actions button')).toHaveText('Enter practice workspace');
   await expect(page.locator('main.app')).toHaveAttribute('inert', '');
   await expect(page.locator('.onboarding .midi-state')).toContainText('Checking for MIDI drums');
+  // Latency calibration is owned by startup setup (issue 345).
+  const calibration = page.locator('.onboarding-calibration');
+  await expect(calibration).toBeVisible();
+  await expect(calibration.getByRole('heading', { name: 'Latency calibration' })).toBeVisible();
+  await expect(calibration.getByRole('button', { name: 'Start guided calibration' })).toBeVisible();
+  await expect(calibration.getByLabel('Manual offset')).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as any).__midiRequests)).toBe(1);
   // The startup modal timer is retired: no MIDI connection dialog surfaces.
   await page.clock.fastForward(10_000);

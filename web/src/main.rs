@@ -3668,14 +3668,13 @@ fn schedule_path_advance_tick(
     }
 }
 
-/// The one guided-latency-calibration surface, shared by the metronome popover
-/// and the first-run onboarding page (issue 286) so both drive the same
-/// session, persistence and controls instead of duplicating measurement
-/// logic. At most one instance is mounted at a time: the onboarding one only
-/// exists while onboarding is open, so no duplicate live regions, DOM ids or
-/// test selectors ever coexist. The audible cue timers own the visible
-/// count-in and measurement ordinals; matched hits, closed windows and
-/// statistics stay in the session and never move the counters.
+/// The guided-latency-calibration surface. It belongs to the first-run
+/// onboarding/MIDI setup page (issue 286); the duplicate metronome-popover
+/// copy was removed in issue 345. It is mounted only while onboarding is open,
+/// so no duplicate live regions, DOM ids or test selectors coexist. The
+/// audible cue timers own the visible count-in and measurement ordinals;
+/// matched hits, closed windows and statistics stay in the session and never
+/// move the counters.
 #[component]
 fn CalibrationSection(
     latency_ms: RwSignal<f64>,
@@ -4852,16 +4851,12 @@ fn App() -> impl IntoView {
 
     // Leaving an active calibration surface stops a running calibration:
     // audio stops, state is released and the previous offset is preserved.
-    // The shared surface lives in onboarding, the settings drawer or the
-    // metronome popover, so closing one of those alone must not cancel an
-    // attempt that another open surface still shows (issue 286, issue 297).
+    // Calibration lives on the onboarding/MIDI setup surface (issue 345), so
+    // closing onboarding is the only navigation that cancels an attempt.
     let cal_cancel_for_close = cal_cancel.clone();
     let cal_cancel_for_midi = cal_cancel.clone();
     Effect::new(move |_| {
-        if !settings_open.get()
-            && !onboarding_open.get()
-            && context_popup.get() != Some(ContextPopup::Metronome)
-        {
+        if !onboarding_open.get() {
             cal_cancel_for_close();
         }
     });
@@ -8156,7 +8151,7 @@ fn App() -> impl IntoView {
         cal_cancel_for_retry();
         cal_start_for_retry();
     });
-    // The Reset button is shared with the onboarding calibration surface
+    // The Reset button belongs to the onboarding calibration surface
     // (issue 286): it clears the current offset like the manual slider's
     // negative extreme and stops any residual guided state.
     let cal_reset_latency = latency_ms;
@@ -8169,8 +8164,8 @@ fn App() -> impl IntoView {
     });
     // The calibration view closures sit inside `<Show>` children, whose
     // closures must stay `Fn + Send + Sync`; the codebase pattern is a
-    // `Copy` stored handle fetched inside each event closure. The same
-    // handles serve the onboarding calibration surface (issue 286).
+    // `Copy` stored handle fetched inside each event closure. The handles
+    // serve the onboarding calibration surface (issue 286).
     let cal_start_view = StoredValue::new_local(cal_start);
     let cal_apply_view = StoredValue::new_local(cal_apply);
     let cal_retry_view = StoredValue::new_local(cal_retry);
@@ -8226,15 +8221,14 @@ fn App() -> impl IntoView {
             <p class="help">"Optional. Connect your kit now, or continue without MIDI and use keyboard or demo input. If your browser asks to use MIDI, allow it so Rudiment can see your drums."</p>
             <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=onboarding_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
           </section>
-          // Issue 286: the same guided calibration surface as the Settings
-          // drawer, offered during startup setup. It is optional — keyboard
-          // users and returning profiles go straight to practice. It is
-          // mounted only while onboarding is open, so the two surfaces never
-          // coexist in the DOM and no duplicate ids or live regions appear.
+          // Issue 286: the guided calibration surface for startup setup.
+          // It is optional — keyboard users and returning profiles go
+          // straight to practice. It is mounted only while onboarding is open
+          // and is now the only calibration surface (issue 345).
           <Show when=move || onboarding_open.get()>
             <section class="onboarding-calibration">
               <h2>"Latency calibration"</h2>
-              <p class="help">"Optional. Tune the offset now, or practice without it — you can recalibrate any time in the Settings drawer."</p>
+              <p class="help">"Optional. Tune the offset now, or practice without it."</p>
               <CalibrationSection latency_ms=latency_ms calibration_stage=calibration_stage calibration_pulse=calibration_pulse calibration_count_in_left=calibration_count_in_left calibration_cue_number=calibration_cue_number calibration_result=calibration_result calibration_error=calibration_error start=cal_start_view apply=cal_apply_view retry=cal_retry_view cancel=cal_cancel_view reset=cal_reset_view save_manual=save_cal_manual_view/>
             </section>
           </Show>
@@ -8280,15 +8274,6 @@ fn App() -> impl IntoView {
                     <div id="metronome-popover" class=move || if context_popup.get()==Some(ContextPopup::Metronome){"bar-selection-popover metronome-popover"}else{"bar-selection-popover metronome-popover hidden"} role="dialog" aria-label="Metronome">
                       <div class="bar-selection-popover-head"><strong>"Metronome"</strong><button class="bar-selection-close" type="button" aria-label="Close metronome settings" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Metronome);}><X size=15/></button></div>
                       <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=true/>
-                      // Issue 297: latency calibration moved out of global Settings
-                      // into the contextual metronome surface, keeping the same
-                      // shared session, controls and persisted offset.
-                      <details class="metronome-latency">
-                        <summary>"Latency calibration"</summary>
-                        <Show when=move || !onboarding_open.get()>
-                          <CalibrationSection latency_ms=latency_ms calibration_stage=calibration_stage calibration_pulse=calibration_pulse calibration_count_in_left=calibration_count_in_left calibration_cue_number=calibration_cue_number calibration_result=calibration_result calibration_error=calibration_error start=cal_start_view apply=cal_apply_view retry=cal_retry_view cancel=cal_cancel_view reset=cal_reset_view save_manual=save_cal_manual_view/>
-                        </Show>
-                      </details>
                     </div>
                   </div>
                 </div>

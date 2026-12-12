@@ -2,6 +2,10 @@ import { test, expect, selectDisplayMode, setCountIn, setLatencyOffset} from './
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
+// This check starts from a fresh profile so the startup MIDI setup's
+// calibration surface is available (issue 345).
+test.use({ skipOnboarding: false });
+
 const manifest=JSON.parse(readFileSync('web/public/exercises/performance/manifest.json','utf8')) as {fixtures:Record<string,{name:string,bars:number,subdivision:number,noteCount:number}>};
 
 test('deterministic performance fixtures preserve every onset and simultaneous drum',async({page})=>{
@@ -56,9 +60,10 @@ test('buffered output and calibrated MIDI agree with the audible beat',async({pa
     };
   });
   await page.goto('/');
+  await setLatencyOffset(page, '150');
+  await page.getByRole('button',{name:'Enter practice workspace'}).click();
   await page.getByRole('button',{name:'Open settings'}).click();
   await setCountIn(page, '0');
-  await setLatencyOffset(page, '150');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect.poll(()=>page.evaluate(()=>Math.abs((window as any).__beatError))).toBeLessThan(.035);

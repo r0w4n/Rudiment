@@ -17,15 +17,23 @@ export async function selectDisplayMode(page: Page, mode: 'Highway' | 'Notation'
 
 // Most specs exercise practice flows on an opted-out profile so the first-run
 // onboarding page does not cover the workspace. The dedicated onboarding spec
-// covers the fresh-profile flow itself.
-export const test = baseTest.extend({
-  page: async ({ page }, use) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('rudiment-onboarding-skipped', 'true');
-    });
+// covers the fresh-profile flow itself. Specs that need the onboarding
+// calibration surface can either use `onboardingTest` or set
+// `test.use({ skipOnboarding: false })`.
+export const test = baseTest.extend<{ skipOnboarding: boolean }>({
+  skipOnboarding: [true, { option: true }],
+  page: async ({ page, skipOnboarding }, use) => {
+    if (skipOnboarding) {
+      await page.addInitScript(() => {
+        localStorage.setItem('rudiment-onboarding-skipped', 'true');
+      });
+    }
     await use(page);
   },
 });
+
+// A page without the opted-out profile: first-run onboarding stays visible.
+export const onboardingTest = baseTest;
 
 // Issue 117 feedback: the library's combinable filters collapse behind a
 // compact Filters toggle that shows the number of active filters. Expanding
@@ -56,25 +64,21 @@ export async function setCountIn(page: Page, value: string) {
   }, value);
 }
 
+// Issue 345: latency calibration lives only on the startup onboarding/MIDI
+// setup surface. These helpers drive that surface instead of the removed
+// metronome-popover copy.
 export async function openLatencyCalibration(page: Page) {
-  // The drawer stays in the DOM (translated off-screen) when closed, so check
-  // its open class rather than layout visibility.
-  if (await page.locator('#settings-dialog.open').count()) {
-    await page.getByRole('button', { name: 'Close settings' }).first().click();
-    await page.waitForFunction(() => !document.querySelector('#settings-dialog')?.classList.contains('open'));
+  const onboarding = page.locator('#onboarding');
+  if (!(await onboarding.isVisible())) {
+    throw new Error(
+      'openLatencyCalibration needs the onboarding surface: use onboardingTest or test.use({ skipOnboarding: false })',
+    );
   }
-  if (!(await page.locator('#metronome-popover').isVisible())) {
-    await page.locator('#visual-metronome').click();
-  }
-  const details = page.locator('#metronome-popover details.metronome-latency');
-  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
-    await details.locator('summary').click();
-  }
-  return details;
+  return page.locator('.onboarding-calibration');
 }
 
 export async function setLatencyOffset(page: Page, value: string) {
-  await page.locator('#metronome-popover details.metronome-latency input[type=range]').evaluate((input, next) => {
+  await page.locator('.onboarding-calibration input[type=range]').evaluate((input, next) => {
     (input as HTMLInputElement).value = next;
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }, value);
