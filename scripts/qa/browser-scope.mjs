@@ -4,6 +4,29 @@ import { fileURLToPath } from 'node:url';
 
 const qualityWorkflow = '.github/workflows/quality.yml';
 
+// Conservative documentation allowlist. Only these exact repository-level
+// documents and documentation file types under docs/ are known not to affect
+// application behaviour. Markdown elsewhere (for example fixture READMEs or
+// files under web/) and non-documentation files under docs/ keep full QA.
+const rootDocumentation = new Set([
+  'AGENTS.md',
+  'DEPENDENCY_DECISIONS.md',
+  'NOTATION-FEEDBACK-PROGRESS.md',
+  'PERFORMANCE.md',
+  'PERFORMANCE_REPORT.md',
+  'QA.md',
+  'README.md',
+  'RUDIMENT_STYLE_GUIDE.md',
+  'TESTING.md',
+  'THIRD_PARTY_NOTICES.md',
+]);
+const documentationFileType = /\.(md|png|jpe?g|gif|svg|webp)$/i;
+
+function isApprovedDocumentation(path) {
+  if (rootDocumentation.has(path)) return true;
+  return path.startsWith('docs/') && documentationFileType.test(path);
+}
+
 // Only these two YAML sections may differ without changing the browser QA
 // contract. Anything we cannot locate unambiguously keeps the full suite.
 export function protectedQualityWorkflow(source) {
@@ -35,8 +58,15 @@ export function decideBrowserQa({ eventName, paths, baseWorkflow, headWorkflow, 
     return { skip: false, reason: 'PR changes could not be classified; running full browser QA.' };
   }
 
+  let documentation = false;
+  let workflowOrAutomation = false;
   for (const path of paths) {
+    if (isApprovedDocumentation(path)) {
+      documentation = true;
+      continue;
+    }
     if (path === qualityWorkflow) {
+      workflowOrAutomation = true;
       if (baseWorkflow == null || headWorkflow == null) {
         return { skip: false, reason: 'The quality workflow could not be compared; running full browser QA.' };
       }
@@ -48,15 +78,22 @@ export function decideBrowserQa({ eventName, paths, baseWorkflow, headWorkflow, 
           reason: 'The quality workflow browser QA contract changed or is ambiguous; running full browser QA.',
         };
       }
-    } else if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path) && path !== 'scripts/test-ai-task-environment.sh') {
+    } else if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path) || path === 'scripts/test-ai-task-environment.sh') {
+      workflowOrAutomation = true;
+    } else {
       return { skip: false, reason: `Browser-relevant or unknown path: ${path}; running full browser QA.` };
     }
   }
 
+  const scope =
+    documentation && workflowOrAutomation
+      ? 'approved documentation and workflow/automation paths'
+      : documentation
+        ? 'approved documentation paths'
+        : 'approved workflow/automation paths and quality.yml orchestration';
   return {
     skip: true,
-    reason:
-      'Browser and accessibility QA skipped: the entire PR changes only approved workflow/automation paths and quality.yml orchestration. Code, unit, build, workflow syntax, and automation checks still run.',
+    reason: `Browser and accessibility QA skipped: the entire PR changes only ${scope}. Code, unit, build, workflow syntax, and automation checks still run.`,
   };
 }
 
