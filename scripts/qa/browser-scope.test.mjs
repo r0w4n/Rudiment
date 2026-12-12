@@ -23,6 +23,7 @@ const browserSetup = quality.replace(
   "      - uses: actions/setup-node@v4\n        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'",
 );
 const qualityPath = '.github/workflows/quality.yml';
+const documentation = 'docs/ai-pr-previews.md';
 
 function classify(paths, headWorkflow = orchestration, more = {}) {
   return decideBrowserQa({
@@ -54,15 +55,66 @@ test('mixed, unknown, renamed and failed classifications run full QA', () => {
   assert.equal(classify(['.github/workflows/nested/new.yml']).skip, false);
   assert.equal(classify(['.github/actions/setup-rudiment/action.yml']).skip, false);
   assert.equal(classify([qualityPath], orchestration, { diffFailed: true }).skip, false);
+  assert.equal(classify([documentation], orchestration, { diffFailed: true }).skip, false);
   assert.equal(classify([]).skip, false);
+});
+
+test('approved documentation-only changes skip browser QA with an explicit reason', () => {
+  for (const path of [
+    documentation,
+    'docs/adaptive-cycle.md',
+    'docs/screenshots/desktop-practice-view.png',
+    'docs/screenshots/exercise-library.svg',
+    'README.md',
+    'QA.md',
+    'AGENTS.md',
+  ]) {
+    const decision = classify([path]);
+    assert.equal(decision.skip, true, path);
+    assert.match(decision.reason, /approved documentation paths/);
+  }
+});
+
+test('documentation mixed with application, test or unknown paths runs full QA', () => {
+  for (const path of [
+    'web/src/main.rs',
+    'tests/e2e/rudiment.spec.ts',
+    'package-lock.json',
+    'playwright.config.ts',
+    'scripts/qa/suites.mjs',
+    'unknown/file.txt',
+  ]) {
+    assert.equal(classify([documentation, path]).skip, false, path);
+  }
+});
+
+test('documentation combined exclusively with approved workflow changes skips browser QA', () => {
+  assert.equal(classify([documentation, '.github/workflows/ai-branch-sync.yml']).skip, true);
+  assert.equal(classify([documentation, qualityPath]).skip, true);
+  assert.equal(classify([documentation, 'scripts/test-ai-task-environment.sh']).skip, true);
+  assert.equal(classify([documentation, qualityPath], browserStep).skip, false);
+});
+
+test('documentation-like but unapproved paths run full QA', () => {
+  for (const path of [
+    'web/public/audio/ATTRIBUTION.md',
+    'tests/fixtures/rudiment-reference/README.md',
+    'docs/browser-scope.mjs',
+    'docs/config.json',
+    'notes.md',
+  ]) {
+    assert.equal(classify([path]).skip, false, path);
+  }
 });
 
 test('scheduled and manual runs always execute full browser QA', () => {
   for (const eventName of ['schedule', 'workflow_dispatch']) {
-    assert.equal(
-      decideBrowserQa({ eventName, paths: [qualityPath], baseWorkflow: quality, headWorkflow: orchestration }).skip,
-      false,
-    );
+    for (const paths of [[qualityPath], [documentation], [documentation, qualityPath]]) {
+      assert.equal(
+        decideBrowserQa({ eventName, paths, baseWorkflow: quality, headWorkflow: orchestration }).skip,
+        false,
+      );
+    }
   }
 });
 
@@ -96,8 +148,11 @@ test('CLI compares the whole PR and treats renames as old and new paths', () => 
     git('config', 'user.email', 'test@example.invalid');
     mkdirSync(join(root, '.github/workflows'), { recursive: true });
     mkdirSync(join(root, 'web/src'), { recursive: true });
+    mkdirSync(join(root, 'docs/screenshots'), { recursive: true });
     writeFileSync(workflow, quality);
     writeFileSync(app, 'app');
+    writeFileSync(join(root, documentation), '# AI PR previews\n');
+    writeFileSync(join(root, 'docs/screenshots/example.png'), 'png');
     git('add', '.');
     git('commit', '-m', 'base');
     const base = git('rev-parse', 'HEAD');
@@ -108,13 +163,25 @@ test('CLI compares the whole PR and treats renames as old and new paths', () => 
     const eligible = git('rev-parse', 'HEAD');
     assert.match(execute(base, eligible).output, /skip=true/);
 
-    renameSync(app, join(root, '.github/workflows/renamed.yml'));
-    git('add', '-A', '--', '.github/workflows', 'web/src/main.rs');
-    git('commit', '-m', 'move application file');
+    writeFileSync(join(root, documentation), '# AI PR previews\n\nUpdated.\n');
+    git('add', '--', 'docs');
+    git('commit', '-m', 'documentation');
+    const documented = git('rev-parse', 'HEAD');
+    const docsResult = execute(base, documented);
+    assert.match(docsResult.output, /skip=true/);
+    assert.match(docsResult.summary, /approved documentation/);
+
+    renameSync(app, join(root, 'docs/renamed-app.md'));
+    git('add', '-A', '--', '.github/workflows', 'web/src/main.rs', 'docs');
+    git('commit', '-m', 'move application file into documentation');
     const mixed = git('rev-parse', 'HEAD');
     const result = execute(base, mixed);
     assert.equal(result.output, '');
     assert.match(result.summary, /web\/src\/main\.rs/);
+
+    const failed = execute('', '');
+    assert.equal(failed.output, '');
+    assert.match(failed.summary, /could not be classified/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
