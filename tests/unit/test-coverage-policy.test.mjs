@@ -58,9 +58,5 @@ test('temporary browser exclusions name an owning issue and a concrete reason', 
 
 test('every JavaScript unit test file is executed by qa:unit', () => {
   assert.equal(new Set(jsUnitTests).size, jsUnitTests.length, 'JavaScript unit test list contains duplicates');
-  assert.deepEqual(
-    [...jsUnitTests].sort(),
-    unitFiles,
-    'tests/unit discovery and the qa:unit manifest must match',
-  );
+  assert.deepEqual([...jsUnitTests].sort(), unitFiles, 'tests/unit discovery and the qa:unit manifest must match');
 });

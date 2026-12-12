@@ -12,7 +12,12 @@ const compareScript = path.join(root, 'scripts', 'performance', 'compare.mjs');
 
 const metric = (p95, samples = 30) => ({ samples, p50: p95, p95, p99: p95, max: p95 });
 
-function report({ platform = 'linux', arch = 'x64', browser = { channel: 'chrome', version: '158.0.1.2' }, metrics = {} } = {}) {
+function report({
+  platform = 'linux',
+  arch = 'x64',
+  browser = { channel: 'chrome', version: '158.0.1.2' },
+  metrics = {},
+} = {}) {
   return {
     schemaVersion: 1,
     tier: 'fast',
@@ -56,7 +61,10 @@ test('environment compatibility requires platform, architecture, browser major a
   const baseline = report().environment;
   assert.equal(compareEnvironment(baseline, report().environment).comparable, true);
   assert.match(
-    compareEnvironment(baseline, report({ browser: { channel: 'chrome', version: '157.0.1.2' } }).environment).reasons.join(),
+    compareEnvironment(
+      baseline,
+      report({ browser: { channel: 'chrome', version: '157.0.1.2' } }).environment,
+    ).reasons.join(),
     /browser major differs/,
   );
   assert.match(
