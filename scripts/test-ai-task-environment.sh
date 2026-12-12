@@ -134,8 +134,9 @@ grep -qF 'uses: ./.github/workflows/ai-review-reconciliation.yml' <<<"$after_clo
 grep -qF 'types: [completed]' "$review_recovery"
 grep -q '^  push:$' "$review_recovery"
 grep -qF 'branches: [main]' "$review_recovery"
-grep -qF 'types: [opened, synchronize, reopened]' "$quality"
-! grep -q 'ready_for_review' <<<"$quality_triggers"
+grep -qF 'types: [opened, synchronize, reopened, ready_for_review]' "$quality"
+# Promotion is guarded, not a rerun and never a skipped success.
+grep -q 'ready_for_review' <<<"$quality_triggers"
 # All Central entry points follow protected main; never independently pin
 # discovery or execution to a stale release.
 grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/bounded-review.yml@main' "$review_router"
@@ -149,17 +150,28 @@ for workflow in quality performance codeql ai-pr-preview; do
   file="$root/.github/workflows/$workflow.yml"
   grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main' "$file"
   grep -qF 'automation_pr_author: central-ai-publisher[bot]' "$file"
-  expected=1
-  if [ "$workflow" = quality ]; then expected=2; fi
-  test "$(grep -Fc 'needs: validation-eligibility' "$file")" -eq "$expected"
-  test "$(grep -Fc "needs.validation-eligibility.outputs.run_validation == 'true'" "$file")" -eq "$expected"
-  # The gate checks out the pinned Central policy read-only and gets nothing else.
+  # The gate checks out the pinned Central policy read-only, reads exact-head
+  # check runs for promotion evidence, and gets nothing else.
   eligibility_job="$(sed -n '/^  validation-eligibility:$/,/^  [a-z][a-z-]*:$/p' "$file" | sed '$d')"
   grep -qF 'contents: read' <<<"$eligibility_job"
+  grep -qF 'checks: read' <<<"$eligibility_job"
   ! grep -qE '(^| )(actions|checks|contents|issues|packages|pull-requests|security-events|statuses): write' <<<"$eligibility_job"
   ! grep -qF 'central-ai-implementation-pending' "$file"
 done
+# Required jobs are fail-closed: a gate error or unproven promotion fails the
+# check instead of leaving a skipped job that native protection can accept.
+for workflow in quality performance codeql; do
+  file="$root/.github/workflows/$workflow.yml"
+  grep -qF 'types: [opened, synchronize, reopened, ready_for_review]' "$file"
+  grep -qF 'if: always()' "$file"
+  grep -qF "needs.validation-eligibility.result != 'success' || needs.validation-eligibility.outputs.run_validation == ''" "$file"
+  grep -qF "needs.validation-eligibility.outputs.run_validation == 'blocked'" "$file"
+  grep -qF "needs.validation-eligibility.outputs.run_validation == 'true'" "$file"
+  grep -qF 'required_checks: ${{ vars.AI_REQUIRED_CHECKS ||' "$file"
+done
 grep -qF "if: needs.build.result == 'success'" "$preview"
+echo 'PASS: expensive PR jobs consume shared Central validation eligibility and fail closed'
+
 echo 'PASS: expensive PR jobs consume shared Central validation eligibility'
 
 # Shared delivery configuration has one consumer-owned source. Required checks
