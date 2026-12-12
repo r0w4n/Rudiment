@@ -58,7 +58,13 @@ function queueSettingsWrite(task){
 function writeSettings(mutate){
   return queueSettingsWrite(async()=>{
     const db=await dbPromise,tx=db.transaction('settings','readwrite');
-    await mutate(tx.store);
+    try{await mutate(tx.store);}catch(error){
+      // Settle the transaction before rethrowing so its abort cannot surface
+      // later as an unhandled rejection.
+      try{tx.abort();}catch{}
+      await tx.done.catch(()=>{});
+      throw error;
+    }
     await tx.done;
   });
 }
