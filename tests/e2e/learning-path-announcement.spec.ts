@@ -206,11 +206,11 @@ async function installScoredHitHarness(page: Page, hitsEnabled: boolean) {
 // Shared happy path: reach the results dialog of a deterministic 3-star
 // path-initiated performance of the recommended step, with the harness
 // already having played it. Returns the useful handles.
-async function reachThreeStarResult(page: Page) {
+async function reachThreeStarResult(page: Page, completionTimeoutMs = 30_000) {
   const savedBefore = await sessionCount(page);
   await page.getByRole('button', { name: /Start performance/ }).click();
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
-  await expect(resultDialog).toBeVisible({ timeout: 30000 });
+  await expect(resultDialog).toBeVisible({ timeout: completionTimeoutMs });
   // The harness input is exact, so the fresh run is a clean mastery. The
   // stars widget labels a mastery differently from an ordinary three-star,
   // and issue 279 prefixed the label with the best-achievement context.
@@ -375,7 +375,9 @@ test('the final step announces pathway completion instead of a nonexistent next 
   await loadRecommendedStep(page, 'Advanced warm-up');
   await configureFastRun(page);
 
-  const { resultDialog, context, announcement } = await reachThreeStarResult(page);
+  // Advanced warm-up has 24 full bars. Allow its real transport to finish
+  // under concurrent browser load before checking the scored result.
+  const { resultDialog, context, announcement } = await reachThreeStarResult(page, 45_000);
 
   // Distinct completion message: no next exercise is implied and no
   // automatic advancement is armed.
