@@ -491,19 +491,23 @@ test('unmatched markers stay at the struck instrument’s position across system
   // Responsive reflow re-renders the score and re-applies the judgements;
   // every marker keeps the struck instrument's position relative to its
   // system row.
+  const previousScore = await page.locator('#notation svg').evaluateHandle((svg) => svg);
   await page.setViewportSize({ width: 1280, height: 560 });
-  await expect.poll(() => page.locator('.unmatched-hit-marker').count(), { timeout: 5_000 }).toBe(2);
-  const reflowed = (await page.evaluate(() =>
-    Array.from(document.querySelectorAll<SVGCircleElement>('.unmatched-hit-marker')).map((circle) => ({
-      row: Number(circle.dataset.systemRow ?? 0),
-      cy: Number(circle.getAttribute('cy')),
-    })),
-  )) as Array<{ row: number; cy: number }>;
-  const reflowBounds = await page.evaluate(engravedGeometry);
-  expect(reflowed.find((marker) => marker.row === 1)!.cy - middleLine(reflowBounds.bounds, 1))
-    .toBeCloseTo(rowOffsets.closed_hat[1], 1);
-  expect(reflowed.find((marker) => marker.row === 0)!.cy - middleLine(reflowBounds.bounds, 0))
-    .toBeCloseTo(rowOffsets.closed_hat[0], 1);
+  // Both renders have two markers. Wait for the resize observer to replace
+  // the SVG, then measure the staff and its markers in the same render.
+  await page.waitForFunction((svg) => !svg.isConnected, previousScore, { timeout: 5_000 });
+  await previousScore.dispose();
+  const reflowed = await page.locator('#notation svg').evaluate((svg: SVGSVGElement) => {
+    const bounds = JSON.parse(svg.dataset.staffBounds!) as StaffBounds;
+    return Array.from(svg.querySelectorAll<SVGCircleElement>('.unmatched-hit-marker')).map((circle) => {
+      const row = Number(circle.dataset.systemRow ?? 0);
+      const { top, bottom } = bounds[row];
+      return { row, offset: Number(circle.getAttribute('cy')) - (top + bottom) / 2 };
+    });
+  });
+  expect(reflowed).toHaveLength(2);
+  expect(reflowed.find((marker) => marker.row === 1)!.offset).toBeCloseTo(rowOffsets.closed_hat[1], 1);
+  expect(reflowed.find((marker) => marker.row === 0)!.offset).toBeCloseTo(rowOffsets.closed_hat[0], 1);
 });
 
 test('single-line snare scores keep wrong-instrument markers off the snare line', async ({ page }) => {
