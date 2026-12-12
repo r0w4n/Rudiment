@@ -45,29 +45,21 @@ for workflow in 'Quality assurance' 'Performance regression checks' 'CodeQL stat
   grep -qF -- "- $workflow" "$router"
 done
 grep -q 'types: \[completed\]' "$router"
-# timed_out and startup_failure are actionable conclusions too; per-check
-# conclusions are filtered in the evaluate script.
-grep -q "conclusion == 'timed_out'" "$router"
-grep -q "conclusion == 'startup_failure'" "$router"
-grep -qF 'AUTOMATION_PR_AUTHOR: central-ai-publisher[bot]' "$router"
-# The Actions token may not call the plain pulls-list endpoint (HTTP 403
-# "Resource not accessible by integration"), so the router resolves the PR
-# through the commit-association endpoint, bound to the evaluated head.
-grep -qF 'commits/${sha}/pulls' "$router"
-! grep -q 'repos/${REPOSITORY}/pulls"' "$router"
-grep -qF 'task_mode: $mode' "$router"
-grep -qF 'remediation_event: $event' "$router"
-grep -qF 'remediation_run_id: $run_id' "$router"
-grep -qF 'actions/workflows/${AI_TASK_WORKFLOW}/dispatches' "$router"
-grep -qF 'remediation_event' "$router"
-grep -Eq 'checks: read' "$router"
+grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/ci-remediation.yml@main' "$router"
+grep -qF 'automation_pr_author: central-ai-publisher[bot]' "$router"
+grep -qF 'approved_base: main' "$router"
+grep -qF 'caller_workflow: opencode-ai-task.yml' "$router"
+grep -qF "remediation_max_attempts: '3'" "$router"
+grep -qF 'group: ai-ci-remediation-' "$router"
+# No routing implementation remains in the caller: Central resolves the PR,
+# quiesces checks, classifies failures and dispatches.
+! grep -Eq 'auth_pr_for_commit|quiesce_checks|commits/\$\{sha\}/pulls|actions/workflows/\$\{AI_TASK_WORKFLOW\}|gh api|jq ' "$router"
 # The router never runs PR code, pushes branches, or merges.
 ! grep -Eq 'git push|gh pr merge|gh pr (review|checkout)' "$router"
-! grep -Eq 'runs-on.*\$\{|uses: [^.]' "$router"
-
-# Behavioural router tests run the extracted evaluate script against
-# realistic GitHub event payloads and API responses.
-bash "$root/scripts/test-ai-ci-remediation-router.sh"
+# Green episode closure and the review wakeup stay wired to Central.
+grep -q 'remediation_event: checks-passed' "$router"
+grep -q 'needs.evaluate.outputs.green_pr' "$router"
+grep -q 'uses: ./.github/workflows/ai-review-reconciliation.yml' "$router"
 
 grep -q "save-cache: 'false'" "$ai_setup"
 grep -q 'uses: \./\.github/actions/setup-rudiment' "$ai_setup"
