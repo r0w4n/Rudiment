@@ -76,13 +76,7 @@ export const diagnosticSpecPattern = /\/_[^/]*\.spec\.ts$/;
 
 // Temporary exclusions must name the owning issue and the observed failure.
 // Remove an entry only when its owning issue restores the regression coverage.
-export const temporaryBrowserExclusions = {
-  'tests/e2e/adaptive-remediation-focus.spec.ts': {
-    issue: '#307/#311',
-    reason:
-      'Adaptive focus bar remains set when a session moves to whole-piece consolidation, so normal contrast is not restored. Reproduced deterministically on a fresh build of the current base; owned by the adaptive remediation follow-up.',
-  },
-};
+export const temporaryBrowserExclusions = {};
 
 // JavaScript unit test files executed by `qa:unit`.
 export const jsUnitTests = [
