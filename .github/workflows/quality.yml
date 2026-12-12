@@ -57,6 +57,9 @@ jobs:
         if: needs.validation-eligibility.outputs.run_validation == 'true'
       - run: npm run test:automation
         if: needs.validation-eligibility.outputs.run_validation == 'true'
+        env:
+          # Live policy value, validated by the automation suite when set.
+          AI_REQUIRED_CHECKS: ${{ vars.AI_REQUIRED_CHECKS }}
       - run: npm run qa:quick
         if: needs.validation-eligibility.outputs.run_validation == 'true'
       - run: npm run qa:unit
@@ -120,7 +123,7 @@ jobs:
           while IFS= read -r -d '' path; do
             case "$path" in
               .github/workflows/quality.yml) exit 0 ;;
-              .github/workflows/*|scripts/test-ai-ci-remediation-router.sh|scripts/test-ai-task-environment.sh)
+              .github/workflows/*|scripts/test-ai-task-environment.sh)
                 workflow_only=true ;;
               *) exit 0 ;;
             esac
