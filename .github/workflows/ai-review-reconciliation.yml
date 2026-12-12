@@ -7,9 +7,18 @@ on:
     types: [completed]
   push:
     branches: [main]
+  # The controller only acts on workflow completions, default-branch pushes,
+  # the hourly sweep and manual dispatch. pull_request_target is blocked on
+  # public repositories, and the removed PR/issue events were no-op wake-ups.
   schedule:
-    - cron: '2-59/5 * * * *'
+    - cron: '7 * * * *'
   workflow_dispatch:
+  workflow_call:
+    secrets:
+      APP_ID:
+        required: true
+      APP_PRIVATE_KEY:
+        required: true
 permissions: {}
 jobs:
   reconcile:
@@ -19,6 +28,7 @@ jobs:
       issues: read
       actions: write
       checks: read
+      statuses: write
     uses: r0w4n/central-ai-workflow/.github/workflows/reconcile-review.yml@main
     with:
       automation_pr_author: central-ai-publisher[bot]
@@ -27,6 +37,7 @@ jobs:
       review_router: adversarial-review.yml
       sync_before_review: true
       handover_recovery: true
+      publish_native_statuses: true
     secrets:
       APP_ID: ${{ secrets.APP_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect, setCountIn, setLatencyOffset} from './fixtures';
 
 // Issue 209: adaptive timing precision is a practice-only projection of the
 // fixed canonical scoring. With Adaptive Learning enabled the visible
@@ -71,9 +71,8 @@ async function installAlignedInput(page: Page) {
 
 async function disableCountIn(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
-  const settings = page.locator('#settings-dialog');
-  await settings.getByLabel('Count-in').selectOption('0');
-  await settings.getByLabel('Manual offset').fill('150');
+  await setCountIn(page, '0');
+  await setLatencyOffset(page, '150');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 

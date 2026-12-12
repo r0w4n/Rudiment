@@ -1,11 +1,13 @@
 # Rudiment — UI Style Guide
 
-**Version:** 1.0 (screenshot-derived baseline)  
-**Date:** 14 November 2026  
-**Status:** Proposed specification for implementation and review  
+**Version:** 2.0 (settings-overlay revision, approved design)  
+**Date:** 11 December 2026  
+**Status:** Authoritative specification for implementation and review  
 **Audience:** Product designers, frontend developers, Codex and QA
 
-> **Evidence and precision:** This guide is based on five supplied desktop screenshots of Rudiment (MIDI library, Sound & drums drawer, practice-bar popover, metronome popover, and the main performance screen). Visual measurements and colour values are **approximations**, not extracted from the application’s CSS, design files or component source. Preserve existing implementation tokens where they are demonstrably intentional, accessible and consistent; do not replace exact values merely to match a screenshot estimate. Behaviour not visible in screenshots is identified as a **recommendation** rather than an observed fact.
+> **Revision 2.0 — settings overlay design (issue 295).** All settings menus, contextual settings popovers and settings drawers are standardised on the owner-approved **first metronome redesign of 11 December 2026**: a restrained, elevated dark-green surface with a thin muted outline, soft restrained shadow and the existing mint/teal accent language. The subsequent neon/glowing-border concept was reviewed and **rejected**; it must not be implemented (see §4.7.1). Version 1.0 requirements that described light-surface settings popovers as the target are superseded; the November screenshots and their observations are retained below only as **historical evidence** (§12), clearly distinguished from the approved target.
+
+> **Evidence and precision:** This guide is based on five supplied desktop screenshots of Rudiment (MIDI library, Sound & drums drawer, practice-bar popover, metronome popover, and the main performance screen) plus the approved settings-overlay design. Visual measurements and colour values are **approximations**, not extracted from the application’s CSS, design files or component source. Preserve existing implementation tokens where they are demonstrably intentional, accessible and consistent; do not replace exact values merely to match a screenshot estimate. Behaviour not visible in screenshots is identified as a **recommendation** rather than an observed fact.
 
 ---
 
@@ -47,10 +49,16 @@ The following values are **proposed visual matches**, not asserted existing CSS 
 | `--color-text-on-dark` | `#F0F3EE` | Main text on dark backgrounds |
 | `--color-text-on-dark-muted` | `#A2B1AA` | Secondary text, labels and captions |
 | `--color-score-bg` | `#F4F0E6` | Primary notation/score background |
-| `--color-surface-light` | `#F8F7F2` | Popovers and light UI panels |
+| `--color-surface-light` | `#F8F7F2` | Light-theme surface values (legacy light popover palette; retained only as the future light-theme mapping, see below) |
 | `--color-text-on-light` | `#283A32` | Text on warm/light surfaces |
 | `--color-border-light` | `#C7D0CB` | Borders of light controls |
+| `--color-raised-surface` | `#1B2521` | **Approved settings overlay surface** (drawers, popovers, menus) |
+| `--color-raised-control` | `#24312B` | Inputs, selects, steppers and secondary fills on the raised surface |
+| `--color-raised-border` | `#394B43` | Thin muted green/grey outline of the raised surface and its dividers |
+| `--color-raised-text` | `#EEF4F0` | Primary text on the raised surface |
+| `--color-raised-muted` | `#A7B4AD` | Labels, captions and secondary text on the raised surface |
 | `--color-accent` | `#37D9C1` | Primary action emphasis (bright mint) |
+| `--color-accent-raised` | `#70D9C2` | Mint accent on the raised surface: focus, selected states, slider fills, active toggles |
 | `--color-accent-deep` | `#2D806F` | Active control borders, muted accent usage |
 | `--color-accent-soft` | `#DCEDE7` | Selected light control background |
 | `--color-accent-pale` | `#77D3C1` | Secondary accent on dark surfaces |
@@ -64,6 +72,7 @@ The following values are **proposed visual matches**, not asserted existing CSS 
 **Rules**
 
 - Avoid pure black and pure white for broad interface surfaces; retain the warm/green bias.
+- **Settings overlays are theme-aware and never tied to the notation canvas colour.** In the current dark application theme every settings surface renders on `--color-raised-surface`; if a light application theme is introduced later, it overrides the raised-surface token block only, mapping to the corresponding light-theme surface with accessible foregrounds. Legacy white settings popovers are not an approved dark-mode presentation.
 - The primary CTA can be filled mint; secondary actions use restrained dark or light outlines.
 - Use deep teal, not bright mint, for thin borders on the light score surface.
 - Do not use orange, purple or red for routine navigation or decoration: reserve these for rhythmic feedback and genuine warnings/errors.
@@ -79,7 +88,7 @@ The following values are **proposed visual matches**, not asserted existing CSS 
 | Role | Size at desktop | Weight | Typeface | Usage |
 |---|---:|---:|---|---|
 | Page/panel title | 24–28px | 600–700 | Serif | Library and major settings titles |
-| Popover title | 15–17px | 600–700 | Serif | “Practice bars”, “Metronome” |
+| Popover title | 15–17px | 600–700 | Sans | “Practice bars”, “Metronome”, “Loops” |
 | App wordmark | 22–26px | 700 | Sans | Rudiment in header |
 | Section heading | 15–16px | 600–700 | Sans | Metronome, Reference drums |
 | Primary body | 14–15px | 400–500 | Sans | Descriptions and general content |
@@ -91,8 +100,8 @@ The following values are **proposed visual matches**, not asserted existing CSS 
 
 Typography rules:
 
-- Restrict serif typography to **editorial headings**. In screenshots, some light-popover field values appear serif; standardise these to sans-serif unless there is a deliberate product reason to keep them.
-- Use tabular numerals for BPM, bar counts, loop counts, scores and other changing numeric values.
+- Restrict serif typography to **editorial headings** (the library modal). All settings overlays use consistent sans-serif operational typography for titles, labels, values and buttons, regardless of which overlay hosts them.
+- Use tabular numerals for BPM, bar counts, loop counts, scores and other changing numeric values. The metronome BPM readout is large, centrally aligned and tabular.
 - Use tracked uppercase lettering only for small section eyebrows and compact operational status; do not use it for full paragraphs.
 - Avoid overusing bold text: hierarchy should come from spacing, size and alignment first.
 - Select actual typefaces after checking the current font stack in the repository. Avoid adding a new font dependency without a clear benefit.
@@ -126,12 +135,12 @@ Recommended sizing:
 | Notation canvas | 20–24px | Warm background, minimal border |
 | Main modal / drawer | 18–24px | Dark elevation; subtle outline |
 | Exercise library card | 14–16px | Thin dark border |
-| Popover | 14–18px | Light fill, subtle outline and soft shadow |
+| Popover | 14–18px | Theme-aware raised fill, thin muted outline, soft restrained shadow |
 | Inputs / selects | 10–12px | 1px border |
 | Buttons | 10–16px | Consistent variants |
 | Pills / compact indicators | 999px | Reserved for genuine chips/status |
 
-Avoid heavy box shadows on dark surfaces. Use restrained shadow only where spatial separation materially improves legibility, particularly for light popovers sitting over musical notation.
+Avoid heavy box shadows on dark surfaces, but **do** give anchored settings popovers one soft restrained shadow plus the thin muted outline so they separate cleanly from the musical workspace. Never replace that outline with a luminous perimeter or glow (§4.7.1).
 
 ### 2.5 Motion
 
@@ -196,10 +205,12 @@ Define reusable button variants:
 |---|---|---|
 | `primary` | Filled bright mint, dark high-contrast label | Start performance, Import MIDI |
 | `secondary-dark` | Deep charcoal/green, outlined | Restart, Next |
-| `secondary-light` | Warm/light background, green-muted border | All bars, Preview |
+| `secondary-raised` | Raised control fill or transparent with a 1px `--color-raised-border`-class outline and mint label | All bars, Preview |
 | `ghost` | Minimal border/fill until hover | Small secondary actions |
 | `icon` | Square, centred icon | Folder, stats, settings, close |
 | `danger` | Reserved red treatment for destructive action | Delete imported exercise (not shown) |
+
+Every settings control — including these secondary buttons — renders on the theme-aware raised surface (§2.1, §11); there is no light popover variant in the current dark application theme. If a light application theme is introduced later it overrides the raised-surface token block only (see §2.1), and the secondary variant maps to the corresponding light-theme control fill and border.
 
 Every button needs default, hover, pressed, focus-visible, disabled and (where relevant) loading states. Do not use hover as the only cue for an action.
 
@@ -258,12 +269,13 @@ Specify a shared treatment for:
 
 ### 4.5 Contextual popovers — shared component
 
-**Observed:** The practice-bars selector opens a light popover near the lower-left score control. The metronome opens a larger light popover beneath the score's centre-top control. Both have a close X.
+**Current target (v2.0):** the practice-bars, loop-count, metronome and score-file popovers share one anchored popover primitive rendered on the theme-aware raised surface (`--color-raised-surface`, thin `--color-raised-border` outline, soft restrained shadow, 14–18px radius). Anchored popovers do **not** dim the screen; existing modal/drawer surfaces keep their established backdrop behaviour.
 
 Build **one popover primitive** with content variants:
 
 - `Popover / PracticeBars`: compact, 2-field From/To grid; “All bars” full-width action and contextual status text.
-- `Popover / Metronome`: 2-column grouped controls (click during exercise, BPM, count-in, subdivision, timbre, volume); compact Preview and close controls.
+- `Popover / Metronome`: the approved tempo-first layout described in §4.7.
+- `Popover / Loops`: compact loop-count option grid sharing the same surface and controls.
 
 Shared behaviour:
 
@@ -275,6 +287,7 @@ Shared behaviour:
 6. Return focus to the trigger when appropriate on keyboard dismissal.
 7. Settings changes update the shared underlying state used by the drawer; never create separate conflicting values.
 8. Preserve existing playback semantics: settings that affect transport should be applied at clearly defined safe boundaries rather than silently changing audio mid-beat.
+9. All popover controls share the same corner radii, sizing, label placement, focus indicators, disabled states and touch targets as the drawer equivalents; secondary controls use subdued fills/borders and the main practice CTA remains dominant.
 
 ### 4.6 Exercise-range control
 
@@ -288,7 +301,7 @@ Shared behaviour:
 
 ### 4.7 Metronome control
 
-**Observed:** a very compact strip centred in the notation header with indicator/beat lights and READY, which opens a larger light settings popover.
+**Observed:** a very compact strip centred in the notation header with indicator/beat lights and READY, which opens the settings popover below the trigger (anchor and functionality retained).
 
 - Keep the full strip clickable, not only the small indicators.
 - Make the strip's interactive affordance visible using focus/hover/cursor styling.
@@ -296,6 +309,45 @@ Shared behaviour:
 - Do not reduce beat visualization to sub-pixel indicators at mobile sizes.
 - Show tempo primarily inside the metronome popover and settings drawer, as in the supplied design.
 - Ensure Preview plays the currently selected click timbre at a predictable volume, without affecting running performance state.
+
+#### 4.7.1 Approved metronome popover layout (v2.0 reference)
+
+Top to bottom (values illustrative; use actual application values and supported options):
+
+```text
+Metronome                                        [×]
+
+Tempo
+[ − ]                 60 BPM                  [ + ]
+────────────────────── tempo slider ───────────────
+                    Default: 60 BPM
+──────────────────── subtle divider ───────────────
+Click during exercise                          [on]
+
+Count-in                      Subdivision
+[1 bar             ▾]         [Quarter notes    ▾]
+
+Click timbre
+[Warm woodblock                                  ▾]
+
+Volume                                          70%
+[quiet icon] ────────── volume slider ── [loud icon]
+                                              [▶ Preview]
+```
+
+Requirements:
+
+- Dark theme renders the opaque raised charcoal/green surface (`--color-raised-surface`) with a thin muted outline and soft restrained shadow; light theme would use the corresponding light surface. Radius follows the popover band (14–18px).
+- **Tempo first.** The stepper/slider section leads the panel, followed by a subtle divider before the click controls. The tempo heading reads just **“Tempo”**; the min–max “30–250 BPM” range text was removed from the heading by owner revision (11 December 2026). Beneath the track the exercise default is marked by a tick and its label doubles as the reset affordance; the slider's min/max endpoints are exposed through its tooltip and accessible value range rather than rendered endpoint labels.
+- Large centrally aligned tabular BPM readout between balanced minus/plus controls; full-width slider; the existing default-tempo tick/reset behaviour is the required default affordance.
+- **Preview sits at the bottom-right of the popover** (owner revision, 11 December 2026; it is no longer placed in the header row, which holds only the title and close action). It is an outlined secondary control with play/stop indication as appropriate; no Save button; no boxed tempo card.
+- Labelled native switch/checkbox semantics for “Click during exercise” with clear on/off states; two-column count-in/subdivision; full-width timbre and volume rows.
+- Existing safe timing semantics (count-in/subdivision/timbre applying on the next start or resume) are unchanged.
+- **Short-viewport compact adaptation.** On visible viewport heights of 600px or less the popover keeps the approved arrangement and order but tightens spacing, control heights and the reserved Preview band so the full single-column set still fits below its trigger without internal scrolling or viewport overflow. Media queries cannot observe CSS zoom, so the compact layout is also applied when the zoom-adjusted visible height is compact-sized (for example 200% browser zoom on a 720px-tall window); the popover must never overlap or intercept its own trigger.
+
+#### 4.7.2 Rejected variation
+
+The subsequent **neon/glowing-border** metronome concept is **rejected and prohibited**: no luminous perimeter, neon glow, heavy gradient, glass/blur effect, decorative icons or extra boxed tempo card on any settings surface. Implementations matching the first approved design above must not drift toward that variation.
 
 ### 4.8 Timing-result legend
 
@@ -324,8 +376,8 @@ Observed labels: **Perfect**, **Good**, **Early**, **Late**, **Missed** with gre
 | Overlay | Position | Surface | Backdrop | Primary purpose |
 |---|---|---|---|---|
 | Modal | Centred | Dark | Dim + optional blur | Choosing a library exercise |
-| Drawer | Right edge, full-height | Dark | Dim + optional blur | Persistent multi-section settings |
-| Popover | Anchored to trigger | Warm/light | **No full-page modal backdrop** | Fast contextual configuration |
+| Drawer | Right edge, full-height | Dark raised (`--color-raised-surface`) | Dim + optional blur | Persistent multi-section settings |
+| Popover | Anchored to trigger | Theme-aware raised overlay, no screen dimming | **No full-page modal backdrop** | Fast contextual configuration |
 | Confirmation | Centred, compact | Consistent theme | Dim | Destructive/irreversible confirmation |
 
 **Consistency rule:** Popovers should not unexpectedly block the entire screen or use modal behaviour just because they share form fields with settings. Dialogs and drawers should trap focus; nonmodal popovers should use appropriate focus behaviour without trapping the user unnecessarily.
@@ -415,7 +467,7 @@ These are **proposals**, not claims about implementation bugs.
 
 ### P0 — resolve inconsistency before adding more UI
 
-1. **Unify popovers:** extract a shared light-surface popover primitive; standardise corners, shadow, heading spacing, close icon, label/input style and dismissal. Preserve separate layouts for the two content types.
+1. **Unify popovers:** ~~extract a shared light-surface popover primitive~~ **Superseded in v2.0:** the shared popover primitive exists and renders on the theme-aware raised surface; standardise corners, shadow, heading spacing, close icon, label/input style and dismissal on that surface. Preserve separate layouts for the content types.
 2. **Consolidate tokens:** use a fixed palette and spacing scale. Audit ad hoc teal values, varying card radii and mismatched control heights.
 3. **Standardise form typography:** retain serif for editorial headings, sans for inputs and labels. The latter should not change face depending on which overlay hosts them.
 4. **Fix responsive toolbar rules:** explicit icon layout and overflow design for small widths. No unpredictable wrapping or reshuffling.
@@ -528,7 +580,9 @@ Choose the **repository's existing naming style** if it already defines equivale
 - [ ] Highway has a stationary centred playhead, moving beat-aligned notes, readable feedback and the shared workspace controls; switching preserves playback.
 - [ ] Library modal retains dark two-column card layout at desktop with stable pagination.
 - [ ] Drawer retains right-side dark presentation and clearly divided sections.
-- [ ] Both popovers use the same shared light-surface styling while remaining anchored to their triggers.
+- [ ] **Every settings surface (drawer, metronome, practice bars, loops, score-file and other configuration popovers) renders on the same theme-aware raised overlay** — thin muted outline, soft restrained shadow, 14–18px popover radius — anchored to its trigger. No legacy white settings popover remains in dark mode; a future light theme maps the overlay tokens to the light surface.
+- [ ] Metronome popover matches §4.7.1: tempo first, central tabular BPM, full-width slider with default affordance, divider, labelled click toggle, two-column count-in/subdivision, full-width timbre and volume.
+- [ ] **No luminous perimeter, neon glow, heavy gradient, glass effect, decorative icons or extra boxed tempo card appears on any settings surface (§4.7.2).**
 - [ ] All controls use consistent typography, corner radii, border treatment and sizing.
 - [ ] No ad hoc new accent colours are introduced.
 
@@ -566,9 +620,11 @@ Choose the **repository's existing naming style** if it already defines equivale
 |---|---|---|
 | `Screenshot 2026-11-14 at 13.27.19.png` | MIDI library open | Modal surface, cards, tabs, import, pagination |
 | `Screenshot 2026-11-14 at 13.27.25.png` | Sound & drums drawer | Settings layout, typography, dark controls |
-| `Screenshot 2026-11-14 at 13.27.30.png` | Practice-bars popover | Light contextual panel, range selection |
-| `Screenshot 2026-11-14 at 13.27.38.png` | Metronome popover | Compact light forms, two-column layout, anchoring |
+| `Screenshot 2026-11-14 at 13.27.30.png` | Practice-bars popover | Historical light contextual panel, range selection |
+| `Screenshot 2026-11-14 at 13.27.38.png` | Metronome popover | Historical light forms, two-column layout, anchoring |
 | `Screenshot 2026-11-14 at 13.27.42.png` | Sound & drums drawer (second capture) | Repeat evidence for drawer consistency |
+
+> **Historical evidence only.** These November screenshots and the light-popover observations derived from them record the application **before** the v2.0 settings-overlay revision. They are not the approved target: settings popovers now follow the theme-aware raised-surface specification in §2.1, §4.5 and §4.7. Do not treat the light popover surfaces in these images as normative.
 
 The screenshots were captured at **2047 × 1331 pixels** each, including browser and OS chrome. These are screenshot dimensions, **not** a declaration of the CSS viewport or app content breakpoints. Do not measure component CSS pixel sizes by directly equating screenshot pixels to CSS pixels without determining display scaling and viewport settings.
 

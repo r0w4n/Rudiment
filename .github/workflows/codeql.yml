@@ -12,7 +12,15 @@ permissions:
   security-events: write
 
 jobs:
+  validation-eligibility:
+    permissions: {}
+    uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main
+    with:
+      automation_pr_author: central-ai-publisher[bot]
+
   analyze:
+    needs: validation-eligibility
+    if: needs.validation-eligibility.outputs.run_validation == 'true'
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30

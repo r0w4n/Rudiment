@@ -2,9 +2,6 @@ name: Synchronize AI pull request branches
 on:
   push:
     branches: [main]
-  pull_request_target:
-    branches: [main]
-    types: [ready_for_review]
   workflow_run:
     workflows: [OpenCode AI task, Adversarial AI review routing]
     types: [completed]

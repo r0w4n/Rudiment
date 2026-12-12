@@ -1,3 +1,4 @@
+import { setCountIn } from './fixtures';
 import { expect, test, type Page } from '@playwright/test';
 
 // Issue 75: the presented playhead must project Tone.Transport at the
@@ -28,7 +29,7 @@ async function startPractice(page: Page) {
   await page.goto('/?playhead-debug=1');
   await setTempo(page, '80');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
 }

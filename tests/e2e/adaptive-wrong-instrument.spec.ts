@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 162: adaptive training must count the production scorer's
 // wrong-instrument results before rewarding a clean pass. The scorer emits
@@ -208,7 +208,7 @@ test('wrong-instrument hits block the adaptive clean pass and fail the guided ba
   // Count-in Off, matching the issue reproduction: every attempt starts
   // directly on its first downbeat.
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
   await page.getByRole('button', { name: 'Adaptive training' }).click();

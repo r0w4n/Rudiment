@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Adaptive training is a transport toggle (issue 138): selecting it is
 // independent of playback, and Start then opens an adaptive session. These
@@ -12,7 +12,7 @@ import { test, expect } from './fixtures';
 
 async function disableCountIn(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 

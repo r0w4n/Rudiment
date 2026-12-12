@@ -1,4 +1,4 @@
-import { expandLibraryFilters, FILTERS_TOGGLE_NAME, test, expect } from './fixtures';
+import { expandDiagnostics, expandLibraryFilters, FILTERS_TOGGLE_NAME, test, expect, setCountIn, openLatencyCalibration} from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -189,7 +189,7 @@ test('Restart clears painted note feedback', async ({ page }) => {
   // window; this test is about clearing feedback, not 60 BPM boundary timing.
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('2');
+  await setCountIn(page, '2');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/, { timeout: 6_000 });
@@ -329,7 +329,7 @@ test('tempo changes pause and retime the transport on explicit resume', async ({
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).__metronomeClickTimes.length)).toBeGreaterThanOrEqual(2);
@@ -362,18 +362,18 @@ test('BPM can be replaced directly without partial values being clamped mid-entr
   await page.keyboard.type('120');
   await expect(tempo).toHaveValue('120');
 
-  await page.locator('#metronome-popover strong').click();
+  await page.locator('#metronome-popover .bar-selection-popover-head strong').click();
   await tempo.click();
   await page.keyboard.type('12');
   await expect(tempo).toHaveValue('12');
   await page.keyboard.type('0');
   await expect(tempo).toHaveValue('120');
 
-  await page.locator('#metronome-popover strong').click();
+  await page.locator('#metronome-popover .bar-selection-popover-head strong').click();
   await tempo.click();
   await page.keyboard.type('999');
   await expect(tempo).toHaveValue('999');
-  await page.locator('#metronome-popover strong').click();
+  await page.locator('#metronome-popover .bar-selection-popover-head strong').click();
   await expect(tempo).toHaveValue('250');
 
   await tempo.click();
@@ -387,7 +387,7 @@ test('visual metronome pulses from the audible transport clock and marks the dow
   await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.evaluate(() => {
     const root = document.querySelector('#visual-metronome')!;
@@ -416,7 +416,7 @@ test('pausing during count-in resumes the remaining count-in', async ({ page }) 
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('2');
+  await setCountIn(page, '2');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
 
@@ -459,8 +459,16 @@ test('sampled metronome uses the accented and regular recordings on the transpor
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
+  // Optional runner-contention emulation (issue 266): throttle the page's CPU
+  // only for the playback phase, after the settings setup above, mirroring
+  // the adaptive-continuity revision. Default QA runs unthrottled.
+  const throttleRate = Number(process.env.RUDIMENT_E2E_CPU_THROTTLE_RATE || 0);
+  if (throttleRate > 1) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttleRate });
+  }
   const oscillatorBaseline=await page.evaluate(()=>(window as any).__oscillatorCreations);
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).__metronomeSourceEvents.filter((event:any)=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).length)).toBeGreaterThanOrEqual(8);
@@ -485,7 +493,58 @@ test('sampled metronome uses the accented and regular recordings on the transpor
   const orderedScheduling=[...scheduling].sort((left,right)=>left-right);
   expect(orderedScheduling[Math.floor(orderedScheduling.length/2)]).toBeLessThan(2);
   expect(Math.max(...scheduling)).toBeLessThan(10);
-  await page.getByRole('button', { name: /Pause/ }).click();
+  // The pause must land in an accent-expected window so the first resumed
+  // click exercises the accent path (issue 266): the historical failure was
+  // exactly "expected woodblock-accent, received woodblock-regular", and the
+  // former beat-8 anchor always let the pause land at ceil 9-11, so the
+  // accent expectation (resumedStep % 4 === 0) was practically unreachable
+  // in the mandatory gate. Anchoring just past beat 11 pins ceil(paused
+  // beat) to 12 (12 % 4 === 0 → accent) while still leaving the four
+  // scheduled grid steps 12..15 for the resumed run, and it cannot
+  // undershoot because the pause only happens after the observed beat has
+  // already passed 11.05. The post-resume four-click poll rejects an
+  // overshoot past 12: beat 13 or later leaves fewer than four scheduled
+  // steps (13..15), so a late pause fails loudly instead of silently
+  // skipping the accent case. The anchor cannot pass vacuously because the
+  // initial eight-click poll above already proves the grid is audible.
+  // The pause is triggered from the page's own animation-frame loop instead
+  // of a Playwright round trip (issue 266): under runner contention a
+  // cross-process click (even actionability-free dispatchEvent) can land
+  // several beats after the observed anchor and overshoot the accent window
+  // - observed under CPU throttling, where late pauses at ceil 13 left only
+  // three scheduled steps and failed the four-click poll below. Clicking the
+  // real Pause button from inside the frame that first observes beat 11.05
+  // pins the landing to one frame past the threshold (at most ~0.25 beat
+  // even at 4x throttling), so the accent window is a contract rather than a
+  // cross-process latency race.
+  await page
+    .evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const attemptPause = () => {
+            const diagnostics = (window as unknown as { rudiment: { audioDiagnostics(): { activeRun: boolean; currentBeat: number } } }).rudiment.audioDiagnostics();
+            if (!diagnostics.activeRun) {
+              resolve(false);
+              return;
+            }
+            if (diagnostics.currentBeat < 11.05) {
+              requestAnimationFrame(attemptPause);
+              return;
+            }
+            const pauseButton = document.querySelector<HTMLButtonElement>('button[aria-label="Pause"]');
+            if (!pauseButton) {
+              resolve(false);
+              return;
+            }
+            pauseButton.click();
+            resolve(true);
+          };
+          requestAnimationFrame(attemptPause);
+        }),
+    )
+    .then((anchored) => {
+      if (!anchored) throw new Error('The pause could not anchor in the accent window (run ended or Pause button missing)');
+    });
   // The paused beat must be the settled position the resume path reuses, not
   // a live transport read that races the pause landing on slow or loaded
   // runners (the click can resolve before the renderer applies the pause, so
@@ -498,10 +557,115 @@ test('sampled metronome uses the accented and regular recordings on the transpor
   await page.evaluate(()=>(window as any).__metronomeSourceEvents=[]);
   await page.getByRole('button', { name: /Resume/ }).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).__metronomeSourceEvents.filter((event:any)=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).length)).toBeGreaterThanOrEqual(4);
-  const resumed=await page.evaluate(()=>((window as any).__metronomeSourceEvents as Array<{buffer:AudioBuffer}>)
-    .map(event=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).filter(Boolean));
+  const resumed=await page.evaluate(()=>((window as any).__metronomeSourceEvents as Array<{buffer:AudioBuffer,time:number}>)
+    .map(event=>({name:(window as any).rudiment.identifyMetronomeBuffer(event.buffer),time:event.time}))
+    .filter(event=>event.name)
+    .sort((left,right)=>left.time-right.time));
   const resumedStep=Math.ceil(paused.currentBeat);
-  expect(resumed[0]).toBe(resumedStep%4===0?'woodblock-accent':'woodblock-regular');
+  // The accent window is a contract, not a hope (issue 266): the anchor
+  // above cannot undershoot beat 11.05 and the four-click poll below cannot
+  // pass once the pause lands past 12, so the pause is pinned to the (11,12]
+  // window and the first resumed click must be the accent sample - exactly
+  // the sample mismatch reported by the historical run.
+  expect(resumedStep%4).toBe(0);
+  expect(resumed[0].name).toBe('woodblock-accent');
+  // The whole resumed grid keeps the transport accent pattern and spacing
+  // (issue 266): the remaining steps continue the 4/4 pattern (accent on
+  // every fourth beat, regular in between) at the 0.25 s grid spacing of
+  // 240 BPM, ordered by their audio-timeline times because the resumed
+  // first step is scheduled directly while Tone's tick walk dispatches the
+  // later steps.
+  const expectedResumed=[0,1,2,3].map(step=>((resumedStep+step)%4===0)?'woodblock-accent':'woodblock-regular');
+  expect(resumed.map(click=>click.name)).toEqual(expectedResumed);
+  for(let index=1;index<resumed.length;index++)expect(resumed[index].time-resumed[index-1].time).toBeCloseTo(.25,1);
+});
+
+test('pause/resume keeps the accent grid across exact and near beat boundaries', async ({ page }) => {
+  // Issue 266 acceptance criteria (issue 267 review): the mandatory test
+  // above pins the pause to the single (11,12] window, so the resume
+  // arithmetic ceil(settled beat) was only ever exercised at one accent
+  // step. These anchors straddle the exact beat-12 boundary (just below it,
+  // effectively at it, just past it) and walk the following steps, so both
+  // sides of an integer boundary and the regular steps that follow are
+  // covered in the mandatory gate. The expected first resumed click is
+  // derived from the settled paused beat exactly as the bridge computes the
+  // resume anchor, so a divergence between the settled transport position,
+  // the exact integer boundary and the scheduler's first resumed source
+  // fails here exactly as it did in the historical run - the expected
+  // sample is never relaxed to match a defect. Two loops keep at least four
+  // scheduled grid steps available after every anchor.
+  test.setTimeout(150_000);
+  await page.addInitScript(() => {
+    (window as any).__RUDIMENT_PERF__=true;
+    const originalStart=AudioBufferSourceNode.prototype.start;
+    (window as any).__metronomeSourceEvents=[];
+    AudioBufferSourceNode.prototype.start=function(...args) {
+      if(this.buffer)(window as any).__metronomeSourceEvents.push({buffer:this.buffer,time:args[0]??0});
+      return originalStart.apply(this,args);
+    };
+  });
+  await page.goto('/');
+  await setTempo(page, '240');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await selectLoops(page, '2');
+  // Optional runner-contention emulation, mirroring the sampled-metronome
+  // test above: throttle only during playback, after the settings setup.
+  const throttleRate = Number(process.env.RUDIMENT_E2E_CPU_THROTTLE_RATE || 0);
+  if (throttleRate > 1) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttleRate });
+  }
+  const anchors=[11.95,12.0,12.05,13.05,14.05];
+  for(const [index,anchor] of anchors.entries()){
+    if(index===0)await page.getByRole('button',{name:/Start practice/}).click();
+    await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+    // The pause is triggered from the page's own animation-frame loop
+    // instead of a Playwright round trip, mirroring the sampled-metronome
+    // test above: a cross-process click can land several beats after the
+    // observed anchor under runner contention.
+    const landed=await page.evaluate((threshold)=>new Promise<boolean>((resolve)=>{
+      const attemptPause=()=>{
+        const diagnostics=(window as unknown as {rudiment:{audioDiagnostics():{activeRun:boolean;currentBeat:number}}}).rudiment.audioDiagnostics();
+        if(!diagnostics.activeRun){resolve(false);return;}
+        if(diagnostics.currentBeat<threshold){requestAnimationFrame(attemptPause);return;}
+        const pauseButton=document.querySelector<HTMLButtonElement>('button[aria-label="Pause"]');
+        if(!pauseButton){resolve(false);return;}
+        pauseButton.click();
+        resolve(true);
+      };
+      requestAnimationFrame(attemptPause);
+    }),anchor);
+    if(!landed)throw new Error(`The pause could not anchor past beat ${anchor} (run ended or Pause button missing)`);
+    // The settled position the resume path reuses: activeRun is cleared
+    // last in the bridge's stop(), so observing it false means lastBeat is
+    // final (same contract as the sampled-metronome test above).
+    await expect.poll(()=>page.evaluate(()=>!(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+    const paused=await page.evaluate(()=>(window as any).rudiment.audioDiagnostics());
+    expect(paused.scheduledVoices).toBe(0);
+    await page.evaluate(()=>{(window as any).__metronomeSourceEvents=[];});
+    await page.getByRole('button',{name:/Resume/}).click();
+    await expect.poll(()=>page.evaluate(()=>(window as any).__metronomeSourceEvents.filter((event:any)=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).length)).toBeGreaterThanOrEqual(4);
+    const resumed=await page.evaluate(()=>((window as any).__metronomeSourceEvents as Array<{buffer:AudioBuffer,time:number}>)
+      .map(event=>({name:(window as any).rudiment.identifyMetronomeBuffer(event.buffer),time:event.time}))
+      .filter(event=>event.name)
+      .sort((left,right)=>left.time-right.time));
+    const resumedStep=Math.ceil(paused.currentBeat);
+    const expectedResumed=[0,1,2,3].map(step=>((resumedStep+step)%4===0)?'woodblock-accent':'woodblock-regular');
+    expect(
+      resumed.slice(0,4).map(click=>click.name),
+      `anchor ${anchor}: paused beat ${paused.currentBeat} resumed at step ${resumedStep}`,
+    ).toEqual(expectedResumed);
+    for(let index=1;index<resumed.length;index++)expect(resumed[index].time-resumed[index-1].time).toBeCloseTo(.25,1);
+    if(index<anchors.length-1){
+      // Restart begins a fresh run immediately (reset_for_restart plus
+      // start_for_restart keep the run active from beat 0), so the next
+      // anchor does not need another Start click and must not wait for the
+      // run to stop.
+      await page.getByRole('button',{name:'Restart practice'}).click();
+    }
+  }
 });
 
 test('three-beat count-in and preset changes select the matching VCSL samples', async ({ page }) => {
@@ -516,9 +680,9 @@ test('three-beat count-in and preset changes select the matching VCSL samples', 
   await page.goto('/');
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
-  await page.getByRole('button',{name:'Open settings'}).click();
+  await page.locator('#visual-metronome').click();
   for(const [value,accentName] of [['crisp','click-accent'],['cowbell','cowbell-accent']] as const){
-    await page.locator('#settings-dialog').getByLabel('Click timbre').selectOption(value);
+    await page.locator('#metronome-popover').getByLabel('Click timbre').selectOption(value);
     await page.evaluate(async(presetValue)=>{
       await (window as any).rudiment.ensureAudio();
       await (window as any).rudiment.previewClick(presetValue,true);
@@ -528,7 +692,7 @@ test('three-beat count-in and preset changes select the matching VCSL samples', 
       .map(event=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).filter(Boolean));
     expect(previews.slice(-2)).toEqual([accentName,accentName.replace('accent','regular')]);
   }
-  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.getByLabel('Close metronome settings').click();
   await page.evaluate(()=>{(window as any).rudiment.stopAudio();(window as any).__metronomeSourceEvents=[];});
   await page.evaluate(async()=>{
     await (window as any).rudiment.startAudio({
@@ -558,11 +722,11 @@ test('three-beat count-in and preset changes select the matching VCSL samples', 
 test('a missing selected metronome recording reports an explicit playback error', async ({page})=>{
   await page.route('**/audio/cowbell-accent.wav',route=>route.abort());
   await page.goto('/');
-  await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Click timbre').selectOption('cowbell');
-  await page.locator('#settings-dialog').getByRole('button', { name: 'Preview' }).click();
-  await expect(page.locator('#settings-dialog .metronome-preview-error')).toContainText('Metronome preview failed');
-  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Click timbre').selectOption('cowbell');
+  await page.locator('#metronome-popover').getByRole('button', { name: 'Preview' }).click();
+  await expect(page.locator('#metronome-popover .metronome-preview-error')).toContainText('Metronome preview failed');
+  await page.getByLabel('Close metronome settings').click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect(page.locator('.error-row')).toContainText('Unable to load metronome samples');
   const diagnostics=await page.evaluate(()=>(window as any).rudiment.audioDiagnostics());
@@ -572,7 +736,7 @@ test('a missing selected metronome recording reports an explicit playback error'
 test('navigation and configuration controls pause an active practice without resetting it', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(.1);
@@ -619,7 +783,7 @@ test('automatic results preference persists without disabling recorded sessions'
   await page.goto('/');
   await setTempo(page,'240');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   const preference=page.getByLabel('Automatically show session statistics');
   await expect(preference).toBeChecked();
   await preference.uncheck();
@@ -886,7 +1050,7 @@ test('loop popover stays inside the viewport at desktop and narrow widths',async
 test('practice time persists active playback but excludes pauses and settings', async ({page}) => {
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start performance/}).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(.1);
@@ -911,17 +1075,71 @@ test('practice time persists active playback but excludes pauses and settings', 
   await expect(page.locator('.practice-time-card strong')).toHaveText('0 minutes');
 });
 
-test('keyboard calibration hits still work with settings open',async({page})=>{
+test('guided keyboard calibration flow: practice exclusion, extras, misses and apply',async({page})=>{
   await page.goto('/');
-  await page.getByRole('button',{name:'Open settings'}).click();
+  await openLatencyCalibration(page);
+  // Two practice cues and eight measured cues share an instant; the final
+  // two measured beats are far ahead and expire as misses. The strike
+  // schedule is anchored to the stashed cue times so pairing is
+  // deterministic: two premature strikes (during the count-in) and twelve
+  // on-beat strikes.
   await page.evaluate(()=>{
-    (window as any).rudiment.startCalibration=()=>Promise.resolve(Array(8).fill(performance.now()-100));
+    const invoke=performance.now();
+    const cues=[...Array(10).fill(invoke+1000),invoke+5200,invoke+5200];
+    (window as any).rudiment.__cues=cues;
+    (window as any).rudiment.startCalibration=()=>Promise.resolve(cues);
   });
-  await page.getByRole('button',{name:'Start 8-tap calibration'}).click();
-  await page.waitForTimeout(100);
-  await page.evaluate(()=>{for(let index=0;index<8;index++)window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true}));});
+  await page.getByRole('button',{name:'Start guided calibration'}).click();
+  await expect(page.locator('.cal-status .cal-label')).toContainText(/Preparing|Calibrating|Practice|Get ready/);
+  await page.evaluate(()=>{
+    const cues=(window as any).rudiment.__cues;
+    const strike=(at:number)=>setTimeout(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true})),at-performance.now());
+    strike(cues[0]-350);strike(cues[0]-350);
+    for(let index=0;index<12;index++)strike(cues[0]+100);
+  });
+  await expect(page.locator('.cal-suggested')).toHaveText(/\+[1-9]\d+ ms/,{timeout:15000});
+  // Fourteen strikes: two premature (during the count-in), twelve on-beat —
+  // the last two on-beat strikes find no open cue and become extras.
+  await expect(page.locator('.cal-result')).toContainText('From 8 of 10 measured beats · 2 missed · 0 rejected as outliers · 4 uncounted extra hits');
+  await page.getByRole('button',{name:'Apply offset'}).click();
   await expect(page.locator('.cal-value')).toHaveText(/\+[1-9]\d+ ms/);
   await expect(page.getByRole('button',{name:/Start performance/})).toBeVisible();
+});
+
+test('inconsistent calibration runs cannot overwrite the previous offset',async({page})=>{
+  await page.goto('/');
+  await openLatencyCalibration(page);
+  await page.getByLabel('Manual offset').fill('-150');
+  await expect(page.locator('.cal-value')).toHaveText('-150 ms');
+  await page.evaluate(()=>{
+    const invoke=performance.now();
+    const cues=Array.from({length:12},()=>invoke+1000);
+    (window as any).rudiment.__cues=cues;
+    (window as any).rudiment.startCalibration=()=>Promise.resolve(cues);
+  });
+  await page.getByRole('button',{name:'Start guided calibration'}).click();
+  // Two practice hits and only three measured hits: below the quality gate.
+  await page.evaluate(()=>{
+    const cues=(window as any).rudiment.__cues;
+    for(let index=0;index<5;index++)setTimeout(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true})),cues[0]+100-performance.now());
+  });
+  await expect(page.locator('.cal-warning')).toContainText('Results inconsistent',{timeout:15000});
+  await expect(page.locator('.cal-value')).toHaveText('-150 ms');
+  // Retry restarts the same guided flow (fresh stubbed cues) without saving
+  // the rejected value; the status reappears and the offset stays untouched.
+  await page.evaluate(()=>{
+    const invoke=performance.now();
+    const cues=Array.from({length:12},()=>invoke+3000);
+    (window as any).rudiment.__cues=cues;
+    (window as any).rudiment.startCalibration=()=>Promise.resolve(cues);
+  });
+  await page.getByRole('button',{name:'Retry calibration'}).click();
+  await expect(page.locator('.cal-status .cal-label')).toContainText(/Preparing|Get ready|Practice|Calibrating/,{timeout:15000});
+  await expect(page.locator('.cal-value')).toHaveText('-150 ms');
+  await expect(page.locator('.cal-value')).toHaveText('-150 ms');
+  await page.getByRole('button',{name:'Cancel calibration'}).click();
+  await expect(page.getByRole('button',{name:'Start guided calibration'})).toBeVisible();
+  await expect(page.locator('.cal-value')).toHaveText('-150 ms');
 });
 
 test('bar selection has no surrounding lines except for keyboard focus',async({page})=>{
@@ -943,7 +1161,7 @@ test('notation toggles individual bars and shares selection with the menu', asyn
   await page.goto('/');
   await setTempo(page,'240');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.locator('.score-note[data-score-bar="1"]').first().click();
   await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(1);
@@ -987,7 +1205,7 @@ test('non-contiguous selected bars play in score order and accept the first hit 
     Object.assign(window,{__sequenceInput:input});
   });
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Sequence Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Sequence Kit · connected');
   // The in-page recorder samples the hidden #playhead line's data-bar, which
   // mirrors only while the opt-in perfCounters channel is enabled.
   await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
@@ -995,7 +1213,7 @@ test('non-contiguous selected bars play in score order and accept the first hit 
   await expect(page.locator('.score-note')).toHaveCount(480);
   await setTempo(page,'240');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.locator('.score-note[data-score-bar="1"]').first().click();
   await page.locator('.score-note[data-score-bar="2"]').first().click();
@@ -1071,7 +1289,7 @@ test('non-contiguous selected bars play in score order and accept the first hit 
 test('selecting notation during a run pauses and preserves feedback until the new selection is started',async({page})=>{
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start performance/}).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(.1);
@@ -1138,7 +1356,7 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
   await setTempo(page, '240');
   await expect(page.locator('#metronome-popover').getByLabel('Tempo in BPM')).toHaveValue('240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
   await page.getByRole('button', { name: /Start performance/ }).click();
@@ -1306,7 +1524,7 @@ test('progress chart uses persisted scores for the same exercise and tempo',asyn
   await page.reload();
   await setTempo(page, '240');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start performance/}).click();
   await page.evaluate(async()=>{
@@ -1329,7 +1547,7 @@ test('one drum hit dismisses results and a second hit starts the next run',async
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start performance/}).click();
   await page.evaluate(async () => {
@@ -1356,7 +1574,7 @@ test('one drum hit dismisses results and a second hit starts the next run',async
 test('a drum hit starts practice from idle',async({page})=>{
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.keyboard.press('j');
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
@@ -1381,7 +1599,7 @@ test('a run with no drum input never shows hit circles',async({page})=>{
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start performance/}).click();
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
@@ -1649,7 +1867,6 @@ test('metronome and bar popovers share dismissal and persisted settings', async 
     await page.goto('/');
     const trigger = page.locator('#visual-metronome');
     const popup = page.locator('#metronome-popover');
-    const settings = page.locator('#settings-dialog');
     await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(popup).toBeVisible();
@@ -1689,17 +1906,16 @@ test('metronome and bar popovers share dismissal and persisted settings', async 
     await trigger.click();
     await expect(popup).toBeHidden();
     await trigger.click();
-    await page.getByRole('button', { name: 'Open settings' }).click();
-    await expect(popup).toBeHidden();
-    await expect(settings.getByLabel('Tempo in BPM')).toHaveValue('136');
-    await expect(settings.getByLabel('Count-in')).toHaveValue('2');
-    await expect(settings.getByLabel('Subdivision')).toHaveValue('2');
-    await expect(settings.getByLabel('Click timbre')).toHaveValue('cowbell');
-    await settings.getByLabel('Tempo in BPM').fill('147');
-    await settings.getByLabel('Count-in').selectOption('0');
-    await settings.getByLabel('Subdivision').selectOption('4');
-    await settings.getByLabel('Click timbre').selectOption('crisp');
-    await page.getByRole('button', { name: 'Close settings' }).first().click();
+    await expect(popup).toBeVisible();
+    await expect(popup.getByLabel('Tempo in BPM')).toHaveValue('136');
+    await expect(popup.getByLabel('Count-in')).toHaveValue('2');
+    await expect(popup.getByLabel('Subdivision')).toHaveValue('2');
+    await expect(popup.getByLabel('Click timbre')).toHaveValue('cowbell');
+    await popup.getByLabel('Tempo in BPM').fill('147');
+    await popup.getByLabel('Count-in').selectOption('0');
+    await popup.getByLabel('Subdivision').selectOption('4');
+    await popup.getByLabel('Click timbre').selectOption('crisp');
+    await page.getByLabel('Close metronome settings').click();
     await trigger.click();
     await expect(popup.getByLabel('Tempo in BPM')).toHaveValue('147');
     await expect(popup.getByLabel('Count-in')).toHaveValue('0');
@@ -1856,7 +2072,7 @@ test('simulated Web MIDI preserves message details and filters non-attacks', asy
   const audioDiagnostics = () => page.evaluate(() =>
     (window as unknown as { rudiment: { audioDiagnostics(): { contextState: string; sampleLayers: number; snareStarts: number } } }).rudiment.audioDiagnostics()
   );
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Acceptance Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Acceptance Kit · connected');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
   await page.locator('#midi-connection-modal').getByRole('button', { name: 'Retry connection' }).click();
@@ -1871,14 +2087,15 @@ test('simulated Web MIDI preserves message details and filters non-attacks', asy
   await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByText('MIDI diagnostics').click();
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
   const startsBeforeLow = (await audioDiagnostics()).snareStarts;
   await page.evaluate(() => {
     const input = (window as unknown as { __rudimentFakeInput: { dispatch(data: number[],timestamp?:number): void } }).__rudimentFakeInput;
     input.dispatch([0x99, 38, 1],1234.567);
   });
-  await expect(page.locator('#settings-dialog .diagnostics')).toContainText('1234.567 ms');
-  await expect(page.locator('#settings-dialog .diagnostics')).toContainText('velocity 1');
+  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('1234.567 ms');
+  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('velocity 1');
   await expect.poll(async () => (await audioDiagnostics()).snareStarts).toBe(startsBeforeLow + 1);
   const startsAfterLow = startsBeforeLow + 1;
   await page.evaluate(() => {
@@ -1889,30 +2106,40 @@ test('simulated Web MIDI preserves message details and filters non-attacks', asy
   await page.waitForTimeout(60);
   expect((await audioDiagnostics()).snareStarts).toBe(startsAfterLow);
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99,38,100]));
-  await expect(page.locator('#settings-dialog .diagnostics')).toContainText('note_on');
-  await expect(page.locator('#settings-dialog .diagnostics')).toContainText('note_off');
-  await expect(page.locator('#settings-dialog .diagnostics')).toContainText('cc');
-  await expect(page.locator('#settings-dialog .diagnostics')).toContainText(/153,\s*38,\s*100/);
+  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('note_on');
+  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('note_off');
+  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('cc');
+  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText(/153,\s*38,\s*100/);
   await expect(page.locator('.live-assessment')).toHaveCount(0);
+  // Cancelling MIDI Learn must disarm it: the next ordinary hit cannot
+  // silently rewrite the pad mapping (issue 310).
+  await page.getByRole('button', { name: 'Learn snare' }).click();
+  await expect(page.locator('#midi-connection-modal').getByText('Hit your snare now…')).toBeVisible();
+  await page.locator('#midi-modal-close').click();
+  await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 40, 112]));
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toHaveCount(0);
+  await expect(page.locator('#midi-connection-modal').getByText('Quick MIDI Learn')).toBeVisible();
   await page.getByRole('button', { name: 'Learn snare' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 40, 112]));
-  await expect(page.locator('#settings-dialog').getByText('snare · note 40, channel 10')).toBeVisible();
+  await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toBeVisible();
   await page.getByRole('button', { name: 'Learn kick' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 60, 108]));
-  await expect(page.locator('#settings-dialog').getByText('kick · note 60, channel 10')).toBeVisible();
+  await expect(page.locator('#midi-connection-modal').getByText('kick · note 60, channel 10')).toBeVisible();
   await page.getByRole('button', { name: 'Learn open hi-hat' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 61, 106]));
-  await expect(page.locator('#settings-dialog').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
+  await expect(page.locator('#midi-connection-modal').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
   await page.waitForTimeout(400);
   await page.evaluate(() => (window as unknown as { __rudimentFakeAccess: { disconnect(): void } }).__rudimentFakeAccess.disconnect());
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Drums disconnected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Drums disconnected');
   await page.evaluate(() => (window as unknown as { __rudimentFakeAccess: { reconnect(): void } }).__rudimentFakeAccess.reconnect());
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Acceptance Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Acceptance Kit · connected');
   await page.reload();
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await expect(page.locator('#settings-dialog').getByText('snare · note 40, channel 10')).toBeVisible();
-  await expect(page.locator('#settings-dialog').getByText('kick · note 60, channel 10')).toBeVisible();
-  await expect(page.locator('#settings-dialog').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toBeVisible();
+  await expect(page.locator('#midi-connection-modal').getByText('kick · note 60, channel 10')).toBeVisible();
+  await expect(page.locator('#midi-connection-modal').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
 });
 
 test('MIDI monitoring does not generate a substitute snare when sample decoding stalls', async ({ page }) => {
@@ -1932,7 +2159,7 @@ test('MIDI monitoring does not generate a substitute snare when sample decoding 
     Object.assign(window,{__rudimentMidiWebInput:input});
   });
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('MIDIWeb Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('MIDIWeb Kit · connected');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button',{name:'Open MIDI connection setup'}).click();
   await page.locator('#midi-connection-modal').getByRole('button',{name:'Retry connection'}).click();
@@ -1968,21 +2195,22 @@ test('multiple MIDI inputs remain silent until one device is selected', async ({
     Object.assign(window, { __rudimentMidiInputs: { first, second } });
   });
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Choose a MIDI input');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Choose a MIDI input');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByText('MIDI diagnostics').click();
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
   await page.evaluate(() => {
     const { first, second } = (window as any).__rudimentMidiInputs;
     first.dispatch([0x99, 38, 90]); second.dispatch([0x99, 38, 100]);
   });
-  await expect(page.locator('#settings-dialog .diagnostics')).toContainText('No MIDI messages received yet.');
-  await page.locator('#settings-dialog').getByLabel('Input device').selectOption('kit-b');
+  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('No MIDI messages received yet.');
+  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-b');
   await page.evaluate(() => {
     const { first, second } = (window as any).__rudimentMidiInputs;
     first.dispatch([0x99, 38, 91]); second.dispatch([0x99, 38, 101]);
   });
-  await expect(page.locator('#settings-dialog .diagnostics')).toContainText('velocity 101');
-  await expect(page.locator('#settings-dialog .diagnostics')).not.toContainText('velocity 91');
+  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('velocity 101');
+  await expect(page.locator('#midi-connection-modal .diagnostics')).not.toContainText('velocity 91');
 });
 
 test('previously authorised sole MIDI input reconnects automatically', async ({ page }) => {
@@ -1994,7 +2222,7 @@ test('previously authorised sole MIDI input reconnects automatically', async ({ 
     localStorage.setItem('rudiment-midi-input',input.id);
   });
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Returning Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Returning Kit · connected');
   await expect(page.locator('.mode-segment')).toHaveCount(0);
   await expect(page.getByLabel('Select bars')).toBeVisible();
 });
@@ -2011,16 +2239,18 @@ test('last selected MIDI input reconnects automatically when several inputs are 
     Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
   });
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Choose a MIDI input');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Choose a MIDI input');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Input device').selectOption('kit-b');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Kit B · connected');
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-b');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
   await page.reload();
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Kit B · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Input device').selectOption('kit-a');
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-a');
   await page.reload();
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Kit A · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit A · connected');
 });
 
 test('remembered MIDI input reconnects when the browser changes its port id', async ({ page }) => {
@@ -2037,7 +2267,7 @@ test('remembered MIDI input reconnects when the browser changes its port id', as
     localStorage.setItem('rudiment-midi-input-identity',JSON.stringify({name:'Stage Drums',manufacturer:'Acme'}));
   });
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Stage Drums · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Stage Drums · connected');
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('new-browser-id');
 });
 
@@ -2051,10 +2281,10 @@ test('auto-connect selects a sole MIDI input even when a different input was rem
     localStorage.setItem('rudiment-midi-input-identity',JSON.stringify({name:'Stage Drums',manufacturer:'Acme'}));
   });
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Other Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Other Kit · connected');
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('other-kit');
   await page.reload();
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Other Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Other Kit · connected');
 });
 
 test('multiple MIDI inputs wait for a selection when the remembered input is unavailable', async ({ page }) => {
@@ -2071,7 +2301,7 @@ test('multiple MIDI inputs wait for a selection when the remembered input is una
     localStorage.setItem('rudiment-midi-input-identity',JSON.stringify({name:'Stage Drums',manufacturer:'Acme'}));
   });
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Choose a MIDI input');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Choose a MIDI input');
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('remembered-kit');
 });
 
@@ -2087,9 +2317,9 @@ test('a sole MIDI input plugged in after startup connects automatically', async 
     Object.assign(window,{__lateMidiAccess:access});
   });
   await page.goto('/');
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('No MIDI drums detected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('No MIDI drums detected');
   await page.evaluate(()=>(window as any).__lateMidiAccess.connect());
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Late Kit · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Late Kit · connected');
 });
 
 test('MIDI hotplug selects the remaining input and pauses only when the selected input disconnects', async ({ page }) => {
@@ -2114,31 +2344,34 @@ test('MIDI hotplug selects the remaining input and pauses only when the selected
   });
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Input device').selectOption('kit-b');
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-b');
+  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect(page.getByRole('button',{name:'Pause'})).toBeVisible();
   await page.evaluate(()=>{const {first,access}=(window as any).__hotplug;access.change(first,false);});
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Kit B · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
   await expect(page.getByRole('button',{name:'Pause'})).toBeVisible();
   await page.evaluate(()=>{const {first,access}=(window as any).__hotplug;access.change(first,true);});
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Kit B · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
   await page.evaluate(()=>{const {second,access}=(window as any).__hotplug;access.change(second,false);});
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('Kit A · connected');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit A · connected');
   await expect(page.getByRole('button',{name:'Resume'})).toBeVisible();
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('kit-a');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByText('MIDI diagnostics').click();
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
   await page.evaluate(()=>{const {first,second}=(window as any).__hotplug;first.dispatch([0x99,38,77]);second.dispatch([0x99,38,88]);});
-  await expect(page.locator('#settings-dialog .diagnostics')).toContainText('velocity 77');
-  await expect(page.locator('#settings-dialog .diagnostics')).not.toContainText('velocity 88');
+  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('velocity 77');
+  await expect(page.locator('#midi-connection-modal .diagnostics')).not.toContainText('velocity 88');
 });
 
 test('past unplayed notes become missed while future notes stay neutral and the playhead interpolates continuously', async ({ page }) => {
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   // The hidden #playhead line's data-x/x1 mirror only while the opt-in
   // perfCounters channel is enabled; normal playback writes nothing to it.
@@ -2175,7 +2408,7 @@ test('opt-in playhead diagnostic compares wall-clock motion and follows pause, r
   await page.goto('/?playhead-debug=1');
   await setTempo(page,'80');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
 
@@ -2211,11 +2444,12 @@ test('opt-in playhead diagnostic compares wall-clock motion and follows pause, r
 test('settings diagnostics toggle the reference overlay at runtime and reset restores defaults',async({page})=>{
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
+  await expandDiagnostics(page);
   await expect(page.locator('#diagnostics-settings')).toContainText(/Bridge build: \d{8}-\d+/);
   const overlayToggle=page.getByLabel('Reference playhead overlay');
   await expect(overlayToggle).not.toBeChecked();
   await overlayToggle.check();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Close settings'}).first().click();
 
   await page.getByRole('button',{name:/Start practice/}).click();
@@ -2231,6 +2465,7 @@ test('settings diagnostics toggle the reference overlay at runtime and reset res
   // Opening settings pauses practice; switching the diagnostic off mid-session
   // must remove the reference without disturbing the transport.
   await page.getByRole('button',{name:'Open settings'}).click();
+  await expandDiagnostics(page);
   await overlayToggle.uncheck();
   await expect(page.locator('.playhead-reference-overlay')).not.toHaveClass(/visible/);
   await expect(page.locator('.playhead-debug-hud')).toHaveCount(0);
@@ -2244,15 +2479,14 @@ test('settings diagnostics toggle the reference overlay at runtime and reset res
   expect(await page.locator('.playhead-reference-overlay').getAttribute('class')).not.toContain('visible');
   expect(await page.locator('#playhead')).toHaveClass(/visible/);
 
-  // Beat-judder bisection sub-toggles: needle and pulse animations cancel
-  // at runtime and are not re-armed while disabled.
+  // Beat-judder bisection sub-toggles: pulse animations cancel at runtime
+  // and are not re-armed while disabled.
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.getByLabel('Metronome sweep needle').uncheck();
+  await expandDiagnostics(page);
   await page.getByLabel('Metronome beat pulses').uncheck();
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:'Resume'}).click();
   await page.waitForTimeout(400);
-  expect(await page.evaluate(()=>document.querySelector('.visual-metronome-sweep i')?.getAnimations().length??0)).toBe(0);
   // Only the pulse channel's own animations (the dot's pulse and its glow)
   // must be gone and stay un-re-armed while disabled. The master beat-lights
   // channel is still enabled here, so its pre-armed highlight transitions on
@@ -2261,23 +2495,13 @@ test('settings diagnostics toggle the reference overlay at runtime and reset res
     .flatMap(dot=>[dot,...dot.querySelectorAll('.visual-metronome-glow')])
     .reduce((sum,el)=>sum+el.getAnimations().length,0))).toBe(0);
 
-  // The sub-toggles are INDEPENDENT enables: with the master beat lights
-  // off, the needle alone still animates (and nothing else does).
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.getByLabel('Metronome beat lights').uncheck();
-  await page.getByLabel('Metronome sweep needle').check();
-  await page.getByRole('button',{name:'Close settings'}).first().click();
-  await page.getByRole('button',{name:'Resume'}).click();
-  await expect.poll(()=>page.evaluate(()=>document.querySelector('.visual-metronome-sweep i')?.getAnimations().length??0)).toBe(1);
-  expect(await page.evaluate(()=>document.querySelector('.visual-metronome-beats')?.getAnimations({subtree:true} as GetAnimationsOptions).length??0)).toBe(0);
-
-  await page.getByRole('button',{name:'Open settings'}).click();
+  await expandDiagnostics(page);
   await page.getByRole('button',{name:'Reset diagnostics'}).click();
   await expect(overlayToggle).not.toBeChecked();
   await expect(page.getByLabel('Scoring and UI updates')).toBeChecked();
   await expect(page.getByLabel('Metronome beat lights')).toBeChecked();
   await expect(page.getByLabel('Performance counters')).not.toBeChecked();
-  await expect(page.getByLabel('Metronome sweep needle')).toBeChecked();
   await expect(page.getByLabel('Metronome beat pulses')).toBeChecked();
   await expect(page.locator('.playhead-debug-hud')).toHaveCount(0);
   await page.getByRole('button',{name:'Close settings'}).first().click();
@@ -2287,7 +2511,8 @@ test('minimal playhead-only diagnostic keeps the transport moving, completes and
   await page.goto('/');
   await setTempo(page,'240');
   await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await expandDiagnostics(page);
+  await setCountIn(page, '0');
   await page.getByRole('button',{name:'Minimal playhead-only'}).click();
   await page.getByRole('button',{name:'Close settings'}).first().click();
 
@@ -2306,6 +2531,7 @@ test('minimal playhead-only diagnostic keeps the transport moving, completes and
 
   // Resetting diagnostics restores normal saving.
   await page.getByRole('button',{name:'Open settings'}).click();
+  await expandDiagnostics(page);
   await page.getByRole('button',{name:'Reset diagnostics'}).click();
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.locator('.start-button').click();
@@ -2317,7 +2543,8 @@ test('playhead continues moving after entering bar two', async ({ page }) => {
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await expandDiagnostics(page);
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
   await page.evaluate(() => {
@@ -2396,7 +2623,7 @@ test('count-in for a selected bar never traverses the preceding bar', async ({ p
   await page.getByLabel('Bar 4',{exact:true}).check();
   await page.getByLabel('Close bar selection').click();
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('1');
+  await setCountIn(page, '1');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await expect(page.getByLabel('Select bars')).toContainText('BAR 4 / 4');
 
@@ -3184,7 +3411,7 @@ test('reference drums can follow written notes instead of physical hits', async 
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   const playbackMode = page.getByLabel('Reference drum timing');
   await playbackMode.selectOption('notes');
   await expect(playbackMode).toHaveValue('notes');
@@ -3220,7 +3447,7 @@ test('loop and restart restart practice with the same loop settings', async ({ p
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 1',{exact:true}).check();
@@ -3259,7 +3486,7 @@ test('repeat-until-good setting persists and retries a failed bar', async ({ pag
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   const repeatBar = page.getByLabel('Repeat bar until Good');
   await repeatBar.check();
   await page.getByLabel('Repeat tolerance').selectOption('strict');
@@ -3324,7 +3551,7 @@ test('single-bar repetition preserves the visible score and reuses its SVG', asy
   await page.getByLabel('Bar 3',{exact:true}).check();
   await page.getByLabel('Close bar selection').click();
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByLabel('Repeat bar until Good').check();
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
@@ -3361,7 +3588,7 @@ test('bar retries stay on tempo and pause/resume preserves position without scor
   await page.goto('/');
   await setTempo(page, '72');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByLabel('Repeat bar until Good').check();
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
@@ -3555,7 +3782,7 @@ test('permission denial and narrow layout remain usable', async ({ page }) => {
   await page.clock.fastForward(3_100);
   await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toHaveCount(0);
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await expect(page.locator('#settings-dialog .midi-state')).toContainText('MIDI error · Permission denied by user');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('MIDI error · Permission denied by user');
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
   await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toBeVisible();
   await page.getByRole('button', { name: 'Continue without MIDI' }).click();
@@ -3608,7 +3835,7 @@ test('long scores scroll inside their panel while all practice controls remain o
 // different exercise still applies that exercise's own BPM.
 async function disableCountInForRestartTempo(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 

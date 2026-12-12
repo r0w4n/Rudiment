@@ -2,8 +2,8 @@ name: Quality assurance
 
 on:
   pull_request:
-    # Promoting an interrupted draft must wake independent review through CI.
-    types: [opened, synchronize, reopened, ready_for_review]
+    # Validate changed snapshots, not draft promotion.
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
   schedule:
     - cron: '41 2 * * *'
@@ -12,8 +12,16 @@ permissions:
   contents: read
 
 jobs:
+  validation-eligibility:
+    permissions: {}
+    uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main
+    with:
+      automation_pr_author: central-ai-publisher[bot]
+
   code-and-unit:
     name: Code quality, unit tests, and build
+    needs: validation-eligibility
+    if: needs.validation-eligibility.outputs.run_validation == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -43,15 +51,50 @@ jobs:
 
   browser-and-accessibility:
     name: Browser correctness and accessibility
+    needs: validation-eligibility
+    if: needs.validation-eligibility.outputs.run_validation == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Determine whether browser QA applies
+        id: scope
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Compare the entire PR, not just the most recent push. Treat renames
+          # as deletions/additions so moving app files cannot hide their impact.
+          changed_files="$RUNNER_TEMP/browser-qa-changed-files"
+          if ! git diff --no-renames --name-only -z "$BASE_SHA...$HEAD_SHA" > "$changed_files"; then
+            echo '::warning::Could not determine PR changes; running browser QA.'
+            exit 0
+          fi
+          workflow_only=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/workflows/quality.yml) exit 0 ;;
+              .github/workflows/*|scripts/test-ai-ci-remediation-router.sh|scripts/test-ai-task-environment.sh)
+                workflow_only=true ;;
+              *) exit 0 ;;
+            esac
+          done < "$changed_files"
+          if [ "$workflow_only" = true ]; then
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+            echo 'Browser and accessibility QA not applicable: workflow-only PR.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: ./.github/actions/setup-rudiment
+        if: steps.scope.outputs.skip != 'true'
       - run: npm run qa:browser
+        if: steps.scope.outputs.skip != 'true'
       - run: npm run qa:a11y -- --skip-build
+        if: steps.scope.outputs.skip != 'true'
       - name: Upload browser and QA diagnostics
-        if: always()
+        if: always() && steps.scope.outputs.skip != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: qa-browser-accessibility

@@ -6,7 +6,6 @@ Exact resolved versions are recorded in `package-lock.json` and `Cargo.lock`.
 - **Tone.js 15.1.22** — MIT. Web Audio scheduling. https://github.com/Tonejs/Tone.js
 - **WEBMIDI.js 3.3.1** — Apache-2.0. Web MIDI adapter. https://github.com/djipco/webmidi
 - **idb 8.0.4** — ISC. IndexedDB wrapper. https://github.com/jakearchibald/idb
-- **alphaTab 1.9.0** — MPL-2.0. Development-only renderer evaluation; not in the production bundle. Its reproduction page preserves the rendered attribution. https://www.alphatab.net/
 - **Leptos 0.8.23** — MIT. Rust/Wasm UI. https://github.com/leptos-rs/leptos
 - **Lucide Leptos 3.63.0** — MIT. Consistent interface icon components. https://github.com/RustForWeb/lucide
 - **midly 0.5.3** — MIT / Apache-2.0. Standard MIDI File parser. https://github.com/kovaxis/midly
@@ -27,12 +26,13 @@ recording-level contributor is not identified in the available sample
 metadata. Source files, direct URLs, processing details, and bundled names
 are listed in `web/public/audio/ATTRIBUTION.md`.
 
-## Mid tom recordings
+## Mid tom samples
 
-The four bundled mid-tom WAVs are CC0 1.0 recordings from Karoryfer Samples'
-**Gogodze Phu Vol II** v1.001 (middle rack tom, overhead microphone).
-Upstream files, preparation details and objective measurements are listed in
-`web/public/audio/ATTRIBUTION.md`.
+Virtuosity Drums has no native middle tom, so the four bundled mid-tom WAVs
+are offline-derived from the bundled high-tom layers: pitch-shifted down
+4 semitones by deterministic varispeed resampling so they sit between the
+high and floor toms in pitch, decay and character. Preparation details and
+objective measurements are listed in `web/public/audio/ATTRIBUTION.md`.
 
 ## Historical rudiment reference set
 

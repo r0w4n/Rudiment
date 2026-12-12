@@ -1,4 +1,4 @@
-import { expect, test, selectDisplayMode } from './fixtures';
+import { expect, test, selectDisplayMode, setCountIn} from './fixtures';
 import type { Page } from '@playwright/test';
 
 // The combined loop progress/count control opens its own popover; pick a
@@ -15,7 +15,7 @@ test('Highway replaces notation, persists and keeps the transport running', asyn
   // action buttons (#100); switching views must not pause or restart a running
   // practice session.
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   const viewToggle = page.locator('#view-toggle');
   await expect(viewToggle).toHaveAttribute('aria-label', 'Switch to Highway');
@@ -56,7 +56,7 @@ test('Highway replaces notation, persists and keeps the transport running', asyn
 test('Highway uses the transport position beneath a fixed centre playhead', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.highway-note').first()).toBeVisible();
@@ -104,12 +104,11 @@ test('Highway rests at the count-in position without jumping on start', async ({
   });
   await expect.poll(position).toBeCloseTo(-4, 3);
   await page.getByRole('button', { name: 'Open settings' }).click();
-  const countIn = page.locator('#settings-dialog').getByLabel('Count-in');
-  await countIn.selectOption('2');
+  await setCountIn(page, '2');
   await expect.poll(position).toBeCloseTo(-8, 3);
-  await countIn.selectOption('0');
+  await setCountIn(page, '0');
   await expect.poll(position).toBeCloseTo(0, 3);
-  await countIn.selectOption('1');
+  await setCountIn(page, '1');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 3', { exact: true }).check();
@@ -151,7 +150,7 @@ test('Highway freezes at the paused count-in position and resumes without jumpin
   // A slow tempo keeps the four-beat count-in long enough to pause inside it,
   // and a 1180px iPad-landscape viewport exercises the responsive layout.
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('1');
+  await setCountIn(page, '1');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
@@ -265,7 +264,7 @@ test('Highway colours the expected note directly without secondary hit markers',
 test('authoritative misses remain neutral in Highway while Notation receives the same result', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
@@ -297,7 +296,7 @@ test('authoritative misses remain neutral in Highway while Notation receives the
 test('unmatched live strikes render as lane-aligned red dots and clear on restart', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
@@ -336,7 +335,7 @@ test('unmatched live strikes render as lane-aligned red dots and clear on restar
 test('Highway colours only the scored repetition and disposes when switched away', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
@@ -381,7 +380,7 @@ test('a confirmed judgement survives pause and resume with the scorer preserved'
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
@@ -413,6 +412,55 @@ test('a confirmed judgement survives pause and resume with the scorer preserved'
     expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
     await expect(first).toHaveAttribute('data-judgement', assessment!);
   }
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+});
+
+test('pause and resume preserve scoring from a later bar with a negative run origin', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('40');
+  await page.getByLabel('Close metronome settings').click();
+  // Practising bar 2 alone starts the segment at beat 4, so beat 0 maps
+  // before the performance clock and the run origin is negative.
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).uncheck();
+  await page.getByLabel('Bar 2', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await selectLoops(page, '2');
+  await selectDisplayMode(page, 'Highway');
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  const beat = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat as number);
+  await expect.poll(beat).toBeGreaterThan(4.0);
+  const hit = async (target: number) => page.evaluate(async (targetBeat) => {
+    const app = (window as any).rudiment;
+    while (app.audioDiagnostics().currentBeat < targetBeat - 0.03) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+  }, target);
+  // Bar 2's notes sit at beats 4.0, 4.5, ... 7.5; hit the middle note so the
+  // scorer exists and the next note is still ahead.
+  await hit(5);
+  const first = page.locator('.highway-note[data-note-id="p-1-2"][data-iteration="0"]');
+  await expect(first).toHaveAttribute('data-judgement', /perfect|good|early|late/);
+  const assessment = await first.getAttribute('data-judgement');
+  const pauseBeat = await beat();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Resume', exact: true }).click();
+  expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  // Losing the negative origin would resume as a fresh run and discard the
+  // scorer, resetting this already-confirmed judgement.
+  await expect(first).toHaveAttribute('data-judgement', assessment!);
+  await expect(first).toHaveCount(1);
+  // The resumed position continues from the pause rather than restarting at
+  // bar 2's first beat, so the next note is neither duplicated nor missed.
+  expect(await beat()).toBeGreaterThanOrEqual(pauseBeat - 0.25);
+  const next = page.locator('.highway-note[data-note-id="p-1-3"][data-iteration="0"]');
+  await expect(next).toHaveAttribute('data-judgement', 'expected');
+  await hit(5.5);
+  await expect(next).toHaveAttribute('data-judgement', /perfect|good|early|late/);
+  await expect(page.locator('.highway-unmatched-hit')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
 });
 
@@ -539,7 +587,7 @@ test('Highway repositions stable note IDs when a noncontiguous selection changes
   await page.goto('/');
   // Keep the later selected bar in the visible range while testing mapping.
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await selectDisplayMode(page, 'Highway');
   await page.getByLabel('Select bars').click();
@@ -618,7 +666,7 @@ test('real transport, noncontiguous selection and Rust feedback reach a mounted 
   });
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model?.notes.length)).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   // Leave enough wall-clock time between the loop boundary and its first note
@@ -696,7 +744,7 @@ test('real transport, noncontiguous selection and Rust feedback reach a mounted 
 test('a late-mounted or failing renderer does not own the transport', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(0.1);
@@ -736,7 +784,7 @@ test('paused selection seeks through the normal app flow and restart resets the 
     (window as any).rudiment.mountPresentationRenderer({ initialize() {}, update(model: unknown) { state.model = model; }, resize() {}, dispose() {} });
   });
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.position)).toBeGreaterThan(0.1);
@@ -776,7 +824,7 @@ test('simulated Web MIDI still reaches the shared scorer and notation while a re
     (window as any).rudiment.mountPresentationRenderer({ initialize() {}, update(model: unknown) { state.model = model; }, resize() {}, dispose() {} });
   });
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await expect.poll(() => page.evaluate(() => typeof (window as any).__presentationInput.onmidimessage)).toBe('function');
   await page.getByRole('button', { name: /Start practice/ }).click();

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 130: Reset during Adaptive Training must restart the current adaptive
 // activity instead of initialising a new adaptive session. The active
@@ -9,7 +9,7 @@ import { test, expect } from './fixtures';
 
 async function disableCountIn(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 

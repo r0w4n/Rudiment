@@ -14,9 +14,9 @@ use rudiment_core::precision::{
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, Exercise, ExpectedHit,
     IncrementalScorer, InputSource, Instrument, Judgement, MAX_MIDI_FILE_BYTES, MidiBinding,
-    ObservedHit, PerformanceAward, PerformanceRating, SCORING_VERSION, ScoringConfig,
-    ScoringFeedback, SessionSummary, TempoChange, beat_at_elapsed_ms, classify_midi,
-    elapsed_ms_at_beat, paradiddle, parse_midi, performance_rating, summary_from_results,
+    ObservedHit, SCORING_VERSION, ScoringConfig, ScoringFeedback, SessionSummary, TempoChange,
+    beat_at_elapsed_ms, classify_midi, elapsed_ms_at_beat, paradiddle, parse_midi,
+    performance_rating, summary_from_results,
 };
 #[cfg(test)]
 use rudiment_core::{HitResult, score_session_with_tempo_map};
@@ -59,6 +59,12 @@ struct DrainLedger {
     origin_ms: f64,
     sequence: Arc<BarSequence>,
     last_revision: Cell<u64>,
+    /// Event ids of the judgements this ledger merged into the running
+    /// successor's projection while it drained (issue 278 A). They are the
+    /// outgoing attempt's settled tail feedback; once its summary is
+    /// complete they are erased so they cannot persist as stale feedback
+    /// into the repeated attempt.
+    settled_event_ids: Vec<String>,
 }
 type DrainSlot = Rc<RefCell<Option<DrainLedger>>>;
 /// A decided attempt whose launch was deferred to the running placeholder's
@@ -533,9 +539,539 @@ const PATH_ADVANCE_COUNTDOWN_MS: f64 = 5000.0;
 /// Tick interval of the visible countdown; fast enough to render whole
 /// seconds smoothly without doing meaningful per-tick work.
 const PATH_ADVANCE_TICK_MS: i32 = 200;
+/// Issue 284: how long the three-star success announcement stays visible over
+/// the workspace after the results modal closes during the transition. Long
+/// enough to read while the next exercise loads, then it clears itself so a
+/// stale message never lingers into unrelated practice.
+const PATH_ADVANCE_ANNOUNCEMENT_MS: i32 = 6000;
 const SCORING_DELIVERY_GRACE_MS: f64 = 32.0;
 const SCORING_TAIL_MS: f64 = 2.0 * DEFAULT_MATCH_MS + SCORING_DELIVERY_GRACE_MS + 2.0;
 const LIVE_UNMATCHED_FEEDBACK_LIMIT: usize = 256;
+
+// Guided latency calibration (issue 274). The calibration is audio-led: the
+// bridge schedules four count-in clicks on a distinct timbre, then twelve
+// equally spaced beat cues at a fixed 80 BPM - the first two cues are
+// explicitly unscored practice beats, the last ten are measured. Errors are
+// `MIDI event timestamp - expected audible click timestamp` in the shared
+// performance clock (Web Audio output-timestamp correlation), so the measured
+// signed offset keeps the established convention and the scoring pipeline
+// continues to subtract it unchanged.
+const CAL_COUNT_IN_BEATS: usize = 4;
+const CAL_PRACTICE_BEATS: usize = 2;
+const CAL_MEASURED_BEATS: usize = 10;
+/// 80 BPM - a comfortable fixed tempo for striking along with the clicks.
+const CAL_BEAT_MS: f64 = 750.0;
+/// Matching window, comfortably below half a beat; windows of adjacent cues
+/// therefore never overlap at this tempo, so a hit can only ever be eligible
+/// for one cue and nearest-eligible matching stays unambiguous.
+const CAL_WINDOW_MS: f64 = 300.0;
+/// Extra margin after a cue window closes before the timer marks the beat as
+/// missed, so a hit stamped exactly at the window edge is still processed
+/// before its window is judged.
+const CAL_WINDOW_CLOSE_MARGIN_MS: f64 = 60.0;
+/// Quality gate: at least seven of the ten measured beats must be well
+/// matched and retained after outlier rejection.
+const CAL_MIN_VALID_HITS: usize = 7;
+/// Quality gate: retained errors must not be more dispersed than this robust
+/// spread (scaled median absolute deviation). Deterministic and testable;
+/// verified against real hardware before shipping.
+const CAL_MAX_DISPERSION_MS: f64 = 30.0;
+/// Outlier rejection: robust median + scaled MAD rule with a floor so an
+/// unusually tight run cannot reject near-identical samples.
+const CAL_OUTLIER_SIGMA_SCALE: f64 = 3.0;
+const CAL_MAD_TO_SIGMA: f64 = 1.4826;
+const CAL_OUTLIER_FLOOR_MS: f64 = 25.0;
+
+/// The displayed measurement ordinal for one measured cue, 1/10 through
+/// 10/10. It is derived from the audio-scheduled cue's own timer — never from
+/// a hit or a closed window — so the sequence stays stable between clicks
+/// regardless of early, late, duplicate, missed or unrelated hits.
+fn measured_cue_ordinal(cue_index: usize) -> usize {
+    debug_assert!(cue_index >= CAL_PRACTICE_BEATS);
+    cue_index - CAL_PRACTICE_BEATS + 1
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CalibrationStage {
+    Idle,
+    Preparing,
+    CountIn,
+    Practice,
+    Measuring,
+    Result,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CalibrationSlot {
+    Practice,
+    Measured,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct CalibrationCue {
+    /// Expected audible presentation time in the shared performance clock.
+    time: f64,
+    slot: CalibrationSlot,
+    /// Error (ms) of the matched hit; `None` while the cue is unconsumed.
+    matched: Option<f64>,
+    /// Set when the cue's window closed without an eligible hit.
+    missed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CalibrationHit {
+    Practice { beat: usize },
+    Measured { beat: usize, error_ms: f64 },
+    Extra,
+}
+
+/// Robust calibration result; `consistent` is the quality gate deciding
+/// whether the suggested offset may be applied at all.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct CalibrationOutcome {
+    suggested_offset_ms: Option<f64>,
+    valid: usize,
+    missed: usize,
+    rejected: usize,
+    extras: usize,
+    consistent: bool,
+}
+
+/// State machine for one guided calibration attempt. Matching never zips the
+/// nth hit with the nth cue: each hit is paired with the nearest eligible,
+/// not-yet-consumed cue inside the window, so a stray, early, late, duplicate
+/// or unrelated hit can never shift the remaining beat assignments.
+#[derive(Debug, Default)]
+struct CalibrationSession {
+    cues: Vec<CalibrationCue>,
+    extras: usize,
+}
+
+impl CalibrationSession {
+    /// `cue_times` holds all practice + measured cue times in the shared
+    /// performance clock, practice beats first.
+    fn new(cue_times: Vec<f64>) -> Self {
+        let cues = cue_times
+            .into_iter()
+            .enumerate()
+            .map(|(index, time)| CalibrationCue {
+                time,
+                slot: if index < CAL_PRACTICE_BEATS {
+                    CalibrationSlot::Practice
+                } else {
+                    CalibrationSlot::Measured
+                },
+                matched: None,
+                missed: false,
+            })
+            .collect();
+        Self { cues, extras: 0 }
+    }
+
+    // Retained for deterministic session accounting in the calibration tests;
+    // the visible ordinals no longer read them (issue 286).
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn practice_hit_count(&self) -> usize {
+        self.cues
+            .iter()
+            .take(CAL_PRACTICE_BEATS)
+            .filter(|cue| cue.matched.is_some())
+            .count()
+    }
+
+    fn measured_matched(&self) -> usize {
+        self.cues
+            .iter()
+            .skip(CAL_PRACTICE_BEATS)
+            .filter(|cue| cue.matched.is_some())
+            .count()
+    }
+
+    /// Measured beats whose window has closed - consumed by a hit or marked
+    /// missed. Kept for deterministic session accounting in tests; the
+    /// visible measurement ordinal is driven by the audio-scheduled cue
+    /// timers, never by window closures (issue 286).
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn measured_windows_closed(&self) -> usize {
+        self.cues
+            .iter()
+            .skip(CAL_PRACTICE_BEATS)
+            .filter(|cue| cue.matched.is_some() || cue.missed)
+            .count()
+    }
+
+    /// Pair one accepted hit (snare Note On, positive velocity) with its cue.
+    /// Ties resolve to the earliest eligible cue; hits outside every open
+    /// window are extras and never advance the counter.
+    fn record(&mut self, timestamp_ms: f64) -> CalibrationHit {
+        let mut best: Option<(usize, f64)> = None;
+        for (index, cue) in self.cues.iter().enumerate() {
+            if cue.matched.is_some() {
+                continue;
+            }
+            let distance = (timestamp_ms - cue.time).abs();
+            if distance > CAL_WINDOW_MS {
+                continue;
+            }
+            if best.is_none_or(|(_, best_distance)| distance < best_distance) {
+                best = Some((index, distance));
+            }
+        }
+        let Some((index, _)) = best else {
+            self.extras += 1;
+            return CalibrationHit::Extra;
+        };
+        let cue = &mut self.cues[index];
+        let error_ms = timestamp_ms - cue.time;
+        cue.matched = Some(error_ms);
+        match cue.slot {
+            CalibrationSlot::Practice => CalibrationHit::Practice { beat: index + 1 },
+            CalibrationSlot::Measured => CalibrationHit::Measured {
+                beat: index - CAL_PRACTICE_BEATS + 1,
+                error_ms,
+            },
+        }
+    }
+
+    /// Close a cue's window: an unconsumed cue becomes a miss without
+    /// shifting any following beat assignment.
+    fn close_window(&mut self, cue_index: usize) {
+        if let Some(cue) = self.cues.get_mut(cue_index)
+            && cue.matched.is_none()
+        {
+            cue.missed = true;
+        }
+    }
+
+    /// Robust offset derivation: warm-up beats are excluded by construction
+    /// (only measured cues contribute), obvious outliers are rejected with a
+    /// documented median + scaled-MAD rule, and the estimate itself is the
+    /// median of the retained errors so one bad tap cannot skew the result.
+    fn outcome(&self) -> CalibrationOutcome {
+        let errors: Vec<f64> = self
+            .cues
+            .iter()
+            .skip(CAL_PRACTICE_BEATS)
+            .filter_map(|cue| cue.matched)
+            .collect();
+        let missed = CAL_MEASURED_BEATS.saturating_sub(errors.len());
+        let mut retained = errors.clone();
+        let rejected = if errors.len() < 2 {
+            0
+        } else {
+            let med = median(&errors);
+            let mad = median(
+                &errors
+                    .iter()
+                    .map(|error| (error - med).abs())
+                    .collect::<Vec<_>>(),
+            );
+            let spread =
+                (CAL_OUTLIER_SIGMA_SCALE * CAL_MAD_TO_SIGMA * mad).max(CAL_OUTLIER_FLOOR_MS);
+            let before = retained.len();
+            retained.retain(|error| (error - med).abs() <= spread);
+            before - retained.len()
+        };
+        let offset = (!retained.is_empty()).then(|| median(&retained));
+        let dispersion = if retained.len() < 2 {
+            0.0
+        } else {
+            let med = median(&retained);
+            CAL_MAD_TO_SIGMA
+                * median(
+                    &retained
+                        .iter()
+                        .map(|error| (error - med).abs())
+                        .collect::<Vec<_>>(),
+                )
+        };
+        let consistent = errors.len() >= CAL_MIN_VALID_HITS
+            && retained.len() >= CAL_MIN_VALID_HITS
+            && dispersion <= CAL_MAX_DISPERSION_MS;
+        CalibrationOutcome {
+            suggested_offset_ms: offset,
+            valid: errors.len(),
+            missed,
+            rejected,
+            extras: self.extras,
+            consistent,
+        }
+    }
+}
+
+/// Even-length samples average the two middle values; odd lengths take the
+/// middle value. Sorts by total order so NaN inputs cannot reorder silently.
+fn median(values: &[f64]) -> f64 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    match sorted.len() {
+        0 => 0.0,
+        len if len % 2 == 0 => (sorted[len / 2 - 1] + sorted[len / 2]) / 2.0,
+        len => sorted[len / 2],
+    }
+}
+
+/// One scheduled calibration callback. The timeout handle is retained next to
+/// its closure so cancellation can clear the browser timer before the closure
+/// is dropped (issue 308): dropping a `Closure` while its timeout is still
+/// pending leaves the browser holding freed WASM callback memory, which
+/// surfaces later as recurring uncaught closure errors.
+struct CalibrationTimer {
+    handle: i32,
+    _closure: Closure<dyn Fn()>,
+}
+
+/// Shared timer registry for one guided calibration attempt.
+type CalibrationTimers = Rc<RefCell<Vec<CalibrationTimer>>>;
+
+/// Cancel every pending calibration timeout, then release its closure. The
+/// timeout is always cleared first, so no callback can ever be invoked after
+/// its WASM closure has been dropped.
+fn clear_calibration_timers(timers: &CalibrationTimers) {
+    let pending = timers.borrow_mut().drain(..).collect::<Vec<_>>();
+    if pending.is_empty() {
+        return;
+    }
+    let window = web_sys::window();
+    for timer in pending {
+        if let Some(window) = window.as_ref() {
+            window.clear_timeout_with_handle(timer.handle);
+        }
+        drop(timer);
+    }
+}
+
+/// Schedule one calibration timer. Timers are retained until the next
+/// attempt, guard themselves with the session epoch, and only ever close cue
+/// windows or refresh progress labels - a hit's measurement always comes from
+/// its own timestamp compared against the audio-scheduled cue time.
+#[allow(clippy::type_complexity)]
+fn schedule_calibration_timer(
+    timers: &CalibrationTimers,
+    delay_ms: f64,
+    task: impl Fn() + 'static,
+) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let closure = Closure::wrap(Box::new(task) as Box<dyn Fn()>);
+    let Ok(handle) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+        closure.as_ref().unchecked_ref::<Function>(),
+        delay_ms.max(0.0).round() as i32,
+    ) else {
+        return;
+    };
+    timers.borrow_mut().push(CalibrationTimer {
+        handle,
+        _closure: closure,
+    });
+}
+
+#[cfg(test)]
+mod calibration_tests {
+    use super::*;
+
+    /// A full session with cues 750 ms apart from an arbitrary base time.
+    fn full_session() -> CalibrationSession {
+        CalibrationSession::new(
+            (0..CAL_PRACTICE_BEATS + CAL_MEASURED_BEATS)
+                .map(|index| 10_000.0 + index as f64 * CAL_BEAT_MS)
+                .collect(),
+        )
+    }
+
+    /// Strike the cue at `cue_index` with the given signed error.
+    fn strike(session: &mut CalibrationSession, cue_index: usize, error: f64) -> CalibrationHit {
+        let cue_time = session.cues[cue_index].time;
+        session.record(cue_time + error)
+    }
+
+    fn measured_hits(offsets: &[f64]) -> CalibrationSession {
+        let mut session = full_session();
+        for (measured, offset) in offsets.iter().enumerate() {
+            strike(&mut session, CAL_PRACTICE_BEATS + measured, *offset);
+        }
+        session
+    }
+
+    #[test]
+    fn perfect_hits_match_each_cue_in_order() {
+        let session = measured_hits(&[0.0; CAL_MEASURED_BEATS]);
+        for measured in 0..CAL_MEASURED_BEATS {
+            assert!(
+                session.cues[CAL_PRACTICE_BEATS + measured]
+                    .matched
+                    .is_some()
+            );
+        }
+        let outcome = session.outcome();
+        assert_eq!(outcome.suggested_offset_ms, Some(0.0));
+        assert_eq!(outcome.valid, CAL_MEASURED_BEATS);
+        assert_eq!(outcome.missed, 0);
+        assert_eq!(outcome.rejected, 0);
+        assert!(outcome.consistent);
+    }
+
+    #[test]
+    fn consistent_offset_keeps_its_sign() {
+        let early = measured_hits(&[-60.0; CAL_MEASURED_BEATS]);
+        assert_eq!(early.outcome().suggested_offset_ms, Some(-60.0));
+        let late = measured_hits(&[45.0; CAL_MEASURED_BEATS]);
+        assert_eq!(late.outcome().suggested_offset_ms, Some(45.0));
+    }
+
+    #[test]
+    fn practice_beats_are_excluded_by_design() {
+        let mut session = full_session();
+        for practice in 0..CAL_PRACTICE_BEATS {
+            assert!(matches!(
+                strike(&mut session, practice, 250.0),
+                CalibrationHit::Practice { .. }
+            ));
+        }
+        let outcome = session.outcome();
+        assert_eq!(outcome.suggested_offset_ms, None);
+        assert_eq!(outcome.valid, 0);
+        assert_eq!(outcome.missed, CAL_MEASURED_BEATS);
+        assert!(!outcome.consistent);
+        // A wild-but-in-window practice error can never leak into the
+        // measured estimate.
+        let mut session = measured_hits(&[20.0; CAL_MEASURED_BEATS]);
+        for practice in 0..CAL_PRACTICE_BEATS {
+            strike(&mut session, practice, 250.0);
+        }
+        assert_eq!(session.outcome().suggested_offset_ms, Some(20.0));
+    }
+
+    #[test]
+    fn missed_beat_does_not_shift_following_assignments() {
+        let mut session = full_session();
+        // Measured beats 1 and 2 are struck; beat 3 is skipped; beat 4 is
+        // struck with its own signed error.
+        strike(&mut session, 2, 10.0);
+        strike(&mut session, 3, 14.0);
+        assert_eq!(
+            strike(&mut session, 5, 22.0),
+            CalibrationHit::Measured {
+                beat: 4,
+                error_ms: 22.0
+            }
+        );
+        session.close_window(4);
+        let outcome = session.outcome();
+        assert_eq!(outcome.valid, 3);
+        // Every unmatched measured beat is a miss once the attempt ends.
+        assert_eq!(outcome.missed, CAL_MEASURED_BEATS - outcome.valid);
+        assert_eq!(outcome.suggested_offset_ms, Some(14.0));
+    }
+
+    #[test]
+    fn early_hits_before_the_first_window_are_extras() {
+        let mut session = full_session();
+        let before = session.cues[0].time - CAL_WINDOW_MS - 1.0;
+        assert_eq!(session.record(before), CalibrationHit::Extra);
+        assert_eq!(session.extras, 1);
+        // The premature hit did not consume anything.
+        assert_eq!(session.practice_hit_count(), 0);
+    }
+
+    #[test]
+    fn duplicate_and_unrelated_hits_cannot_shift_mapping() {
+        let mut session = full_session();
+        assert!(matches!(
+            strike(&mut session, 2, 5.0),
+            CalibrationHit::Measured { .. }
+        ));
+        // A bounced duplicate inside the same window finds no open cue.
+        assert_eq!(strike(&mut session, 2, 8.0), CalibrationHit::Extra);
+        // The next strike still pairs with measured beat 2, not beat 3.
+        assert_eq!(
+            strike(&mut session, 3, 12.0),
+            CalibrationHit::Measured {
+                beat: 2,
+                error_ms: 12.0
+            }
+        );
+    }
+
+    #[test]
+    fn late_hit_beyond_the_window_is_extra() {
+        let mut session = full_session();
+        let late = session.cues[2].time + CAL_WINDOW_MS + 1.0;
+        assert_eq!(session.record(late), CalibrationHit::Extra);
+    }
+
+    #[test]
+    fn nearest_eligible_cue_wins_rather_than_zipping() {
+        // Compressed cues with overlapping windows: a hit between two open
+        // cues must pair with the nearest one, ties to the earliest.
+        let mut session = CalibrationSession::new(vec![1_000.0, 1_100.0, 1_200.0, 1_300.0]);
+        assert_eq!(
+            session.record(1_150.0),
+            CalibrationHit::Practice { beat: 2 }
+        );
+        assert!(session.cues[0].matched.is_none());
+        assert!(session.cues[1].matched.is_some());
+    }
+
+    #[test]
+    fn closing_a_window_keeps_the_counter_honest() {
+        let mut session = measured_hits(&[10.0, 12.0]);
+        assert_eq!(session.measured_windows_closed(), 2);
+        session.close_window(4);
+        session.close_window(5);
+        assert_eq!(session.measured_windows_closed(), 4);
+        assert_eq!(session.outcome().missed, CAL_MEASURED_BEATS - 2);
+    }
+
+    // Issue 286: the visible measurement sequence is exactly 1 through 10 in
+    // order, one ordinal per audio-scheduled measured cue, with no skipped,
+    // premature or repeated ordinal. Hits and closed windows never move it.
+    #[test]
+    fn measured_cue_ordinals_present_one_through_ten() {
+        let ordinals: Vec<usize> = (CAL_PRACTICE_BEATS..CAL_PRACTICE_BEATS + CAL_MEASURED_BEATS)
+            .map(measured_cue_ordinal)
+            .collect();
+        assert_eq!(ordinals, (1..=CAL_MEASURED_BEATS).collect::<Vec<usize>>());
+    }
+
+    #[test]
+    fn outlier_rejection_is_documented_and_bounded() {
+        // Seven clean taps plus one obvious accidental that still lands
+        // inside the matching window.
+        let mut offsets = vec![0.0; 7];
+        offsets.push(250.0);
+        let outcome = measured_hits(&offsets).outcome();
+        assert_eq!(outcome.rejected, 1);
+        assert_eq!(outcome.suggested_offset_ms, Some(0.0));
+        assert!(outcome.consistent);
+        // The floor keeps an unusually tight run from rejecting itself.
+        let tight = measured_hits(&[10.0; CAL_MEASURED_BEATS]).outcome();
+        assert_eq!(tight.rejected, 0);
+        assert!(tight.consistent);
+    }
+
+    #[test]
+    fn too_few_usable_beats_cannot_save_a_value() {
+        let outcome = measured_hits(&[10.0; CAL_MIN_VALID_HITS - 1]).outcome();
+        assert_eq!(outcome.valid, CAL_MIN_VALID_HITS - 1);
+        assert!(!outcome.consistent);
+        // Jitter beyond the dispersion gate is also rejected as a whole.
+        let offsets: Vec<f64> = (0..CAL_MEASURED_BEATS)
+            .map(|index| if index % 2 == 0 { -80.0 } else { 80.0 })
+            .collect();
+        let outcome = measured_hits(&offsets).outcome();
+        assert!(!outcome.consistent);
+        assert!(outcome.suggested_offset_ms.is_some());
+    }
+
+    #[test]
+    fn median_handles_odd_and_even_samples() {
+        assert_eq!(median(&[3.0, 1.0, 2.0]), 2.0);
+        assert_eq!(median(&[4.0, 1.0, 2.0, 3.0]), 2.5);
+        assert_eq!(median(&[]), 0.0);
+    }
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -561,7 +1097,6 @@ struct DiagnosticsSnapshot {
     reference_overlay: bool,
     visual_feedback: bool,
     metronome_visual: bool,
-    metronome_needle: bool,
     metronome_pulses: bool,
     state_tick: bool,
     auto_scroll: bool,
@@ -590,6 +1125,10 @@ extern "C" {
     fn set_audio_tempo(bpm: f64) -> bool;
     #[wasm_bindgen(js_namespace = rudiment, js_name = stopAudio)]
     fn stop_audio();
+    // Pause teardown: like stopAudio, but the bridge keeps the metronome's
+    // visual beat position frozen instead of clearing the beat indicator.
+    #[wasm_bindgen(js_namespace = rudiment, js_name = pauseAudio)]
+    fn pause_audio();
     #[wasm_bindgen(js_namespace = rudiment, js_name = currentAudioBeat)]
     fn current_audio_beat() -> f64;
     #[wasm_bindgen(js_namespace = rudiment, js_name = settledAudioBeat)]
@@ -630,6 +1169,8 @@ extern "C" {
     fn configured_midi_input_id() -> Option<String>;
     #[wasm_bindgen(js_namespace = rudiment, js_name = startCalibration)]
     fn start_calibration() -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = stopCalibration)]
+    fn stop_calibration();
     #[wasm_bindgen(js_namespace = rudiment, js_name = renderScore)]
     fn render_score(exercise: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = setSelectedBars)]
@@ -750,6 +1291,83 @@ struct Settings {
     /// `rudiment_core::precision`. Absent/invalid/legacy data falls back to
     /// the cold-start default.
     precision: Option<PrecisionState>,
+}
+
+/// A stored settings record read field by field. `rejected` names the fields
+/// that could not be interpreted; `recovered` counts the fields that could, so
+/// the caller can tell an empty record from an unreadable one.
+struct RecoveredSettings {
+    settings: Settings,
+    rejected: Vec<String>,
+    recovered: usize,
+}
+
+/// Convert a value read from IndexedDB into plain JSON. `JSON.stringify` drops
+/// `undefined` members, which is exactly how the settings record is written.
+fn settings_json(value: &JsValue) -> Result<serde_json::Value, String> {
+    let text = js_sys::JSON::stringify(value)
+        .ok()
+        .and_then(|text| text.as_string())
+        .ok_or_else(|| "the saved record is not valid JSON".to_string())?;
+    serde_json::from_str(&text)
+        .map_err(|error| format!("the saved record is not valid JSON: {error}"))
+}
+
+/// Read a stored settings object field by field. A single malformed field
+/// (for example a precision state from another schema) must not discard the
+/// valid fields beside it: that is how a stored 111 BPM used to reload as the
+/// 60 BPM default and then get overwritten by autosave.
+fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSettings> {
+    let object = value.as_object()?;
+    let mut recovered = RecoveredSettings {
+        settings: Settings::default(),
+        rejected: Vec::new(),
+        recovered: 0,
+    };
+    macro_rules! field {
+        ($key:literal, $member:ident, $ty:ty) => {
+            match object.get($key) {
+                None | Some(serde_json::Value::Null) => {}
+                Some(raw) => match serde_json::from_value::<$ty>(raw.clone()) {
+                    Ok(parsed) => {
+                        recovered.settings.$member = Some(parsed);
+                        recovered.recovered += 1;
+                    }
+                    Err(_) => recovered.rejected.push($key.to_string()),
+                },
+            }
+        };
+    }
+    field!("mode", mode, AppMode);
+    field!("bpm", bpm, f64);
+    field!("countInBars", count_in_bars, u8);
+    field!("subdivision", subdivision, u8);
+    field!("timbre", timbre, String);
+    field!("metronome", metronome, bool);
+    field!("clickVolume", click_volume, f64);
+    field!("snareVolume", snare_volume, f64);
+    field!("snareMuted", snare_muted, bool);
+    field!("snareReferenceMode", snare_reference_mode, String);
+    field!("loops", loops, u8);
+    field!("repeatBarUntilGood", repeat_bar_until_good, bool);
+    field!("repeatTolerance", repeat_tolerance, RepeatTolerance);
+    field!("selectionStartBar", selection_start_bar, usize);
+    field!("selectionEndBar", selection_end_bar, usize);
+    field!("selectedBars", selected_bars, Vec<usize>);
+    field!("latencyMs", latency_ms, f64);
+    field!("onTimeMs", on_time_ms, f64);
+    field!("excellentMs", excellent_ms, f64);
+    field!("snareNote", snare_note, u8);
+    field!("snareChannel", snare_channel, u8);
+    field!("midiBindings", midi_bindings, Vec<MidiBinding>);
+    field!("lastImportHash", last_import_hash, String);
+    field!("autoShowStatistics", auto_show_statistics, bool);
+    field!("adaptive", adaptive, AdaptiveSettings);
+    field!("selectedTrack", selected_track, usize);
+    field!("learningPath", learning_path, String);
+    field!("activePathway", active_pathway, String);
+    field!("precision", precision, PrecisionState);
+    Some(recovered)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -890,6 +1508,26 @@ impl AdaptiveSplash {
                 splash_bpm(status.bpm)
             ),
             detail: Self::detail_from_status(status),
+        }
+    }
+
+    /// Issue 284: the pathway advancement announcement, in the same
+    /// short-heading-plus-detail presentation as the adaptive phase
+    /// transitions. The destination is the actually selected next step.
+    fn path_advance(next_title: &str) -> Self {
+        Self {
+            heading: "Congratulations \u{2014} three stars!".into(),
+            detail: format!("Moving on to {next_title}."),
+        }
+    }
+
+    /// Issue 284: the distinct pathway-completion announcement for the final
+    /// step's three-star result. It never implies another exercise or another
+    /// path is starting.
+    fn path_complete(path_title: &str) -> Self {
+        Self {
+            heading: "Congratulations \u{2014} three stars!".into(),
+            detail: format!("{path_title} complete \u{2014} every step earned."),
         }
     }
 }
@@ -1625,6 +2263,58 @@ fn is_new_high_score(current: &SessionRecord, history: &[SessionRecord]) -> bool
         .is_some_and(|previous_best| score > previous_best)
 }
 
+/// Best-ever persisted achievement for one exercise (issue 279): the highest
+/// eligible recorded gold stars, whether that star level was reached by a
+/// white mastery performance, and the personal-best high score. Weaker later
+/// sessions never reduce it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BestAchievement {
+    stars: u8,
+    mastery: bool,
+    score: Option<f64>,
+}
+
+/// Selects the best-ever achievement for the exercise of `current` from the
+/// saved history. Eligibility mirrors the authoritative
+/// `learning_paths::best_gold_stars` selector — only scored performances under
+/// the current scoring version earn persistent stars — while identity follows
+/// the same canonical rules as the existing high-score logic (`same_exercise`),
+/// so personal imports and the legacy paradiddle alias stay scoped to their own
+/// exercise. Mastery stays a distinct flag: a white mastery performance is
+/// never flattened into a plain gold-star level, and a mastery at the best
+/// star level keeps the white display even when another session reached the
+/// same level without it.
+fn best_achievement(current: &SessionRecord, history: &[SessionRecord]) -> BestAchievement {
+    let mut best = BestAchievement {
+        stars: 0,
+        mastery: false,
+        score: None,
+    };
+    for session in history {
+        if session.scoring_version != SCORING_VERSION
+            || !same_exercise(session, current)
+            || session.summary.score.is_none()
+        {
+            continue;
+        }
+        let stars = performance_rating(&session.summary).stars;
+        if stars > best.stars {
+            best.stars = stars;
+            best.mastery = is_white_mastery(&session.summary);
+        } else if stars == best.stars {
+            best.mastery = best.mastery || is_white_mastery(&session.summary);
+        }
+        if session
+            .summary
+            .score
+            .is_some_and(|score| best.score.is_none_or(|record| score > record))
+        {
+            best.score = session.summary.score;
+        }
+    }
+    best
+}
+
 fn is_white_mastery(summary: &SessionSummary) -> bool {
     let expected_results = summary
         .results
@@ -2024,6 +2714,27 @@ fn rebase_hits_for_resume(hits: &mut [ObservedHit], previous_start_ms: f64, next
     }
 }
 
+/// The scoring origin a pause must preserve, or `None` when no run has
+/// established one yet.
+///
+/// Every finite origin is resumable, including a negative one: starting
+/// practice at a later bar can place beat 0 before the page's performance
+/// clock began. `run_start_ms` uses 0.0 as its "no run yet" sentinel, so its
+/// sign cannot decide validity; the live scorer, created in the same transport
+/// frame that records the origin, is the reliable indicator.
+fn resumable_origin(scorer_active: bool, run_start_ms: f64) -> Option<f64> {
+    scorer_active.then_some(run_start_ms)
+}
+
+/// Whether a strike that arrives during count-in/starting may be scored.
+///
+/// The origin may legitimately be negative, so validity comes from the live
+/// scorer rather than the origin's sign. The timing window still rejects a hit
+/// that lands far ahead of the first practice beat.
+fn count_in_hit_is_scorable(scorer_active: bool, timestamp_ms: f64, first_hit_ms: f64) -> bool {
+    scorer_active && timestamp_ms >= first_hit_ms - DEFAULT_MATCH_MS
+}
+
 /// Combined loop progress/count readout. `iteration` is the zero-based
 /// visible loop index, so the first pass reads "1/1 LOOPS" and the final
 /// configured pass reads "N/N LOOPS". A configured value of 0 is the endless
@@ -2264,6 +2975,26 @@ fn merge_live_feedback(current: &mut Vec<LiveJudgement>, update: Vec<LiveJudgeme
     changed
 }
 
+/// Remove judgements whose event id is listed in `ids`, reporting whether the
+/// projection changed (issue 278 A). The boundary drain's settled tail
+/// feedback belongs to the outgoing attempt; once its summary is complete the
+/// repeated attempt must begin unjudged, while judgements the successor
+/// itself produced (different event ids, including re-judgements of the same
+/// notes) survive untouched.
+fn remove_drained_events(visible: &mut Vec<LiveJudgement>, ids: &[String]) -> bool {
+    if ids.is_empty() {
+        return false;
+    }
+    let before = visible.len();
+    visible.retain(|judgement| {
+        judgement
+            .event_id
+            .as_ref()
+            .is_none_or(|event_id| !ids.contains(event_id))
+    });
+    before != visible.len()
+}
+
 /// Keyed, revisioned presentation state for the live feedback projection.
 ///
 /// The authoritative projection stays in the `live` signal and is merged in
@@ -2380,6 +3111,24 @@ impl FeedbackPresenter {
         self.dirty.set(true);
     }
 
+    /// Remove judgements by event id, keyed and in place (issue 278 A). The
+    /// drained boundary ledger merges the outgoing attempt's settled tail
+    /// feedback into the successor's projection so a boundary hit stays
+    /// briefly visible; once the outgoing attempt's summary is complete those
+    /// judgements belong to the previous attempt and must not persist as
+    /// stale feedback into the repeated one. Entries the successor itself
+    /// re-judged carry different event ids and survive.
+    fn remove_event_ids(&self, ids: &[String]) -> bool {
+        let mut changed = false;
+        self.live.update(|visible| {
+            changed = remove_drained_events(visible, ids);
+        });
+        if changed {
+            self.bump();
+        }
+        changed
+    }
+
     fn mark_clean(&self) {
         self.dirty.set(false);
     }
@@ -2400,8 +3149,13 @@ fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary {
 }
 
 fn confirmed_attempt_is_good(summary: &SessionSummary, tolerance: RepeatTolerance) -> bool {
-    summary.expected > 0
-        && summary.matched == summary.expected
+    // A rest-only bar expects no notes, so it is a valid attempt that passes
+    // exactly when the player stayed silent: every expected note (none) was
+    // matched and no extra or wrong-instrument hit occurred. Requiring an
+    // expected note would trap such a bar in Repeat-until-Good forever. A
+    // bar with notes still has to match all of them, and the per-note
+    // tolerance check below applies to the confirmed results.
+    summary.matched == summary.expected
         && summary.extras == 0
         && summary.wrong_instrument == 0
         && summary
@@ -2519,11 +3273,19 @@ fn live_judgement_for_hit(
     }
 }
 
-fn persist_settings(settings: Settings) {
-    if let Ok(value) = serde_wasm_bindgen::to_value(&settings) {
-        spawn_local(async move {
-            let _ = JsFuture::from(save_settings(value)).await;
-        });
+fn persist_settings(settings: Settings, error: RwSignal<Option<String>>) {
+    match serde_wasm_bindgen::to_value(&settings) {
+        Ok(value) => spawn_local(async move {
+            if let Err(failure) = JsFuture::from(save_settings(value)).await {
+                error.set(Some(format!(
+                    "Settings could not be saved: {}",
+                    failure
+                        .as_string()
+                        .unwrap_or_else(|| format!("{failure:?}"))
+                )));
+            }
+        }),
+        Err(failure) => error.set(Some(format!("Settings could not be saved: {failure}"))),
     }
 }
 
@@ -2794,6 +3556,27 @@ fn keyboard_targets_control(event: &web_sys::KeyboardEvent) -> bool {
         .is_some()
 }
 
+// Keyboard demo kit: every kit element has a shortcut. `j` keeps its
+// established snare role; the rest use letter mnemonics and follow the drum
+// kit's physical layout — T/Y/U sit left to right like high/mid/floor toms
+// descending in pitch. `r`, Space and dialog-local shortcuts stay reserved,
+// and a held key never repeats (the handler ignores synthetic key repeats).
+fn keyboard_drum_binding(key: &str) -> Option<(Instrument, Articulation)> {
+    match key {
+        "k" => Some((Instrument::Kick, Articulation::Center)),
+        "j" => Some((Instrument::Snare, Articulation::Center)),
+        "h" => Some((Instrument::ClosedHat, Articulation::Closed)),
+        "o" => Some((Instrument::OpenHat, Articulation::Open)),
+        "n" => Some((Instrument::PedalHat, Articulation::Pedal)),
+        "t" => Some((Instrument::Tom1, Articulation::Unspecified)),
+        "y" => Some((Instrument::Tom2, Articulation::Unspecified)),
+        "u" => Some((Instrument::Tom3, Articulation::Unspecified)),
+        "p" => Some((Instrument::Ride, Articulation::Unspecified)),
+        "c" => Some((Instrument::Crash, Articulation::Unspecified)),
+        _ => None,
+    }
+}
+
 // Library search and filter controls accept free typing, so dialog-level
 // shortcuts (j/r/space) must not swallow their keystrokes.
 fn keyboard_targets_form_field(event: &web_sys::KeyboardEvent) -> bool {
@@ -2885,7 +3668,107 @@ fn schedule_path_advance_tick(
     }
 }
 
-/// The one MIDI configuration surface, shared by the settings drawer and the
+/// The one guided-latency-calibration surface, shared by the metronome popover
+/// and the first-run onboarding page (issue 286) so both drive the same
+/// session, persistence and controls instead of duplicating measurement
+/// logic. At most one instance is mounted at a time: the onboarding one only
+/// exists while onboarding is open, so no duplicate live regions, DOM ids or
+/// test selectors ever coexist. The audible cue timers own the visible
+/// count-in and measurement ordinals; matched hits, closed windows and
+/// statistics stay in the session and never move the counters.
+#[component]
+fn CalibrationSection(
+    latency_ms: RwSignal<f64>,
+    calibration_stage: RwSignal<CalibrationStage>,
+    calibration_pulse: RwSignal<usize>,
+    calibration_count_in_left: RwSignal<usize>,
+    calibration_cue_number: RwSignal<usize>,
+    calibration_result: RwSignal<Option<CalibrationOutcome>>,
+    calibration_error: RwSignal<Option<String>>,
+    start: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    apply: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    retry: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    cancel: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    reset: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    save_manual: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+) -> impl IntoView {
+    view! {
+      <p class="help">"Listen to the clicks and strike your snare on each beat — or press J to follow along with the keyboard. After a four-beat count-in, ten beats are measured. This tunes the offset for your current listening setup (speakers or headphones) and MIDI input, so recalibrate when either changes. It is a practical alignment offset, not a hardware latency measurement."</p>
+      <strong class="cal-value">{move || format!("{:+.0} ms",latency_ms.get())}</strong>
+      <Show when=move || calibration_stage.get()==CalibrationStage::Idle && calibration_result.get().is_none()>
+        <div class="button-row">
+          <button on:click=move |_|{let start=start.get_value();start();}>"Start guided calibration"</button>
+          <button on:click=move |_|{let reset=reset.get_value();reset();}>"Reset"</button>
+        </div>
+      </Show>
+      <Show when=move || calibration_error.get().is_some()>
+        <p class="cal-warning" role="alert">{move || calibration_error.get().unwrap_or_default()}</p>
+      </Show>
+      <Show when=move || matches!(calibration_stage.get(),CalibrationStage::Preparing|CalibrationStage::CountIn|CalibrationStage::Practice|CalibrationStage::Measuring)>
+        <div class="cal-status" aria-live="polite">
+          <span class=move || format!("cal-beat {}",if calibration_pulse.get().is_multiple_of(2){"cal-pulse-a"}else{"cal-pulse-b"})>
+            {move || match calibration_stage.get(){
+              CalibrationStage::CountIn=>calibration_count_in_left.get().to_string(),
+              // The two settling cues are an internal measurement detail
+              // (issue 286): unnumbered pulses carrying the same concise
+              // instruction as the measured phase, then the measurement
+              // sequence 1/10 through 10/10 driven by the cue timers.
+              CalibrationStage::Practice=>"·".to_string(),
+              CalibrationStage::Measuring=>calibration_cue_number.get().to_string(),
+              _=>"·".to_string(),
+            }}
+          </span>
+          <div class="cal-copy">
+            <span class="cal-label">{move || match calibration_stage.get(){
+              CalibrationStage::Preparing=>"Preparing audio…".to_string(),
+              CalibrationStage::CountIn=>"Get ready — listen for the count-in".to_string(),
+              CalibrationStage::Practice=>"Strike on each click".to_string(),
+              CalibrationStage::Measuring=>format!("Calibrating {}/{}",calibration_cue_number.get(),CAL_MEASURED_BEATS),
+              _=>String::new(),
+            }}</span>
+            <small class="help">"Strike on each click; the click is the timing reference."</small>
+          </div>
+          <button aria-label="Cancel calibration" on:click=move |_|{let cancel=cancel.get_value();cancel();}>"Cancel"</button>
+        </div>
+      </Show>
+      <Show when=move || calibration_result.get().is_some()>
+        <div class="cal-result">
+          <Show when=move || calibration_result.get().is_some_and(|outcome|outcome.consistent)>
+            <div>
+              <strong class="cal-suggested">{move || {let outcome=calibration_result.get().unwrap_or_default();format!("{:+.0} ms",outcome.suggested_offset_ms.unwrap_or(0.0))}}</strong>
+              <p class="help">{move || {let outcome=calibration_result.get().unwrap_or_default();format!("From {} of {} measured beats · {} missed · {} rejected as outliers · {} uncounted extra hits. Timing is consistent — apply this offset?",outcome.valid,CAL_MEASURED_BEATS,outcome.missed,outcome.rejected,outcome.extras)}}</p>
+            </div>
+            <div class="button-row">
+              <button on:click=move |_|{let apply=apply.get_value();apply();}>"Apply offset"</button>
+              <button on:click=move |_|{let retry=retry.get_value();retry();}>"Retry calibration"</button>
+              <button on:click=move |_|{let cancel=cancel.get_value();cancel();}>"Cancel calibration"</button>
+            </div>
+          </Show>
+          <Show when=move || calibration_result.get().is_some_and(|outcome|!outcome.consistent)>
+            <div>
+              <p class="cal-warning" role="alert">"Results inconsistent — try again."</p>
+              <p class="help">{move || {let outcome=calibration_result.get().unwrap_or_default();format!("Only {} of {} measured beats were usable · {} missed · {} rejected · {} extra hits. Your saved offset is unchanged.",outcome.valid+outcome.rejected,CAL_MEASURED_BEATS,outcome.missed,outcome.rejected,outcome.extras)}}</p>
+            </div>
+            <div class="button-row">
+              <button on:click=move |_|{let retry=retry.get_value();retry();}>"Retry calibration"</button>
+              <button on:click=move |_|{let cancel=cancel.get_value();cancel();}>"Cancel calibration"</button>
+            </div>
+          </Show>
+        </div>
+      </Show>
+      <label>"Manual offset"<input type="range" min="-200" max="200" step="1" prop:value=move || latency_ms.get() on:input=move |event|{latency_ms.set(event_target_value(&event).parse().unwrap_or(0.0));let save=save_manual.get_value();save();}/></label>
+    }
+}
+
+/// A pending MIDI Learn target belongs to the surface that armed it. Closing
+/// either the MIDI modal or onboarding must disarm it so a later ordinary hit
+/// cannot silently rewrite a mapping (issue 310). Each flag pair is
+/// `(modal open, onboarding open)`.
+fn midi_learn_disarmed_by_close(previous: (bool, bool), current: (bool, bool)) -> bool {
+    (previous.0 && !current.0) || (previous.1 && !current.1)
+}
+
+/// The one MIDI configuration surface, shared by first-run onboarding and the
 /// MIDI connection modal so settings cannot drift apart. It renders the
 /// connection state, device selection, pad mapping and diagnostics, and can
 /// retry the connection. Attempting a MIDI-dependent activity (pad mapping)
@@ -3170,7 +4053,6 @@ fn TempoControl(
           <div class="metronome-tempo">
             <div class="metronome-tempo-head">
               <span class="metronome-tempo-label">"Tempo"</span>
-              <span class="metronome-tempo-range">{format!("{}–{} BPM", TEMPO_MIN, TEMPO_MAX)}</span>
             </div>
             <div class="metronome-tempo-adjust">
               <button type="button" class="metronome-tempo-step" aria-label="Decrease tempo by 1 BPM" title="Decrease tempo by 1 BPM"
@@ -3422,10 +4304,22 @@ fn App() -> impl IntoView {
     let historical_result = RwSignal::new(None::<SessionRecord>);
     let displayed_result = Signal::derive(move || historical_result.get().or_else(|| result.get()));
     let history = RwSignal::new(Vec::<SessionRecord>::new());
+    // Issue 279: the result modal shows the exercise's best-ever achievement
+    // rather than the latest session's stars. The history signal already
+    // contains the just-saved attempt when it was eligible, so a fresh
+    // personal best is reflected immediately without a reload.
+    let displayed_best = Signal::derive(move || {
+        displayed_result
+            .get()
+            .map(|session| best_achievement(&session, &history.get()))
+    });
     let incomplete_history = RwSignal::new(0usize);
     let practice_time_ms = RwSignal::new(None::<f64>);
     let comparison = RwSignal::new(None::<f64>);
     let settings_open = RwSignal::new(false);
+    // Issue 297: advanced playhead diagnostics are progressively disclosed and
+    // always start collapsed each time the global Settings drawer opens.
+    let diagnostics_open = RwSignal::new(false);
     let stats_open = RwSignal::new(false);
     let library_open = RwSignal::new(false);
     // Learning paths (issue 166): the modal opens on the overview of every
@@ -3600,7 +4494,6 @@ fn App() -> impl IntoView {
     let diagnostic_reference_overlay = RwSignal::new(diagnostics_state.reference_overlay);
     let diagnostic_visual_feedback = RwSignal::new(diagnostics_state.visual_feedback);
     let diagnostic_metronome_visual = RwSignal::new(diagnostics_state.metronome_visual);
-    let diagnostic_metronome_needle = RwSignal::new(diagnostics_state.metronome_needle);
     let diagnostic_metronome_pulses = RwSignal::new(diagnostics_state.metronome_pulses);
     let diagnostic_state_tick = RwSignal::new(diagnostics_state.state_tick);
     let diagnostic_auto_scroll = RwSignal::new(diagnostics_state.auto_scroll);
@@ -3625,15 +4518,75 @@ fn App() -> impl IntoView {
     let path_advance_deadline: RwSignal<Option<f64>> = RwSignal::new(None);
     let path_advance_paused: RwSignal<bool> = RwSignal::new(false);
     let path_advance_remaining: RwSignal<Option<f64>> = RwSignal::new(None);
+    // Issue 284: the shared success announcement for a qualifying three-star
+    // pathway result. It reuses the adaptive transition presentation
+    // (issue 208) and is shown prominently in the results modal while the
+    // countdown runs, then — after the modal closes with the advancement —
+    // stays visible over the workspace while the next exercise loads, before
+    // clearing itself. Cancellation, pausing, dismissal, a new run or a
+    // lower result clear it, so it never claims an advancement that is not
+    // happening.
+    let path_announcement: RwSignal<Option<AdaptiveSplash>> = RwSignal::new(None);
+    // Guards the announcement's self-clear timer: every set or clear bumps
+    // the epoch, so a superseded timer is inert and can never remove a newer
+    // announcement.
+    let path_announcement_epoch: Rc<Cell<u64>> = Rc::new(Cell::new(0));
+    let clear_path_announcement: Rc<dyn Fn()> = {
+        let announcement = path_announcement;
+        let epoch = path_announcement_epoch.clone();
+        Rc::new(move || {
+            epoch.set(epoch.get() + 1);
+            announcement.set(None);
+        })
+    };
+    let show_path_announcement: Rc<dyn Fn(AdaptiveSplash)> = {
+        let announcement = path_announcement;
+        let epoch = path_announcement_epoch.clone();
+        Rc::new(move |splash: AdaptiveSplash| {
+            epoch.set(epoch.get() + 1);
+            announcement.set(Some(splash));
+        })
+    };
+    let clear_path_announcement_after: Rc<dyn Fn()> = {
+        let epoch = path_announcement_epoch.clone();
+        let clear = clear_path_announcement.clone();
+        Rc::new(move || {
+            let generation = epoch.get();
+            let clear = clear.clone();
+            let epoch = epoch.clone();
+            let callback = Closure::once_into_js(move || {
+                if epoch.get() == generation {
+                    clear();
+                }
+            });
+            if let Some(window) = web_sys::window() {
+                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+                    callback.unchecked_ref::<Function>(),
+                    PATH_ADVANCE_ANNOUNCEMENT_MS,
+                );
+            }
+        })
+    };
+
+    // Issue 284: set when an advancement hands off to the shared bundled
+    // file-load mechanism; the load callback re-states the announcement from
+    // the exercise that actually loaded, so the message survives the
+    // transition that load itself performs.
+    let path_advance_load_flag: Rc<Cell<bool>> = Rc::new(Cell::new(false));
 
     let cancel_path_advance: Rc<dyn Fn()> = {
         let token = path_advance_token.clone();
+        let clear_announcement = clear_path_announcement.clone();
         Rc::new(move || {
             token.set(token.get() + 1);
             path_advance_target.set(None);
             path_advance_deadline.set(None);
             path_advance_paused.set(false);
             path_advance_remaining.set(None);
+            // Issue 284: a cancelled countdown must never leave an
+            // announcement claiming an advancement that is no longer
+            // happening.
+            clear_announcement();
         })
     };
     // The single advancement entry point shared by the manual "Next exercise"
@@ -3643,6 +4596,7 @@ fn App() -> impl IntoView {
     // initialisation (adaptive off, full bar selection, single pass).
     let fire_path_advance: Rc<dyn Fn()> = {
         let cancel = cancel_path_advance.clone();
+        let load_flag = path_advance_load_flag.clone();
         Rc::new(move || {
             let Some((path_id, exercise_id)) = path_advance_target.get_untracked() else {
                 return;
@@ -3661,6 +4615,12 @@ fn App() -> impl IntoView {
                 stats_open,
                 &cancel,
             );
+            // Issue 284: the announcement is re-stated by the shared file-load
+            // callback once the next exercise actually loaded (the same
+            // callback would otherwise clear it as an exercise change), so
+            // the success message stays visible across the transition and
+            // then self-clears.
+            load_flag.set(true);
             load_bundled_path_step(
                 path_id,
                 exercise_id,
@@ -3694,9 +4654,12 @@ fn App() -> impl IntoView {
     };
     // Pausing stops the ticking chain by bumping the generation and freezes
     // the visible remaining time; the manual action stays available and the
-    // countdown can be resumed or cancelled.
+    // countdown can be resumed or cancelled. Issue 284: while paused, the
+    // announcement must not claim the learner is advancing, so it clears and
+    // is re-stated on resume.
     let pause_path_advance: Rc<dyn Fn()> = {
         let token = path_advance_token.clone();
+        let clear_announcement = clear_path_announcement.clone();
         Rc::new(move || {
             if path_advance_deadline.get_untracked().is_some()
                 && !path_advance_paused.get_untracked()
@@ -3707,12 +4670,14 @@ fn App() -> impl IntoView {
                     path_advance_remaining
                         .set(Some(((deadline - performance_now_ms()) / 1000.0).max(0.0)));
                 }
+                clear_announcement();
             }
         })
     };
     let resume_path_advance: Rc<dyn Fn()> = {
         let start = start_path_advance.clone();
         let fire = fire_path_advance.clone();
+        let show = show_path_announcement.clone();
         Rc::new(move || {
             if !path_advance_paused.get_untracked() {
                 return;
@@ -3723,6 +4688,14 @@ fn App() -> impl IntoView {
                 fire();
             } else {
                 start(remaining * 1000.0);
+                // Issue 284: resuming re-arms the advancing claim from the
+                // still-armed target.
+                if let Some((_, exercise_id)) = path_advance_target.get_untracked() {
+                    let next_title = learning_paths::catalogue_entry(exercise_id)
+                        .map(|entry| entry.title.clone())
+                        .unwrap_or_else(|| exercise_id.to_string());
+                    show(AdaptiveSplash::path_advance(&next_title));
+                }
             }
         })
     };
@@ -3745,6 +4718,7 @@ fn App() -> impl IntoView {
         set_wake_lock_active(exercise_open);
     });
     let import_error = RwSignal::new(None::<String>);
+    let settings_error = RwSignal::new(None::<String>);
     let metronome_preview_error = RwSignal::new(None::<String>);
     let midi_status = RwSignal::new("Checking for MIDI drums…".to_string());
     let midi_ports = RwSignal::new(Vec::<MidiPort>::new());
@@ -3773,17 +4747,235 @@ fn App() -> impl IntoView {
     // startup modal is retired; first-run setup now lives on the onboarding
     // page.
     let midi_modal_open = RwSignal::new(false);
+    // MIDI Learn is a one-shot mode owned by an open MIDI surface. Disarm it
+    // whenever that surface closes (Escape, close, continue, or leaving
+    // onboarding) so the next ordinary hit is scored normally instead of
+    // silently remapping a pad (issue 310).
+    let midi_learn_surfaces = Rc::new(Cell::new((
+        midi_modal_open.get_untracked(),
+        onboarding_open.get_untracked(),
+    )));
+    Effect::new({
+        let midi_learn_surfaces = midi_learn_surfaces.clone();
+        move |_| {
+            let current = (midi_modal_open.get(), onboarding_open.get());
+            let previous = midi_learn_surfaces.get();
+            if midi_learn_disarmed_by_close(previous, current) {
+                midi_learn.set(None);
+            }
+            midi_learn_surfaces.set(current);
+        }
+    });
     let midi_permission = RwSignal::new(None::<String>);
     // Wrapper version reported by the bridge so diagnostics can record exactly
     // which MIDI wrapper produced the audited timestamps.
     let midi_wrapper_version = RwSignal::new(None::<String>);
     let settings_loaded = RwSignal::new(false);
+    // Only true when the stored record was understood well enough to rewrite.
+    // A failed or unreadable load leaves it false so autosave cannot replace
+    // the user's data with defaults.
+    let settings_persist = RwSignal::new(false);
     let imports_restored = RwSignal::new(false);
     let snare_note = RwSignal::new(38u8);
     let snare_channel = RwSignal::new(10u8);
     let latency_ms = RwSignal::new(0.0);
     let calibration_targets = RwSignal::new(Vec::<f64>::new());
-    let calibration_errors = RwSignal::new(Vec::<f64>::new());
+    // Guided calibration state (issue 274): the session owns the audio-scheduled
+    // cue times and their matching results; the signals below only drive the
+    // settings UI. Timers close cue windows and refresh labels - they are never
+    // the timing ground truth of a measurement.
+    let calibration_session = Rc::new(RefCell::new(None::<CalibrationSession>));
+    let calibration_stage = RwSignal::new(CalibrationStage::Idle);
+    let calibration_count_in_left = RwSignal::new(CAL_COUNT_IN_BEATS);
+    // Issue 286: the visible measurement ordinal is driven by the audio-
+    // scheduled cue timers themselves. Matched hits, closed measurement
+    // windows and result statistics stay in the session; no signal advances
+    // on a hit or a window closure, so each ordinal changes exactly once at
+    // its corresponding audible beat and never repeats or skips.
+    let calibration_cue_number = RwSignal::new(0usize);
+    let calibration_pulse = RwSignal::new(0usize);
+    let calibration_result = RwSignal::new(None::<CalibrationOutcome>);
+    let calibration_error = RwSignal::new(None::<String>);
+    let calibration_epoch = Rc::new(Cell::new(0usize));
+    let calibration_timers = Rc::new(RefCell::new(Vec::<CalibrationTimer>::new()));
+
+    // Guided calibration control (issue 274). Finalisation is idempotent and
+    // guarded by the session epoch, so a late window-closure timer or a
+    // stale hit can never overwrite a finished result.
+    let cal_finish_epoch = calibration_epoch.clone();
+    let cal_finish_session = calibration_session.clone();
+    let cal_finish = Rc::new(move |epoch: usize| {
+        if cal_finish_epoch.get() != epoch {
+            return;
+        }
+        // Apply, Retry or Cancel clears the session; a late window-closure
+        // timer must never fabricate a result afterwards.
+        if cal_finish_session.borrow().is_none() {
+            return;
+        }
+        if calibration_stage.get_untracked() == CalibrationStage::Result {
+            return;
+        }
+        let outcome = cal_finish_session
+            .borrow()
+            .as_ref()
+            .map(|session| session.outcome())
+            .unwrap_or_default();
+        calibration_targets.set(Vec::new());
+        *cal_finish_session.borrow_mut() = None;
+        calibration_result.set(Some(outcome));
+        calibration_stage.set(CalibrationStage::Result);
+    });
+
+    // Cancel, audio failure, MIDI disconnect and navigation all release the
+    // same state: stop and silence the bridge clicks, invalidate pending
+    // timers, clear the session and return to idle without touching the
+    // previously saved offset.
+    let cal_cancel_epoch = calibration_epoch.clone();
+    let cal_cancel_timers = calibration_timers.clone();
+    let cal_cancel_session = calibration_session.clone();
+    let cal_cancel: Rc<dyn Fn()> = Rc::new(move || {
+        let was_active = calibration_stage.get_untracked() != CalibrationStage::Idle;
+        if !was_active {
+            return;
+        }
+        stop_calibration();
+        cal_cancel_epoch.set(cal_cancel_epoch.get() + 1);
+        clear_calibration_timers(&cal_cancel_timers);
+        calibration_targets.set(Vec::new());
+        *cal_cancel_session.borrow_mut() = None;
+        calibration_result.set(None);
+        calibration_error.set(None);
+        calibration_cue_number.set(0);
+        calibration_stage.set(CalibrationStage::Idle);
+    });
+
+    // Leaving an active calibration surface stops a running calibration:
+    // audio stops, state is released and the previous offset is preserved.
+    // The shared surface lives in onboarding, the settings drawer or the
+    // metronome popover, so closing one of those alone must not cancel an
+    // attempt that another open surface still shows (issue 286, issue 297).
+    let cal_cancel_for_close = cal_cancel.clone();
+    let cal_cancel_for_midi = cal_cancel.clone();
+    Effect::new(move |_| {
+        if !settings_open.get()
+            && !onboarding_open.get()
+            && context_popup.get() != Some(ContextPopup::Metronome)
+        {
+            cal_cancel_for_close();
+        }
+    });
+
+    // Start a guided attempt: unlock audio before arming the test, then rely
+    // on the bridge's audio-scheduled cues. The synchronous Preparing stage
+    // guards against double-starts; a stale pending start is dropped by the
+    // epoch check when its promise resolves.
+    let cal_finish_for_start = cal_finish.clone();
+    let cal_start_epoch = calibration_epoch.clone();
+    let cal_start_timers = calibration_timers.clone();
+    let cal_start_session = calibration_session.clone();
+    let cal_start: Rc<dyn Fn()> = Rc::new(move || {
+        if calibration_stage.get_untracked() != CalibrationStage::Idle {
+            return;
+        }
+        // Guard against retries that overlap still-scheduled clicks.
+        stop_calibration();
+        cal_start_epoch.set(cal_start_epoch.get() + 1);
+        clear_calibration_timers(&cal_start_timers);
+        calibration_result.set(None);
+        calibration_error.set(None);
+        calibration_cue_number.set(0);
+        calibration_count_in_left.set(CAL_COUNT_IN_BEATS);
+        calibration_stage.set(CalibrationStage::Preparing);
+        let epoch = cal_start_epoch.get();
+        let cal_finish = cal_finish_for_start.clone();
+        let pending_epoch = cal_start_epoch.clone();
+        let pending_session = cal_start_session.clone();
+        let pending_timers = cal_start_timers.clone();
+        spawn_local(async move {
+            let cues: Vec<f64> = match JsFuture::from(start_calibration()).await {
+                Ok(value) => Array::from(&value)
+                    .iter()
+                    .filter_map(|item| item.as_f64())
+                    .collect(),
+                Err(_) => Vec::new(),
+            };
+            if pending_epoch.get() != epoch {
+                return;
+            }
+            if cues.len() != CAL_PRACTICE_BEATS + CAL_MEASURED_BEATS {
+                calibration_stage.set(CalibrationStage::Idle);
+                calibration_error.set(Some(
+                    "Audio could not start — check the selected output device and try again."
+                        .into(),
+                ));
+                return;
+            }
+            *pending_session.borrow_mut() = Some(CalibrationSession::new(cues.clone()));
+            calibration_targets.set(cues.clone());
+            let now = performance_now_ms();
+            let first_cue = cues[0];
+            // Count-in beats lead the first practice cue by one beat each;
+            // their timers only refresh the visible countdown.
+            for beat in 0..CAL_COUNT_IN_BEATS {
+                let delay = first_cue - (CAL_COUNT_IN_BEATS - beat) as f64 * CAL_BEAT_MS - now;
+                let timer_epoch = pending_epoch.clone();
+                schedule_calibration_timer(&pending_timers, delay, move || {
+                    if timer_epoch.get() != epoch {
+                        return;
+                    }
+                    calibration_stage.set(CalibrationStage::CountIn);
+                    calibration_count_in_left.set(CAL_COUNT_IN_BEATS - beat);
+                    calibration_pulse.update(|pulse| *pulse += 1);
+                });
+            }
+            for (index, &time) in cues.iter().enumerate() {
+                let delay = time - now;
+                let practice = index < CAL_PRACTICE_BEATS;
+                let timer_epoch = pending_epoch.clone();
+                schedule_calibration_timer(&pending_timers, delay, move || {
+                    if timer_epoch.get() != epoch {
+                        return;
+                    }
+                    // Issue 286: each audible cue timer drives the visible
+                    // state — the two settling cues pulse unnumbered, and
+                    // every measured cue presents its own ordinal exactly
+                    // when the click sounds, never on a hit or a closed
+                    // window.
+                    if practice {
+                        calibration_stage.set(CalibrationStage::Practice);
+                    } else {
+                        calibration_cue_number.set(measured_cue_ordinal(index));
+                        calibration_stage.set(CalibrationStage::Measuring);
+                    }
+                    calibration_pulse.update(|pulse| *pulse += 1);
+                });
+            }
+            // Window-closure timers: expire unmatched targets, keep the
+            // counter honest and finish the attempt even when hits are
+            // missing, so the duration stays finite.
+            let last_cue = cues.len() - 1;
+            for (index, &cue_time) in cues.iter().enumerate().skip(CAL_PRACTICE_BEATS) {
+                let delay = cue_time + CAL_WINDOW_MS + CAL_WINDOW_CLOSE_MARGIN_MS - now;
+                let session = pending_session.clone();
+                let finished = index == last_cue;
+                let cal_finish = cal_finish.clone();
+                let timer_epoch = pending_epoch.clone();
+                schedule_calibration_timer(&pending_timers, delay, move || {
+                    if timer_epoch.get() != epoch {
+                        return;
+                    }
+                    if let Some(session) = session.borrow_mut().as_mut() {
+                        session.close_window(index);
+                    }
+                    if finished {
+                        cal_finish(epoch);
+                    }
+                });
+            }
+        });
+    });
+
     let on_time_ms = RwSignal::new(DEFAULT_GOOD_MS);
     let excellent_ms = RwSignal::new(DEFAULT_PERFECT_MS);
     let runtime_tempo_map = RwSignal::new(scaled_tempo_map(&paradiddle(), 1, 60.0));
@@ -3935,8 +5127,8 @@ fn App() -> impl IntoView {
     let save_current_settings: Rc<dyn Fn()> = {
         let snapshot = snapshot_settings.clone();
         Rc::new(move || {
-            if settings_loaded.get_untracked() && imports_restored.get_untracked() {
-                persist_settings(snapshot());
+            if settings_persist.get_untracked() && imports_restored.get_untracked() {
+                persist_settings(snapshot(), settings_error);
             }
         })
     };
@@ -3957,7 +5149,7 @@ fn App() -> impl IntoView {
     Effect::new(move |_| {
         // Do not overwrite the saved exercise/track with the startup defaults
         // while the independent settings and library reads are still in flight.
-        if !settings_loaded.get() || !imports_restored.get() {
+        if !settings_persist.get() || !imports_restored.get() {
             return;
         }
         let snapshot = snapshot_settings();
@@ -3967,7 +5159,7 @@ fn App() -> impl IntoView {
         if let Some(handle) = auto_save_timer.borrow_mut().take() {
             window.clear_timeout_with_handle(handle);
         }
-        let commit = Closure::once_into_js(move || persist_settings(snapshot));
+        let commit = Closure::once_into_js(move || persist_settings(snapshot, settings_error));
         if let Ok(handle) = window
             .set_timeout_with_callback_and_timeout_and_arguments_0(commit.unchecked_ref(), 300)
         {
@@ -3988,9 +5180,11 @@ fn App() -> impl IntoView {
 
     let scoring_for_finish = scoring_engine.clone();
     // Issue 181: the finish handler arms (or cancels) the pathway advancement
-    // countdown; the Rc handles are cloned for the closure.
+    // countdown; issue 284 adds the success announcement. The Rc handles are
+    // cloned for the closure.
     let cancel_for_finish = cancel_path_advance.clone();
     let start_for_finish = start_path_advance.clone();
+    let show_for_finish = show_path_announcement.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         phase.set("finishing".into());
@@ -4088,13 +5282,30 @@ fn App() -> impl IntoView {
             let next_step = learning_path_origin.get_untracked().and_then(|path_id| {
                 learning_paths::next_recommended_step(&path_id, &history_value)
             });
-            if fresh_stars == 3
-                && let Some(step) = next_step
-            {
-                path_advance_target.set(Some((step.path_id, step.exercise_id)));
-                start_for_finish(PATH_ADVANCE_COUNTDOWN_MS);
-            } else {
-                cancel_for_finish();
+            // Issue 284: any non-qualifying outcome clears any leftover
+            // announcement before a qualifying one is stated below.
+            cancel_for_finish();
+            if fresh_stars == 3 {
+                if let Some(step) = next_step {
+                    // Issue 284: acknowledge the three-star achievement and
+                    // explain the imminent next step — named from the actual
+                    // selected target — alongside the existing countdown.
+                    let next_title = learning_paths::catalogue_entry(step.exercise_id)
+                        .map(|entry| entry.title.clone())
+                        .unwrap_or_else(|| step.exercise_id.to_string());
+                    show_for_finish(AdaptiveSplash::path_advance(&next_title));
+                    path_advance_target.set(Some((step.path_id, step.exercise_id)));
+                    start_for_finish(PATH_ADVANCE_COUNTDOWN_MS);
+                } else if let Some(path_id) = learning_path_origin.get_untracked() {
+                    // Issue 284: the final step's three-star result completes
+                    // the whole pathway: a distinct congratulatory completion
+                    // message that never implies another exercise or another
+                    // path is starting, and no automatic path selection.
+                    let path_title = learning_paths::path(&path_id)
+                        .map(|definition| definition.title.to_string())
+                        .unwrap_or_else(|| path_id.clone());
+                    show_for_finish(AdaptiveSplash::path_complete(&path_title));
+                }
             }
         } else {
             result_dismiss_after_ms.set(f64::INFINITY);
@@ -4317,7 +5528,16 @@ fn App() -> impl IntoView {
                                         // The retained attempt settled these
                                         // notes now; show them even though the
                                         // running successor owns the visible
-                                        // loop iteration.
+                                        // loop iteration. Every merged
+                                        // judgement's event id is recorded so
+                                        // the outgoing attempt's tail feedback
+                                        // can be erased exactly when its
+                                        // summary is complete (issue 278 A).
+                                        ledger.settled_event_ids.extend(
+                                            update
+                                                .iter()
+                                                .filter_map(|judgement| judgement.event_id.clone()),
+                                        );
                                         presenter_frame.merge(update, |_| false);
                                     }
                                     Err(error) => scoring_error = Some(error),
@@ -4346,6 +5566,7 @@ fn App() -> impl IntoView {
                     if drained {
                         match ledger.scorer.finish() {
                             Ok(summary) => {
+                                let drained_ids = std::mem::take(&mut ledger.settled_event_ids);
                                 drop(ledger);
                                 let advance = advance_holder_for_drain.borrow().as_ref().cloned();
                                 if let Some(advance) = advance {
@@ -4358,6 +5579,16 @@ fn App() -> impl IntoView {
                                     run_generation.set(run_generation.get_untracked() + 1);
                                     return;
                                 }
+                                // Issue 278 (A): the outgoing attempt's settled
+                                // tail feedback was merged onto these frames
+                                // during the drain and the attempt that owns it
+                                // is now complete. On a same-bar repeat the
+                                // confirmed placeholder continues as the new
+                                // attempt, so erase exactly those judgements:
+                                // every note of the new attempt begins
+                                // unjudged, while the successor's own hits
+                                // (keyed separately) stay visible.
+                                presenter_frame.remove_event_ids(&drained_ids);
                             }
                             Err(error) => {
                                 set_practice_active(false);
@@ -4861,6 +6092,7 @@ fn App() -> impl IntoView {
                             origin_ms: run_start_ms_for_handoff.get_untracked(),
                             sequence: drain_sequence_for_handoff.clone(),
                             scorer,
+                            settled_event_ids: Vec::new(),
                         });
                         // An assessment placeholder is the one-bar filler;
                         // any other placeholder already is the decided scope
@@ -4971,6 +6203,7 @@ fn App() -> impl IntoView {
     let pending_launch_for_pause = pending_launch.clone();
     let filler_slot_for_pause = filler_sequence_slot.clone();
     let filler_active_for_pause = placeholder_is_filler.clone();
+    let scoring_for_pause = scoring_engine.clone();
     let pause_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         // A pause stops the transport frames that drive a retained boundary
@@ -4990,7 +6223,10 @@ fn App() -> impl IntoView {
         } else {
             audio_position
         };
-        stop_audio();
+        // The bridge's pause teardown flushes and settles the run exactly like
+        // stopAudio, but freezes the metronome's beat light on the currently
+        // illuminated beat instead of clearing it.
+        pause_audio();
         // Adopt the settled pause position the teardown recorded. The live
         // transport read above is taken before the teardown, whose scoring-tick
         // flush and output-timestamp re-correlation can let the beat advance
@@ -5016,8 +6252,14 @@ fn App() -> impl IntoView {
         // the actual resume would launch as a fresh run - discarding the
         // preserved scorer and re-scoring already-decided notes over
         // confirmed feedback.
-        if run_start_ms.get_untracked() > 0.0 {
-            paused_run_start_ms.set(Some(run_start_ms.get_untracked()));
+        // A negative origin is a real origin (see `resumable_origin`), so
+        // preserve it too; dropping it would make the resume launch as a fresh
+        // run and discard the scorer and its completed judgements.
+        if let Some(origin) = resumable_origin(
+            scoring_for_pause.borrow().is_some(),
+            run_start_ms.get_untracked(),
+        ) {
+            paused_run_start_ms.set(Some(origin));
         }
         // A hit after the previous visual commit is still unserialized in the
         // keyed presentation state; flush it here so pausing immediately
@@ -5229,9 +6471,15 @@ fn App() -> impl IntoView {
         let presenter_for_start = presenter.clone();
         let filler_slot_for_start = filler_sequence_slot.clone();
         let filler_active_for_start = placeholder_is_filler.clone();
+        let clear_announcement_for_start = clear_path_announcement.clone();
         Rc::new(move |count_bars, continue_transport| {
             result_modal_open.set(false);
             selection_changed.set(false);
+            // Issue 284: starting, restarting or retrying from the results
+            // footer clears a leftover announcement, so a stale message never
+            // lingers over unrelated practice. (The advancement itself never
+            // launches a run, so the transition announcement survives it.)
+            clear_announcement_for_start();
             // A decided attempt launch replaces any assessment filler
             // placeholder (issue 158).
             filler_slot_for_start.borrow_mut().take();
@@ -5495,7 +6743,6 @@ fn App() -> impl IntoView {
     };
     *adaptive_advance_holder.borrow_mut() = Some(adaptive_advance);
 
-    let save_for_hit = save_current_settings.clone();
     let start_for_hit = start_new_run.clone();
     let scoring_for_hit = scoring_engine.clone();
     let drain_for_hit = drain_slot.clone();
@@ -5518,7 +6765,13 @@ fn App() -> impl IntoView {
                 }
                 return;
             }
-            if !snare_muted.get_untracked() && snare_reference_mode.get_untracked() == "hits" {
+            // During guided calibration (issue 274) app-generated monitor
+            // drums are suppressed so they cannot obscure the reference
+            // clicks; the previous monitor behaviour is restored afterwards.
+            if calibration_targets.get_untracked().is_empty()
+                && !snare_muted.get_untracked()
+                && snare_reference_mode.get_untracked() == "hits"
+            {
                 play_drum(
                     instrument_key(instrument),
                     articulation_key(articulation),
@@ -5543,19 +6796,40 @@ fn App() -> impl IntoView {
                 return;
             }
             if !calibration_targets.get_untracked().is_empty() {
-                let targets = calibration_targets.get_untracked();
-                let used = calibration_errors.get_untracked().len();
-                if let Some(target) = targets.get(used) {
-                    let error = timestamp - *target;
-                    calibration_errors.update(|items| items.push(error));
-                    if used + 1 >= 8 {
-                        let mut errors = calibration_errors.get_untracked();
-                        errors.sort_by(|a, b| a.total_cmp(b));
-                        let median = (errors[3] + errors[4]) / 2.0;
-                        latency_ms.set(median);
-                        calibration_targets.set(vec![]);
-                        save_for_hit();
+                // Guided calibration (issue 274): only a snare Note On with
+                // positive velocity qualifies - the physical snare on the
+                // chosen MIDI input or the J keyboard demo fallback. Note
+                // Off, unrelated pads and hits outside every open window are
+                // ignored without shifting the remaining beat assignments.
+                if instrument != Instrument::Snare || velocity == 0 {
+                    return;
+                }
+                let epoch = calibration_epoch.get();
+                let hit = {
+                    let mut session = calibration_session.borrow_mut();
+                    let Some(session) = session.as_mut() else {
+                        return;
+                    };
+                    session.record(timestamp)
+                };
+                match hit {
+                    // Issue 286: hits never drive the visible ordinals — the
+                    // audio-scheduled cue timers own those. Hits only update
+                    // the session's own matching bookkeeping.
+                    CalibrationHit::Practice { .. } => {}
+                    CalibrationHit::Measured { .. } => {
+                        let measured_matched = calibration_session
+                            .borrow()
+                            .as_ref()
+                            .map(|session| session.measured_matched())
+                            .unwrap_or(0);
+                        // Every measured beat consumed: finalise immediately
+                        // instead of waiting for the window timers.
+                        if measured_matched == CAL_MEASURED_BEATS {
+                            cal_finish(epoch);
+                        }
                     }
+                    CalibrationHit::Extra => {}
                 }
                 return;
             }
@@ -5635,9 +6909,11 @@ fn App() -> impl IntoView {
                         let first_hit_ms = run_start_ms.get_untracked()
                             + elapsed_ms_at_beat(first_beat, scoring_bpm, &tempo_map)
                             + latency_ms.get_untracked();
-                        if run_start_ms.get_untracked() <= 0.0
-                            || timestamp < first_hit_ms - DEFAULT_MATCH_MS
-                        {
+                        if !count_in_hit_is_scorable(
+                            scoring_for_hit.borrow().is_some(),
+                            timestamp,
+                            first_hit_ms,
+                        ) {
                             return;
                         }
                         phase.set("running".into());
@@ -5725,6 +7001,12 @@ fn App() -> impl IntoView {
     // Issue 181: any exercise load supersedes a pending automatic pathway
     // advancement, so a countdown can never fire into a replaced exercise.
     let cancel_for_file = cancel_path_advance.clone();
+    // Issue 284: an advancement's own load is the one transition where the
+    // success announcement must survive the load callback's cancellation, so
+    // the callback re-states it from the exercise that actually loaded.
+    let show_for_file = show_path_announcement.clone();
+    let clear_announcement_after_for_file = clear_path_announcement_after.clone();
+    let path_advance_load_flag_for_file = path_advance_load_flag.clone();
     let file_callback: Rc<MidiFileCallback> = Rc::new(Closure::wrap(Box::new(
         move |bytes: Uint8Array,
               name: String,
@@ -5734,6 +7016,9 @@ fn App() -> impl IntoView {
             let initiated_path = pending_path_load.get_untracked();
             pending_path_load.set(None);
             path_origin_for_file.set(initiated_path.clone());
+            // Issue 284: an advancement's own load re-states the announcement
+            // below; every other load clears it like the cancellation it is.
+            let advancing_load = path_advance_load_flag_for_file.take();
             cancel_for_file();
             if library_open.get_untracked() {
                 pending_import_delete.set(None);
@@ -5871,6 +7156,17 @@ fn App() -> impl IntoView {
                     exercise.set(parsed);
                     result_modal_open.set(false);
                     phase.set("idle".into());
+                    // Issue 284: the advancement's own transition re-states
+                    // the success announcement from the exercise that
+                    // actually loaded, so it stays visible while the next
+                    // exercise arrives and then self-clears. Any other load
+                    // keeps the cancellation's clearing.
+                    if advancing_load {
+                        show_for_file(AdaptiveSplash::path_advance(
+                            &exercise.get_untracked().title,
+                        ));
+                        clear_announcement_after_for_file();
+                    }
                     if !restoring_import.get_untracked() {
                         save_for_file();
                     }
@@ -5906,6 +7202,12 @@ fn App() -> impl IntoView {
     let callback_diagnostics_last_publish_ms = Rc::clone(&diagnostics_last_publish_ms);
     let callback_diagnostics_flush_pending = Rc::clone(&diagnostics_flush_pending);
     let callback_diagnostics_flush = Rc::clone(&diagnostics_flush);
+    // Issue 286: the previously reported selected input, so a state event
+    // that merely repeats the same selection (an unrelated device appeared
+    // or vanished) never cancels a running guided calibration. The first
+    // selection report is not a change either: a kit becoming available
+    // must not interrupt an in-flight attempt.
+    let callback_last_selected = Rc::new(RefCell::new(None::<String>));
     let midi_callback: Rc<Closure<dyn FnMut(JsValue)>> = Rc::new(Closure::wrap(Box::new(
         move |value: JsValue| {
             let Ok(event) = serde_wasm_bindgen::from_value::<MidiEnvelope>(value) else {
@@ -5916,10 +7218,25 @@ fn App() -> impl IntoView {
                 selected_midi.set(event.selected_id.clone());
                 midi_permission.set(event.permission.clone());
                 midi_wrapper_version.set(event.wrapper_version.clone());
+                let selected_changed = {
+                    let mut last = callback_last_selected.borrow_mut();
+                    let changed = event
+                        .selected_id
+                        .as_deref()
+                        .is_some_and(|id| last.as_deref().is_some_and(|previous| previous != id));
+                    if event.selected_id.is_some() {
+                        *last = event.selected_id.clone();
+                    }
+                    changed
+                };
                 // Returning users who previously configured a kit should go
                 // straight to practice once that exact input is available.
                 // Fresh profiles (no stored input id) still see onboarding.
+                // A guided calibration must never be interrupted by the
+                // auto-dismiss: the surface stays until the user finishes
+                // or deliberately leaves it (issue 286).
                 if onboarding_open.get_untracked()
+                    && calibration_stage.get_untracked() == CalibrationStage::Idle
                     && event.error.is_none()
                     && event.selected_id.is_some()
                     && configured_midi_input_id().as_deref() == event.selected_id.as_deref()
@@ -5936,6 +7253,15 @@ fn App() -> impl IntoView {
                         )
                     {
                         midi_pause();
+                    }
+                    // A disconnected drum kit must not leave a guided
+                    // calibration running against a vanished input; the
+                    // cancel is a no-op when calibration is not active.
+                    // A genuinely changed selection mid-calibration is the
+                    // same connection change: stop the attempt cleanly and
+                    // leave the saved offset untouched (issue 286).
+                    if event.disconnected_id.is_some() || selected_changed {
+                        cal_cancel_for_midi();
                     }
                     if let Some(id) = event.selected_id {
                         let port = event.ports.iter().find(|port| port.id == id);
@@ -6242,146 +7568,170 @@ fn App() -> impl IntoView {
     });
     spawn_local(async move {
         match JsFuture::from(load_settings()).await {
-            Ok(value) => match serde_wasm_bindgen::from_value::<Settings>(value) {
-                Ok(saved) => {
-                    if let Some(v) = saved.mode {
-                        app_mode.set(v);
-                    }
-                    if let Some(v) = saved.bpm.filter(|v| v.is_finite()) {
-                        bpm.set(v.clamp(TEMPO_MIN, TEMPO_MAX).round());
-                    }
-                    if let Some(v) = saved.count_in_bars {
-                        count_in.set(v);
-                    }
-                    if let Some(v) = saved.subdivision {
-                        subdivision.set(v);
-                    }
-                    if let Some(v) = saved.timbre {
-                        timbre.set(v);
-                    }
-                    if let Some(v) = saved.metronome {
-                        metronome.set(v);
-                    }
-                    if let Some(v) = saved.auto_show_statistics {
-                        auto_show_statistics.set(v);
-                    }
-                    if let Some(v) = saved.click_volume {
-                        click_volume.set(v);
-                    }
-                    if let Some(v) = saved.snare_volume {
-                        snare_volume.set(v);
-                    }
-                    if let Some(v) = saved.snare_muted {
-                        snare_muted.set(v);
-                    }
-                    if matches!(
-                        saved.snare_reference_mode.as_deref(),
-                        Some("hits" | "notes")
-                    ) {
-                        snare_reference_mode.set(saved.snare_reference_mode.unwrap());
-                    }
-                    if let Some(v) = saved.loops {
-                        loops.set(v);
-                    }
-                    if let Some(v) = saved.repeat_bar_until_good {
-                        repeat_bar_until_good.set(v);
-                    }
-                    if let Some(v) = saved.repeat_tolerance {
-                        repeat_tolerance.set(v);
-                    }
-                    // A legacy saved "adaptiveEnabled" toggle is intentionally
-                    // ignored: session mode is chosen at start, not restored.
-                    if let Some(v) = saved.adaptive {
-                        adaptive_settings.set(v);
-                    }
-                    if let Some(v) = saved
-                        .learning_path
-                        .filter(|v| learning_paths::path(v).is_some())
-                    {
-                        selected_learning_path.set(v);
-                    }
-                    // Issue 180: the active pathway resumes with the retained
-                    // settings; retired IDs fall back to no active pathway.
-                    if let Some(v) = saved
-                        .active_pathway
-                        .filter(|v| learning_paths::path(v).is_some())
-                    {
-                        active_pathway.set(Some(v));
-                    }
-                    if let Some(mut bars) = saved.selected_bars {
-                        bars.sort_unstable();
-                        bars.dedup();
-                        selected_bars.set(bars);
-                    } else if let (Some(start), Some(end)) =
-                        (saved.selection_start_bar, saved.selection_end_bar)
-                    {
-                        if let Some(hash) = saved
-                            .last_import_hash
-                            .filter(|hash| selected_import.get_untracked().as_ref() != Some(hash))
-                        {
-                            pending_legacy_selection.set(Some((hash, start, end)));
-                        } else {
-                            selected_bars.set(legacy_selected_bars(
-                                &exercise.get_untracked(),
-                                start,
-                                end,
-                            ));
-                        }
-                    }
-                    if let Some(v) = saved.latency_ms {
-                        latency_ms.set(v);
-                    }
-                    if let Some(v) = saved.on_time_ms {
-                        on_time_ms.set(v);
-                    }
-                    if let Some(v) = saved.excellent_ms {
-                        excellent_ms.set(v);
-                    }
-                    // Adaptive precision (issue 209): restore the persisted
-                    // capability state; absent, invalid or legacy data falls
-                    // back to the cold-start default inside `from_state`.
-                    if let Some(state) = saved.precision {
-                        let mut tracker = precision_tracker.borrow_mut();
-                        *tracker = PrecisionTracker::from_state(state);
-                        precision_tolerance.set(tracker.tolerance_ms());
-                    }
-                    if let Some(v) = saved.snare_note {
-                        snare_note.set(v);
-                    }
-                    if let Some(v) = saved.snare_channel {
-                        snare_channel.set(v);
-                    }
-                    if let Some(bindings) = saved.midi_bindings.filter(|items| !items.is_empty()) {
-                        midi_bindings.set(bindings);
-                    } else if saved.snare_note.is_some() || saved.snare_channel.is_some() {
-                        let mut bindings = default_midi_bindings();
-                        if let Some(snare) = bindings
-                            .iter_mut()
-                            .find(|binding| binding.instrument == Instrument::Snare)
-                        {
-                            snare.note = snare_note.get_untracked();
-                            snare.channel = snare_channel.get_untracked();
-                        }
-                        midi_bindings.set(bindings);
-                    }
-                    set_volumes(
-                        if snare_muted.get_untracked() {
-                            0.0
-                        } else {
-                            snare_volume.get_untracked()
-                        },
-                        click_volume.get_untracked(),
-                    );
+            Ok(value) => {
+                let recovered = settings_json(&value)
+                    .ok()
+                    .and_then(|json| recover_settings(&json));
+                let Some(recovered) = recovered else {
                     settings_loaded.set(true);
-                }
-                Err(error) => {
+                    settings_error.set(Some(
+                        "Saved settings could not be read; the stored values were left untouched."
+                            .into(),
+                    ));
+                    return;
+                };
+                // Nothing usable was recovered from a non-empty record: keep
+                // the original record instead of letting autosave replace it
+                // with defaults.
+                if recovered.recovered == 0 && !recovered.rejected.is_empty() {
                     settings_loaded.set(true);
-                    import_error.set(Some(format!("Saved settings could not load: {error}")))
+                    settings_error.set(Some(
+                        "Saved settings could not be read; the stored values were left untouched."
+                            .into(),
+                    ));
+                    return;
                 }
-            },
+                let saved = recovered.settings;
+                if !recovered.rejected.is_empty() {
+                    settings_error.set(Some(format!(
+                        "Ignored malformed saved settings: {}",
+                        recovered.rejected.join(", ")
+                    )));
+                }
+                if let Some(v) = saved.mode {
+                    app_mode.set(v);
+                }
+                if let Some(v) = saved.bpm.filter(|v| v.is_finite()) {
+                    bpm.set(v.clamp(TEMPO_MIN, TEMPO_MAX).round());
+                }
+                if let Some(v) = saved.count_in_bars {
+                    count_in.set(v);
+                }
+                if let Some(v) = saved.subdivision {
+                    subdivision.set(v);
+                }
+                if let Some(v) = saved.timbre {
+                    timbre.set(v);
+                }
+                if let Some(v) = saved.metronome {
+                    metronome.set(v);
+                }
+                if let Some(v) = saved.auto_show_statistics {
+                    auto_show_statistics.set(v);
+                }
+                if let Some(v) = saved.click_volume {
+                    click_volume.set(v);
+                }
+                if let Some(v) = saved.snare_volume {
+                    snare_volume.set(v);
+                }
+                if let Some(v) = saved.snare_muted {
+                    snare_muted.set(v);
+                }
+                if matches!(
+                    saved.snare_reference_mode.as_deref(),
+                    Some("hits" | "notes")
+                ) {
+                    snare_reference_mode.set(saved.snare_reference_mode.unwrap());
+                }
+                if let Some(v) = saved.loops {
+                    loops.set(v);
+                }
+                if let Some(v) = saved.repeat_bar_until_good {
+                    repeat_bar_until_good.set(v);
+                }
+                if let Some(v) = saved.repeat_tolerance {
+                    repeat_tolerance.set(v);
+                }
+                // A legacy saved "adaptiveEnabled" toggle is intentionally
+                // ignored: session mode is chosen at start, not restored.
+                if let Some(v) = saved.adaptive {
+                    adaptive_settings.set(v);
+                }
+                if let Some(v) = saved
+                    .learning_path
+                    .filter(|v| learning_paths::path(v).is_some())
+                {
+                    selected_learning_path.set(v);
+                }
+                // Issue 180: the active pathway resumes with the retained
+                // settings; retired IDs fall back to no active pathway.
+                if let Some(v) = saved
+                    .active_pathway
+                    .filter(|v| learning_paths::path(v).is_some())
+                {
+                    active_pathway.set(Some(v));
+                }
+                if let Some(mut bars) = saved.selected_bars {
+                    bars.sort_unstable();
+                    bars.dedup();
+                    selected_bars.set(bars);
+                } else if let (Some(start), Some(end)) =
+                    (saved.selection_start_bar, saved.selection_end_bar)
+                {
+                    if let Some(hash) = saved
+                        .last_import_hash
+                        .filter(|hash| selected_import.get_untracked().as_ref() != Some(hash))
+                    {
+                        pending_legacy_selection.set(Some((hash, start, end)));
+                    } else {
+                        selected_bars.set(legacy_selected_bars(
+                            &exercise.get_untracked(),
+                            start,
+                            end,
+                        ));
+                    }
+                }
+                if let Some(v) = saved.latency_ms {
+                    latency_ms.set(v);
+                }
+                if let Some(v) = saved.on_time_ms {
+                    on_time_ms.set(v);
+                }
+                if let Some(v) = saved.excellent_ms {
+                    excellent_ms.set(v);
+                }
+                // Adaptive precision (issue 209): restore the persisted
+                // capability state; absent, invalid or legacy data falls
+                // back to the cold-start default inside `from_state`.
+                if let Some(state) = saved.precision {
+                    let mut tracker = precision_tracker.borrow_mut();
+                    *tracker = PrecisionTracker::from_state(state);
+                    precision_tolerance.set(tracker.tolerance_ms());
+                }
+                if let Some(v) = saved.snare_note {
+                    snare_note.set(v);
+                }
+                if let Some(v) = saved.snare_channel {
+                    snare_channel.set(v);
+                }
+                if let Some(bindings) = saved.midi_bindings.filter(|items| !items.is_empty()) {
+                    midi_bindings.set(bindings);
+                } else if saved.snare_note.is_some() || saved.snare_channel.is_some() {
+                    let mut bindings = default_midi_bindings();
+                    if let Some(snare) = bindings
+                        .iter_mut()
+                        .find(|binding| binding.instrument == Instrument::Snare)
+                    {
+                        snare.note = snare_note.get_untracked();
+                        snare.channel = snare_channel.get_untracked();
+                    }
+                    midi_bindings.set(bindings);
+                }
+                set_volumes(
+                    if snare_muted.get_untracked() {
+                        0.0
+                    } else {
+                        snare_volume.get_untracked()
+                    },
+                    click_volume.get_untracked(),
+                );
+                settings_loaded.set(true);
+                settings_persist.set(true);
+            }
             Err(error) => {
                 settings_loaded.set(true);
-                import_error.set(Some(format!("Saved settings storage failed: {error:?}")))
+                settings_error.set(Some(format!("Saved settings storage failed: {error:?}")));
             }
         }
     });
@@ -6431,9 +7781,6 @@ fn App() -> impl IntoView {
     }
     control_interaction.forget();
     let outside_context_popup = Closure::wrap(Box::new(move |event: web_sys::Event| {
-        let target = event
-            .target()
-            .and_then(|target| target.dyn_into::<web_sys::Element>().ok());
         let Some(popup) = context_popup.get_untracked() else {
             return;
         };
@@ -6442,9 +7789,14 @@ fn App() -> impl IntoView {
             ContextPopup::Metronome => ".metronome-context",
             ContextPopup::Loops => ".loop-control",
         };
-        let inside = target
-            .and_then(|element| element.closest(selector).ok().flatten())
-            .is_some();
+        // Inspect the dispatch-time composed path rather than the live target
+        // tree: activating a control can remove or replace it before this
+        // document listener runs (starting guided calibration does), and a
+        // detached target would otherwise make an inside click look outside.
+        let inside = event.composed_path().iter().any(|node| {
+            node.dyn_ref::<web_sys::Element>()
+                .is_some_and(|element| element.matches(selector).unwrap_or(false))
+        });
         if !inside {
             context_popup.set(None);
         }
@@ -6620,7 +7972,9 @@ fn App() -> impl IntoView {
                 _ => return,
             }
         }
-        if settings_open.get_untracked() && event.key().to_lowercase() != "j" {
+        if settings_open.get_untracked()
+            && keyboard_drum_binding(&event.key().to_lowercase()).is_none()
+        {
             return;
         }
         let target = event
@@ -6647,18 +8001,6 @@ fn App() -> impl IntoView {
             return;
         }
         match event.key().to_lowercase().as_str() {
-            "j" => {
-                event.prevent_default();
-                key_hit(
-                    web_sys::window().unwrap().performance().unwrap().now(),
-                    Instrument::Snare,
-                    Articulation::Center,
-                    108,
-                    InputSource::Demo,
-                    None,
-                    None,
-                );
-            }
             " " => {
                 event.prevent_default();
                 match phase.get_untracked().as_str() {
@@ -6674,6 +8016,20 @@ fn App() -> impl IntoView {
             "r" => {
                 event.prevent_default();
                 key_reset_run();
+            }
+            // Every other key with a kit binding is a demo drum strike; keys
+            // without one are left to the browser and any focused control.
+            key if let Some((instrument, articulation)) = keyboard_drum_binding(key) => {
+                event.prevent_default();
+                key_hit(
+                    web_sys::window().unwrap().performance().unwrap().now(),
+                    instrument,
+                    articulation,
+                    108,
+                    InputSource::Demo,
+                    None,
+                    None,
+                );
             }
             _ => {}
         }
@@ -6756,6 +8112,49 @@ fn App() -> impl IntoView {
     let save_selection_all = save_current_settings.clone();
     let save_cal_reset = save_current_settings.clone();
     let save_cal_manual = save_current_settings.clone();
+    let save_cal_apply = save_current_settings.clone();
+    // Guided calibration results (issue 274): Apply persists the suggested
+    // offset through the existing settings pipeline and it affects score
+    // feedback exactly like the manual slider. Retry restarts cleanly;
+    // Cancel, failure and navigation leave the previous value untouched.
+    let cal_apply: Rc<dyn Fn()> = Rc::new(move || {
+        if let Some(outcome) = calibration_result.get_untracked()
+            && outcome.consistent
+            && let Some(offset) = outcome.suggested_offset_ms
+        {
+            latency_ms.set(offset);
+            save_cal_apply();
+        }
+        calibration_result.set(None);
+        calibration_stage.set(CalibrationStage::Idle);
+    });
+    let cal_start_for_retry = cal_start.clone();
+    let cal_cancel_for_retry = cal_cancel.clone();
+    let cal_retry: Rc<dyn Fn()> = Rc::new(move || {
+        cal_cancel_for_retry();
+        cal_start_for_retry();
+    });
+    // The Reset button is shared with the onboarding calibration surface
+    // (issue 286): it clears the current offset like the manual slider's
+    // negative extreme and stops any residual guided state.
+    let cal_reset_latency = latency_ms;
+    let cal_reset_targets = calibration_targets;
+    let cal_reset_save = save_cal_reset.clone();
+    let cal_reset: Rc<dyn Fn()> = Rc::new(move || {
+        cal_reset_latency.set(0.0);
+        cal_reset_targets.set(Vec::new());
+        cal_reset_save();
+    });
+    // The calibration view closures sit inside `<Show>` children, whose
+    // closures must stay `Fn + Send + Sync`; the codebase pattern is a
+    // `Copy` stored handle fetched inside each event closure. The same
+    // handles serve the onboarding calibration surface (issue 286).
+    let cal_start_view = StoredValue::new_local(cal_start);
+    let cal_apply_view = StoredValue::new_local(cal_apply);
+    let cal_retry_view = StoredValue::new_local(cal_retry);
+    let cal_cancel_view = StoredValue::new_local(cal_cancel);
+    let cal_reset_view = StoredValue::new_local(cal_reset);
+    let save_cal_manual_view = StoredValue::new_local(save_cal_manual);
     let save_on_time = save_current_settings.clone();
     let save_excellent = save_current_settings.clone();
     let save_auto_statistics = save_current_settings.clone();
@@ -6805,6 +8204,18 @@ fn App() -> impl IntoView {
             <p class="help">"Optional. Connect your kit now, or continue without MIDI and use keyboard or demo input. If your browser asks to use MIDI, allow it so Rudiment can see your drums."</p>
             <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=onboarding_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
           </section>
+          // Issue 286: the same guided calibration surface as the Settings
+          // drawer, offered during startup setup. It is optional — keyboard
+          // users and returning profiles go straight to practice. It is
+          // mounted only while onboarding is open, so the two surfaces never
+          // coexist in the DOM and no duplicate ids or live regions appear.
+          <Show when=move || onboarding_open.get()>
+            <section class="onboarding-calibration">
+              <h2>"Latency calibration"</h2>
+              <p class="help">"Optional. Tune the offset now, or practice without it — you can recalibrate any time in the Settings drawer."</p>
+              <CalibrationSection latency_ms=latency_ms calibration_stage=calibration_stage calibration_pulse=calibration_pulse calibration_count_in_left=calibration_count_in_left calibration_cue_number=calibration_cue_number calibration_result=calibration_result calibration_error=calibration_error start=cal_start_view apply=cal_apply_view retry=cal_retry_view cancel=cal_cancel_view reset=cal_reset_view save_manual=save_cal_manual_view/>
+            </section>
+          </Show>
           <label class="toggle-row onboarding-skip"><input type="checkbox" prop:checked=move || onboarding_skip.get() on:change=move |event|onboarding_skip.set(event_target_checked(&event))/><span>"Don't show me this again"</span></label>
           <div class="onboarding-actions">
             <button id="onboarding-enter" class="primary" on:click=move |_|enter_practice_action()>"Enter practice workspace"</button>
@@ -6836,18 +8247,26 @@ fn App() -> impl IntoView {
                     focus_library_close();
                   }><FolderOpen size=19/><span class="library-count" aria-hidden="true">{move || saved_imports.get().len()+builtin_catalogue().len()}</span></button>
                   <button id="stats-trigger" class="stats-trigger" aria-label="Stats" title="Performance history" aria-haspopup="dialog" aria-expanded=move || stats_open.get().to_string() on:click=move |_|{stats_open.set(true);focus_stats_close();practice_time_ms.set(None);let promise=load_practice_time();spawn_local(async move{match JsFuture::from(promise).await{Ok(value)=>practice_time_ms.set(value.as_f64()),Err(error)=>import_error.set(Some(format!("Practice time could not load: {error:?}")))}});}><ChartNoAxesCombined size=19/></button>
-                  <button id="settings-trigger" class="stats-trigger settings-trigger" aria-label="Open settings" title="Rudiment settings" aria-haspopup="dialog" aria-expanded=move || settings_open.get().to_string() on:click=move |_|{settings_open.set(true);focus_settings_close();}><SettingsIcon size=19/></button>
+                  <button id="settings-trigger" class="stats-trigger settings-trigger" aria-label="Open settings" title="Rudiment settings" aria-haspopup="dialog" aria-expanded=move || settings_open.get().to_string() on:click=move |_|{diagnostics_open.set(false);settings_open.set(true);focus_settings_close();}><SettingsIcon size=19/></button>
                 </div>
                 <div class="metronome-context">
                   <div class="metronome-anchor">
                     <button id="visual-metronome" class="visual-metronome" type="button" aria-label=move || format!("Metronome settings, {:.0} BPM", bpm.get()) aria-haspopup="dialog" aria-controls="metronome-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Metronome)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Metronome){None}else{Some(ContextPopup::Metronome)})>
-                      <span class="visual-metronome-sweep" aria-hidden="true"><i></i></span>
                       <span class="visual-metronome-beats" aria-hidden="true">{move || (0..beats_per_bar(&exercise.get()).round().max(1.0) as usize).map(|_|view!{<i><span class="visual-metronome-glow"></span><span class="visual-metronome-highlight"></span></i>}).collect_view()}</span>
                       <small class="visual-metronome-label" aria-hidden="true">{move || format!("{:.0} BPM", bpm.get())}</small>
                     </button>
                     <div id="metronome-popover" class=move || if context_popup.get()==Some(ContextPopup::Metronome){"bar-selection-popover metronome-popover"}else{"bar-selection-popover metronome-popover hidden"} role="dialog" aria-label="Metronome">
                       <div class="bar-selection-popover-head"><strong>"Metronome"</strong><button class="bar-selection-close" type="button" aria-label="Close metronome settings" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Metronome);}><X size=15/></button></div>
                       <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=true/>
+                      // Issue 297: latency calibration moved out of global Settings
+                      // into the contextual metronome surface, keeping the same
+                      // shared session, controls and persisted offset.
+                      <details class="metronome-latency">
+                        <summary>"Latency calibration"</summary>
+                        <Show when=move || !onboarding_open.get()>
+                          <CalibrationSection latency_ms=latency_ms calibration_stage=calibration_stage calibration_pulse=calibration_pulse calibration_count_in_left=calibration_count_in_left calibration_cue_number=calibration_cue_number calibration_result=calibration_result calibration_error=calibration_error start=cal_start_view apply=cal_apply_view retry=cal_retry_view cancel=cal_cancel_view reset=cal_reset_view save_manual=save_cal_manual_view/>
+                        </Show>
+                      </details>
                     </div>
                   </div>
                 </div>
@@ -6868,7 +8287,24 @@ fn App() -> impl IntoView {
                   <span class="adaptive-splash-detail">{splash.detail}</span>
                 </aside>
               })}
-              <div class=move || if import_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().unwrap_or_default()}</div>
+              // Issue 284: the pathway success announcement outlives the
+              // results modal during the automatic transition and stays
+              // visible while the next exercise loads, in the same
+              // unobtrusive overlay presentation as the adaptive transitions.
+              // While the modal is open the announcement lives inside the
+              // modal instead, so the two never duplicate at once.
+              {move || {
+                if result_modal_open.get() {
+                  return ().into_any();
+                }
+                path_announcement.get().map(|splash| view!{
+                  <aside class="adaptive-splash learning-path-splash" role="status">
+                    <strong class="adaptive-splash-heading">{splash.heading}</strong>
+                    <span class="adaptive-splash-detail">{splash.detail}</span>
+                  </aside>
+                }).into_any()
+              }}
+              <div class=move || if import_error.get().is_some()||settings_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().or_else(||settings_error.get()).unwrap_or_default()}</div>
               <div class="position-row">
                 <div class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-control open"}else{"bar-selection-control"}>
                   <button id="bar-selection-trigger" class="bar-selection-trigger" type="button" aria-labelledby="bar-selection-label bar-selection-current" aria-haspopup="dialog" aria-controls="bar-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Bars)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Bars){None}else{Some(ContextPopup::Bars)})><span id="bar-selection-label" class="sr-only">"Select bars"</span><span id="bar-selection-current">{move || {let sequence=bar_sequence.get();let total=sequence.total_bars;let current=displayed_bar.get();if repeat_bar_until_good.get(){format!("BAR {current} / {total} · TRY {}",bar_attempt.get())}else{format!("BAR {current} / {total}")}}}</span></button>
@@ -6905,7 +8341,11 @@ fn App() -> impl IntoView {
                   <section class="summary-card score-summary-card summary-achievement">
                     <h3>"Session Score"</h3>
                     <div class="summary-score"><strong>{move || display_score(displayed_result.get().and_then(|session|session.summary.score))}</strong><span>"/ 100"</span></div>
-                    <div class=move || if displayed_result.get().is_some_and(|session|is_white_mastery(&session.summary)){"summary-stars mastery"}else{"summary-stars"} aria-label=move || displayed_result.get().map(|session|{let rating=performance_rating(&session.summary);if is_white_mastery(&session.summary){"Mastery, three white stars".into()}else{format!("{} of 3 gold stars",rating.stars)}}).unwrap_or_default()>{move || {let rating=displayed_result.get().map(|session|performance_rating(&session.summary)).unwrap_or(PerformanceRating{stars:0,award:PerformanceAward::None});(0..3).map(|index|view!{<Star size=38 fill=if index<rating.stars{"currentColor"}else{"none"}/>}).collect_view()}}</div>
+                    <div class="summary-best">
+                      <span class="summary-best-label">"Best achievement"</span>
+                      <div class=move || if displayed_best.get().is_some_and(|best|best.mastery){"summary-stars mastery"}else{"summary-stars"} aria-label=move || displayed_best.get().map(|best|{if best.mastery{"Best achievement: mastery, three white stars".into()}else if best.stars>0{format!("Best achievement: {} of 3 gold stars",best.stars)}else{"Best achievement: none yet".to_string()}}).unwrap_or_default()>{move || {let stars=displayed_best.get().map(|best|best.stars).unwrap_or(0);(0..3).map(|index|view!{<Star size=38 fill=if index<stars{"currentColor"}else{"none"}/>}).collect_view()}}</div>
+                      <span class="summary-best-score">{move || displayed_best.get().map(|best|match best.score{Some(score)=>format!("Personal best · {:.0} / 100",score),None=>"No personal best yet".into()}).unwrap_or_default()}</span>
+                    </div>
                     <strong class="summary-classification">{move || displayed_result.get().map(|session|achievement_copy(&session.summary).0).unwrap_or("")}</strong>
                     <p>{move || displayed_result.get().map(|session|achievement_copy(&session.summary).1).unwrap_or("")}</p>
                     <span class=move || if historical_result.get().is_none()&&displayed_result.get().is_some_and(|session|is_new_high_score(&session,&history.get())){"new-high-score"}else{"new-high-score hidden"}>"↗ New high score"</span>
@@ -6956,6 +8396,12 @@ fn App() -> impl IntoView {
                     let cancel=cancel_for_view.get_value();
                     view!{
                       <aside class="learning-path-result" aria-label="Learning path progress">
+                        {move || path_announcement.get().map(|splash|view!{
+                          <p class="learning-path-announcement" role="status">
+                            <strong class="learning-path-announcement-heading">{splash.heading}</strong>
+                            <span class="learning-path-announcement-detail">{splash.detail}</span>
+                          </p>
+                        })}
                         <span class="learning-path-result-path">{definition.title}</span>
                         <p role="status">{status}</p>
                         // The prominent manual action: immediately available,
@@ -6986,6 +8432,12 @@ fn App() -> impl IntoView {
                   }else{
                     view!{
                       <aside class="learning-path-result" aria-label="Learning path progress">
+                        {move || path_announcement.get().map(|splash|view!{
+                          <p class="learning-path-announcement" role="status">
+                            <strong class="learning-path-announcement-heading">{splash.heading}</strong>
+                            <span class="learning-path-announcement-detail">{splash.detail}</span>
+                          </p>
+                        })}
                         <span class="learning-path-result-path">{definition.title}</span>
                         <p role="status">{format!("{status} \u{b7} path complete")}</p>
                         <button on:click=move |_|{result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);learning_paths_detail.set(true);learning_paths_open.set(true);focus_learning_paths_close();}>"Open learning paths"</button>
@@ -7404,11 +8856,8 @@ fn App() -> impl IntoView {
             <section><h3>"Practice display"</h3>
               <label class="toggle-row"><span>"Dark notation"<small>"Use the dark score theme for written notation."</small></span><input type="checkbox" aria-label="Dark notation" prop:checked=move || notation_dark.get() on:change=move |event|{let dark=event_target_checked(&event);notation_dark.set(dark);save_notation_theme(dark);}/></label>
             </section>
-            <section><h3>"Metronome"</h3>
-              <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=false/>
-            </section>
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
-            <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label></section>
+            <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label><div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{midi_modal_open.set(true);focus_midi_modal_close();}>"MIDI connection setup…"</button></div></section>
             <section><h3>"Adaptive training"</h3>
               <p class="help">"Adaptive training assesses the whole exercise uninterrupted: accuracy above 80% repeats the assessment, exactly 100% raises the tempo and lower accuracy starts guided bar practice with a proportional tempo reduction. Three failed bar attempts lower the tempo by five BPM. Select it with the Adaptive toggle in the transport controls; while the toggle is on, Start and Restart run adaptive sessions, and switching it off returns to normal practice without stopping playback."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
@@ -7422,28 +8871,22 @@ fn App() -> impl IntoView {
               <label class="toggle-row"><span>"Repeat until successful"<small>"A failed bar is tried again; every failed attempt still reduces the final performance score."</small></span><input aria-label="Repeat bar until Good" type="checkbox" disabled=move || adaptive_mode.get() || adaptive_session_active.get() prop:checked=move || repeat_bar_until_good.get() on:change={let save=save_repeat_bar.clone();move |event|{repeat_bar_until_good.set(event_target_checked(&event));save();}}/></label>
               <label>"Required accuracy"<select aria-label="Repeat tolerance" prop:value=move || match repeat_tolerance.get(){RepeatTolerance::Relaxed=>"relaxed",RepeatTolerance::Standard=>"standard",RepeatTolerance::Strict=>"strict"} on:change=move |event|{repeat_tolerance.set(match event_target_value(&event).as_str(){"relaxed"=>RepeatTolerance::Relaxed,"strict"=>RepeatTolerance::Strict,_=>RepeatTolerance::Standard});save_repeat_tolerance();}><option value="relaxed">"Relaxed · no misses"</option><option value="standard">"Standard · Good or Perfect"</option><option value="strict">"Strict · Perfect only"</option></select><small class="help">"Extra hits and wrong drums always fail the current attempt. This setting does not change the timing windows."</small></label>
             </section>
-            <section><h3>"MIDI drums"</h3><p class="help">"Rudiment connects automatically to your last-used kit. Rudiment never uploads your events."</p>
-              <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=settings_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
-              <div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{midi_modal_open.set(true);focus_midi_modal_close();}>"MIDI connection setup…"</button></div>
-            </section>
-            <section><h3>"Latency calibration"</h3><p class="help">"Tap your snare or J with each of eight clicks. This estimates input offset; it cannot remove all external hardware latency."</p><strong class="cal-value">{move || format!("{:+.0} ms",latency_ms.get())}</strong><div class="button-row"><button on:click=move |_|{calibration_errors.set(vec![]);let promise=start_calibration();spawn_local(async move{if let Ok(value)=JsFuture::from(promise).await{let array=Array::from(&value);calibration_targets.set(array.iter().filter_map(|item|item.as_f64()).collect());}});}>"Start 8-tap calibration"</button><button on:click=move |_|{latency_ms.set(0.0);calibration_targets.set(vec![]);save_cal_reset();}>"Reset"</button></div><label>"Manual offset"<input type="range" min="-200" max="200" step="1" prop:value=move || latency_ms.get() on:input=move |event|{latency_ms.set(event_target_value(&event).parse().unwrap_or(0.0));save_cal_manual();}/></label></section>
             <section><h3>"Timing feedback"</h3><p class="help">{format!("Perfect hits are green (±{DEFAULT_PERFECT_MS:.0} ms by default), Good hits light green, Early hits orange and Late hits purple. Unplayed notes remain neutral. Matching closes outside ±{DEFAULT_MATCH_MS:.0} ms.")}</p><label>{move || format!("Perfect window · ±{:.0} ms",excellent_ms.get())}<input type="range" min="5" max="40" step="1" prop:value=move || excellent_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_PERFECT_MS).min(on_time_ms.get_untracked());excellent_ms.set(value);save_excellent();}/></label><label>{move || format!("Good window · ±{:.0} ms",on_time_ms.get())}<input type="range" min="20" max="60" step="1" prop:value=move || on_time_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_GOOD_MS);on_time_ms.set(value);if excellent_ms.get_untracked()>value{excellent_ms.set(value);}save_on_time();}/></label></section>
             <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p><div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button class="danger" on:click=move |_|{pending_clear_history.set(true);}>"Clear history"</button></div><button class="wide-button" on:click=move |_|{pending_reset_settings.set(true);}>"Reset settings & mappings"</button></section>
-            <section id="diagnostics-settings"><h3>"Playhead diagnostics"</h3>
+            <details id="diagnostics-settings" class="settings-diagnostics" prop:open=move || diagnostics_open.get() on:toggle=move |event|{let open=event.target().and_then(|target|target.dyn_into::<web_sys::HtmlDetailsElement>().ok()).map(|details|details.open()).unwrap_or(false);diagnostics_open.set(open);}><summary>"Diagnostics"</summary>
               <p class="help">{format!("Session-only diagnostic switches for investigating playhead smoothness. They are never saved with your settings, and reloading the page restores normal operation. The ?playhead-debug=1, visual-hits, metronome-animation and highway-disable URL parameters still work and these toggles reflect them. Bridge build: {}.", bridge_build())}</p>
               <label class="toggle-row"><span>"Reference playhead overlay + trace"<small>"Blue wall-clock comparison line. It adds a moving overlay of its own, so enable Performance counters alone when you want undisturbed measurements. Export the full trace from a tethered console with rudiment.exportPlayheadDebugCsv()."</small></span><input type="checkbox" aria-label="Reference playhead overlay" prop:checked=move || diagnostic_reference_overlay.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_reference_overlay.set(value);set_diagnostic("referenceOverlay",value);}/></label>
               <label class="toggle-row"><span>"Visual hit feedback"<small>"Notehead colours, accuracy halos and unmatched-strike markers. Scoring itself is unaffected."</small></span><input type="checkbox" aria-label="Visual hit feedback" prop:checked=move || diagnostic_visual_feedback.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_visual_feedback.set(value);set_diagnostic("visualFeedback",value);}/></label>
-              <label class="toggle-row"><span>"Metronome beat lights"<small>"Beat labels and the current-dot highlight. The sweep needle and dot pulses below independently enable their own elements, even with this switch off."</small></span><input type="checkbox" aria-label="Metronome beat lights" prop:checked=move || diagnostic_metronome_visual.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_metronome_visual.set(value);set_diagnostic("metronomeVisual",value);}/></label>
-              <label class="toggle-row"><span>"Sweep needle"<small>"Independently enables the pendulum sweep - use alone to test the needle in the beat-judder bisection."</small></span><input type="checkbox" aria-label="Metronome sweep needle" prop:checked=move || diagnostic_metronome_needle.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_metronome_needle.set(value);set_diagnostic("metronomeNeedle",value);}/></label>
+              <label class="toggle-row"><span>"Metronome beat lights"<small>"Beat labels and the current-dot highlight. The dot pulses below independently enable their own elements, even with this switch off."</small></span><input type="checkbox" aria-label="Metronome beat lights" prop:checked=move || diagnostic_metronome_visual.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_metronome_visual.set(value);set_diagnostic("metronomeVisual",value);}/></label>
               <label class="toggle-row"><span>"Beat dot pulses"<small>"Independently enables the dot highlight pulses - use alone to test the pulses in the beat-judder bisection."</small></span><input type="checkbox" aria-label="Metronome beat pulses" prop:checked=move || diagnostic_metronome_pulses.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_metronome_pulses.set(value);set_diagnostic("metronomePulses",value);}/></label>
               <label class="toggle-row"><span>"Auto-scroll camera"<small>"The score page follow-scroll. The playhead keeps moving without it."</small></span><input type="checkbox" aria-label="Auto-scroll camera" prop:checked=move || diagnostic_auto_scroll.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_auto_scroll.set(value);set_diagnostic("autoScroll",value);}/></label>
               <label class="toggle-row"><span>"Disable highway view"<small>"Removes the scrolling highway entirely - no renderer, updates or resize work - to measure its share of rendering overhead. Notation, playhead, timing and scoring continue. Turning it off restores your saved display mode."</small></span><input type="checkbox" aria-label="Disable highway view" prop:checked=move || diagnostic_highway_disabled.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_highway_disabled.set(value);set_diagnostic("highwayDisabled",value);}/></label>
               <label class="toggle-row"><span>"Scoring & UI updates"<small>"Disables the ~30 Hz scoring/state work that shares the animation frame. Transport and playhead keep running; the run shows count-in state and its result is NOT saved. This reproduces the once-observed abnormal smooth state on purpose."</small></span><input type="checkbox" aria-label="Scoring and UI updates" prop:checked=move || diagnostic_state_tick.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_state_tick.set(value);set_diagnostic("stateTick",value);if !value && matches!(phase.get_untracked().as_str(), "count_in"|"starting"|"running"|"paused"){diagnostic_run_invalid.set(true);}}/></label>
               <label class="toggle-row"><span>"Performance counters"<small>"Records callback and feedback timings in memory; read with rudiment.performanceDiagnostics(). Adds a small recording cost while on."</small></span><input type="checkbox" aria-label="Performance counters" prop:checked=move || diagnostic_perf_counters.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_perf_counters.set(value);set_diagnostic("perfCounters",value);}/></label>
-              <div class="button-row"><button on:click=move |_|{set_diagnostic("stateTick",false);diagnostic_state_tick.set(false);set_diagnostic("visualFeedback",false);diagnostic_visual_feedback.set(false);set_diagnostic("metronomeVisual",false);diagnostic_metronome_visual.set(false);set_diagnostic("metronomeNeedle",false);diagnostic_metronome_needle.set(false);set_diagnostic("metronomePulses",false);diagnostic_metronome_pulses.set(false);set_diagnostic("autoScroll",true);diagnostic_auto_scroll.set(true);set_diagnostic("referenceOverlay",true);diagnostic_reference_overlay.set(true);set_diagnostic("highwayDisabled",true);diagnostic_highway_disabled.set(true);if matches!(phase.get_untracked().as_str(), "count_in"|"starting"|"running"|"paused"){diagnostic_run_invalid.set(true);}}>"Minimal playhead-only"</button><button on:click=move |_|{set_diagnostic("referenceOverlay",diagnostics_state.reference_overlay);diagnostic_reference_overlay.set(diagnostics_state.reference_overlay);set_diagnostic("visualFeedback",diagnostics_state.visual_feedback);diagnostic_visual_feedback.set(diagnostics_state.visual_feedback);set_diagnostic("metronomeVisual",diagnostics_state.metronome_visual);diagnostic_metronome_visual.set(diagnostics_state.metronome_visual);set_diagnostic("metronomeNeedle",diagnostics_state.metronome_needle);diagnostic_metronome_needle.set(diagnostics_state.metronome_needle);set_diagnostic("metronomePulses",diagnostics_state.metronome_pulses);diagnostic_metronome_pulses.set(diagnostics_state.metronome_pulses);set_diagnostic("stateTick",diagnostics_state.state_tick);diagnostic_state_tick.set(diagnostics_state.state_tick);set_diagnostic("autoScroll",diagnostics_state.auto_scroll);diagnostic_auto_scroll.set(diagnostics_state.auto_scroll);set_diagnostic("highwayDisabled",diagnostics_state.highway_disabled);diagnostic_highway_disabled.set(diagnostics_state.highway_disabled);set_diagnostic("perfCounters",diagnostics_state.perf_counters);diagnostic_perf_counters.set(diagnostics_state.perf_counters);}>"Reset diagnostics"</button></div>
+              <div class="button-row"><button on:click=move |_|{set_diagnostic("stateTick",false);diagnostic_state_tick.set(false);set_diagnostic("visualFeedback",false);diagnostic_visual_feedback.set(false);set_diagnostic("metronomeVisual",false);diagnostic_metronome_visual.set(false);set_diagnostic("metronomePulses",false);diagnostic_metronome_pulses.set(false);set_diagnostic("autoScroll",true);diagnostic_auto_scroll.set(true);set_diagnostic("referenceOverlay",true);diagnostic_reference_overlay.set(true);set_diagnostic("highwayDisabled",true);diagnostic_highway_disabled.set(true);if matches!(phase.get_untracked().as_str(), "count_in"|"starting"|"running"|"paused"){diagnostic_run_invalid.set(true);}}>"Minimal playhead-only"</button><button on:click=move |_|{set_diagnostic("referenceOverlay",diagnostics_state.reference_overlay);diagnostic_reference_overlay.set(diagnostics_state.reference_overlay);set_diagnostic("visualFeedback",diagnostics_state.visual_feedback);diagnostic_visual_feedback.set(diagnostics_state.visual_feedback);set_diagnostic("metronomeVisual",diagnostics_state.metronome_visual);diagnostic_metronome_visual.set(diagnostics_state.metronome_visual);set_diagnostic("metronomePulses",diagnostics_state.metronome_pulses);diagnostic_metronome_pulses.set(diagnostics_state.metronome_pulses);set_diagnostic("stateTick",diagnostics_state.state_tick);diagnostic_state_tick.set(diagnostics_state.state_tick);set_diagnostic("autoScroll",diagnostics_state.auto_scroll);diagnostic_auto_scroll.set(diagnostics_state.auto_scroll);set_diagnostic("highwayDisabled",diagnostics_state.highway_disabled);diagnostic_highway_disabled.set(diagnostics_state.highway_disabled);set_diagnostic("perfCounters",diagnostics_state.perf_counters);diagnostic_perf_counters.set(diagnostics_state.perf_counters);}>"Reset diagnostics"</button></div>
               <p class="help">{move || format!("Open the independent reference animation at your current tempo ({:.0} BPM) beside Rudiment for a like-for-like smoothness comparison.", bpm.get())}</p>
               <a class="wide-button" href={move || format!("./public/animation-demo.html?bpm={:.0}&method=transform&fit=1&thickness=3", bpm.get())} target="_blank" rel="noopener">"Open reference animation demo"</a>
-            </section>
+            </details>
           </div>
 
                  {move || pending_clear_history.get().then(|| view!{
@@ -7468,7 +8911,7 @@ fn App() -> impl IntoView {
                      <section id="reset-settings-dialog" class="delete-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reset-settings-title" aria-describedby="reset-settings-description" on:click=|event|event.stop_propagation()>
                        <span class="eyebrow">"RESET SETTINGS"</span>
                        <h2 id="reset-settings-title">"Reset settings & mappings?"</h2>
-                       <p id="reset-settings-description">"All practice settings, mappings and local setup will be restored to defaults."</p>
+                       <p id="reset-settings-description">"Practice settings, mappings and local setup will be restored to defaults. Performance history, favourites and imported MIDI files are kept."</p>
                        <div class="delete-confirm-actions">
                          <button id="reset-settings-cancel" on:click=move |_|{pending_reset_settings.set(false);}>"Cancel"</button>
                          <button class="delete-confirm-danger" on:click=move |_|{
@@ -7476,7 +8919,7 @@ fn App() -> impl IntoView {
                            let promise=reset_local_setup();
                            app_mode.set(AppMode::Practice);
                            bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
-                           spawn_local(async move{let _=JsFuture::from(promise).await;});
+                           spawn_local(async move{if let Err(error)=JsFuture::from(promise).await{settings_error.set(Some(format!("Local setup could not be reset: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});
                          }>"Reset"</button>
                        </div>
                      </section>
@@ -7655,7 +9098,7 @@ mod precision_projection_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rudiment_core::Hand;
+    use rudiment_core::{Hand, PerformanceAward};
 
     fn port(id: &str, state: &str, connection: &str) -> MidiPort {
         MidiPort {
@@ -7683,6 +9126,80 @@ mod tests {
             &[port("kit", "connected", "closed")],
             Some("kit")
         ));
+    }
+
+    #[test]
+    fn midi_learn_is_disarmed_only_when_its_surface_closes() {
+        // Closing the modal disarms even while onboarding stays open, so a
+        // later hit cannot silently change the mapping (issue 310).
+        assert!(midi_learn_disarmed_by_close((true, true), (false, true)));
+        // Leaving onboarding disarms an armed onboarding learn target.
+        assert!(midi_learn_disarmed_by_close((false, true), (false, false)));
+        // Opening a surface, keeping it open, or opening the modal over
+        // onboarding must not cancel a pending target.
+        assert!(!midi_learn_disarmed_by_close((false, false), (true, false)));
+        assert!(!midi_learn_disarmed_by_close((true, false), (true, false)));
+        assert!(!midi_learn_disarmed_by_close((false, true), (true, true)));
+    }
+
+    #[test]
+    fn keyboard_bindings_cover_every_mappable_kit_element_and_keep_snare_on_j() {
+        use rudiment_core::Instrument;
+        // The historical snare demo key must not move.
+        assert_eq!(
+            keyboard_drum_binding("j"),
+            Some((Instrument::Snare, Articulation::Center))
+        );
+        // Upper and lower case both map: the handler lower-cases the event key.
+        assert_eq!(
+            keyboard_drum_binding("J"),
+            None,
+            "handler lower-cases first"
+        );
+        assert_eq!(
+            keyboard_drum_binding("K"),
+            None,
+            "handler lower-cases first"
+        );
+        // Every mapped kit element keeps its natural articulation.
+        assert_eq!(
+            keyboard_drum_binding("k"),
+            Some((Instrument::Kick, Articulation::Center))
+        );
+        assert_eq!(
+            keyboard_drum_binding("h"),
+            Some((Instrument::ClosedHat, Articulation::Closed))
+        );
+        assert_eq!(
+            keyboard_drum_binding("o"),
+            Some((Instrument::OpenHat, Articulation::Open))
+        );
+        assert_eq!(
+            keyboard_drum_binding("n"),
+            Some((Instrument::PedalHat, Articulation::Pedal))
+        );
+        for (key, instrument) in [
+            ("t", Instrument::Tom1),
+            ("y", Instrument::Tom2),
+            ("u", Instrument::Tom3),
+        ] {
+            assert_eq!(
+                keyboard_drum_binding(key),
+                Some((instrument, Articulation::Unspecified))
+            );
+        }
+        assert_eq!(
+            keyboard_drum_binding("p"),
+            Some((Instrument::Ride, Articulation::Unspecified))
+        );
+        assert_eq!(
+            keyboard_drum_binding("c"),
+            Some((Instrument::Crash, Articulation::Unspecified))
+        );
+        // Transport shortcuts stay reserved for their existing behaviour.
+        for reserved in ["r", " ", "escape", "tab"] {
+            assert_eq!(keyboard_drum_binding(reserved), None);
+        }
     }
 
     #[test]
@@ -8513,6 +10030,30 @@ mod tests {
     }
 
     #[test]
+    fn pause_preserves_a_negative_run_origin() {
+        // Starting at a later bar can put beat 0 before the performance clock,
+        // so a negative origin is still the origin the resumed run must
+        // rebase onto. Losing it would discard the scorer and its completed
+        // judgements.
+        assert_eq!(resumable_origin(true, -4_250.0), Some(-4_250.0));
+        assert_eq!(resumable_origin(true, 0.0), Some(0.0));
+        // The 0.0 sentinel with no live scorer is not an established origin.
+        assert_eq!(resumable_origin(false, -4_250.0), None);
+    }
+
+    #[test]
+    fn count_in_hits_score_with_a_negative_origin_but_not_before_the_run() {
+        // first_hit_ms can be negative or small when the origin is negative;
+        // the origin's sign alone must not reject an in-window strike.
+        assert!(count_in_hit_is_scorable(true, -120.0, -150.0));
+        assert!(count_in_hit_is_scorable(true, 500.0, 480.0));
+        // No live scorer yet: the origin is still the 0.0 sentinel.
+        assert!(!count_in_hit_is_scorable(false, 500.0, 480.0));
+        // Far ahead of the first practice beat stays rejected.
+        assert!(!count_in_hit_is_scorable(true, 100.0, 480.0));
+    }
+
+    #[test]
     fn missing_or_extra_hits_fail_a_bar_attempt() {
         let expected = two_note_bar();
         let missing = live_feedback(&expected, &[0.0]);
@@ -8541,6 +10082,36 @@ mod tests {
             0,
             0,
             &extra,
+            RepeatTolerance::Standard
+        ));
+    }
+
+    #[test]
+    fn rest_only_repeat_attempt_passes_when_silent_and_fails_on_extra_hits() {
+        // The production Repeat-until-Good decision reads a confirmed
+        // summary, so build both cases through the real incremental scorer
+        // rather than the test-only bar rule.
+        let silent = {
+            let mut scorer =
+                IncrementalScorer::new(&[], 120.0, 1_000.0, ScoringConfig::default(), &[]);
+            scorer.finish().unwrap()
+        };
+        assert_eq!(silent.expected, 0);
+        assert_eq!(silent.extras, 0);
+        assert!(confirmed_attempt_is_good(
+            &silent,
+            RepeatTolerance::Standard
+        ));
+
+        let noisy = {
+            let mut scorer =
+                IncrementalScorer::new(&[], 120.0, 1_000.0, ScoringConfig::default(), &[]);
+            scorer.observe(observed_at(1_500.0), 1_500.0).unwrap();
+            scorer.finish().unwrap()
+        };
+        assert_eq!(noisy.extras, 1);
+        assert!(!confirmed_attempt_is_good(
+            &noisy,
             RepeatTolerance::Standard
         ));
     }
@@ -8859,6 +10430,123 @@ mod tests {
             &current,
             &[other_file, old_version, current.clone()]
         ));
+    }
+
+    /// A scored record that is never a white mastery performance (issue 279
+    /// keeps the gold/mastery distinction independent of the star count): one
+    /// expected note lands outside the good window, so the run is judged
+    /// early/late instead of clean.
+    fn gold_record(id: &str, hash: &str, score: f64) -> SessionRecord {
+        let mut record = session_record(id, hash, SCORING_VERSION, score);
+        let mut summary = score_session_with_tempo_map(
+            &two_note_bar(),
+            &[observed_at(0.0), observed_at(1_061.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        summary.score = Some(score);
+        record.summary = summary;
+        assert!(!is_white_mastery(&record.summary));
+        record
+    }
+
+    #[test]
+    fn best_achievement_keeps_the_historical_star_peak_over_weaker_attempts() {
+        // Issue 279: a three-star history followed by a weaker two-star
+        // session keeps three best-achievement stars while the personal-best
+        // score stays the earlier, higher result.
+        let peak = gold_record("peak", "same-file", 96.0);
+        let weaker = gold_record("weaker", "same-file", 80.0);
+        let best = best_achievement(&weaker, &[peak.clone(), weaker.clone()]);
+        assert_eq!(best.stars, 3);
+        assert!(!best.mastery);
+        assert_eq!(best.score, Some(96.0));
+        // The session's own result is untouched by the best selection.
+        assert_eq!(performance_rating(&weaker.summary).stars, 2);
+        assert_eq!(weaker.summary.score, Some(80.0));
+    }
+
+    #[test]
+    fn best_achievement_tracks_a_new_eligible_personal_best() {
+        let earlier = gold_record("earlier", "same-file", 80.0);
+        let stronger = gold_record("stronger", "same-file", 96.0);
+        let best = best_achievement(&stronger, &[earlier.clone(), stronger.clone()]);
+        assert_eq!(best.stars, 3);
+        assert_eq!(best.score, Some(96.0));
+        // A better score that stays at the same star level still updates.
+        let improved = gold_record("improved", "same-file", 98.0);
+        let best = best_achievement(&improved, &[stronger.clone(), improved.clone()]);
+        assert_eq!(best.score, Some(98.0));
+        assert_eq!(best.stars, 3);
+    }
+
+    #[test]
+    fn best_achievement_without_history_shows_the_unearned_state() {
+        let current = gold_record("current", "same-file", 80.0);
+        let best = best_achievement(&current, &[]);
+        assert_eq!(
+            best,
+            BestAchievement {
+                stars: 0,
+                mastery: false,
+                score: None,
+            }
+        );
+        // A single weak session earns exactly what it scored — no fabricated
+        // stars — and the just-completed attempt counts without a reload.
+        let best = best_achievement(&current, std::slice::from_ref(&current));
+        assert_eq!(best.stars, 2);
+        assert_eq!(best.score, Some(80.0));
+    }
+
+    #[test]
+    fn best_achievement_is_isolated_per_exercise_and_ineligible_modes() {
+        let peak = gold_record("peak", "same-file", 96.0);
+        // Another exercise never leaks into this one, and the legacy
+        // paradiddle hash alias keeps counting as the canonical identity.
+        let other = gold_record("other", "other-file", 96.0);
+        let alias = gold_record("alias", LEGACY_PARADIDDLE_HASH, 97.0);
+        let current = gold_record("current", CANONICAL_PARADIDDLE_HASH, 70.0);
+        let best = best_achievement(&current, &[peak, other, alias, current.clone()]);
+        assert_eq!(best.stars, 3);
+        assert_eq!(best.score, Some(97.0));
+        // Stale scoring versions and unscored sessions earn no persistent
+        // stars, exactly like the authoritative pathway selector.
+        let stale = session_record("stale", "same-file", "v2", 99.0);
+        let unscored = {
+            let mut record = gold_record("unscored", "same-file", 96.0);
+            record.summary.score = None;
+            record
+        };
+        let weak = gold_record("weak", "same-file", 80.0);
+        let best = best_achievement(&weak, &[stale, unscored, weak.clone()]);
+        assert_eq!(best.stars, 2);
+        assert_eq!(best.score, Some(80.0));
+    }
+
+    #[test]
+    fn best_achievement_preserves_the_white_mastery_distinction() {
+        // A white mastery session followed by weaker attempts keeps the
+        // mastery display; a clean mastery at the best star level shows
+        // white stars even when another session matched the level in gold.
+        let mastery = session_record("mastery", "same-file", SCORING_VERSION, 100.0);
+        assert!(is_white_mastery(&mastery.summary));
+        let weaker = gold_record("weaker", "same-file", 80.0);
+        let best = best_achievement(&weaker, &[mastery.clone(), weaker.clone()]);
+        assert_eq!(best.stars, 3);
+        assert!(best.mastery);
+        let gold_peak = gold_record("peak", "same-file", 96.0);
+        let best = best_achievement(
+            &weaker,
+            &[gold_peak.clone(), mastery.clone(), weaker.clone()],
+        );
+        assert!(best.mastery);
+        // Gold-only peaks never masquerade as mastery.
+        let best = best_achievement(&weaker, &[gold_peak, weaker.clone()]);
+        assert!(!best.mastery);
     }
 
     #[test]
@@ -9373,6 +11061,59 @@ mod tests {
         assert!(merge_live_feedback(&mut projection, overflow));
     }
 
+    /// Issue 278 (A): the boundary drain merges the outgoing attempt's
+    /// settled tail feedback into the running successor's projection. Once
+    /// the outgoing summary is complete, exactly those judgements are erased
+    /// so the repeated attempt begins unjudged - while the successor's own
+    /// judgements, including a fresh re-judgement of the same expected note
+    /// under a different event id, survive untouched.
+    #[test]
+    fn drained_tail_feedback_is_erased_without_touching_successor_judgements() {
+        let judgement = |expected_id: Option<&str>, event_id: &str| LiveJudgement {
+            expected_id: expected_id.map(str::to_string),
+            iteration: Some(0),
+            expected_beat: expected_id.map(|_| 1.0),
+            actual_beat: Some(1.0),
+            instrument: Instrument::Snare,
+            judgement: Judgement::Late,
+            error_ms: 12.0,
+            excellent: false,
+            note_score: 70.0,
+            event_id: Some(event_id.into()),
+            confirmed: true,
+        };
+        // The outgoing attempt's final two notes settled during the drain and
+        // were merged onto the successor's frames; the successor has already
+        // judged its own first note, and re-judged one of the tail notes
+        // under a fresh event id (the keyed merge replaced the drained
+        // entry).
+        let mut projection = vec![
+            judgement(Some("bar-0-note-14"), "bar-0-note-14:3221.400:12"),
+            judgement(Some("bar-0-note-15"), "bar-0-note-15:3327.900:13"),
+            judgement(Some("bar-0-note-0"), "bar-0-note-0:3335.100:0"),
+            judgement(Some("bar-0-note-15"), "bar-0-note-15:3340.200:1"),
+        ];
+        let drained_ids = [
+            "bar-0-note-14:3221.400:12".to_string(),
+            "bar-0-note-15:3327.900:13".to_string(),
+        ];
+
+        assert!(remove_drained_events(&mut projection, &drained_ids));
+        let event_ids: Vec<_> = projection
+            .iter()
+            .map(|judgement| judgement.event_id.as_deref().unwrap())
+            .collect();
+        assert_eq!(
+            event_ids,
+            ["bar-0-note-0:3335.100:0", "bar-0-note-15:3340.200:1"]
+        );
+        // Erasing again is a no-op and schedules no commit.
+        assert!(!remove_drained_events(&mut projection, &drained_ids));
+        // An empty ledger never touches the projection.
+        assert!(!remove_drained_events(&mut projection, &[]));
+        assert_eq!(projection.len(), 2);
+    }
+
     /// Quantify the projection cost that each visual commit serializes at
     /// early, middle and late positions of a long iteration. This is a
     /// labelled proxy: serde_json bytes here stand in for the
@@ -9715,5 +11456,42 @@ mod tests {
         })
         .unwrap();
         assert_eq!(cleared_value["activePathway"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn malformed_settings_field_preserves_valid_neighbours() {
+        // F-01/F-02: a stored 111 BPM with a malformed precision payload used
+        // to fail the whole record parse, reload as 60 BPM and then be
+        // overwritten by autosave. Field-by-field recovery keeps the tempo and
+        // rejects only the unreadable field.
+        let value = serde_json::json!({
+            "bpm": 111,
+            "precision": {"schema_version": "not-a-number"},
+            "snareReferenceMode": "notes"
+        });
+        let recovered = recover_settings(&value).expect("object record");
+        assert_eq!(recovered.settings.bpm, Some(111.0));
+        assert_eq!(
+            recovered.settings.snare_reference_mode.as_deref(),
+            Some("notes")
+        );
+        assert_eq!(recovered.rejected, vec!["precision"]);
+        assert_eq!(recovered.recovered, 2);
+    }
+
+    #[test]
+    fn non_object_settings_record_is_not_recovered() {
+        // Preserve the original record: the caller must not enable autosave.
+        assert!(recover_settings(&serde_json::json!("broken")).is_none());
+        assert!(recover_settings(&serde_json::json!(42)).is_none());
+    }
+
+    #[test]
+    fn wholly_malformed_settings_record_recovers_nothing() {
+        let value = serde_json::json!({"bpm": "fast", "precision": 7});
+        let recovered = recover_settings(&value).expect("object record");
+        assert_eq!(recovered.recovered, 0);
+        assert_eq!(recovered.settings.bpm, None);
+        assert_eq!(recovered.rejected, vec!["bpm", "precision"]);
     }
 }

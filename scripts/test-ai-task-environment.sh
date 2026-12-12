@@ -86,7 +86,7 @@ grep -q 'PREVIEW_PATH: pr-\${{ github.event.pull_request.number }}' "$preview"
 grep -q 'pull_request:' "$root/.github/workflows/quality.yml"
 grep -q 'pull_request:' "$root/.github/workflows/performance.yml"
 grep -q 'pull_request:' "$root/.github/workflows/codeql.yml"
-# Dependency audits run on every PR inside the existing required quality job.
+# Dependency audits run on completed PR snapshots inside the existing required quality job.
 # The standalone security workflow covers scheduled and dependency-change audits.
 quality="$root/.github/workflows/quality.yml"
 security="$root/.github/workflows/security.yml"
@@ -107,6 +107,7 @@ echo 'PASS: generic AI implementation, revision, remediation routing and feedbac
 # comment event or an application-code change.
 review_router="$root/.github/workflows/adversarial-review.yml"
 review_recovery="$root/.github/workflows/ai-review-reconciliation.yml"
+ci_remediation="$root/.github/workflows/ai-ci-remediation.yml"
 grep -q 'workflow_dispatch:' "$review_router"
 grep -qF "github.event.sender.login == 'github-actions[bot]'" "$review_router"
 grep -qF 'github.event.inputs.pr_number' "$review_router"
@@ -115,7 +116,7 @@ grep -q 'expected_base:' "$review_router"
 grep -q 'reservation_id:' "$review_router"
 grep -q 'schedule:' "$review_recovery"
 grep -q 'workflow_dispatch:' "$review_recovery"
-grep -qF "cron: '2-59/5 * * * *'" "$review_recovery"
+grep -qF "cron: '7 * * * *'" "$review_recovery"
 grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/reconcile-review\.yml@main$' "$review_recovery"
 grep -q 'actions: write' "$review_recovery"
 ! grep -q 'secrets:' "$review_recovery"
@@ -124,20 +125,43 @@ test "$(grep 'required_checks:' "$review_router" | sed 's/^[[:space:]]*//')" = "
 echo 'PASS: independent reconciliation, trusted dispatch and mandatory checks are configured'
 
 # A single default-branch metadata controller replaces the policy-blocked
-# registrar. CI completion and base pushes recover work without relying on cron.
+# registrar. CI, remediation completion and base pushes recover work without cron.
 test ! -e "$root/.github/workflows/ai-review-start.yml"
 ! grep -q 'pull_request_target:' "$review_router"
 ! grep -q 'pull_request_target:' "$review_recovery"
 grep -q '^  workflow_run:$' "$review_recovery"
 grep -qF 'workflows: [Quality assurance, Performance regression checks, CodeQL static security analysis]' "$review_recovery"
+grep -q '^  workflow_call:$' "$review_recovery"
+green_close="$(sed -n '/^  close_green_episode:$/,/^  reconcile_after_remediation:$/p' "$ci_remediation")"
+after_close="$(sed -n '/^  reconcile_after_remediation:$/,$p' "$ci_remediation")"
+grep -qF 'needs: evaluate' <<<"$green_close"
+grep -qF "if: needs.evaluate.outputs.green_pr != ''" <<<"$green_close"
+grep -qF 'remediation_event: checks-passed' <<<"$green_close"
+grep -qF 'needs: close_green_episode' <<<"$after_close"
+grep -qF 'uses: ./.github/workflows/ai-review-reconciliation.yml' <<<"$after_close"
 grep -qF 'types: [completed]' "$review_recovery"
 grep -q '^  push:$' "$review_recovery"
 grep -qF 'branches: [main]' "$review_recovery"
-grep -qF 'types: [opened, synchronize, reopened, ready_for_review]' "$quality"
+grep -qF 'types: [opened, synchronize, reopened]' "$quality"
+! grep -q 'ready_for_review' <<<"$quality_triggers"
 # All Central entry points follow protected main; never independently pin
 # discovery or execution to a stale release.
 grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/bounded-review.yml@main' "$review_router"
 grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/adversarial-review.yml@main' "$review_router"
 test "$(grep -cE 'uses: r0w4n/central-ai-workflow/\.github/workflows/[^ ]+@main$' "$review_router")" -eq 2
 ! grep -q 'checkout\|download-artifact\|restore.*cache' "$review_recovery"
-echo 'PASS: CI/base events wake one trusted controller, draft promotion runs CI, and review callers follow protected central main'
+echo 'PASS: CI, remediation and base events wake one trusted controller, draft promotion does not rerun CI, and review callers follow protected central main'
+
+# Consumers use the shared Central policy rather than interpreting lifecycle markers.
+for workflow in quality performance codeql ai-pr-preview; do
+  file="$root/.github/workflows/$workflow.yml"
+  grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main' "$file"
+  grep -qF 'automation_pr_author: central-ai-publisher[bot]' "$file"
+  expected=1
+  if [ "$workflow" = quality ]; then expected=2; fi
+  test "$(grep -Fc 'needs: validation-eligibility' "$file")" -eq "$expected"
+  test "$(grep -Fc "needs.validation-eligibility.outputs.run_validation == 'true'" "$file")" -eq "$expected"
+  ! grep -qF 'central-ai-implementation-pending' "$file"
+done
+grep -qF "if: needs.build.result == 'success'" "$preview"
+echo 'PASS: expensive PR jobs consume shared Central validation eligibility'

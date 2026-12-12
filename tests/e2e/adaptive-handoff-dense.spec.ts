@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 158 (PR #170 revision): a real-app end-to-end proof that a complete
 // on-time sixteenth-note bar survives the seamless adaptive handoff.
@@ -116,13 +116,13 @@ async function installMidiInput(page: Page) {
   );
 }
 
-async function setCountIn(page: Page, bars: '0' | '1') {
+async function configureCountIn(page: Page, bars: '0' | '1') {
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption(bars);
+  await setCountIn(page, bars);
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-const disableCountIn = (page: Page) => setCountIn(page, '0');
+const disableCountIn = (page: Page) => configureCountIn(page, '0');
 
 // Import a generated SMF through the MIDI library; the import selects itself.
 async function importMidi(page: Page, name: string, buffer: Buffer) {

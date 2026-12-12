@@ -15,12 +15,15 @@ const FAVOURITE_SEED = {
 // Seeds one saved import plus favourite state before the app opens the
 // database, so persistence can be verified independently of import UI flows.
 async function seedFavourites(page: import('@playwright/test').Page) {
-  await page.addInitScript(async () => {
-    // Seeding must happen once: a reload re-runs init scripts, which would
-    // otherwise overwrite the favourites state the test is verifying.
-    if (localStorage.getItem('rudiment-test-seeded')) return;
-    localStorage.setItem('rudiment-test-seeded', 'true');
-    const bytes = Array.from(new Uint8Array(await (await fetch('public/exercises/quarter-note-reference.mid')).arrayBuffer()));
+  // Playwright does not await async init scripts before starting the app.
+  // Commit the fixture on a same-origin page with no app scripts first.
+  const fixturePath = '/__rudiment-test-storage__';
+  await page.route(`**${fixturePath}`, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }), { times: 1 });
+  await page.goto(fixturePath);
+  await page.evaluate(async (favourites) => {
+    const response = await fetch('/public/exercises/quarter-note-reference.mid');
+    if (!response.ok) throw new Error(`Could not fetch MIDI fixture: ${response.status}`);
+    const bytes = Array.from(new Uint8Array(await response.arrayBuffer()));
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('rudiment', 2);
       request.onupgradeneeded = () => {
@@ -38,13 +41,13 @@ async function seedFavourites(page: import('@playwright/test').Page) {
       transaction.objectStore('imports').put({ hash: 'fav-import-1', name: 'Imported Favourite.mid', bytes });
       transaction.objectStore('settings').put({
         key: 'favourites',
-        value: { builtin: ['single-paradiddle', 'f01_singles_quarters'], personal: ['fav-import-1'] },
+        value: favourites,
       });
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
     });
     database.close();
-  });
+  }, FAVOURITE_SEED);
 }
 
 async function openLibrary(page: import('@playwright/test').Page) {

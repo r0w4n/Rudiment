@@ -16,7 +16,15 @@ permissions:
   contents: read
 
 jobs:
+  validation-eligibility:
+    permissions: {}
+    uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main
+    with:
+      automation_pr_author: central-ai-publisher[bot]
+
   fast:
+    needs: validation-eligibility
+    if: needs.validation-eligibility.outputs.run_validation == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

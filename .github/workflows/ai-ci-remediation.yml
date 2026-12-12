@@ -8,14 +8,14 @@ name: AI CI remediation router
 # - On a failed check of an AI PR, it waits for concurrently running checks to
 #   quiesce, then dispatches the AI task workflow in remediation mode so one
 #   agent sees every failure of that head.
-# - On a green completion it closes an open remediation episode and marks the
-#   PR ready for human review (Central decides; no-op without an episode).
+# - On a green completion Central closes any open remediation episode, then
+#   the existing reconciler checks whether independent review can start.
 # - Manual dispatch recovers AI PRs that failed before this router existed,
 #   using the same authorisation as automatic triggers.
 #
 # Human-created PRs, forks, and non-AI branches exit immediately. Nothing here
 # approves, merges or pushes to main, and the router never runs PR code: it
-# only calls GitHub APIs and dispatches the pinned, reviewed AI task workflow.
+# only calls GitHub APIs and approved reusable workflows.
 
 on:
   workflow_run:
@@ -69,6 +69,8 @@ jobs:
     name: Evaluate completed checks and dispatch remediation
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    outputs:
+      green_pr: ${{ steps.evaluate.outputs.green_pr }}
     # timed_out and startup_failure are actionable workflow conclusions too;
     # per-check conclusions (including these) are evaluated in the script.
     if: >-
@@ -79,6 +81,7 @@ jobs:
       github.event.workflow_run.conclusion == 'startup_failure'
     steps:
       - name: Evaluate checks and dispatch the AI task workflow
+        id: evaluate
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -268,7 +271,50 @@ jobs:
             exit 0
           fi
 
-          # All checks green on an AI PR: let Central close any open
-          # remediation episode and post the ready-for-review notification.
-          echo "::notice::All checks green on ${HEAD_SHA:0:12}; closing any open remediation episode."
-          dispatch_remediation "${PR_NUMBER}" checks-passed
+          if [ "${DRY_RUN:-}" = true ]; then
+            echo "::notice::Dry run: would evaluate episode closure for PR #${PR_NUMBER}."
+            exit 0
+          fi
+          echo "::notice::All checks green on ${HEAD_SHA:0:12}; evaluating episode closure for PR #${PR_NUMBER}."
+          echo "green_pr=${PR_NUMBER}" >>"${GITHUB_OUTPUT}"
+
+  close_green_episode:
+    needs: evaluate
+    if: needs.evaluate.outputs.green_pr != ''
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: write
+      checks: read
+    uses: r0w4n/central-ai-workflow/.github/workflows/opencode-ai-task.yml@main
+    with:
+      task_mode: remediation
+      pr_number: ${{ needs.evaluate.outputs.green_pr }}
+      remediation_event: checks-passed
+      remediation_run_id: ${{ format('{0}', github.event.workflow_run.id) }}
+      caller_workflow: opencode-ai-task.yml
+      automation_pr_author: central-ai-publisher[bot]
+      approved_base_branch: main
+      setup: true
+    secrets:
+      OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      APP_ID: ${{ secrets.APP_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+
+  reconcile_after_remediation:
+    # GitHub did not emit workflow_run for the bot-dispatched close run.
+    # Depend on the close job directly and let reconciliation read live state.
+    needs: close_green_episode
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      actions: write
+      checks: read
+      statuses: write
+    uses: ./.github/workflows/ai-review-reconciliation.yml
+    secrets:
+      APP_ID: ${{ secrets.APP_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}

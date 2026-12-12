@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 
 // Issue 150: the beat/note feedback key (legend) that issue 144 mistook for a
 // phantom button beneath Reset is restored with its original meaning, and the
@@ -17,7 +17,7 @@ const sessionActive = (page: Page) =>
 
 async function disableCountIn(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 

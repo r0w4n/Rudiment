@@ -60,6 +60,18 @@ reference strokes:
 - <kbd>Space</kbd> — start, pause and resume
 - <kbd>R</kbd> — restart from the beginning (when not typing in a form field)
 
+Every kit element has a demo key, so you can play fills and grooves without a
+connected kit. Strike them in time with the score and they are scored just
+like real hits:
+
+- <kbd>K</kbd> — kick
+- <kbd>J</kbd> — snare
+- <kbd>T</kbd> / <kbd>Y</kbd> / <kbd>U</kbd> — high, mid and floor tom
+  (left to right, like the toms on a kit)
+- <kbd>H</kbd> — closed hi-hat · <kbd>O</kbd> — open hi-hat · <kbd>N</kbd> —
+  hi-hat pedal
+- <kbd>P</kbd> — ride · <kbd>C</kbd> — crash
+
 Keyboard demo input is for trying Rudiment out; it is scored just like real
 hits, but it is not a substitute for a connected kit.
 
@@ -88,11 +100,19 @@ MIDI Learn**: press **Learn** next to a drum (kick, snare, hi-hats, toms,
 crash, ride), then hit that pad. Unchanged General MIDI notes remain available
 as fallbacks, and learned mappings persist on your device.
 
-If your hits feel consistently early or late, use the eight-tap latency
-calibration in **Settings → Latency calibration**: tap your snare (or
-<kbd>J</kbd>) with each of eight clicks and Rudiment estimates your input
-offset; you can also set a manual offset. Calibration aligns your measured
-strikes with the audio clock but cannot remove all external hardware latency.
+If your hits feel consistently early or late, use the guided latency
+calibration in the **Latency calibration** section of the metronome popover
+(also offered during first-run setup). Rudiment plays a four-beat
+count-in, then twelve clicks at 80 BPM: your first two strikes are practice
+and don't count, then ten beats are measured. Strike your snare (or press
+<kbd>J</kbd>) on each click — the click is the timing reference. Rudiment
+pairs each strike with the nearest unconsumed beat, rejects obvious outliers
+and only offers an offset when at least seven measured beats are consistent;
+you choose **Apply**, **Retry** or **Cancel** from the results screen. The
+suggested offset is a practical alignment value for your current listening
+setup (speakers or headphones) and MIDI input, not a hardware latency
+measurement, so recalibrate when either changes; a manual offset is still
+available.
 
 ### 5. Choose an exercise and start practising
 
@@ -267,8 +287,6 @@ Useful documentation:
   licences and attribution
 - [DEPENDENCY_DECISIONS.md](DEPENDENCY_DECISIONS.md) — why each dependency was
   chosen
-- [RUDIMENT_CODEX_POC_SPEC_V3.md](RUDIMENT_CODEX_POC_SPEC_V3.md) — the original
-  MVP scope and acceptance baseline
 
 Contributions are welcome: fork the repository, make your change in a feature
 branch, and open a pull request. Please keep licence terms in mind — the Rust

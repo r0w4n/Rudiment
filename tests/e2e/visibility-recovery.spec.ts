@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, setCountIn} from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Regression coverage for issue #29: backgrounding during playback could leave
@@ -108,7 +108,7 @@ test('returning after a finite exercise ended reaches the normal completion stat
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
   await page.getByLabel('Close metronome settings').click();
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
+  await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
   await page.getByRole('button', { name: /Start performance/ }).click();
