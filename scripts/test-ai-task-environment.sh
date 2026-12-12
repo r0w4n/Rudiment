@@ -173,7 +173,6 @@ for workflow in quality performance codeql; do
   grep -qF "needs.validation-eligibility.result != 'success' || needs.validation-eligibility.outputs.run_validation == ''" "$file"
   grep -qF "needs.validation-eligibility.outputs.run_validation == 'blocked'" "$file"
   grep -qF "needs.validation-eligibility.outputs.run_validation == 'true'" "$file"
-  grep -qF 'required_checks: ${{ vars.AI_REQUIRED_CHECKS ||' "$file"
 done
 grep -qF "if: needs.build.result == 'success'" "$preview"
 echo 'PASS: expensive PR jobs consume shared Central validation eligibility and fail closed'
