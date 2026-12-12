@@ -1310,7 +1310,10 @@ impl AdaptiveController {
         self.recent_full_accuracy = None;
         self.no_progress_attempts = 0;
         self.enter_bar_practice();
-        let focus = self.original_bars[self.guided_index];
+        // `enter_bar_practice` rotates the queue to start at the focus bar, so
+        // the announced bar must come from the rotated queue rather than the
+        // unrotated selection (which would always announce bar 0).
+        let focus = self.guided_bars[self.guided_index];
         self.decision(
             if clamped {
                 AdaptiveAction::Repeat
@@ -4706,5 +4709,42 @@ mod tests {
                 assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
             }
         }
+    }
+
+    /// Decision property: entering remediation through the public observe path
+    /// with a nonzero focus bar announces that bar first and then covers every
+    /// selected bar exactly once instead of skipping the rotated tail.
+    #[test]
+    fn remediation_entry_announces_focus_bar_and_covers_every_bar() {
+        let mut controller = make_controller();
+        controller.start();
+        controller.bar_failures[2] = 5;
+        let decision = controller.observe(&assessment_attempt(
+            &[0, 1, 2, 3],
+            80.0,
+            &counts4(),
+            4.0,
+            10,
+            0,
+            0,
+        ));
+        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
+        assert_eq!(
+            decision.bars,
+            vec![2],
+            "the announced bar is the focused bar, not bar 0"
+        );
+        let mut visited = vec![decision.bars[0]];
+        for _ in 0..3 {
+            let decision = controller.observe(&clean_attempt(
+                &[visited[visited.len() - 1]],
+                72.0,
+                &counts4(),
+                4.0,
+            ));
+            assert_eq!(decision.action, AdaptiveAction::AdvanceBar);
+            visited.push(decision.bars[0]);
+        }
+        assert_eq!(visited, vec![2, 3, 0, 1], "every bar is covered once");
     }
 }
