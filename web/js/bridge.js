@@ -499,7 +499,7 @@ const visualMetronome = {
         this.lastDisplayBeat={count,beatInBar,meter};
         if(!last)root.classList.add('active');
         if(!last||last.count!==count)root.classList.toggle('count-in',count);
-        root.setAttribute('aria-label',this.accessibleLabel(`${count?'count-in':'playing'}, beat ${beatInBar+1} of ${meter}`));
+        root.setAttribute('aria-label',this.accessibleLabel(`${count?'count-in':'PLAY'}, beat ${beatInBar+1} of ${meter}`));
       }
       if(performanceProfile.enabled){
         const step=Math.floor(beat*Math.max(1,subdivision));

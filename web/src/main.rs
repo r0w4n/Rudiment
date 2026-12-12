@@ -7841,8 +7841,13 @@ fn App() -> impl IntoView {
         // Onboarding is a blocking first-run surface with the workspace inert
         // behind it. No global practice shortcut may start hidden playback
         // there; controls inside onboarding keep their native keyboard
-        // behaviour because this handler simply returns.
-        if onboarding_open.get_untracked() {
+        // behaviour because this handler simply returns. Guided calibration
+        // runs on that surface and deliberately listens for drum strikes, so
+        // its kit keys must still reach the hit path while an attempt is live.
+        if onboarding_open.get_untracked()
+            && (calibration_targets.get_untracked().is_empty()
+                || keyboard_drum_binding(&event.key().to_lowercase()).is_none())
+        {
             return;
         }
         if event.key() == "Escape"
