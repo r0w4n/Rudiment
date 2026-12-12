@@ -2,6 +2,7 @@ name: CodeQL static security analysis
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   schedule:
@@ -13,16 +14,20 @@ permissions:
 
 jobs:
   validation-eligibility:
-    # Read-only checkout of the pinned Central eligibility policy.
+    # Read-only checkout of the pinned Central eligibility policy plus the
+    # exact-head check-run read used to prove promotion evidence.
     permissions:
       contents: read
+      checks: read
     uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main
     with:
       automation_pr_author: central-ai-publisher[bot]
+      required_checks: ${{ vars.AI_REQUIRED_CHECKS || '["Code quality, unit tests, and build", "Browser correctness and accessibility", "fast", "CodeQL (javascript-typescript)", "CodeQL (rust)"]' }}
 
   analyze:
     needs: validation-eligibility
-    if: needs.validation-eligibility.outputs.run_validation == 'true'
+    # A skipped required job is not validation; see quality.yml.
+    if: always()
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -31,16 +36,32 @@ jobs:
       matrix:
         language: [javascript-typescript, rust]
     steps:
+      - name: Refuse an undecided eligibility gate
+        if: needs.validation-eligibility.result != 'success' || needs.validation-eligibility.outputs.run_validation == ''
+        run: |
+          echo '::error::The shared validation-eligibility gate did not produce a decision. A skipped required job is not validation.'
+          exit 1
+      - name: Refuse unproven promotion
+        if: needs.validation-eligibility.outputs.run_validation == 'blocked'
+        run: |
+          echo "::error::${{ needs.validation-eligibility.outputs.reason }}"
+          exit 1
+      - name: Reuse exact-head validation
+        if: needs.validation-eligibility.outputs.run_validation == 'false'
+        run: echo "::notice::${{ needs.validation-eligibility.outputs.reason }}"
       - uses: actions/checkout@v7
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
       - name: Initialize CodeQL
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
         uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           queries: security-extended
       - name: Autobuild compiled languages
-        if: matrix.language == 'rust'
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && matrix.language == 'rust'
         uses: github/codeql-action/autobuild@v4
       - name: Analyze
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
         uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}

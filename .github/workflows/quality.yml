@@ -2,8 +2,9 @@ name: Quality assurance
 
 on:
   pull_request:
-    # Validate changed snapshots, not draft promotion.
-    types: [opened, synchronize, reopened]
+    # Validate changed snapshots; a promotion re-checks evidence without
+    # rerunning the expensive suites on an unchanged validated head.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   schedule:
     - cron: '41 2 * * *'
@@ -13,37 +14,63 @@ permissions:
 
 jobs:
   validation-eligibility:
-    # Read-only checkout of the pinned Central eligibility policy.
+    # Read-only checkout of the pinned Central eligibility policy plus the
+    # exact-head check-run read used to prove promotion evidence.
     permissions:
       contents: read
+      checks: read
     uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main
     with:
       automation_pr_author: central-ai-publisher[bot]
+      required_checks: ${{ vars.AI_REQUIRED_CHECKS || '["Code quality, unit tests, and build", "Browser correctness and accessibility", "fast", "CodeQL (javascript-typescript)", "CodeQL (rust)"]' }}
 
   code-and-unit:
     name: Code quality, unit tests, and build
     needs: validation-eligibility
-    if: needs.validation-eligibility.outputs.run_validation == 'true'
+    # A skipped required job is not validation. Always run so a failed gate or
+    # an unproven promotion fails this required check instead of reporting a
+    # skipped success that native protection may accept.
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Refuse an undecided eligibility gate
+        if: needs.validation-eligibility.result != 'success' || needs.validation-eligibility.outputs.run_validation == ''
+        run: |
+          echo '::error::The shared validation-eligibility gate did not produce a decision. A skipped required job is not validation.'
+          exit 1
+      - name: Refuse unproven promotion
+        if: needs.validation-eligibility.outputs.run_validation == 'blocked'
+        run: |
+          echo "::error::${{ needs.validation-eligibility.outputs.reason }}"
+          exit 1
+      - name: Reuse exact-head validation
+        if: needs.validation-eligibility.outputs.run_validation == 'false'
+        run: echo "::notice::${{ needs.validation-eligibility.outputs.reason }}"
       - uses: actions/checkout@v7
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
       - uses: ./.github/actions/setup-rudiment
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
         with:
           cargo-audit: 'true'
       # Keep the advisory audit inside the existing required PR check.
       - run: npm run qa:security
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
       - run: npm run test:automation
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
       - run: npm run qa:quick
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
       - run: npm run qa:unit
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
       - name: Build production assets
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
         run: |
           started=$(date +%s)
           npm run build
           duration=$(( $(date +%s) - started ))
           echo "Production compilation: ${duration}s" >>"$GITHUB_STEP_SUMMARY"
       - name: Upload QA diagnostics
-        if: always()
+        if: always() && needs.validation-eligibility.outputs.run_validation == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: qa-code-and-unit
@@ -54,16 +81,30 @@ jobs:
   browser-and-accessibility:
     name: Browser correctness and accessibility
     needs: validation-eligibility
-    if: needs.validation-eligibility.outputs.run_validation == 'true'
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
+      - name: Refuse an undecided eligibility gate
+        if: needs.validation-eligibility.result != 'success' || needs.validation-eligibility.outputs.run_validation == ''
+        run: |
+          echo '::error::The shared validation-eligibility gate did not produce a decision. A skipped required job is not validation.'
+          exit 1
+      - name: Refuse unproven promotion
+        if: needs.validation-eligibility.outputs.run_validation == 'blocked'
+        run: |
+          echo "::error::${{ needs.validation-eligibility.outputs.reason }}"
+          exit 1
+      - name: Reuse exact-head validation
+        if: needs.validation-eligibility.outputs.run_validation == 'false'
+        run: echo "::notice::${{ needs.validation-eligibility.outputs.reason }}"
       - uses: actions/checkout@v7
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
         with:
           fetch-depth: 0
       - name: Determine whether browser QA applies
         id: scope
-        if: github.event_name == 'pull_request'
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && github.event_name == 'pull_request'
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -90,13 +131,13 @@ jobs:
             echo 'Browser and accessibility QA not applicable: workflow-only PR.' >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: ./.github/actions/setup-rudiment
-        if: steps.scope.outputs.skip != 'true'
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
       - run: npm run qa:browser
-        if: steps.scope.outputs.skip != 'true'
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
       - run: npm run qa:a11y -- --skip-build
-        if: steps.scope.outputs.skip != 'true'
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
       - name: Upload browser and QA diagnostics
-        if: always() && steps.scope.outputs.skip != 'true'
+        if: always() && needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: qa-browser-accessibility
