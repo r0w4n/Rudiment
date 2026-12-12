@@ -80,7 +80,7 @@ jobs:
           while IFS= read -r -d '' path; do
             case "$path" in
               .github/workflows/quality.yml) exit 0 ;;
-              .github/workflows/*|scripts/test-ai-ci-remediation-router.sh|scripts/test-ai-task-environment.sh)
+              .github/workflows/*|scripts/test-ai-task-environment.sh)
                 workflow_only=true ;;
               *) exit 0 ;;
             esac
