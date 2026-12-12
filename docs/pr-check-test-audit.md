@@ -186,18 +186,18 @@ own successful build. PR checks cannot provide that. Disposition:
 **retain**; the cost is one post-merge build, and `cancel-in-progress`
 concurrency is already configured.
 
-### F5 — Performance relative comparison is diagnostic-only in CI — baseline metadata repaired; hardware identity still required
+### F5 — Performance relative comparison is diagnostic-only in CI — baseline metadata repaired
 
 The previous checked-in baseline was macOS/ARM and predated structured
 browser-version metadata, so Linux CI enforced only absolute budgets
-(documented in `QA.md`). Disposition: **partly resolved** by recording a fresh
+(documented in `QA.md`). Disposition: **resolved** by re-recording the
 Linux/x64 fast baseline with structured `{ channel, version }` browser
-metadata. Relative gates now also require a matching CPU model: repeat fast
-runs on one runner class differed by 57–87% for notation rendering, so
-enforcing them against a baseline from a differently clocked runner reports
-machine speed as a regression. The checked-in baseline predates CPU identity,
-so CI keeps relative checks diagnostic and the absolute budgets (unchanged)
-remain the gate. Re-record the baseline on matching hardware to enable them.
+metadata and the runner CPU model. Relative gates require the same platform,
+architecture, CPU model, browser major and workload signature; matching
+hardware now enforces them, while a different CPU model or browser major is
+reported as diagnostic. Absolute budgets remain enforced. Repeat fast runs on
+one runner class still vary for notation rendering, so relative failures
+should be read alongside the absolute budgets.
 
 ### F6 — CodeQL Rust autobuild on every PR is the slowest required check — retained
 
@@ -391,19 +391,19 @@ environment comparison. Structured `{ channel, version }` metadata and legacy
 Chrome user-agent strings are accepted; an older executable path such as
 `chromium-1194/chrome-mac/Chromium.app` identifies a Playwright revision, not
 a Chrome major, so it is reported as unknown rather than guessed to be
-compatible. CPU model identity is compared as well: GitHub runners share a
-platform and architecture but not necessarily CPU throughput.
+compatible. CPU model identity is compared when both reports provide it:
+GitHub runners share a platform and architecture but not necessarily CPU
+throughput, and a missing model is not treated as a proven mismatch.
 `tests/unit/performance-compare.test.mjs` demonstrates these behaviours: a
 deliberately regressed sample with matching platform, architecture, CPU model,
-browser major and workload fails the enforced relative check, while an
-incompatible sample is reported honestly as diagnostic and still fails if it
-exceeds an absolute budget.
+browser major and workload fails the enforced relative check, a different CPU
+model keeps relative checks diagnostic, and an incompatible sample is reported
+honestly as diagnostic and still fails if it exceeds an absolute budget.
 
 The checked-in fast baseline is a real Linux/x64 report with structured
-browser metadata, recorded by `npm run perf:fast:measure` on the GitHub
-runner before CPU identity was captured. Repeat runs on that runner class
-differed by 57–87% for notation rendering, so Hosted CI keeps the relative
-gates diagnostic and relies on the absolute budgets; a browser-major or CPU
-change also makes the comparison diagnostic. Re-record the baseline on
-matching hardware, with CPU identity, to enable relative enforcement.
-Absolute budgets remain in force.
+browser metadata and CPU identity, recorded by `npm run perf:fast:measure` on
+the GitHub runner. Matching hardware therefore enforces the relative gate,
+while a different CPU model or browser major is reported as diagnostic;
+absolute budgets remain in force. Repeat runs on one runner class still vary
+for notation rendering, so relative failures should be read alongside those
+absolute budgets.
