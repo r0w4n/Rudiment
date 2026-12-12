@@ -1500,8 +1500,10 @@ impl AdaptiveController {
         let mut good = 0usize;
         let mut missed = 0usize;
         let extras = summary.extras + summary.wrong_instrument;
-        let total: usize = self
-            .original_bars
+        // The denominator is the notes expected in the bars actually played,
+        // in performance order, so a subset attempt is never measured against
+        // the whole original selection.
+        let total: usize = performed
             .iter()
             .map(|bar| self.expected_per_bar.get(*bar).copied().unwrap_or(0))
             .sum();
@@ -1512,8 +1514,8 @@ impl AdaptiveController {
             if result.expected_id.is_none() {
                 continue;
             }
-            let bar = (beat / self.bar_beats).floor() as usize;
-            if bar >= self.total_bars || !performed.contains(&bar) {
+            let timeline_bar = (beat / self.bar_beats).floor() as usize;
+            if self.performed_bar(performed, timeline_bar).is_none() {
                 continue;
             }
             match result.judgement {
@@ -1528,6 +1530,20 @@ impl AdaptiveController {
             extras,
             missed,
         }
+    }
+
+    /// Map a result's timeline bar to the source bar actually performed.
+    ///
+    /// The playback layer expands the selection onto a contiguous timeline
+    /// that starts at the first performed bar, so timeline bar `t` belongs to
+    /// `performed[t - first]`. This is the one authoritative mapping for
+    /// contiguous, noncontiguous and repeated selections.
+    fn performed_bar(&self, performed: &[usize], timeline_bar: usize) -> Option<usize> {
+        let first = performed.first().copied()?;
+        timeline_bar
+            .checked_sub(first)
+            .and_then(|position| performed.get(position).copied())
+            .filter(|bar| *bar < self.total_bars)
     }
 
     /// Per-bar (matched, missed, wrong-instrument) counts for bar practice.
@@ -1602,7 +1618,6 @@ impl AdaptiveController {
         performed: &[usize],
         summary: &SessionSummary,
     ) -> (Vec<usize>, Vec<usize>) {
-        let first = performed.first().copied().unwrap_or(0);
         let mut matched = vec![0usize; self.total_bars];
         let mut missed = vec![0usize; self.total_bars];
         for result in &summary.results {
@@ -1613,15 +1628,9 @@ impl AdaptiveController {
                 continue;
             }
             let timeline_bar = (beat / self.bar_beats).floor() as usize;
-            let Some(bar) = timeline_bar
-                .checked_sub(first)
-                .and_then(|position| performed.get(position).copied())
-            else {
+            let Some(bar) = self.performed_bar(performed, timeline_bar) else {
                 continue;
             };
-            if bar >= self.total_bars {
-                continue;
-            }
             match result.judgement {
                 Judgement::Perfect | Judgement::Good | Judgement::Early | Judgement::Late => {
                     matched[bar] += 1
@@ -3448,6 +3457,118 @@ mod tests {
         ));
         assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
         assert_eq!(decision.bars, vec![1, 3]);
+    }
+
+    /// Results laid out on the playback timeline: the selection starts at its
+    /// first bar, so position `i` is timeline bar `first + i`. `judgement`
+    /// receives the source bar and note index.
+    fn timeline_attempt(
+        performed: &[usize],
+        bpm: f64,
+        counts: &[usize],
+        bar_beats: f64,
+        judgement: impl Fn(usize, usize) -> Judgement,
+    ) -> AdaptiveAttempt {
+        let first = performed[0];
+        let mut results = Vec::new();
+        for (position, bar) in performed.iter().enumerate() {
+            for index in 0..counts[*bar] {
+                results.push(hit(
+                    first + position,
+                    index,
+                    judgement(*bar, index),
+                    bar_beats,
+                ));
+            }
+        }
+        attempt(performed, bpm, results, 0)
+    }
+
+    fn noncontiguous_controller() -> AdaptiveController {
+        AdaptiveController::new(
+            AdaptiveSettings::default(),
+            60.0,
+            vec![1, 3],
+            4,
+            counts4(),
+            4.0,
+        )
+    }
+
+    /// Issue 307: a perfect attempt over noncontiguous bars 1 and 3 reports
+    /// 100% and must not reduce the tempo. The playback timeline remaps them
+    /// onto timeline bars 1 and 2.
+    #[test]
+    fn noncontiguous_perfect_selection_scores_full_accuracy() {
+        let mut controller = noncontiguous_controller();
+        controller.start();
+        let decision =
+            controller.observe(&timeline_attempt(&[1, 3], 60.0, &counts4(), 4.0, |_, _| {
+                Judgement::Perfect
+            }));
+        assert_eq!(decision.attempt_accuracy, Some(100.0));
+        assert_eq!(decision.bpm, 70.0, "a perfect attempt must not slow down");
+        assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
+    }
+
+    /// Issue 307: contiguous selections keep the same authoritative mapping.
+    #[test]
+    fn contiguous_perfect_selection_scores_full_accuracy() {
+        let mut controller = AdaptiveController::new(
+            AdaptiveSettings::default(),
+            60.0,
+            vec![1, 2],
+            4,
+            counts4(),
+            4.0,
+        );
+        controller.start();
+        let decision =
+            controller.observe(&timeline_attempt(&[1, 2], 60.0, &counts4(), 4.0, |_, _| {
+                Judgement::Perfect
+            }));
+        assert_eq!(decision.attempt_accuracy, Some(100.0));
+        assert_eq!(decision.bpm, 70.0);
+    }
+
+    /// Issue 307: an imperfect noncontiguous attempt counts each selected
+    /// bar once: one missed note out of eight is 87.5%, not 37.5%.
+    #[test]
+    fn noncontiguous_imperfect_selection_uses_the_performed_denominator() {
+        let mut controller = noncontiguous_controller();
+        controller.start();
+        let decision = controller.observe(&timeline_attempt(
+            &[1, 3],
+            60.0,
+            &counts4(),
+            4.0,
+            |bar, index| {
+                if bar == 1 && index == 0 {
+                    Judgement::Missed
+                } else {
+                    Judgement::Perfect
+                }
+            },
+        ));
+        assert_eq!(decision.attempt_accuracy, Some(87.5));
+    }
+
+    /// Issue 307: a subset attempt is measured against the bars it played,
+    /// not the whole original selection. A perfect subset must not look like
+    /// a 50% failure that triggers remediation.
+    #[test]
+    fn subset_attempt_is_scored_against_its_performed_bars() {
+        let mut controller = make_controller();
+        controller.start();
+        let decision =
+            controller.observe(&timeline_attempt(&[1, 3], 80.0, &counts4(), 4.0, |_, _| {
+                Judgement::Perfect
+            }));
+        // Not the whole selection, so no full-piece accuracy is announced…
+        assert_eq!(decision.attempt_accuracy, None);
+        // …but the perfect subset still earns the tempo increase.
+        assert_eq!(decision.bpm, 90.0);
+        assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
     }
 
     // ------------------------------------------------------------------
