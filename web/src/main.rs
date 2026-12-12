@@ -811,13 +811,40 @@ fn median(values: &[f64]) -> f64 {
     }
 }
 
+/// One scheduled calibration callback. The timeout handle is retained next to
+/// its closure so cancellation can clear the browser timer before the closure
+/// is dropped (issue 308): dropping a `Closure` while its timeout is still
+/// pending leaves the browser holding freed WASM callback memory, which
+/// surfaces later as recurring uncaught closure errors.
+struct CalibrationTimer {
+    handle: i32,
+    _closure: Closure<dyn Fn()>,
+}
+
+/// Shared timer registry for one guided calibration attempt.
+type CalibrationTimers = Rc<RefCell<Vec<CalibrationTimer>>>;
+
+/// Cancel every pending calibration timeout, then release its closure. The
+/// timeout is always cleared first, so no callback can ever be invoked after
+/// its WASM closure has been dropped.
+fn clear_calibration_timers(timers: &CalibrationTimers) {
+    let pending = timers.borrow_mut().drain(..).collect::<Vec<_>>();
+    if pending.is_empty() {
+        return;
+    }
+    let window = web_sys::window();
+    for timer in pending {
+        if let Some(window) = window.as_ref() {
+            window.clear_timeout_with_handle(timer.handle);
+        }
+        drop(timer);
+    }
+}
+
 /// Schedule one calibration timer. Timers are retained until the next
 /// attempt, guard themselves with the session epoch, and only ever close cue
 /// windows or refresh progress labels - a hit's measurement always comes from
 /// its own timestamp compared against the audio-scheduled cue time.
-/// Shared timer registry for one guided calibration attempt.
-type CalibrationTimers = Rc<RefCell<Vec<Closure<dyn Fn()>>>>;
-
 #[allow(clippy::type_complexity)]
 fn schedule_calibration_timer(
     timers: &CalibrationTimers,
@@ -828,11 +855,16 @@ fn schedule_calibration_timer(
         return;
     };
     let closure = Closure::wrap(Box::new(task) as Box<dyn Fn()>);
-    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+    let Ok(handle) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
         closure.as_ref().unchecked_ref::<Function>(),
         delay_ms.max(0.0).round() as i32,
-    );
-    timers.borrow_mut().push(closure);
+    ) else {
+        return;
+    };
+    timers.borrow_mut().push(CalibrationTimer {
+        handle,
+        _closure: closure,
+    });
 }
 
 #[cfg(test)]
@@ -1259,6 +1291,83 @@ struct Settings {
     /// `rudiment_core::precision`. Absent/invalid/legacy data falls back to
     /// the cold-start default.
     precision: Option<PrecisionState>,
+}
+
+/// A stored settings record read field by field. `rejected` names the fields
+/// that could not be interpreted; `recovered` counts the fields that could, so
+/// the caller can tell an empty record from an unreadable one.
+struct RecoveredSettings {
+    settings: Settings,
+    rejected: Vec<String>,
+    recovered: usize,
+}
+
+/// Convert a value read from IndexedDB into plain JSON. `JSON.stringify` drops
+/// `undefined` members, which is exactly how the settings record is written.
+fn settings_json(value: &JsValue) -> Result<serde_json::Value, String> {
+    let text = js_sys::JSON::stringify(value)
+        .ok()
+        .and_then(|text| text.as_string())
+        .ok_or_else(|| "the saved record is not valid JSON".to_string())?;
+    serde_json::from_str(&text)
+        .map_err(|error| format!("the saved record is not valid JSON: {error}"))
+}
+
+/// Read a stored settings object field by field. A single malformed field
+/// (for example a precision state from another schema) must not discard the
+/// valid fields beside it: that is how a stored 111 BPM used to reload as the
+/// 60 BPM default and then get overwritten by autosave.
+fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSettings> {
+    let object = value.as_object()?;
+    let mut recovered = RecoveredSettings {
+        settings: Settings::default(),
+        rejected: Vec::new(),
+        recovered: 0,
+    };
+    macro_rules! field {
+        ($key:literal, $member:ident, $ty:ty) => {
+            match object.get($key) {
+                None | Some(serde_json::Value::Null) => {}
+                Some(raw) => match serde_json::from_value::<$ty>(raw.clone()) {
+                    Ok(parsed) => {
+                        recovered.settings.$member = Some(parsed);
+                        recovered.recovered += 1;
+                    }
+                    Err(_) => recovered.rejected.push($key.to_string()),
+                },
+            }
+        };
+    }
+    field!("mode", mode, AppMode);
+    field!("bpm", bpm, f64);
+    field!("countInBars", count_in_bars, u8);
+    field!("subdivision", subdivision, u8);
+    field!("timbre", timbre, String);
+    field!("metronome", metronome, bool);
+    field!("clickVolume", click_volume, f64);
+    field!("snareVolume", snare_volume, f64);
+    field!("snareMuted", snare_muted, bool);
+    field!("snareReferenceMode", snare_reference_mode, String);
+    field!("loops", loops, u8);
+    field!("repeatBarUntilGood", repeat_bar_until_good, bool);
+    field!("repeatTolerance", repeat_tolerance, RepeatTolerance);
+    field!("selectionStartBar", selection_start_bar, usize);
+    field!("selectionEndBar", selection_end_bar, usize);
+    field!("selectedBars", selected_bars, Vec<usize>);
+    field!("latencyMs", latency_ms, f64);
+    field!("onTimeMs", on_time_ms, f64);
+    field!("excellentMs", excellent_ms, f64);
+    field!("snareNote", snare_note, u8);
+    field!("snareChannel", snare_channel, u8);
+    field!("midiBindings", midi_bindings, Vec<MidiBinding>);
+    field!("lastImportHash", last_import_hash, String);
+    field!("autoShowStatistics", auto_show_statistics, bool);
+    field!("adaptive", adaptive, AdaptiveSettings);
+    field!("selectedTrack", selected_track, usize);
+    field!("learningPath", learning_path, String);
+    field!("activePathway", active_pathway, String);
+    field!("precision", precision, PrecisionState);
+    Some(recovered)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2605,6 +2714,27 @@ fn rebase_hits_for_resume(hits: &mut [ObservedHit], previous_start_ms: f64, next
     }
 }
 
+/// The scoring origin a pause must preserve, or `None` when no run has
+/// established one yet.
+///
+/// Every finite origin is resumable, including a negative one: starting
+/// practice at a later bar can place beat 0 before the page's performance
+/// clock began. `run_start_ms` uses 0.0 as its "no run yet" sentinel, so its
+/// sign cannot decide validity; the live scorer, created in the same transport
+/// frame that records the origin, is the reliable indicator.
+fn resumable_origin(scorer_active: bool, run_start_ms: f64) -> Option<f64> {
+    scorer_active.then_some(run_start_ms)
+}
+
+/// Whether a strike that arrives during count-in/starting may be scored.
+///
+/// The origin may legitimately be negative, so validity comes from the live
+/// scorer rather than the origin's sign. The timing window still rejects a hit
+/// that lands far ahead of the first practice beat.
+fn count_in_hit_is_scorable(scorer_active: bool, timestamp_ms: f64, first_hit_ms: f64) -> bool {
+    scorer_active && timestamp_ms >= first_hit_ms - DEFAULT_MATCH_MS
+}
+
 /// Combined loop progress/count readout. `iteration` is the zero-based
 /// visible loop index, so the first pass reads "1/1 LOOPS" and the final
 /// configured pass reads "N/N LOOPS". A configured value of 0 is the endless
@@ -3019,8 +3149,13 @@ fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary {
 }
 
 fn confirmed_attempt_is_good(summary: &SessionSummary, tolerance: RepeatTolerance) -> bool {
-    summary.expected > 0
-        && summary.matched == summary.expected
+    // A rest-only bar expects no notes, so it is a valid attempt that passes
+    // exactly when the player stayed silent: every expected note (none) was
+    // matched and no extra or wrong-instrument hit occurred. Requiring an
+    // expected note would trap such a bar in Repeat-until-Good forever. A
+    // bar with notes still has to match all of them, and the per-note
+    // tolerance check below applies to the confirmed results.
+    summary.matched == summary.expected
         && summary.extras == 0
         && summary.wrong_instrument == 0
         && summary
@@ -3138,11 +3273,19 @@ fn live_judgement_for_hit(
     }
 }
 
-fn persist_settings(settings: Settings) {
-    if let Ok(value) = serde_wasm_bindgen::to_value(&settings) {
-        spawn_local(async move {
-            let _ = JsFuture::from(save_settings(value)).await;
-        });
+fn persist_settings(settings: Settings, error: RwSignal<Option<String>>) {
+    match serde_wasm_bindgen::to_value(&settings) {
+        Ok(value) => spawn_local(async move {
+            if let Err(failure) = JsFuture::from(save_settings(value)).await {
+                error.set(Some(format!(
+                    "Settings could not be saved: {}",
+                    failure
+                        .as_string()
+                        .unwrap_or_else(|| format!("{failure:?}"))
+                )));
+            }
+        }),
+        Err(failure) => error.set(Some(format!("Settings could not be saved: {failure}"))),
     }
 }
 
@@ -4567,6 +4710,7 @@ fn App() -> impl IntoView {
         set_wake_lock_active(exercise_open);
     });
     let import_error = RwSignal::new(None::<String>);
+    let settings_error = RwSignal::new(None::<String>);
     let metronome_preview_error = RwSignal::new(None::<String>);
     let midi_status = RwSignal::new("Checking for MIDI drums…".to_string());
     let midi_ports = RwSignal::new(Vec::<MidiPort>::new());
@@ -4600,6 +4744,10 @@ fn App() -> impl IntoView {
     // which MIDI wrapper produced the audited timestamps.
     let midi_wrapper_version = RwSignal::new(None::<String>);
     let settings_loaded = RwSignal::new(false);
+    // Only true when the stored record was understood well enough to rewrite.
+    // A failed or unreadable load leaves it false so autosave cannot replace
+    // the user's data with defaults.
+    let settings_persist = RwSignal::new(false);
     let imports_restored = RwSignal::new(false);
     let snare_note = RwSignal::new(38u8);
     let snare_channel = RwSignal::new(10u8);
@@ -4622,7 +4770,7 @@ fn App() -> impl IntoView {
     let calibration_result = RwSignal::new(None::<CalibrationOutcome>);
     let calibration_error = RwSignal::new(None::<String>);
     let calibration_epoch = Rc::new(Cell::new(0usize));
-    let calibration_timers = Rc::new(RefCell::new(Vec::<Closure<dyn Fn()>>::new()));
+    let calibration_timers = Rc::new(RefCell::new(Vec::<CalibrationTimer>::new()));
 
     // Guided calibration control (issue 274). Finalisation is idempotent and
     // guarded by the session epoch, so a late window-closure timer or a
@@ -4666,7 +4814,7 @@ fn App() -> impl IntoView {
         }
         stop_calibration();
         cal_cancel_epoch.set(cal_cancel_epoch.get() + 1);
-        cal_cancel_timers.borrow_mut().clear();
+        clear_calibration_timers(&cal_cancel_timers);
         calibration_targets.set(Vec::new());
         *cal_cancel_session.borrow_mut() = None;
         calibration_result.set(None);
@@ -4706,7 +4854,7 @@ fn App() -> impl IntoView {
         // Guard against retries that overlap still-scheduled clicks.
         stop_calibration();
         cal_start_epoch.set(cal_start_epoch.get() + 1);
-        cal_start_timers.borrow_mut().clear();
+        clear_calibration_timers(&cal_start_timers);
         calibration_result.set(None);
         calibration_error.set(None);
         calibration_cue_number.set(0);
@@ -4952,8 +5100,8 @@ fn App() -> impl IntoView {
     let save_current_settings: Rc<dyn Fn()> = {
         let snapshot = snapshot_settings.clone();
         Rc::new(move || {
-            if settings_loaded.get_untracked() && imports_restored.get_untracked() {
-                persist_settings(snapshot());
+            if settings_persist.get_untracked() && imports_restored.get_untracked() {
+                persist_settings(snapshot(), settings_error);
             }
         })
     };
@@ -4974,7 +5122,7 @@ fn App() -> impl IntoView {
     Effect::new(move |_| {
         // Do not overwrite the saved exercise/track with the startup defaults
         // while the independent settings and library reads are still in flight.
-        if !settings_loaded.get() || !imports_restored.get() {
+        if !settings_persist.get() || !imports_restored.get() {
             return;
         }
         let snapshot = snapshot_settings();
@@ -4984,7 +5132,7 @@ fn App() -> impl IntoView {
         if let Some(handle) = auto_save_timer.borrow_mut().take() {
             window.clear_timeout_with_handle(handle);
         }
-        let commit = Closure::once_into_js(move || persist_settings(snapshot));
+        let commit = Closure::once_into_js(move || persist_settings(snapshot, settings_error));
         if let Ok(handle) = window
             .set_timeout_with_callback_and_timeout_and_arguments_0(commit.unchecked_ref(), 300)
         {
@@ -6028,6 +6176,7 @@ fn App() -> impl IntoView {
     let pending_launch_for_pause = pending_launch.clone();
     let filler_slot_for_pause = filler_sequence_slot.clone();
     let filler_active_for_pause = placeholder_is_filler.clone();
+    let scoring_for_pause = scoring_engine.clone();
     let pause_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         // A pause stops the transport frames that drive a retained boundary
@@ -6076,8 +6225,14 @@ fn App() -> impl IntoView {
         // the actual resume would launch as a fresh run - discarding the
         // preserved scorer and re-scoring already-decided notes over
         // confirmed feedback.
-        if run_start_ms.get_untracked() > 0.0 {
-            paused_run_start_ms.set(Some(run_start_ms.get_untracked()));
+        // A negative origin is a real origin (see `resumable_origin`), so
+        // preserve it too; dropping it would make the resume launch as a fresh
+        // run and discard the scorer and its completed judgements.
+        if let Some(origin) = resumable_origin(
+            scoring_for_pause.borrow().is_some(),
+            run_start_ms.get_untracked(),
+        ) {
+            paused_run_start_ms.set(Some(origin));
         }
         // A hit after the previous visual commit is still unserialized in the
         // keyed presentation state; flush it here so pausing immediately
@@ -6727,9 +6882,11 @@ fn App() -> impl IntoView {
                         let first_hit_ms = run_start_ms.get_untracked()
                             + elapsed_ms_at_beat(first_beat, scoring_bpm, &tempo_map)
                             + latency_ms.get_untracked();
-                        if run_start_ms.get_untracked() <= 0.0
-                            || timestamp < first_hit_ms - DEFAULT_MATCH_MS
-                        {
+                        if !count_in_hit_is_scorable(
+                            scoring_for_hit.borrow().is_some(),
+                            timestamp,
+                            first_hit_ms,
+                        ) {
                             return;
                         }
                         phase.set("running".into());
@@ -7384,146 +7541,170 @@ fn App() -> impl IntoView {
     });
     spawn_local(async move {
         match JsFuture::from(load_settings()).await {
-            Ok(value) => match serde_wasm_bindgen::from_value::<Settings>(value) {
-                Ok(saved) => {
-                    if let Some(v) = saved.mode {
-                        app_mode.set(v);
-                    }
-                    if let Some(v) = saved.bpm.filter(|v| v.is_finite()) {
-                        bpm.set(v.clamp(TEMPO_MIN, TEMPO_MAX).round());
-                    }
-                    if let Some(v) = saved.count_in_bars {
-                        count_in.set(v);
-                    }
-                    if let Some(v) = saved.subdivision {
-                        subdivision.set(v);
-                    }
-                    if let Some(v) = saved.timbre {
-                        timbre.set(v);
-                    }
-                    if let Some(v) = saved.metronome {
-                        metronome.set(v);
-                    }
-                    if let Some(v) = saved.auto_show_statistics {
-                        auto_show_statistics.set(v);
-                    }
-                    if let Some(v) = saved.click_volume {
-                        click_volume.set(v);
-                    }
-                    if let Some(v) = saved.snare_volume {
-                        snare_volume.set(v);
-                    }
-                    if let Some(v) = saved.snare_muted {
-                        snare_muted.set(v);
-                    }
-                    if matches!(
-                        saved.snare_reference_mode.as_deref(),
-                        Some("hits" | "notes")
-                    ) {
-                        snare_reference_mode.set(saved.snare_reference_mode.unwrap());
-                    }
-                    if let Some(v) = saved.loops {
-                        loops.set(v);
-                    }
-                    if let Some(v) = saved.repeat_bar_until_good {
-                        repeat_bar_until_good.set(v);
-                    }
-                    if let Some(v) = saved.repeat_tolerance {
-                        repeat_tolerance.set(v);
-                    }
-                    // A legacy saved "adaptiveEnabled" toggle is intentionally
-                    // ignored: session mode is chosen at start, not restored.
-                    if let Some(v) = saved.adaptive {
-                        adaptive_settings.set(v);
-                    }
-                    if let Some(v) = saved
-                        .learning_path
-                        .filter(|v| learning_paths::path(v).is_some())
-                    {
-                        selected_learning_path.set(v);
-                    }
-                    // Issue 180: the active pathway resumes with the retained
-                    // settings; retired IDs fall back to no active pathway.
-                    if let Some(v) = saved
-                        .active_pathway
-                        .filter(|v| learning_paths::path(v).is_some())
-                    {
-                        active_pathway.set(Some(v));
-                    }
-                    if let Some(mut bars) = saved.selected_bars {
-                        bars.sort_unstable();
-                        bars.dedup();
-                        selected_bars.set(bars);
-                    } else if let (Some(start), Some(end)) =
-                        (saved.selection_start_bar, saved.selection_end_bar)
-                    {
-                        if let Some(hash) = saved
-                            .last_import_hash
-                            .filter(|hash| selected_import.get_untracked().as_ref() != Some(hash))
-                        {
-                            pending_legacy_selection.set(Some((hash, start, end)));
-                        } else {
-                            selected_bars.set(legacy_selected_bars(
-                                &exercise.get_untracked(),
-                                start,
-                                end,
-                            ));
-                        }
-                    }
-                    if let Some(v) = saved.latency_ms {
-                        latency_ms.set(v);
-                    }
-                    if let Some(v) = saved.on_time_ms {
-                        on_time_ms.set(v);
-                    }
-                    if let Some(v) = saved.excellent_ms {
-                        excellent_ms.set(v);
-                    }
-                    // Adaptive precision (issue 209): restore the persisted
-                    // capability state; absent, invalid or legacy data falls
-                    // back to the cold-start default inside `from_state`.
-                    if let Some(state) = saved.precision {
-                        let mut tracker = precision_tracker.borrow_mut();
-                        *tracker = PrecisionTracker::from_state(state);
-                        precision_tolerance.set(tracker.tolerance_ms());
-                    }
-                    if let Some(v) = saved.snare_note {
-                        snare_note.set(v);
-                    }
-                    if let Some(v) = saved.snare_channel {
-                        snare_channel.set(v);
-                    }
-                    if let Some(bindings) = saved.midi_bindings.filter(|items| !items.is_empty()) {
-                        midi_bindings.set(bindings);
-                    } else if saved.snare_note.is_some() || saved.snare_channel.is_some() {
-                        let mut bindings = default_midi_bindings();
-                        if let Some(snare) = bindings
-                            .iter_mut()
-                            .find(|binding| binding.instrument == Instrument::Snare)
-                        {
-                            snare.note = snare_note.get_untracked();
-                            snare.channel = snare_channel.get_untracked();
-                        }
-                        midi_bindings.set(bindings);
-                    }
-                    set_volumes(
-                        if snare_muted.get_untracked() {
-                            0.0
-                        } else {
-                            snare_volume.get_untracked()
-                        },
-                        click_volume.get_untracked(),
-                    );
+            Ok(value) => {
+                let recovered = settings_json(&value)
+                    .ok()
+                    .and_then(|json| recover_settings(&json));
+                let Some(recovered) = recovered else {
                     settings_loaded.set(true);
-                }
-                Err(error) => {
+                    settings_error.set(Some(
+                        "Saved settings could not be read; the stored values were left untouched."
+                            .into(),
+                    ));
+                    return;
+                };
+                // Nothing usable was recovered from a non-empty record: keep
+                // the original record instead of letting autosave replace it
+                // with defaults.
+                if recovered.recovered == 0 && !recovered.rejected.is_empty() {
                     settings_loaded.set(true);
-                    import_error.set(Some(format!("Saved settings could not load: {error}")))
+                    settings_error.set(Some(
+                        "Saved settings could not be read; the stored values were left untouched."
+                            .into(),
+                    ));
+                    return;
                 }
-            },
+                let saved = recovered.settings;
+                if !recovered.rejected.is_empty() {
+                    settings_error.set(Some(format!(
+                        "Ignored malformed saved settings: {}",
+                        recovered.rejected.join(", ")
+                    )));
+                }
+                if let Some(v) = saved.mode {
+                    app_mode.set(v);
+                }
+                if let Some(v) = saved.bpm.filter(|v| v.is_finite()) {
+                    bpm.set(v.clamp(TEMPO_MIN, TEMPO_MAX).round());
+                }
+                if let Some(v) = saved.count_in_bars {
+                    count_in.set(v);
+                }
+                if let Some(v) = saved.subdivision {
+                    subdivision.set(v);
+                }
+                if let Some(v) = saved.timbre {
+                    timbre.set(v);
+                }
+                if let Some(v) = saved.metronome {
+                    metronome.set(v);
+                }
+                if let Some(v) = saved.auto_show_statistics {
+                    auto_show_statistics.set(v);
+                }
+                if let Some(v) = saved.click_volume {
+                    click_volume.set(v);
+                }
+                if let Some(v) = saved.snare_volume {
+                    snare_volume.set(v);
+                }
+                if let Some(v) = saved.snare_muted {
+                    snare_muted.set(v);
+                }
+                if matches!(
+                    saved.snare_reference_mode.as_deref(),
+                    Some("hits" | "notes")
+                ) {
+                    snare_reference_mode.set(saved.snare_reference_mode.unwrap());
+                }
+                if let Some(v) = saved.loops {
+                    loops.set(v);
+                }
+                if let Some(v) = saved.repeat_bar_until_good {
+                    repeat_bar_until_good.set(v);
+                }
+                if let Some(v) = saved.repeat_tolerance {
+                    repeat_tolerance.set(v);
+                }
+                // A legacy saved "adaptiveEnabled" toggle is intentionally
+                // ignored: session mode is chosen at start, not restored.
+                if let Some(v) = saved.adaptive {
+                    adaptive_settings.set(v);
+                }
+                if let Some(v) = saved
+                    .learning_path
+                    .filter(|v| learning_paths::path(v).is_some())
+                {
+                    selected_learning_path.set(v);
+                }
+                // Issue 180: the active pathway resumes with the retained
+                // settings; retired IDs fall back to no active pathway.
+                if let Some(v) = saved
+                    .active_pathway
+                    .filter(|v| learning_paths::path(v).is_some())
+                {
+                    active_pathway.set(Some(v));
+                }
+                if let Some(mut bars) = saved.selected_bars {
+                    bars.sort_unstable();
+                    bars.dedup();
+                    selected_bars.set(bars);
+                } else if let (Some(start), Some(end)) =
+                    (saved.selection_start_bar, saved.selection_end_bar)
+                {
+                    if let Some(hash) = saved
+                        .last_import_hash
+                        .filter(|hash| selected_import.get_untracked().as_ref() != Some(hash))
+                    {
+                        pending_legacy_selection.set(Some((hash, start, end)));
+                    } else {
+                        selected_bars.set(legacy_selected_bars(
+                            &exercise.get_untracked(),
+                            start,
+                            end,
+                        ));
+                    }
+                }
+                if let Some(v) = saved.latency_ms {
+                    latency_ms.set(v);
+                }
+                if let Some(v) = saved.on_time_ms {
+                    on_time_ms.set(v);
+                }
+                if let Some(v) = saved.excellent_ms {
+                    excellent_ms.set(v);
+                }
+                // Adaptive precision (issue 209): restore the persisted
+                // capability state; absent, invalid or legacy data falls
+                // back to the cold-start default inside `from_state`.
+                if let Some(state) = saved.precision {
+                    let mut tracker = precision_tracker.borrow_mut();
+                    *tracker = PrecisionTracker::from_state(state);
+                    precision_tolerance.set(tracker.tolerance_ms());
+                }
+                if let Some(v) = saved.snare_note {
+                    snare_note.set(v);
+                }
+                if let Some(v) = saved.snare_channel {
+                    snare_channel.set(v);
+                }
+                if let Some(bindings) = saved.midi_bindings.filter(|items| !items.is_empty()) {
+                    midi_bindings.set(bindings);
+                } else if saved.snare_note.is_some() || saved.snare_channel.is_some() {
+                    let mut bindings = default_midi_bindings();
+                    if let Some(snare) = bindings
+                        .iter_mut()
+                        .find(|binding| binding.instrument == Instrument::Snare)
+                    {
+                        snare.note = snare_note.get_untracked();
+                        snare.channel = snare_channel.get_untracked();
+                    }
+                    midi_bindings.set(bindings);
+                }
+                set_volumes(
+                    if snare_muted.get_untracked() {
+                        0.0
+                    } else {
+                        snare_volume.get_untracked()
+                    },
+                    click_volume.get_untracked(),
+                );
+                settings_loaded.set(true);
+                settings_persist.set(true);
+            }
             Err(error) => {
                 settings_loaded.set(true);
-                import_error.set(Some(format!("Saved settings storage failed: {error:?}")))
+                settings_error.set(Some(format!("Saved settings storage failed: {error:?}")));
             }
         }
     });
@@ -8096,7 +8277,7 @@ fn App() -> impl IntoView {
                   </aside>
                 }).into_any()
               }}
-              <div class=move || if import_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().unwrap_or_default()}</div>
+              <div class=move || if import_error.get().is_some()||settings_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().or_else(||settings_error.get()).unwrap_or_default()}</div>
               <div class="position-row">
                 <div class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-control open"}else{"bar-selection-control"}>
                   <button id="bar-selection-trigger" class="bar-selection-trigger" type="button" aria-labelledby="bar-selection-label bar-selection-current" aria-haspopup="dialog" aria-controls="bar-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Bars)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Bars){None}else{Some(ContextPopup::Bars)})><span id="bar-selection-label" class="sr-only">"Select bars"</span><span id="bar-selection-current">{move || {let sequence=bar_sequence.get();let total=sequence.total_bars;let current=displayed_bar.get();if repeat_bar_until_good.get(){format!("BAR {current} / {total} · TRY {}",bar_attempt.get())}else{format!("BAR {current} / {total}")}}}</span></button>
@@ -8703,7 +8884,7 @@ fn App() -> impl IntoView {
                      <section id="reset-settings-dialog" class="delete-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reset-settings-title" aria-describedby="reset-settings-description" on:click=|event|event.stop_propagation()>
                        <span class="eyebrow">"RESET SETTINGS"</span>
                        <h2 id="reset-settings-title">"Reset settings & mappings?"</h2>
-                       <p id="reset-settings-description">"All practice settings, mappings and local setup will be restored to defaults."</p>
+                       <p id="reset-settings-description">"Practice settings, mappings and local setup will be restored to defaults. Performance history, favourites and imported MIDI files are kept."</p>
                        <div class="delete-confirm-actions">
                          <button id="reset-settings-cancel" on:click=move |_|{pending_reset_settings.set(false);}>"Cancel"</button>
                          <button class="delete-confirm-danger" on:click=move |_|{
@@ -8711,7 +8892,7 @@ fn App() -> impl IntoView {
                            let promise=reset_local_setup();
                            app_mode.set(AppMode::Practice);
                            bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
-                           spawn_local(async move{let _=JsFuture::from(promise).await;});
+                           spawn_local(async move{if let Err(error)=JsFuture::from(promise).await{settings_error.set(Some(format!("Local setup could not be reset: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});
                          }>"Reset"</button>
                        </div>
                      </section>
@@ -9808,6 +9989,30 @@ mod tests {
     }
 
     #[test]
+    fn pause_preserves_a_negative_run_origin() {
+        // Starting at a later bar can put beat 0 before the performance clock,
+        // so a negative origin is still the origin the resumed run must
+        // rebase onto. Losing it would discard the scorer and its completed
+        // judgements.
+        assert_eq!(resumable_origin(true, -4_250.0), Some(-4_250.0));
+        assert_eq!(resumable_origin(true, 0.0), Some(0.0));
+        // The 0.0 sentinel with no live scorer is not an established origin.
+        assert_eq!(resumable_origin(false, -4_250.0), None);
+    }
+
+    #[test]
+    fn count_in_hits_score_with_a_negative_origin_but_not_before_the_run() {
+        // first_hit_ms can be negative or small when the origin is negative;
+        // the origin's sign alone must not reject an in-window strike.
+        assert!(count_in_hit_is_scorable(true, -120.0, -150.0));
+        assert!(count_in_hit_is_scorable(true, 500.0, 480.0));
+        // No live scorer yet: the origin is still the 0.0 sentinel.
+        assert!(!count_in_hit_is_scorable(false, 500.0, 480.0));
+        // Far ahead of the first practice beat stays rejected.
+        assert!(!count_in_hit_is_scorable(true, 100.0, 480.0));
+    }
+
+    #[test]
     fn missing_or_extra_hits_fail_a_bar_attempt() {
         let expected = two_note_bar();
         let missing = live_feedback(&expected, &[0.0]);
@@ -9836,6 +10041,36 @@ mod tests {
             0,
             0,
             &extra,
+            RepeatTolerance::Standard
+        ));
+    }
+
+    #[test]
+    fn rest_only_repeat_attempt_passes_when_silent_and_fails_on_extra_hits() {
+        // The production Repeat-until-Good decision reads a confirmed
+        // summary, so build both cases through the real incremental scorer
+        // rather than the test-only bar rule.
+        let silent = {
+            let mut scorer =
+                IncrementalScorer::new(&[], 120.0, 1_000.0, ScoringConfig::default(), &[]);
+            scorer.finish().unwrap()
+        };
+        assert_eq!(silent.expected, 0);
+        assert_eq!(silent.extras, 0);
+        assert!(confirmed_attempt_is_good(
+            &silent,
+            RepeatTolerance::Standard
+        ));
+
+        let noisy = {
+            let mut scorer =
+                IncrementalScorer::new(&[], 120.0, 1_000.0, ScoringConfig::default(), &[]);
+            scorer.observe(observed_at(1_500.0), 1_500.0).unwrap();
+            scorer.finish().unwrap()
+        };
+        assert_eq!(noisy.extras, 1);
+        assert!(!confirmed_attempt_is_good(
+            &noisy,
             RepeatTolerance::Standard
         ));
     }
@@ -11180,5 +11415,42 @@ mod tests {
         })
         .unwrap();
         assert_eq!(cleared_value["activePathway"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn malformed_settings_field_preserves_valid_neighbours() {
+        // F-01/F-02: a stored 111 BPM with a malformed precision payload used
+        // to fail the whole record parse, reload as 60 BPM and then be
+        // overwritten by autosave. Field-by-field recovery keeps the tempo and
+        // rejects only the unreadable field.
+        let value = serde_json::json!({
+            "bpm": 111,
+            "precision": {"schema_version": "not-a-number"},
+            "snareReferenceMode": "notes"
+        });
+        let recovered = recover_settings(&value).expect("object record");
+        assert_eq!(recovered.settings.bpm, Some(111.0));
+        assert_eq!(
+            recovered.settings.snare_reference_mode.as_deref(),
+            Some("notes")
+        );
+        assert_eq!(recovered.rejected, vec!["precision"]);
+        assert_eq!(recovered.recovered, 2);
+    }
+
+    #[test]
+    fn non_object_settings_record_is_not_recovered() {
+        // Preserve the original record: the caller must not enable autosave.
+        assert!(recover_settings(&serde_json::json!("broken")).is_none());
+        assert!(recover_settings(&serde_json::json!(42)).is_none());
+    }
+
+    #[test]
+    fn wholly_malformed_settings_record_recovers_nothing() {
+        let value = serde_json::json!({"bpm": "fast", "precision": 7});
+        let recovered = recover_settings(&value).expect("object record");
+        assert_eq!(recovered.recovered, 0);
+        assert_eq!(recovered.settings.bpm, None);
+        assert_eq!(recovered.rejected, vec!["bpm", "precision"]);
     }
 }
