@@ -124,12 +124,14 @@ test "$(grep 'required_checks:' "$review_router" | sed 's/^[[:space:]]*//')" = "
 echo 'PASS: independent reconciliation, trusted dispatch and mandatory checks are configured'
 
 # A single default-branch metadata controller replaces the policy-blocked
-# registrar. CI completion and base pushes recover work without relying on cron.
+# registrar. CI, remediation completion and base pushes recover work without cron.
 test ! -e "$root/.github/workflows/ai-review-start.yml"
 ! grep -q 'pull_request_target:' "$review_router"
 ! grep -q 'pull_request_target:' "$review_recovery"
 grep -q '^  workflow_run:$' "$review_recovery"
-grep -qF 'workflows: [Quality assurance, Performance regression checks, CodeQL static security analysis]' "$review_recovery"
+grep -qF 'workflows: [Quality assurance, Performance regression checks, CodeQL static security analysis, OpenCode AI task]' "$review_recovery"
+grep -qF "inputs.remediation_event == 'checks-passed' && !inputs.dry_run && format('Close AI CI remediation for PR #{0}'" "$caller"
+grep -qF "startsWith(github.event.workflow_run.display_title, 'Close AI CI remediation for PR #')" "$review_recovery"
 grep -qF 'types: [completed]' "$review_recovery"
 grep -q '^  push:$' "$review_recovery"
 grep -qF 'branches: [main]' "$review_recovery"
@@ -140,4 +142,4 @@ grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/bounded-review.yml@m
 grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/adversarial-review.yml@main' "$review_router"
 test "$(grep -cE 'uses: r0w4n/central-ai-workflow/\.github/workflows/[^ ]+@main$' "$review_router")" -eq 2
 ! grep -q 'checkout\|download-artifact\|restore.*cache' "$review_recovery"
-echo 'PASS: CI/base events wake one trusted controller, draft promotion runs CI, and review callers follow protected central main'
+echo 'PASS: CI, remediation and base events wake one trusted controller, draft promotion runs CI, and review callers follow protected central main'
