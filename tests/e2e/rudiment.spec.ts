@@ -362,18 +362,18 @@ test('BPM can be replaced directly without partial values being clamped mid-entr
   await page.keyboard.type('120');
   await expect(tempo).toHaveValue('120');
 
-  await page.locator('#metronome-popover strong').click();
+  await page.locator('#metronome-popover .bar-selection-popover-head strong').click();
   await tempo.click();
   await page.keyboard.type('12');
   await expect(tempo).toHaveValue('12');
   await page.keyboard.type('0');
   await expect(tempo).toHaveValue('120');
 
-  await page.locator('#metronome-popover strong').click();
+  await page.locator('#metronome-popover .bar-selection-popover-head strong').click();
   await tempo.click();
   await page.keyboard.type('999');
   await expect(tempo).toHaveValue('999');
-  await page.locator('#metronome-popover strong').click();
+  await page.locator('#metronome-popover .bar-selection-popover-head strong').click();
   await expect(tempo).toHaveValue('250');
 
   await tempo.click();
@@ -680,7 +680,7 @@ test('three-beat count-in and preset changes select the matching VCSL samples', 
   await page.goto('/');
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
-  await page.getByRole('button',{name:'Open settings'}).click();
+  await page.locator('#visual-metronome').click();
   for(const [value,accentName] of [['crisp','click-accent'],['cowbell','cowbell-accent']] as const){
     await page.locator('#metronome-popover').getByLabel('Click timbre').selectOption(value);
     await page.evaluate(async(presetValue)=>{
@@ -692,7 +692,7 @@ test('three-beat count-in and preset changes select the matching VCSL samples', 
       .map(event=>(window as any).rudiment.identifyMetronomeBuffer(event.buffer)).filter(Boolean));
     expect(previews.slice(-2)).toEqual([accentName,accentName.replace('accent','regular')]);
   }
-  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.getByLabel('Close metronome settings').click();
   await page.evaluate(()=>{(window as any).rudiment.stopAudio();(window as any).__metronomeSourceEvents=[];});
   await page.evaluate(async()=>{
     await (window as any).rudiment.startAudio({
