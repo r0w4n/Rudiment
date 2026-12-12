@@ -70,7 +70,7 @@ The fast suite enforces required metrics, sample minima, matching scenario workl
 
 ## GitHub Actions and reports
 
-- `quality.yml`: pull-request and nightly dependency security, code, unit, build, browser, and accessibility gates. The required code-and-unit check includes both npm and RustSec audits, even when lockfiles are unchanged.
+- `quality.yml`: pull-request and nightly dependency security, code, unit, build, browser, and accessibility gates. The required code-and-unit check includes both npm and RustSec audits, even when lockfiles are unchanged. For PRs, browser and accessibility QA skip only when the full base/head diff contains approved workflow or automation-test paths and any edit to `quality.yml` is confined to its trigger or validation-eligibility sections. Browser job, setup, command, application, unknown, or ambiguous changes run the full suite. Scheduled and manual runs always run it. The browser job summary records the classification reason; code/unit/build, workflow syntax formatting, and automation regression checks still execute on skipped PRs. A skip means the browser and accessibility suites did not run.
 - `security.yml`: lockfile-triggered and daily dependency audits, independent of pull-request activity.
 - `codeql.yml`: hosted JavaScript/TypeScript and Rust SAST.
 - `performance.yml`: pull-request fast gates and scheduled/on-demand full plus endurance profiling.

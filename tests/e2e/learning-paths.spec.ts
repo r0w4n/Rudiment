@@ -317,6 +317,7 @@ test('a fully completed path shows an all-complete state with a replay option an
 // countdown; results below three stars keep the context and the established
 // retry controls without any next-exercise action or automatic advancement.
 test('a path-initiated performance adds path context, and only a three-star result offers progression', async ({ page }) => {
+  test.setTimeout(90_000);
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -346,7 +347,9 @@ test('a path-initiated performance adds path context, and only a three-star resu
     }
   });
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
-  await expect(resultDialog).toBeVisible({ timeout: 15000 });
+  // The eight-bar transport was still advancing at the old deadline when
+  // the full browser suite ran with five workers.
+  await expect(resultDialog).toBeVisible({ timeout: 30_000 });
 
   // Unobtrusive path context beside the untouched result cards: the path
   // name and the refreshed best stars and overall progress.
