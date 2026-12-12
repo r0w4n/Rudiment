@@ -6,6 +6,8 @@ on:
     workflows: [Quality assurance, Performance regression checks, CodeQL static security analysis]
     types: [completed]
   push:
+    # Native event filters cannot read default-branch metadata; this
+    # literal is the documented exception (see docs/pr-check-test-audit.md).
     branches: [main]
   # The controller only acts on workflow completions, default-branch pushes,
   # the hourly sweep and manual dispatch. pull_request_target is blocked on
