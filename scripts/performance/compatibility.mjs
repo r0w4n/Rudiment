@@ -35,6 +35,16 @@ export function compareEnvironment(baseline, current, { matchingWorkloads = true
   if (baseline?.arch !== current?.arch) {
     reasons.push(`architecture differs (${baseline?.arch ?? 'unknown'} versus ${current?.arch ?? 'unknown'})`);
   }
+  // Relative latency comparisons are only meaningful on the same hardware.
+  // GitHub runners share a platform/architecture but their CPU models differ,
+  // and a baseline recorded on a faster CPU reports every metric as regressed.
+  if (!baseline?.cpuModel) {
+    reasons.push('baseline CPU model is unknown');
+  } else if (!current?.cpuModel) {
+    reasons.push('current CPU model is unknown');
+  } else if (baseline.cpuModel !== current.cpuModel) {
+    reasons.push(`CPU model differs (${baseline.cpuModel} versus ${current.cpuModel})`);
+  }
   if (baselineMajor === null) {
     reasons.push(`baseline browser major is unknown (${describeBrowser(baseline?.browser)})`);
   } else if (currentMajor === null) {

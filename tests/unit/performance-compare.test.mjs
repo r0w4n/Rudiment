@@ -15,13 +15,14 @@ const metric = (p95, samples = 30) => ({ samples, p50: p95, p95, p99: p95, max: 
 function report({
   platform = 'linux',
   arch = 'x64',
+  cpuModel = 'Test CPU',
   browser = { channel: 'chrome', version: '158.0.1.2' },
   metrics = {},
 } = {}) {
   return {
     schemaVersion: 1,
     tier: 'fast',
-    environment: { platform, arch, browser },
+    environment: { platform, arch, cpuModel, browser },
     scenarios: [{ fixture: { id: 'small', expectedOnsets: 64 }, repeat: 1 }],
     metrics: {
       midi_callback_ms: metric(1),
@@ -57,7 +58,7 @@ test('browser major accepts structured metadata and legacy Chrome user agents bu
   assert.equal(browserMajor(undefined), null);
 });
 
-test('environment compatibility requires platform, architecture, browser major and workload match', () => {
+test('environment compatibility requires platform, architecture, CPU, browser major and workload match', () => {
   const baseline = report().environment;
   assert.equal(compareEnvironment(baseline, report().environment).comparable, true);
   assert.match(
@@ -72,6 +73,14 @@ test('environment compatibility requires platform, architecture, browser major a
     /platform differs.*architecture differs/,
   );
   assert.match(
+    compareEnvironment(baseline, report({ cpuModel: 'Slower CPU' }).environment).reasons.join(),
+    /CPU model differs \(Test CPU versus Slower CPU\)/,
+  );
+  assert.match(
+    compareEnvironment({ ...baseline, cpuModel: undefined }, report().environment).reasons.join(),
+    /baseline CPU model is unknown/,
+  );
+  assert.match(
     compareEnvironment(baseline, report().environment, { matchingWorkloads: false }).reasons.join(),
     /scenario workloads differ/,
   );
@@ -84,13 +93,23 @@ test('environment compatibility requires platform, architecture, browser major a
   );
 });
 
-test('the checked-in fast baseline is compatible with the Linux CI runner', async () => {
+test('the checked-in fast baseline carries structured browser metadata but no CPU identity', async () => {
   const baseline = JSON.parse(await readFile(path.join(root, 'tests', 'performance', 'baseline.json'), 'utf8'));
   assert.equal(typeof baseline.environment.browser, 'object');
   assert.notEqual(browserMajor(baseline.environment.browser), null);
   assert.equal(baseline.environment.platform, 'linux');
   assert.equal(baseline.environment.arch, 'x64');
-  assert.deepEqual(compareEnvironment(baseline.environment, baseline.environment).reasons, []);
+  // GitHub runner CPU models vary; without a recorded CPU model a relative
+  // comparison against this baseline would report machine speed as a
+  // regression, so it stays diagnostic and the absolute budgets remain the gate.
+  assert.equal(baseline.environment.cpuModel, undefined);
+  assert.deepEqual(
+    compareEnvironment(baseline.environment, {
+      ...baseline.environment,
+      cpuModel: 'Some CI CPU',
+    }).reasons,
+    ['baseline CPU model is unknown'],
+  );
 });
 
 test('a deliberately regressed compatible sample fails the enforced relative check', async () => {

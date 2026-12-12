@@ -66,7 +66,7 @@ Automation does not prove WCAG 2.2 AA conformance. Releases still need manual ch
 
 ## Performance authority
 
-The fast suite enforces required metrics, sample minima, matching scenario workloads, finite results, and absolute callback/score-update budgets. Relative comparisons require the same platform, architecture, browser major version, and workload signature. The checked-in baseline was recorded on the Linux/x64 GitHub runner with structured browser metadata, so relative checks are enforced while the runner's platform, architecture, browser major and workload signature match. Re-record the baseline when the runner browser major changes; until then a mismatch is reported as diagnostic and only the absolute budgets are enforced. Heap growth and animation-frame observations remain diagnostic because Chromium heap sampling is not controlled GC telemetry and headless frame delivery is noisy.
+The fast suite enforces required metrics, sample minima, matching scenario workloads, finite results, and absolute callback/score-update budgets. Relative comparisons require the same platform, architecture, CPU model, browser major version, and workload signature. The checked-in baseline was recorded on the Linux/x64 GitHub runner with structured browser metadata but without CPU identity; GitHub runners vary in CPU throughput, so relative checks there stay diagnostic and only the absolute budgets gate CI. Re-record the baseline on matching hardware, including CPU identity, when relative enforcement is wanted; any mismatch is reported as diagnostic. Heap growth and animation-frame observations remain diagnostic because Chromium heap sampling is not controlled GC telemetry and headless frame delivery is noisy.
 
 ## GitHub Actions and reports
 

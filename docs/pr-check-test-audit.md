@@ -63,7 +63,7 @@ verifiable from the checkout**; flagged in _Open questions_.
 | Production build (`npm run build`)                          | `qa:browser`/`qa:a11y`/`qa:performance` dependency; explicit step in CI | Yes                                   | fingerprint-verified reuse between Playwright invocations                  |
 | Playwright browser correctness (33 spec files, 2 workers)   | `qa:browser`                                                            | Yes (required)                        | extended in F1; 1 suite pending a fix, see F1                              |
 | Playwright axe accessibility suite                          | `qa:a11y`                                                               | Yes (required, same job as browser)   |                                                                            |
-| Fast performance suite (real Chrome, absolute budgets)      | `qa:performance`                                                        | Yes (required `fast` job)             | relative comparison enforced on matching platform/architecture/browser major |
+| Fast performance suite (real Chrome, absolute budgets)      | `qa:performance`                                                        | Yes (required `fast` job)             | relative comparison enforced on matching platform/architecture/CPU/browser major |
 | Full/endurance performance tiers                            | `perf:full`, `perf:endurance`                                           | Scheduled/manual only                 |                                                                            |
 | Pre-push hook (`qa:pre-push`)                               | `npm run hooks:install` then `git push`                                 | Local only, advisory                  | CI repeats all mandatory checks                                            |
 | Diagnostic repro specs                                      | direct invocation only                                                  | No                                    | `_`-prefixed; see F2                                                       |
@@ -186,14 +186,18 @@ own successful build. PR checks cannot provide that. Disposition:
 **retain**; the cost is one post-merge build, and `cancel-in-progress`
 concurrency is already configured.
 
-### F5 — Performance relative comparison is diagnostic-only in CI — resolved with a Linux/x64 baseline
+### F5 — Performance relative comparison is diagnostic-only in CI — baseline metadata repaired; hardware identity still required
 
 The previous checked-in baseline was macOS/ARM and predated structured
 browser-version metadata, so Linux CI enforced only absolute budgets
-(documented in `QA.md`). Disposition: **resolved** by recording a fresh
-Linux/x64 fast baseline from the same workflow on the GitHub runner
-(structured `{ channel, version }` browser metadata). The absolute budgets
-are unchanged; re-record the baseline when the runner browser major changes.
+(documented in `QA.md`). Disposition: **partly resolved** by recording a fresh
+Linux/x64 fast baseline with structured `{ channel, version }` browser
+metadata. Relative gates now also require a matching CPU model: repeat fast
+runs on one runner class differed by 57–87% for notation rendering, so
+enforcing them against a baseline from a differently clocked runner reports
+machine speed as a regression. The checked-in baseline predates CPU identity,
+so CI keeps relative checks diagnostic and the absolute budgets (unchanged)
+remain the gate. Re-record the baseline on matching hardware to enable them.
 
 ### F6 — CodeQL Rust autobuild on every PR is the slowest required check — retained
 
@@ -387,17 +391,19 @@ environment comparison. Structured `{ channel, version }` metadata and legacy
 Chrome user-agent strings are accepted; an older executable path such as
 `chromium-1194/chrome-mac/Chromium.app` identifies a Playwright revision, not
 a Chrome major, so it is reported as unknown rather than guessed to be
-compatible. `tests/unit/performance-compare.test.mjs` demonstrates both
-behaviours: a deliberately regressed sample with matching platform,
-architecture, browser major and workload fails the enforced relative check,
-while an incompatible sample is reported honestly as diagnostic and still
-fails if it exceeds an absolute budget.
+compatible. CPU model identity is compared as well: GitHub runners share a
+platform and architecture but not necessarily CPU throughput.
+`tests/unit/performance-compare.test.mjs` demonstrates these behaviours: a
+deliberately regressed sample with matching platform, architecture, CPU model,
+browser major and workload fails the enforced relative check, while an
+incompatible sample is reported honestly as diagnostic and still fails if it
+exceeds an absolute budget.
 
-The checked-in fast baseline is now a real Linux/x64 report with structured
+The checked-in fast baseline is a real Linux/x64 report with structured
 browser metadata, recorded by `npm run perf:fast:measure` on the GitHub
-runner. Hosted CI therefore evaluates the relative gates instead of treating
-them as diagnostic whenever the runner platform, architecture, browser major
-and workload signature match; a browser-major change makes the comparison
-diagnostic until the baseline is re-recorded. Absolute budgets remain in
-force, and `tests/unit/performance-compare.test.mjs` also asserts that the
-checked-in baseline stays structured and compatible with the Linux runner.
+runner before CPU identity was captured. Repeat runs on that runner class
+differed by 57–87% for notation rendering, so Hosted CI keeps the relative
+gates diagnostic and relies on the absolute budgets; a browser-major or CPU
+change also makes the comparison diagnostic. Re-record the baseline on
+matching hardware, with CPU identity, to enable relative enforcement.
+Absolute budgets remain in force.
