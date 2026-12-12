@@ -111,9 +111,12 @@ async function loadFixture(page,id){
 }
 
 async function configurePractice(page){
-  await page.getByRole('button',{name:'Open settings'}).click();
-  await page.locator('#settings-dialog').getByLabel('Count-in').selectOption('0');
-  await page.getByRole('button',{name:'Close settings'}).first().click();
+  // Issue 297: count-in lives in the contextual metronome popover, not the
+  // global Settings drawer. Set it through the same control the UI exposes.
+  await page.locator('#metronome-popover .metronome-count-in select').evaluate(select=>{
+    select.value='0';
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+  });
   await page.getByRole('button',{name:/Start practice/}).click();
   await page.getByRole('button',{name:/Pause/}).waitFor({timeout:15_000});
   await page.waitForFunction(()=>window.rudiment.audioDiagnostics().activeRun,null,{timeout:15_000});
