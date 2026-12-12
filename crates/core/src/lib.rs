@@ -56,6 +56,18 @@ impl Instrument {
         Self::classify_gm(note).0
     }
 
+    /// The identity used when matching an expected note against an observed
+    /// strike. General MIDI names note 44 "pedal hi-hat" but it is a
+    /// closed-hat strike with pedal articulation, while the keyboard/demo kit
+    /// names the same cymbal `PedalHat`. Both descriptions must match one
+    /// expected note; unrelated drums keep their own identity.
+    pub fn matching_identity(self) -> Self {
+        match self {
+            Self::PedalHat => Self::ClosedHat,
+            other => other,
+        }
+    }
+
     pub fn classify_gm(note: u8) -> (Self, Articulation) {
         match note {
             35 | 36 => (Self::Kick, Articulation::Center),
@@ -1011,10 +1023,13 @@ impl IncrementalScorer {
         let expected = expected
             .iter()
             .cloned()
-            .map(|hit| IncrementalExpected {
-                target_ms: origin_ms + elapsed_ms_at_beat(hit.beat, bpm, tempo_map),
-                hit,
-                confirmed: false,
+            .map(|mut hit| {
+                hit.instrument = hit.instrument.matching_identity();
+                IncrementalExpected {
+                    target_ms: origin_ms + elapsed_ms_at_beat(hit.beat, bpm, tempo_map),
+                    hit,
+                    confirmed: false,
+                }
             })
             .collect::<Vec<_>>();
         let mut expected_order = (0..expected.len()).collect::<Vec<_>>();
@@ -1079,6 +1094,7 @@ impl IncrementalScorer {
     /// that can actually match it.
     pub fn can_attribute(&self, calibrated_ms: f64, instrument: Instrument) -> bool {
         let match_ms = self.config.boundaries().2;
+        let instrument = instrument.matching_identity();
         calibrated_ms.is_finite()
             && calibrated_ms + 0.000_001 >= self.watermark_ms
             && self.expected.iter().any(|item| {
@@ -1100,13 +1116,14 @@ impl IncrementalScorer {
 
     fn observe_with_arrival(
         &mut self,
-        hit: ObservedHit,
+        mut hit: ObservedHit,
         calibrated_ms: f64,
         arrival: usize,
     ) -> Result<(), IncrementalScoringError> {
         if !calibrated_ms.is_finite() {
             return Err(IncrementalScoringError::NonFiniteTime);
         }
+        hit.instrument = hit.instrument.matching_identity();
         if calibrated_ms + 0.000_001 < self.watermark_ms {
             return Err(IncrementalScoringError::LateDelivery {
                 event_ms: calibrated_ms,
@@ -2121,6 +2138,42 @@ mod tests {
         );
         assert_eq!(open.matched, 0);
         assert_eq!(open.wrong_instrument, 1);
+    }
+    #[test]
+    fn pedal_hi_hat_identities_match_without_matching_other_drums() {
+        // GM44 parses as a closed-hat strike with pedal articulation.
+        let mut expected = paradiddle().hits[0].clone();
+        expected.instrument = Instrument::ClosedHat;
+        expected.articulation = Articulation::Pedal;
+        expected.note = 44;
+        let mut pedal = obs(0.0, Instrument::PedalHat);
+        pedal.articulation = Articulation::Pedal;
+        let matched = score_session(&[expected.clone()], &[pedal.clone()], 60.0, 0.0, 0.0);
+        assert_eq!(matched.matched, 1);
+        assert_eq!(matched.wrong_instrument, 0);
+        assert_eq!(matched.missed, 0);
+
+        // The reverse identity is equivalent too: a stored `pedal_hat`
+        // expected note accepts the GM44 closed-hat/pedal strike.
+        let mut stored_pedal = expected.clone();
+        stored_pedal.instrument = Instrument::PedalHat;
+        let mut gm44 = obs(0.0, Instrument::ClosedHat);
+        gm44.articulation = Articulation::Pedal;
+        let reverse = score_session(&[stored_pedal], &[gm44], 60.0, 0.0, 0.0);
+        assert_eq!(reverse.matched, 1);
+        assert_eq!(reverse.wrong_instrument, 0);
+
+        // A genuinely different cymbal remains a wrong instrument.
+        let wrong = score_session(
+            &[expected],
+            &[obs(0.0, Instrument::OpenHat)],
+            60.0,
+            0.0,
+            0.0,
+        );
+        assert_eq!(wrong.matched, 0);
+        assert_eq!(wrong.wrong_instrument, 1);
+        assert_eq!(wrong.missed, 1);
     }
     #[test]
     fn close_hits_are_not_double_matched() {
