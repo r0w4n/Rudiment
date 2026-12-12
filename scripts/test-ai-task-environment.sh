@@ -179,3 +179,8 @@ test "$(grep -h 'required_checks:' "$root"/.github/workflows/adversarial-review.
 grep -qF 'approved_base: ${{ github.event.repository.default_branch }}' "$root/.github/workflows/ai-ci-remediation.yml"
 grep -qF 'approved_base_branch: ${{ github.event.repository.default_branch }}' "$root/.github/workflows/opencode-ai-task.yml"
 echo 'PASS: shared delivery configuration is owned once and follows native default-branch metadata'
+
+# Experimental Agentic Workflow definitions are retired from the delivery
+# surface (#128); their sources and evidence live in Central.
+test -z "$(find "$root/.github/workflows" -maxdepth 1 -name 'gh-aw-*' -print -quit)"
+echo 'PASS: experimental Agentic Workflow definitions are retired from the delivery surface'
