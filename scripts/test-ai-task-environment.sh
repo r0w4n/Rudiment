@@ -161,6 +161,10 @@ for workflow in quality performance codeql ai-pr-preview; do
   if [ "$workflow" = quality ]; then expected=2; fi
   test "$(grep -Fc 'needs: validation-eligibility' "$file")" -eq "$expected"
   test "$(grep -Fc "needs.validation-eligibility.outputs.run_validation == 'true'" "$file")" -eq "$expected"
+  # The gate checks out the pinned Central policy read-only and gets nothing else.
+  eligibility_job="$(sed -n '/^  validation-eligibility:$/,/^  [a-z][a-z-]*:$/p' "$file" | sed '$d')"
+  grep -qF 'contents: read' <<<"$eligibility_job"
+  ! grep -qE '(^| )(actions|checks|contents|issues|packages|pull-requests|security-events|statuses): write' <<<"$eligibility_job"
   ! grep -qF 'central-ai-implementation-pending' "$file"
 done
 grep -qF "if: needs.build.result == 'success'" "$preview"
