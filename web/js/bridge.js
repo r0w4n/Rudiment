@@ -475,6 +475,14 @@ const visualMetronome = {
     }
     dot.lightAnimation.startTime=startTime;
   },
+  // The trigger's accessible name keeps the current tempo (the visible BPM
+  // label is reactive) and adds the live transport state. During the count-in
+  // it says "count-in" rather than an unexplained uppercase "COUNT IN".
+  accessibleLabel(detail){
+    const root=this.metronomeRoot();
+    const bpm=root?.querySelector('.visual-metronome-label')?.textContent?.trim();
+    return `Metronome settings${bpm?`, ${bpm}`:''}${detail?`, ${detail}`:''}`;
+  },
   pulse(event){
     const root=this.metronomeRoot();if(!root)return;
     performanceProfile.record('metronome_visual_jitter_ms',performance.now()-event.performanceTime);
@@ -491,7 +499,7 @@ const visualMetronome = {
         this.lastDisplayBeat={count,beatInBar,meter};
         if(!last)root.classList.add('active');
         if(!last||last.count!==count)root.classList.toggle('count-in',count);
-        root.setAttribute('aria-label',`Metronome settings, ${count?'COUNT IN':'PLAY'}, beat ${beatInBar+1} of ${meter}`);
+        root.setAttribute('aria-label',this.accessibleLabel(`${count?'count-in':'playing'}, beat ${beatInBar+1} of ${meter}`));
       }
       if(performanceProfile.enabled){
         const step=Math.floor(beat*Math.max(1,subdivision));
@@ -518,7 +526,7 @@ const visualMetronome = {
       dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
     });
     this.lastLitIndex=null;
-    root.setAttribute('aria-label','Metronome settings');
+    root.setAttribute('aria-label',this.accessibleLabel());
   },
   stop(){
     this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;

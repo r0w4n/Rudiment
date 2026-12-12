@@ -854,3 +854,25 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-meta{height:50px;min-height:50px}
 }
 
+/* Timing feedback is never colour-only. Each judgement keeps its existing
+   colour but also gets a distinct shape (legend) or outline pattern (notation
+   halo and highway note), so it remains distinguishable in monochrome, in
+   compact layouts and in both presentation modes. These selectors only
+   restyle nodes the renderers already update per judgement; no extra
+   per-frame work is introduced. */
+.timing-key .perfect i{border-radius:50%}
+.timing-key .good i{border-radius:2px}
+.timing-key .early i{border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.timing-key .late i{border-radius:0;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.timing-key .unmatched i{border-radius:0;clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)}
+
+.score-note .vf-notehead[data-judgement=good] .judgement-halo{fill:none;stroke:#6dcc8b;stroke-width:2;opacity:1}
+.score-note .vf-notehead[data-judgement=early] .judgement-halo{fill-opacity:.26;stroke:#df772d;stroke-width:2;stroke-dasharray:3 2;opacity:1}
+.score-note .vf-notehead[data-judgement=late] .judgement-halo{fill-opacity:.26;stroke:#8c5bc1;stroke-width:2;stroke-dasharray:1 2;stroke-linecap:round;opacity:1}
+
+.highway-note[data-judgement=good] rect{fill-opacity:.32;stroke-width:2}
+.highway-note[data-judgement=early] rect{fill-opacity:.55;stroke-width:2;stroke-dasharray:4 2}
+.highway-note[data-judgement=late] rect{fill-opacity:.55;stroke-width:2;stroke-dasharray:1 3;stroke-linecap:round}
+
+.summary-stars>span{display:inline-flex}
+

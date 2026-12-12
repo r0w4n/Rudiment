@@ -6596,6 +6596,10 @@ fn App() -> impl IntoView {
                 result.set(Some(record));
                 phase.set("complete".into());
                 result_modal_open.set(true);
+                // The automatically opened result dialog is the topmost
+                // surface and must own keyboard focus immediately, exactly
+                // like the standard result path.
+                focus_result_close();
                 result_dismiss_after_ms.set(f64::INFINITY);
                 // The session is over: the bridge left the continuous adaptive
                 // transport running for a successor attempt that will not come.
@@ -7793,6 +7797,19 @@ fn App() -> impl IntoView {
         if event.repeat() {
             return;
         }
+        // Leave native browser shortcuts (reload, find, tab switching, …) to
+        // the browser. Rudiment's unmodified single-key practice shortcuts must
+        // never swallow or impersonate them.
+        if event.ctrl_key() || event.meta_key() || event.alt_key() {
+            return;
+        }
+        // Onboarding is a blocking first-run surface with the workspace inert
+        // behind it. No global practice shortcut may start hidden playback
+        // there; controls inside onboarding keep their native keyboard
+        // behaviour because this handler simply returns.
+        if onboarding_open.get_untracked() {
+            return;
+        }
         if event.key() == "Escape"
             && let Some(popup) = context_popup.get_untracked()
         {
@@ -8281,7 +8298,7 @@ fn App() -> impl IntoView {
                     <div class="summary-score"><strong>{move || display_score(displayed_result.get().and_then(|session|session.summary.score))}</strong><span>"/ 100"</span></div>
                     <div class="summary-best">
                       <span class="summary-best-label">"Best achievement"</span>
-                      <div class=move || if displayed_best.get().is_some_and(|best|best.mastery){"summary-stars mastery"}else{"summary-stars"} aria-label=move || displayed_best.get().map(|best|{if best.mastery{"Best achievement: mastery, three white stars".into()}else if best.stars>0{format!("Best achievement: {} of 3 gold stars",best.stars)}else{"Best achievement: none yet".to_string()}}).unwrap_or_default()>{move || {let stars=displayed_best.get().map(|best|best.stars).unwrap_or(0);(0..3).map(|index|view!{<Star size=38 fill=if index<stars{"currentColor"}else{"none"}/>}).collect_view()}}</div>
+                      <div class=move || if displayed_best.get().is_some_and(|best|best.mastery){"summary-stars mastery"}else{"summary-stars"} role="img" aria-label=move || displayed_best.get().map(|best|{if best.mastery{"Best achievement: mastery, three white stars".into()}else if best.stars>0{format!("Best achievement: {} of 3 gold stars",best.stars)}else{"Best achievement: none yet".to_string()}}).unwrap_or_default()>{move || {let stars=displayed_best.get().map(|best|best.stars).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
                       <span class="summary-best-score">{move || displayed_best.get().map(|best|match best.score{Some(score)=>format!("Personal best · {:.0} / 100",score),None=>"No personal best yet".into()}).unwrap_or_default()}</span>
                     </div>
                     <strong class="summary-classification">{move || displayed_result.get().map(|session|achievement_copy(&session.summary).0).unwrap_or("")}</strong>
@@ -8504,7 +8521,7 @@ fn App() -> impl IntoView {
                               event.stop_propagation();
                               favourites.update(|value|value.toggle_builtin(&item.id));
                               persist_favourites(favourites.get_untracked(),import_error);
-                            }><Star size=14/></button>
+                            }><span aria-hidden="true"><Star size=14/></span></button>
                           </article>
                         }.into_any()
                       }).chain(import_items.into_iter().map(|item|{
@@ -8536,7 +8553,7 @@ fn App() -> impl IntoView {
                               event.stop_propagation();
                               favourites.update(|value|value.toggle_personal(fav_hash.as_str()));
                               persist_favourites(favourites.get_untracked(),import_error);
-                            }><Star size=14/></button>
+                            }><span aria-hidden="true"><Star size=14/></span></button>
                             <button id=format!("delete-import-{delete_hash}") class="library-delete" aria-label=format!("Delete {delete_name}") on:click=move |event:web_sys::MouseEvent|{
                               event.stop_propagation();
                               pending_import_delete.set(Some((delete_hash.clone(),delete_name.clone())));
