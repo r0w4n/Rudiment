@@ -331,3 +331,68 @@ cheapest automated counterpart that is honest about its limits:
 
 No check was removed, weakened or made optional; no merge safeguard was
 changed (and none could be from this checkout).
+
+## Issue 305 reconciliation (December 2026)
+
+This section records the follow-up to F1/F5 after the runtime review found
+310/316 browser tests passing with six deterministic failures outside CI.
+
+### Browser-suite coverage
+
+- **Before:** 34 spec files were gated by `qa:browser`, one by `qa:a11y`, and
+  one was a diagnostic `_`-prefixed repro. Six collected suites ran only
+  through a local full `test:e2e`: `adaptive-remediation-focus`,
+  `calibration-ordinal`, `keyboard-kit`, `learning-path-announcement`,
+  `result-best-stars` and `sticking-system-clearance`.
+- **Measurement:** a fresh production build on this Linux/x64 runner was
+  verified by the build-provenance fingerprint, then the six suites ran in one
+  Playwright invocation with two workers: 15 tests, 9 passed, 6 failed,
+  2.0 minutes wall time. The failures reproduce the runtime review exactly.
+- **Classification and repair:** the five `learning-path-announcement`
+  failures were stale expectations, not application defects. Issue 279
+  changed the result-summary star labels to `Best achievement: …` (including
+  `none yet`), while the suite still expected the older unprefixed labels.
+  The assertions were aligned with the current accessible labels and the
+  suite now passes.
+- **Confirmed defect, temporarily excluded:** `adaptive-remediation-focus`
+  still fails at `expectRestoredContrast`: `#notation
+  svg[data-adaptive-focus-bar]` remains present after the session moves to
+  whole-piece consolidation. This is the product regression already recorded
+  under F1, now owned by the adaptive remediation follow-up (#307/#311). It
+  is listed in `temporaryBrowserExclusions` in `scripts/qa/suites.mjs` with
+  that issue link and must be removed by the owning issue.
+- **After:** 39 spec files are gated by `qa:browser` (five added, +14 tests),
+  one by `qa:a11y`, one remains temporarily excluded, and one is diagnostic.
+  Re-running the same six-suite command after the repair produced 14 passed
+  and only the excluded adaptive failure, in 1.6 minutes wall time at two
+  workers. Representative runtime therefore grows by roughly the duration of
+  the five passing suites; PR CI remains the authoritative measurement on the
+  hosted runner.
+
+`scripts/qa/suites.mjs` is now the single manifest for browser suites,
+accessibility suites, temporary exclusions and JavaScript unit files.
+`tests/unit/test-coverage-policy.test.mjs` reconciles that manifest with the
+files actually collected from `tests/e2e/` and `tests/unit/`, so a future
+suite cannot silently miss CI and an exclusion cannot be added without an
+owning issue and a concrete reason. The explicit-list policy is retained
+(rather than automatic glob collection) because it keeps slow diagnostics and
+temporarily excluded suites deliberate and reviewable.
+
+### Performance baseline compatibility (F5)
+
+`scripts/performance/compatibility.mjs` centralizes browser-major parsing and
+environment comparison. Structured `{ channel, version }` metadata and legacy
+Chrome user-agent strings are accepted; an older executable path such as
+`chromium-1194/chrome-mac/Chromium.app` identifies a Playwright revision, not
+a Chrome major, so it is reported as unknown rather than guessed to be
+compatible. `tests/unit/performance-compare.test.mjs` demonstrates both
+behaviours: a deliberately regressed sample with matching platform,
+architecture, browser major and workload fails the enforced relative check,
+while an incompatible sample is reported honestly as diagnostic and still
+fails if it exceeds an absolute budget.
+
+The checked-in baseline remains macOS/ARM with no usable browser major, so
+hosted Linux CI continues to enforce absolute budgets and treat relative
+changes as diagnostic. This change repairs the structured/legacy compatibility
+logic; recording a reviewed Linux/x64 baseline is still required before
+relative gates become authoritative, and remains F5's open action.
