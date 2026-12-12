@@ -58,7 +58,7 @@ jobs:
     uses: r0w4n/central-ai-workflow/.github/workflows/ci-remediation.yml@main
     with:
       automation_pr_author: central-ai-publisher[bot]
-      approved_base: main
+      approved_base: ${{ github.event.repository.default_branch }}
       caller_workflow: opencode-ai-task.yml
       remediation_max_attempts: '3'
       pr_number: ${{ inputs.pr_number }}
@@ -81,7 +81,7 @@ jobs:
       remediation_run_id: ${{ format('{0}', github.event.workflow_run.id) }}
       caller_workflow: opencode-ai-task.yml
       automation_pr_author: central-ai-publisher[bot]
-      approved_base_branch: main
+      approved_base_branch: ${{ github.event.repository.default_branch }}
       setup: true
     secrets:
       OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}

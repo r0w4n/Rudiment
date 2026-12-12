@@ -33,7 +33,7 @@ jobs:
     with:
       automation_pr_author: central-ai-publisher[bot]
       approved_base: ${{ github.event.repository.default_branch }}
-      required_checks: '["Code quality, unit tests, and build", "Browser correctness and accessibility", "fast", "CodeQL (javascript-typescript)", "CodeQL (rust)"]'
+      required_checks: ${{ vars.AI_REQUIRED_CHECKS || '["Code quality, unit tests, and build", "Browser correctness and accessibility", "fast", "CodeQL (javascript-typescript)", "CodeQL (rust)"]' }}
       review_router: adversarial-review.yml
       sync_before_review: true
       handover_recovery: true

@@ -33,7 +33,7 @@ grep -Eq 'actions: write' "$caller"
 # separate GITHUB_TOKEN scope; a called workflow can never elevate).
 grep -Eq 'checks: read' "$caller"
 grep -q 'automation_pr_author: central-ai-publisher\[bot\]' "$caller"
-grep -q 'approved_base_branch: main' "$caller"
+grep -q 'approved_base_branch: ${{ github.event.repository.default_branch }}' "$caller"
 grep -q 'APP_ID: \${{ secrets.APP_ID }}' "$caller"
 grep -q 'APP_PRIVATE_KEY: \${{ secrets.APP_PRIVATE_KEY }}' "$caller"
 
@@ -47,7 +47,7 @@ done
 grep -q 'types: \[completed\]' "$router"
 grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/ci-remediation.yml@main' "$router"
 grep -qF 'automation_pr_author: central-ai-publisher[bot]' "$router"
-grep -qF 'approved_base: main' "$router"
+grep -qF 'approved_base: ${{ github.event.repository.default_branch }}' "$router"
 grep -qF 'caller_workflow: opencode-ai-task.yml' "$router"
 grep -qF "remediation_max_attempts: '3'" "$router"
 grep -qF 'group: ai-ci-remediation-' "$router"
@@ -161,3 +161,15 @@ for workflow in quality performance codeql ai-pr-preview; do
 done
 grep -qF "if: needs.build.result == 'success'" "$preview"
 echo 'PASS: expensive PR jobs consume shared Central validation eligibility'
+
+# Shared delivery configuration has one consumer-owned source. Required checks
+# come from a repository variable with a documented fallback, every caller must
+# agree, and the approved base is native default-branch metadata.
+for workflow in adversarial-review ai-review-reconciliation; do
+  grep -qF 'required_checks: ${{ vars.AI_REQUIRED_CHECKS ||' "$root/.github/workflows/$workflow.yml"
+done
+test "$(grep -h 'required_checks:' "$root"/.github/workflows/adversarial-review.yml "$root"/.github/workflows/ai-review-reconciliation.yml | sort -u | wc -l | tr -d ' ')" -eq 1
+! grep -rqE 'approved_base(_branch)?: main$' "$root/.github/workflows"
+grep -qF 'approved_base: ${{ github.event.repository.default_branch }}' "$root/.github/workflows/ai-ci-remediation.yml"
+grep -qF 'approved_base_branch: ${{ github.event.repository.default_branch }}' "$root/.github/workflows/opencode-ai-task.yml"
+echo 'PASS: shared delivery configuration is owned once and follows native default-branch metadata'

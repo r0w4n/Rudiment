@@ -100,7 +100,7 @@ jobs:
       # remediation attempt.
       caller_workflow: opencode-ai-task.yml
       automation_pr_author: central-ai-publisher[bot]
-      approved_base_branch: main
+      approved_base_branch: ${{ github.event.repository.default_branch }}
       # Explicitly opt in to Central's owner-authorised Dependabot revision gate.
       # The gate still verifies the owner comment, PR provenance, and head SHA.
       dependabot_revision_enabled: true
