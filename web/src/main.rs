@@ -1373,11 +1373,8 @@ fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSettings> {
 #[derive(Debug, Clone, PartialEq)]
 struct AdaptiveStatus {
     phase: AdaptivePhase,
-    action: AdaptiveAction,
     bpm: f64,
-    target_bpm: f64,
     bars: Vec<usize>,
-    stars: u8,
     explanation: String,
     /// Accuracy of the just-completed attempt, reported only for
     /// whole-selection attempts so bar and full-piece figures stay apart.
@@ -1397,11 +1394,8 @@ impl AdaptiveStatus {
     fn from_decision(decision: &AdaptiveDecision) -> Self {
         Self {
             phase: decision.phase,
-            action: decision.action,
             bpm: decision.bpm,
-            target_bpm: decision.target_bpm,
             bars: decision.bars.clone(),
-            stars: decision.stars,
             explanation: decision.explanation.clone(),
             attempt_accuracy: decision.attempt_accuracy,
             attempt_bpm: decision.attempt_bpm,
@@ -9310,11 +9304,8 @@ mod tests {
     fn adaptive_bar_practice_entry_announces_displayed_bars() {
         let status = AdaptiveStatus {
             phase: AdaptivePhase::BarPractice,
-            action: AdaptiveAction::ReduceTempo,
             bpm: 72.0,
-            target_bpm: 80.0,
             bars: vec![2],
-            stars: 2,
             explanation: "65% accuracy — reducing tempo by 10% to 72 BPM; starting bar practice."
                 .into(),
             attempt_accuracy: Some(65.0),
@@ -9364,11 +9355,8 @@ mod tests {
     fn adaptive_splash_reports_accuracy_tempo_and_improvement() {
         let status = AdaptiveStatus {
             phase: AdaptivePhase::BarPractice,
-            action: AdaptiveAction::ReduceTempo,
             bpm: 72.0,
-            target_bpm: 80.0,
             bars: vec![0],
-            stars: 2,
             explanation: "65% accuracy — reducing tempo by 10% to 72 BPM; starting bar practice."
                 .into(),
             attempt_accuracy: Some(65.0),
@@ -9411,11 +9399,8 @@ mod tests {
     fn adaptive_diagnostic_transition_announces_the_progress_check() {
         let status = AdaptiveStatus {
             phase: AdaptivePhase::Diagnostic,
-            action: AdaptiveAction::BeginDiagnostic,
             bpm: 100.0,
-            target_bpm: 100.0,
             bars: vec![0, 1, 2, 3],
-            stars: 2,
             explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
             attempt_accuracy: Some(99.0),
             attempt_bpm: 70.0,
@@ -9443,11 +9428,8 @@ mod tests {
     fn adaptive_diagnostic_comparison_reports_both_scores_and_signed_change() {
         let status = AdaptiveStatus {
             phase: AdaptivePhase::Diagnostic,
-            action: AdaptiveAction::BeginConsolidation,
             bpm: 70.0,
-            target_bpm: 100.0,
             bars: vec![0, 1, 2, 3],
-            stars: 1,
             explanation: "30% at 100 BPM against a 12% baseline — resuming training at 70 BPM."
                 .into(),
             attempt_accuracy: Some(30.0),
