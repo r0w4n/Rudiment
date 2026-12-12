@@ -126,6 +126,71 @@ test('all ten measured cues count 1/10 through 10/10 in order on onboarding', as
   });
 });
 
+// Issue #308: cancellation must release every owned timer and audio callback.
+// A pending preparation promise that resolves after cancellation is stale and
+// must never schedule count-in or cue timers.
+test('cancelling while preparing leaves no pending cues or callbacks', async ({ page }) => {
+  test.setTimeout(30_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  await page.goto('/');
+  await expect(page.locator('#onboarding')).toBeVisible();
+  const invoke = await page.evaluate(() => performance.now());
+  const cues = Array.from({ length: 12 }, (_, index) => invoke + 4000 + index * 750);
+  await page.evaluate(stubbedCues => {
+    (window as any).__resolveCalibration = null;
+    (window as any).__stubbedCues = stubbedCues;
+    (window as any).rudiment.startCalibration = () =>
+      new Promise<number[]>(resolve => {
+        (window as any).__resolveCalibration = resolve;
+      });
+  }, cues);
+
+  await page.locator('.onboarding-calibration').getByRole('button', { name: 'Start guided calibration' }).click();
+  await expect(page.locator('.onboarding-calibration .cal-label')).toHaveText('Preparing audio…');
+  await page.locator('.onboarding-calibration').getByRole('button', { name: 'Cancel calibration' }).click();
+  const start = page.locator('.onboarding-calibration').getByRole('button', { name: 'Start guided calibration' });
+  await expect(start).toBeVisible();
+
+  // The in-flight preparation resolves only after the cancellation.
+  await page.evaluate(() => (window as any).__resolveCalibration((window as any).__stubbedCues));
+  // Long enough for the first count-in timer to have fired if it leaked.
+  await page.waitForTimeout(2000);
+  await expect(page.locator('.onboarding-calibration .cal-status')).toHaveCount(0);
+  await expect(page.locator('.onboarding-calibration .cal-result')).toHaveCount(0);
+  await expect(start).toBeVisible();
+  expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);
+});
+
+// Issue #308: each cancel/restart cycle must clear its pending timeouts before
+// their WASM closures are dropped. Otherwise repeated cancellation invokes
+// freed callbacks and raises recurring closure errors.
+test('repeated cancel and restart leaves no stale calibration callbacks', async ({ page }) => {
+  test.setTimeout(45_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  await page.goto('/');
+  await expect(page.locator('#onboarding')).toBeVisible();
+  const invoke = await page.evaluate(() => performance.now());
+  const cues = Array.from({ length: 12 }, (_, index) => invoke + 3000 + index * 750);
+  await installCalibrationStub(page, cues);
+  const start = page.locator('.onboarding-calibration').getByRole('button', { name: 'Start guided calibration' });
+
+  for (let round = 0; round < 3; round += 1) {
+    await expect(start).toBeVisible();
+    await start.click();
+    await expect(page.locator('.onboarding-calibration .cal-label')).toHaveText('Get ready — listen for the count-in');
+    await page.locator('.onboarding-calibration').getByRole('button', { name: 'Cancel calibration' }).click();
+    await expect(start).toBeVisible();
+  }
+
+  // Count-in, cue and window-closure timers from the cancelled attempts would
+  // fire in this window if they had not been cleared.
+  await page.waitForTimeout(4000);
+  await expect(page.locator('.onboarding-calibration .cal-status')).toHaveCount(0);
+  expect(errors, `page errors: ${errors.join('\n')}`).toEqual([]);
+});
+
 test('entering the workspace mid-attempt stops calibration cleanly without saving', async ({ page }) => {
   test.setTimeout(30_000);
   await page.goto('/');
