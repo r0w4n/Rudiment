@@ -57,6 +57,9 @@ jobs:
         if: needs.validation-eligibility.outputs.run_validation == 'true'
       - run: npm run test:automation
         if: needs.validation-eligibility.outputs.run_validation == 'true'
+        env:
+          # Live policy value, validated by the automation suite when set.
+          AI_REQUIRED_CHECKS: ${{ vars.AI_REQUIRED_CHECKS }}
       - run: npm run qa:quick
         if: needs.validation-eligibility.outputs.run_validation == 'true'
       - run: npm run qa:unit
