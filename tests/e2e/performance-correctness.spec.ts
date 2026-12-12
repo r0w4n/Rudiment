@@ -1,10 +1,6 @@
-import { test, expect, selectDisplayMode, setCountIn, setLatencyOffset} from './fixtures';
+import { test, onboardingTest, expect, selectDisplayMode, setCountIn, setLatencyOffset} from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-
-// This check starts from a fresh profile so the startup MIDI setup's
-// calibration surface is available (issue 345).
-test.use({ skipOnboarding: false });
 
 const manifest=JSON.parse(readFileSync('web/public/exercises/performance/manifest.json','utf8')) as {fixtures:Record<string,{name:string,bars:number,subdivision:number,noteCount:number}>};
 
@@ -34,7 +30,10 @@ async function installMidiKit(page: Page) {
   });
 }
 
-test('buffered output and calibrated MIDI agree with the audible beat',async({page})=>{
+// Starts from a fresh profile so the startup MIDI setup's calibration surface
+// is available (issue 345); the other checks in this file start opted out so
+// onboarding does not cover the workspace.
+onboardingTest('buffered output and calibrated MIDI agree with the audible beat',async({page})=>{
   await installMidiKit(page);
   await page.addInitScript(()=>{
     // Model the hardware output independently of Rudiment's clock conversion.
