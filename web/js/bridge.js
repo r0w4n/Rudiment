@@ -44,18 +44,43 @@ const dbPromise = openDB(DB_NAME, DB_VERSION, {
     if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
   }
 });
+// Settings writes are serialised. Autosave, last-import bookkeeping and reset
+// all touch the same record, and overlapping read-modify-write transactions
+// could otherwise commit an older snapshot over a newer one. Each operation
+// resolves only after its IndexedDB transaction completes, and a rejection is
+// propagated to the caller instead of being reported as success.
+let settingsWrites=Promise.resolve();
+function queueSettingsWrite(task){
+  const write=settingsWrites.then(task,task);
+  settingsWrites=write.catch(()=>{});
+  return write;
+}
+function writeSettings(mutate){
+  return queueSettingsWrite(async()=>{
+    const db=await dbPromise,tx=db.transaction('settings','readwrite');
+    try{await mutate(tx.store);}catch(error){
+      // Settle the transaction before rethrowing so its abort cannot surface
+      // later as an unhandled rejection.
+      try{tx.abort();}catch{}
+      await tx.done.catch(()=>{});
+      throw error;
+    }
+    await tx.done;
+  });
+}
+function saveSettings(value){return writeSettings(store=>store.put({key:'app',value}));}
+async function loadSettings(){const db=await dbPromise;return (await db.get('settings','app'))?.value||{};}
 let midiLoadGeneration=0;
 async function loadSavedImport(hash){const generation=++midiLoadGeneration;try{const item=await (await dbPromise).get('imports',hash);if(generation!==midiLoadGeneration)return;if(!item)throw new Error('This MIDI file is no longer in the local library.');if(!midiFileCallback)throw new Error('MIDI import is not ready yet.');midiFileCallback(new Uint8Array(item.bytes),item.name,'',undefined,'');}catch(error){if(generation===midiLoadGeneration)throw error;}}
-async function saveLastImport(hash){const db=await dbPromise,tx=db.transaction('settings','readwrite'),current=await tx.store.get('app');await tx.store.put({key:'app',value:{...(current?.value||{}),lastImportHash:hash||null}});await tx.done;}
+async function saveLastImport(hash){return writeSettings(async store=>{const current=await store.get('app');await store.put({key:'app',value:{...(current?.value||{}),lastImportHash:hash||null}});});}
 // Favourite exercises persist in the settings store (issue 117): built-in
 // entries keep their stable catalogue IDs, personal imports their content
 // hash, so a favourite survives reloads and retired entries are pruned on
 // load by the application.
 async function loadFavourites(){const db=await dbPromise,tx=db.transaction('settings','readonly'),saved=await tx.store.get('favourites');return saved?.value||{builtin:[],personal:[]};}
-async function saveFavourites(value){const db=await dbPromise,tx=db.transaction('settings','readwrite');await tx.store.put({key:'favourites',value});await tx.done;}
+async function saveFavourites(value){return writeSettings(store=>store.put({key:'favourites',value}));}
 const put = async (store, value) => (await dbPromise).put(store, value);
 const all = async store => (await dbPromise).getAll(store);
-const clear = async store => (await dbPromise).clear(store);
 // Practice duration is wall-clock time only while the musical transport is
 // playing. Checkpoints are persisted independently of completed performances,
 // so an interrupted run still contributes without re-counting on resume.
@@ -2590,6 +2615,6 @@ window.rudiment={
   ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat})),referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
   setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done,handoff)=>audio.start(options,frame,done,handoff),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:()=>audio.activeRun?audibleBeat(audio.activeRun):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),pauseAudio:()=>audio.stop(true),startCalibration:()=>audio.calibration(),stopCalibration:()=>audio.stopCalibration(),
   renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
-  saveSession:record=>put('sessions',record),loadSessions:()=>all('sessions'),clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings:value=>put('settings',{key:'app',value}),loadSettings:async()=>(await (await dbPromise).get('settings','app'))?.value||{},saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await (await dbPromise).delete('settings','app');await clear('profiles');localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},
+  saveSession:record=>put('sessions',record),loadSessions:()=>all('sessions'),clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings,loadSettings,saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await queueSettingsWrite(async()=>{const db=await dbPromise,tx=db.transaction(['settings','profiles'],'readwrite');await tx.objectStore('settings').delete('app');await tx.objectStore('profiles').clear();await tx.done;});localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},
   saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>(async()=>{const db=await dbPromise;return db.get('imports',hash);})(),loadSavedImport,deleteImport:hash=>(async()=>{const db=await dbPromise;return db.delete('imports',hash);})(),saveLastImport,loadFavourites,saveFavourites,exportHistory:async()=>downloadJson(JSON.stringify(await all('sessions'),null,2),'rudiment-history.json')
 };
