@@ -2,8 +2,8 @@ name: Quality assurance
 
 on:
   pull_request:
-    # Promoting an interrupted draft must wake independent review through CI.
-    types: [opened, synchronize, reopened, ready_for_review]
+    # Validate changed snapshots, not draft promotion.
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
   schedule:
     - cron: '41 2 * * *'
@@ -12,8 +12,16 @@ permissions:
   contents: read
 
 jobs:
+  validation-eligibility:
+    permissions: {}
+    uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main
+    with:
+      automation_pr_author: central-ai-publisher[bot]
+
   code-and-unit:
     name: Code quality, unit tests, and build
+    needs: validation-eligibility
+    if: needs.validation-eligibility.outputs.run_validation == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -43,6 +51,8 @@ jobs:
 
   browser-and-accessibility:
     name: Browser correctness and accessibility
+    needs: validation-eligibility
+    if: needs.validation-eligibility.outputs.run_validation == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

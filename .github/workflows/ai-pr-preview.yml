@@ -21,7 +21,14 @@ env:
   PREVIEW_BASE_URL: https://r0w4n.github.io/Rudiment-previews
 
 jobs:
+  validation-eligibility:
+    permissions: {}
+    uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main
+    with:
+      automation_pr_author: central-ai-publisher[bot]
+
   build:
+    needs: validation-eligibility
     name: Build PR preview bundle
     # Trusted, same-repository AI branches only: the build job executes
     # untrusted PR code, so it runs with no write permissions and no secrets.
@@ -29,7 +36,8 @@ jobs:
       github.event.action != 'closed' &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'ai/')
+      startsWith(github.event.pull_request.head.ref, 'ai/') &&
+      needs.validation-eligibility.outputs.run_validation == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
