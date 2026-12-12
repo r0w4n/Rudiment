@@ -247,14 +247,15 @@ test('adaptive remediation emphasises the active bar and restores normal contras
   await expectRestoredContrast(page);
 
   // The next whole-piece consolidation attempt fails again (nothing is
-  // played); the cycle decelerates but stays a full-sheet phase, so the
-  // sheet keeps normal contrast and no bar is emphasised.
+  // played). Every bar fails the mastery criteria, so the cycle re-enters
+  // single-bar remediation and the emphasis returns to the weak bar instead
+  // of pretending the sheet is in a full-piece phase.
   await expect
     .poll(statusText(page), { timeout: 30_000 })
-    .toContain('reducing to');
-  await expectRestoredContrast(page);
+    .toContain('did not meet the practice criteria');
+  await expectFocusBar(page, 0);
 
-  // Exiting adaptive mode during consolidation restores normal contrast.
+  // Exiting adaptive mode during remediation restores normal contrast.
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await expect(page.locator('.adaptive-status')).toHaveCount(0);
   await expectRestoredContrast(page);
