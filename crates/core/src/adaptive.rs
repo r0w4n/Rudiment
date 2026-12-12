@@ -4509,9 +4509,8 @@ mod tests {
     fn clean_challenge_attempt_never_grants_mastery() {
         let mut controller = make_controller();
         controller.start();
-        let timing_only = |bpm: f64| {
-            assessment_attempt(&[0, 1, 2, 3], bpm, &counts4(), 4.0, 14, 0, 2)
-        };
+        let timing_only =
+            |bpm: f64| assessment_attempt(&[0, 1, 2, 3], bpm, &counts4(), 4.0, 14, 0, 2);
         let decision = controller.observe(&timing_only(80.0));
         assert_eq!(decision.phase, AdaptivePhase::Consolidation);
         controller.observe(&timing_only(80.0));
@@ -4520,7 +4519,11 @@ mod tests {
         assert_eq!(decision.phase, AdaptivePhase::Acceleration);
         assert_eq!(decision.bpm, 85.0);
         let decision = controller.observe(&clean_attempt(&[0, 1, 2, 3], 85.0, &counts4(), 4.0));
-        assert_eq!(controller.target_bpm(), 80.0, "challenge never grants mastery");
+        assert_eq!(
+            controller.target_bpm(),
+            80.0,
+            "challenge never grants mastery"
+        );
         assert_eq!(decision.phase, AdaptivePhase::Acceleration);
         assert_eq!(decision.bpm, 90.0, "the challenge steps forward instead");
     }
@@ -4670,20 +4673,17 @@ mod tests {
         );
         controller.start();
         // 75% in bar 0 enters bar practice; bar 1 is a rest.
-        let decision = controller.observe(&assessment_attempt(
-            &[0, 1],
-            80.0,
-            &counts,
-            4.0,
-            3,
-            0,
-            0,
-        ));
+        let decision =
+            controller.observe(&assessment_attempt(&[0, 1], 80.0, &counts, 4.0, 3, 0, 0));
         assert_eq!(decision.phase, AdaptivePhase::BarPractice);
         assert_eq!(decision.bars, vec![0], "the rest bar has no failures");
         let decision = controller.observe(&clean_attempt(&[0], 56.0, &counts, 4.0));
         assert_eq!(decision.action, AdaptiveAction::AdvanceBar);
-        assert_eq!(decision.bars, vec![1], "the rest bar is the next guided bar");
+        assert_eq!(
+            decision.bars,
+            vec![1],
+            "the rest bar is the next guided bar"
+        );
         let decision = controller.observe(&attempt(&[1], 56.0, Vec::new(), 0));
         assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
         assert_eq!(decision.phase, AdaptivePhase::Consolidation);
@@ -4708,4 +4708,3 @@ mod tests {
         }
     }
 }
-
