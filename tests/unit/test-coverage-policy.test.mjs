@@ -12,16 +12,24 @@ import {
 } from '../../scripts/qa/suites.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const e2eDirectory = path.join(root, 'tests', 'e2e');
-const unitDirectory = path.join(root, 'tests', 'unit');
-const specFiles = readdirSync(e2eDirectory)
-  .filter((file) => file.endsWith('.spec.ts'))
-  .map((file) => `tests/e2e/${file}`)
-  .sort();
-const unitFiles = readdirSync(unitDirectory)
-  .filter((file) => file.endsWith('.test.mjs'))
-  .map((file) => `tests/unit/${file}`)
-  .sort();
+
+// Recurse so a suite placed in a subdirectory cannot escape reconciliation.
+// The patterns mirror the collectors rather than one repository extension:
+// Playwright's default `**/*.@(spec|test).?(c|m)[jt]s?(x)` for browser specs
+// (underscore diagnostics are classified separately below) and node:test's
+// `*.test.{js,cjs,mjs}` unit files.
+function discover(directory, prefix, pattern) {
+  return readdirSync(directory, { withFileTypes: true })
+    .flatMap((entry) => {
+      const relative = `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) return discover(path.join(directory, entry.name), relative, pattern);
+      return pattern.test(entry.name) ? [relative] : [];
+    })
+    .sort();
+}
+
+const specFiles = discover(path.join(root, 'tests', 'e2e'), 'tests/e2e', /\.(spec|test)\.[cm]?[jt]sx?$/);
+const unitFiles = discover(path.join(root, 'tests', 'unit'), 'tests/unit', /\.test\.(?:js|cjs|mjs)$/);
 
 test('every collected browser spec is gated, run as accessibility, diagnostic, or explicitly excluded', () => {
   const gated = new Set(browserSuites);
