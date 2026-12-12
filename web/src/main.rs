@@ -3760,6 +3760,14 @@ fn CalibrationSection(
     }
 }
 
+/// A pending MIDI Learn target belongs to the surface that armed it. Closing
+/// either the MIDI modal or onboarding must disarm it so a later ordinary hit
+/// cannot silently rewrite a mapping (issue 310). Each flag pair is
+/// `(modal open, onboarding open)`.
+fn midi_learn_disarmed_by_close(previous: (bool, bool), current: (bool, bool)) -> bool {
+    (previous.0 && !current.0) || (previous.1 && !current.1)
+}
+
 /// The one MIDI configuration surface, shared by first-run onboarding and the
 /// MIDI connection modal so settings cannot drift apart. It renders the
 /// connection state, device selection, pad mapping and diagnostics, and can
@@ -4739,6 +4747,25 @@ fn App() -> impl IntoView {
     // startup modal is retired; first-run setup now lives on the onboarding
     // page.
     let midi_modal_open = RwSignal::new(false);
+    // MIDI Learn is a one-shot mode owned by an open MIDI surface. Disarm it
+    // whenever that surface closes (Escape, close, continue, or leaving
+    // onboarding) so the next ordinary hit is scored normally instead of
+    // silently remapping a pad (issue 310).
+    let midi_learn_surfaces = Rc::new(Cell::new((
+        midi_modal_open.get_untracked(),
+        onboarding_open.get_untracked(),
+    )));
+    Effect::new({
+        let midi_learn_surfaces = midi_learn_surfaces.clone();
+        move |_| {
+            let current = (midi_modal_open.get(), onboarding_open.get());
+            let previous = midi_learn_surfaces.get();
+            if midi_learn_disarmed_by_close(previous, current) {
+                midi_learn.set(None);
+            }
+            midi_learn_surfaces.set(current);
+        }
+    });
     let midi_permission = RwSignal::new(None::<String>);
     // Wrapper version reported by the bridge so diagnostics can record exactly
     // which MIDI wrapper produced the audited timestamps.
@@ -9121,6 +9148,20 @@ mod tests {
             &[port("kit", "connected", "closed")],
             Some("kit")
         ));
+    }
+
+    #[test]
+    fn midi_learn_is_disarmed_only_when_its_surface_closes() {
+        // Closing the modal disarms even while onboarding stays open, so a
+        // later hit cannot silently change the mapping (issue 310).
+        assert!(midi_learn_disarmed_by_close((true, true), (false, true)));
+        // Leaving onboarding disarms an armed onboarding learn target.
+        assert!(midi_learn_disarmed_by_close((false, true), (false, false)));
+        // Opening a surface, keeping it open, or opening the modal over
+        // onboarding must not cancel a pending target.
+        assert!(!midi_learn_disarmed_by_close((false, false), (true, false)));
+        assert!(!midi_learn_disarmed_by_close((true, false), (true, false)));
+        assert!(!midi_learn_disarmed_by_close((false, true), (true, true)));
     }
 
     #[test]
