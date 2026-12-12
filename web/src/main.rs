@@ -2714,6 +2714,27 @@ fn rebase_hits_for_resume(hits: &mut [ObservedHit], previous_start_ms: f64, next
     }
 }
 
+/// The scoring origin a pause must preserve, or `None` when no run has
+/// established one yet.
+///
+/// Every finite origin is resumable, including a negative one: starting
+/// practice at a later bar can place beat 0 before the page's performance
+/// clock began. `run_start_ms` uses 0.0 as its "no run yet" sentinel, so its
+/// sign cannot decide validity; the live scorer, created in the same transport
+/// frame that records the origin, is the reliable indicator.
+fn resumable_origin(scorer_active: bool, run_start_ms: f64) -> Option<f64> {
+    scorer_active.then_some(run_start_ms)
+}
+
+/// Whether a strike that arrives during count-in/starting may be scored.
+///
+/// The origin may legitimately be negative, so validity comes from the live
+/// scorer rather than the origin's sign. The timing window still rejects a hit
+/// that lands far ahead of the first practice beat.
+fn count_in_hit_is_scorable(scorer_active: bool, timestamp_ms: f64, first_hit_ms: f64) -> bool {
+    scorer_active && timestamp_ms >= first_hit_ms - DEFAULT_MATCH_MS
+}
+
 /// Combined loop progress/count readout. `iteration` is the zero-based
 /// visible loop index, so the first pass reads "1/1 LOOPS" and the final
 /// configured pass reads "N/N LOOPS". A configured value of 0 is the endless
@@ -3128,8 +3149,13 @@ fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary {
 }
 
 fn confirmed_attempt_is_good(summary: &SessionSummary, tolerance: RepeatTolerance) -> bool {
-    summary.expected > 0
-        && summary.matched == summary.expected
+    // A rest-only bar expects no notes, so it is a valid attempt that passes
+    // exactly when the player stayed silent: every expected note (none) was
+    // matched and no extra or wrong-instrument hit occurred. Requiring an
+    // expected note would trap such a bar in Repeat-until-Good forever. A
+    // bar with notes still has to match all of them, and the per-note
+    // tolerance check below applies to the confirmed results.
+    summary.matched == summary.expected
         && summary.extras == 0
         && summary.wrong_instrument == 0
         && summary
@@ -6150,6 +6176,7 @@ fn App() -> impl IntoView {
     let pending_launch_for_pause = pending_launch.clone();
     let filler_slot_for_pause = filler_sequence_slot.clone();
     let filler_active_for_pause = placeholder_is_filler.clone();
+    let scoring_for_pause = scoring_engine.clone();
     let pause_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         // A pause stops the transport frames that drive a retained boundary
@@ -6198,8 +6225,14 @@ fn App() -> impl IntoView {
         // the actual resume would launch as a fresh run - discarding the
         // preserved scorer and re-scoring already-decided notes over
         // confirmed feedback.
-        if run_start_ms.get_untracked() > 0.0 {
-            paused_run_start_ms.set(Some(run_start_ms.get_untracked()));
+        // A negative origin is a real origin (see `resumable_origin`), so
+        // preserve it too; dropping it would make the resume launch as a fresh
+        // run and discard the scorer and its completed judgements.
+        if let Some(origin) = resumable_origin(
+            scoring_for_pause.borrow().is_some(),
+            run_start_ms.get_untracked(),
+        ) {
+            paused_run_start_ms.set(Some(origin));
         }
         // A hit after the previous visual commit is still unserialized in the
         // keyed presentation state; flush it here so pausing immediately
@@ -6849,9 +6882,11 @@ fn App() -> impl IntoView {
                         let first_hit_ms = run_start_ms.get_untracked()
                             + elapsed_ms_at_beat(first_beat, scoring_bpm, &tempo_map)
                             + latency_ms.get_untracked();
-                        if run_start_ms.get_untracked() <= 0.0
-                            || timestamp < first_hit_ms - DEFAULT_MATCH_MS
-                        {
+                        if !count_in_hit_is_scorable(
+                            scoring_for_hit.borrow().is_some(),
+                            timestamp,
+                            first_hit_ms,
+                        ) {
                             return;
                         }
                         phase.set("running".into());
@@ -9954,6 +9989,30 @@ mod tests {
     }
 
     #[test]
+    fn pause_preserves_a_negative_run_origin() {
+        // Starting at a later bar can put beat 0 before the performance clock,
+        // so a negative origin is still the origin the resumed run must
+        // rebase onto. Losing it would discard the scorer and its completed
+        // judgements.
+        assert_eq!(resumable_origin(true, -4_250.0), Some(-4_250.0));
+        assert_eq!(resumable_origin(true, 0.0), Some(0.0));
+        // The 0.0 sentinel with no live scorer is not an established origin.
+        assert_eq!(resumable_origin(false, -4_250.0), None);
+    }
+
+    #[test]
+    fn count_in_hits_score_with_a_negative_origin_but_not_before_the_run() {
+        // first_hit_ms can be negative or small when the origin is negative;
+        // the origin's sign alone must not reject an in-window strike.
+        assert!(count_in_hit_is_scorable(true, -120.0, -150.0));
+        assert!(count_in_hit_is_scorable(true, 500.0, 480.0));
+        // No live scorer yet: the origin is still the 0.0 sentinel.
+        assert!(!count_in_hit_is_scorable(false, 500.0, 480.0));
+        // Far ahead of the first practice beat stays rejected.
+        assert!(!count_in_hit_is_scorable(true, 100.0, 480.0));
+    }
+
+    #[test]
     fn missing_or_extra_hits_fail_a_bar_attempt() {
         let expected = two_note_bar();
         let missing = live_feedback(&expected, &[0.0]);
@@ -9982,6 +10041,36 @@ mod tests {
             0,
             0,
             &extra,
+            RepeatTolerance::Standard
+        ));
+    }
+
+    #[test]
+    fn rest_only_repeat_attempt_passes_when_silent_and_fails_on_extra_hits() {
+        // The production Repeat-until-Good decision reads a confirmed
+        // summary, so build both cases through the real incremental scorer
+        // rather than the test-only bar rule.
+        let silent = {
+            let mut scorer =
+                IncrementalScorer::new(&[], 120.0, 1_000.0, ScoringConfig::default(), &[]);
+            scorer.finish().unwrap()
+        };
+        assert_eq!(silent.expected, 0);
+        assert_eq!(silent.extras, 0);
+        assert!(confirmed_attempt_is_good(
+            &silent,
+            RepeatTolerance::Standard
+        ));
+
+        let noisy = {
+            let mut scorer =
+                IncrementalScorer::new(&[], 120.0, 1_000.0, ScoringConfig::default(), &[]);
+            scorer.observe(observed_at(1_500.0), 1_500.0).unwrap();
+            scorer.finish().unwrap()
+        };
+        assert_eq!(noisy.extras, 1);
+        assert!(!confirmed_attempt_is_good(
+            &noisy,
             RepeatTolerance::Standard
         ));
     }
