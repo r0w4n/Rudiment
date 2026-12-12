@@ -2696,6 +2696,27 @@ fn rebase_hits_for_resume(hits: &mut [ObservedHit], previous_start_ms: f64, next
     }
 }
 
+/// The scoring origin a pause must preserve, or `None` when no run has
+/// established one yet.
+///
+/// Every finite origin is resumable, including a negative one: starting
+/// practice at a later bar can place beat 0 before the page's performance
+/// clock began. `run_start_ms` uses 0.0 as its "no run yet" sentinel, so its
+/// sign cannot decide validity; the live scorer, created in the same transport
+/// frame that records the origin, is the reliable indicator.
+fn resumable_origin(scorer_active: bool, run_start_ms: f64) -> Option<f64> {
+    scorer_active.then_some(run_start_ms)
+}
+
+/// Whether a strike that arrives during count-in/starting may be scored.
+///
+/// The origin may legitimately be negative, so validity comes from the live
+/// scorer rather than the origin's sign. The timing window still rejects a hit
+/// that lands far ahead of the first practice beat.
+fn count_in_hit_is_scorable(scorer_active: bool, timestamp_ms: f64, first_hit_ms: f64) -> bool {
+    scorer_active && timestamp_ms >= first_hit_ms - DEFAULT_MATCH_MS
+}
+
 /// Combined loop progress/count readout. `iteration` is the zero-based
 /// visible loop index, so the first pass reads "1/1 LOOPS" and the final
 /// configured pass reads "N/N LOOPS". A configured value of 0 is the endless
@@ -3110,8 +3131,13 @@ fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary {
 }
 
 fn confirmed_attempt_is_good(summary: &SessionSummary, tolerance: RepeatTolerance) -> bool {
-    summary.expected > 0
-        && summary.matched == summary.expected
+    // A rest-only bar expects no notes, so it is a valid attempt that passes
+    // exactly when the player stayed silent: every expected note (none) was
+    // matched and no extra or wrong-instrument hit occurred. Requiring an
+    // expected note would trap such a bar in Repeat-until-Good forever. A
+    // bar with notes still has to match all of them, and the per-note
+    // tolerance check below applies to the confirmed results.
+    summary.matched == summary.expected
         && summary.extras == 0
         && summary.wrong_instrument == 0
         && summary
@@ -3714,6 +3740,14 @@ fn CalibrationSection(
       </Show>
       <label>"Manual offset"<input type="range" min="-200" max="200" step="1" prop:value=move || latency_ms.get() on:input=move |event|{latency_ms.set(event_target_value(&event).parse().unwrap_or(0.0));let save=save_manual.get_value();save();}/></label>
     }
+}
+
+/// A pending MIDI Learn target belongs to the surface that armed it. Closing
+/// either the MIDI modal or onboarding must disarm it so a later ordinary hit
+/// cannot silently rewrite a mapping (issue 310). Each flag pair is
+/// `(modal open, onboarding open)`.
+fn midi_learn_disarmed_by_close(previous: (bool, bool), current: (bool, bool)) -> bool {
+    (previous.0 && !current.0) || (previous.1 && !current.1)
 }
 
 /// The one MIDI configuration surface, shared by first-run onboarding and the
@@ -4694,6 +4728,25 @@ fn App() -> impl IntoView {
     // startup modal is retired; first-run setup now lives on the onboarding
     // page.
     let midi_modal_open = RwSignal::new(false);
+    // MIDI Learn is a one-shot mode owned by an open MIDI surface. Disarm it
+    // whenever that surface closes (Escape, close, continue, or leaving
+    // onboarding) so the next ordinary hit is scored normally instead of
+    // silently remapping a pad (issue 310).
+    let midi_learn_surfaces = Rc::new(Cell::new((
+        midi_modal_open.get_untracked(),
+        onboarding_open.get_untracked(),
+    )));
+    Effect::new({
+        let midi_learn_surfaces = midi_learn_surfaces.clone();
+        move |_| {
+            let current = (midi_modal_open.get(), onboarding_open.get());
+            let previous = midi_learn_surfaces.get();
+            if midi_learn_disarmed_by_close(previous, current) {
+                midi_learn.set(None);
+            }
+            midi_learn_surfaces.set(current);
+        }
+    });
     // Wrapper version reported by the bridge so diagnostics can record exactly
     // which MIDI wrapper produced the audited timestamps.
     let midi_wrapper_version = RwSignal::new(None::<String>);
@@ -6130,6 +6183,7 @@ fn App() -> impl IntoView {
     let pending_launch_for_pause = pending_launch.clone();
     let filler_slot_for_pause = filler_sequence_slot.clone();
     let filler_active_for_pause = placeholder_is_filler.clone();
+    let scoring_for_pause = scoring_engine.clone();
     let pause_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         // A pause stops the transport frames that drive a retained boundary
@@ -6178,8 +6232,14 @@ fn App() -> impl IntoView {
         // the actual resume would launch as a fresh run - discarding the
         // preserved scorer and re-scoring already-decided notes over
         // confirmed feedback.
-        if run_start_ms.get_untracked() > 0.0 {
-            paused_run_start_ms.set(Some(run_start_ms.get_untracked()));
+        // A negative origin is a real origin (see `resumable_origin`), so
+        // preserve it too; dropping it would make the resume launch as a fresh
+        // run and discard the scorer and its completed judgements.
+        if let Some(origin) = resumable_origin(
+            scoring_for_pause.borrow().is_some(),
+            run_start_ms.get_untracked(),
+        ) {
+            paused_run_start_ms.set(Some(origin));
         }
         // A hit after the previous visual commit is still unserialized in the
         // keyed presentation state; flush it here so pausing immediately
@@ -6797,9 +6857,11 @@ fn App() -> impl IntoView {
                         let first_hit_ms = run_start_ms.get_untracked()
                             + elapsed_ms_at_beat(first_beat, scoring_bpm, &tempo_map)
                             + latency_ms.get_untracked();
-                        if run_start_ms.get_untracked() <= 0.0
-                            || timestamp < first_hit_ms - DEFAULT_MATCH_MS
-                        {
+                        if !count_in_hit_is_scorable(
+                            scoring_for_hit.borrow().is_some(),
+                            timestamp,
+                            first_hit_ms,
+                        ) {
                             return;
                         }
                         phase.set("running".into());
@@ -9015,6 +9077,20 @@ mod tests {
     }
 
     #[test]
+    fn midi_learn_is_disarmed_only_when_its_surface_closes() {
+        // Closing the modal disarms even while onboarding stays open, so a
+        // later hit cannot silently change the mapping (issue 310).
+        assert!(midi_learn_disarmed_by_close((true, true), (false, true)));
+        // Leaving onboarding disarms an armed onboarding learn target.
+        assert!(midi_learn_disarmed_by_close((false, true), (false, false)));
+        // Opening a surface, keeping it open, or opening the modal over
+        // onboarding must not cancel a pending target.
+        assert!(!midi_learn_disarmed_by_close((false, false), (true, false)));
+        assert!(!midi_learn_disarmed_by_close((true, false), (true, false)));
+        assert!(!midi_learn_disarmed_by_close((false, true), (true, true)));
+    }
+
+    #[test]
     fn keyboard_bindings_cover_every_mappable_kit_element_and_keep_snare_on_j() {
         use rudiment_core::Instrument;
         // The historical snare demo key must not move.
@@ -9880,6 +9956,30 @@ mod tests {
     }
 
     #[test]
+    fn pause_preserves_a_negative_run_origin() {
+        // Starting at a later bar can put beat 0 before the performance clock,
+        // so a negative origin is still the origin the resumed run must
+        // rebase onto. Losing it would discard the scorer and its completed
+        // judgements.
+        assert_eq!(resumable_origin(true, -4_250.0), Some(-4_250.0));
+        assert_eq!(resumable_origin(true, 0.0), Some(0.0));
+        // The 0.0 sentinel with no live scorer is not an established origin.
+        assert_eq!(resumable_origin(false, -4_250.0), None);
+    }
+
+    #[test]
+    fn count_in_hits_score_with_a_negative_origin_but_not_before_the_run() {
+        // first_hit_ms can be negative or small when the origin is negative;
+        // the origin's sign alone must not reject an in-window strike.
+        assert!(count_in_hit_is_scorable(true, -120.0, -150.0));
+        assert!(count_in_hit_is_scorable(true, 500.0, 480.0));
+        // No live scorer yet: the origin is still the 0.0 sentinel.
+        assert!(!count_in_hit_is_scorable(false, 500.0, 480.0));
+        // Far ahead of the first practice beat stays rejected.
+        assert!(!count_in_hit_is_scorable(true, 100.0, 480.0));
+    }
+
+    #[test]
     fn missing_or_extra_hits_fail_a_bar_attempt() {
         let expected = two_note_bar();
         let missing = live_feedback(&expected, &[0.0]);
@@ -9908,6 +10008,36 @@ mod tests {
             0,
             0,
             &extra,
+            RepeatTolerance::Standard
+        ));
+    }
+
+    #[test]
+    fn rest_only_repeat_attempt_passes_when_silent_and_fails_on_extra_hits() {
+        // The production Repeat-until-Good decision reads a confirmed
+        // summary, so build both cases through the real incremental scorer
+        // rather than the test-only bar rule.
+        let silent = {
+            let mut scorer =
+                IncrementalScorer::new(&[], 120.0, 1_000.0, ScoringConfig::default(), &[]);
+            scorer.finish().unwrap()
+        };
+        assert_eq!(silent.expected, 0);
+        assert_eq!(silent.extras, 0);
+        assert!(confirmed_attempt_is_good(
+            &silent,
+            RepeatTolerance::Standard
+        ));
+
+        let noisy = {
+            let mut scorer =
+                IncrementalScorer::new(&[], 120.0, 1_000.0, ScoringConfig::default(), &[]);
+            scorer.observe(observed_at(1_500.0), 1_500.0).unwrap();
+            scorer.finish().unwrap()
+        };
+        assert_eq!(noisy.extras, 1);
+        assert!(!confirmed_attempt_is_good(
+            &noisy,
             RepeatTolerance::Standard
         ));
     }

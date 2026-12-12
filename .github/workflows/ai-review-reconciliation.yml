@@ -6,6 +6,8 @@ on:
     workflows: [Quality assurance, Performance regression checks, CodeQL static security analysis]
     types: [completed]
   push:
+    # Native event filters cannot read default-branch metadata; this
+    # literal is the documented exception (see docs/pr-check-test-audit.md).
     branches: [main]
   # The controller only acts on workflow completions, default-branch pushes,
   # the hourly sweep and manual dispatch. pull_request_target is blocked on
@@ -33,7 +35,7 @@ jobs:
     with:
       automation_pr_author: central-ai-publisher[bot]
       approved_base: ${{ github.event.repository.default_branch }}
-      required_checks: '["Code quality, unit tests, and build", "Browser correctness and accessibility", "fast", "CodeQL (javascript-typescript)", "CodeQL (rust)"]'
+      required_checks: ${{ vars.AI_REQUIRED_CHECKS || '["Code quality, unit tests, and build", "Browser correctness and accessibility", "fast", "CodeQL (javascript-typescript)", "CodeQL (rust)"]' }}
       review_router: adversarial-review.yml
       sync_before_review: true
       handover_recovery: true

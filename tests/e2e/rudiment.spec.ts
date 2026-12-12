@@ -2111,6 +2111,15 @@ test('simulated Web MIDI preserves message details and filters non-attacks', asy
   await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('cc');
   await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText(/153,\s*38,\s*100/);
   await expect(page.locator('.live-assessment')).toHaveCount(0);
+  // Cancelling MIDI Learn must disarm it: the next ordinary hit cannot
+  // silently rewrite the pad mapping (issue 310).
+  await page.getByRole('button', { name: 'Learn snare' }).click();
+  await expect(page.locator('#midi-connection-modal').getByText('Hit your snare now…')).toBeVisible();
+  await page.locator('#midi-modal-close').click();
+  await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 40, 112]));
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toHaveCount(0);
+  await expect(page.locator('#midi-connection-modal').getByText('Quick MIDI Learn')).toBeVisible();
   await page.getByRole('button', { name: 'Learn snare' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 40, 112]));
   await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toBeVisible();

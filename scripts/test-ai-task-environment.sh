@@ -33,7 +33,7 @@ grep -Eq 'actions: write' "$caller"
 # separate GITHUB_TOKEN scope; a called workflow can never elevate).
 grep -Eq 'checks: read' "$caller"
 grep -q 'automation_pr_author: central-ai-publisher\[bot\]' "$caller"
-grep -q 'approved_base_branch: main' "$caller"
+grep -q 'approved_base_branch: ${{ github.event.repository.default_branch }}' "$caller"
 grep -q 'APP_ID: \${{ secrets.APP_ID }}' "$caller"
 grep -q 'APP_PRIVATE_KEY: \${{ secrets.APP_PRIVATE_KEY }}' "$caller"
 
@@ -45,29 +45,21 @@ for workflow in 'Quality assurance' 'Performance regression checks' 'CodeQL stat
   grep -qF -- "- $workflow" "$router"
 done
 grep -q 'types: \[completed\]' "$router"
-# timed_out and startup_failure are actionable conclusions too; per-check
-# conclusions are filtered in the evaluate script.
-grep -q "conclusion == 'timed_out'" "$router"
-grep -q "conclusion == 'startup_failure'" "$router"
-grep -qF 'AUTOMATION_PR_AUTHOR: central-ai-publisher[bot]' "$router"
-# The Actions token may not call the plain pulls-list endpoint (HTTP 403
-# "Resource not accessible by integration"), so the router resolves the PR
-# through the commit-association endpoint, bound to the evaluated head.
-grep -qF 'commits/${sha}/pulls' "$router"
-! grep -q 'repos/${REPOSITORY}/pulls"' "$router"
-grep -qF 'task_mode: $mode' "$router"
-grep -qF 'remediation_event: $event' "$router"
-grep -qF 'remediation_run_id: $run_id' "$router"
-grep -qF 'actions/workflows/${AI_TASK_WORKFLOW}/dispatches' "$router"
-grep -qF 'remediation_event' "$router"
-grep -Eq 'checks: read' "$router"
+grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/ci-remediation.yml@main' "$router"
+grep -qF 'automation_pr_author: central-ai-publisher[bot]' "$router"
+grep -qF 'approved_base: ${{ github.event.repository.default_branch }}' "$router"
+grep -qF 'caller_workflow: opencode-ai-task.yml' "$router"
+grep -qF "remediation_max_attempts: '3'" "$router"
+grep -qF 'group: ai-ci-remediation-' "$router"
+# No routing implementation remains in the caller: Central resolves the PR,
+# quiesces checks, classifies failures and dispatches.
+! grep -Eq 'auth_pr_for_commit|quiesce_checks|commits/\$\{sha\}/pulls|actions/workflows/\$\{AI_TASK_WORKFLOW\}|gh api|jq ' "$router"
 # The router never runs PR code, pushes branches, or merges.
 ! grep -Eq 'git push|gh pr merge|gh pr (review|checkout)' "$router"
-! grep -Eq 'runs-on.*\$\{|uses: [^.]' "$router"
-
-# Behavioural router tests run the extracted evaluate script against
-# realistic GitHub event payloads and API responses.
-bash "$root/scripts/test-ai-ci-remediation-router.sh"
+# Green episode closure and the review wakeup stay wired to Central.
+grep -q 'remediation_event: checks-passed' "$router"
+grep -q 'needs.evaluate.outputs.green_pr' "$router"
+grep -q 'uses: ./.github/workflows/ai-review-reconciliation.yml' "$router"
 
 grep -q "save-cache: 'false'" "$ai_setup"
 grep -q 'uses: \./\.github/actions/setup-rudiment' "$ai_setup"
@@ -82,7 +74,17 @@ grep -q 'channel = "1.99.1"' "$root/rust-toolchain.toml"
 # An App-authenticated revision push emits pull_request/synchronize, which
 # reuses the existing project-owned checks and replaces the same preview URL.
 grep -q 'types: \[opened, synchronize, reopened, closed\]' "$preview"
-grep -q 'PREVIEW_PATH: pr-\${{ github.event.pull_request.number }}' "$preview"
+# Application build stays in Rudiment; trusted publication/cleanup is Central.
+grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/pr-preview.yml@main' "$preview"
+grep -qF 'preview_base_url: https://r0w4n.github.io/Rudiment-previews' "$preview"
+grep -qF 'comment_marker:' "$preview"
+grep -qF 'required_globs:' "$preview"
+cleanup_job="$(sed -n '/^  cleanup:$/,$p' "$preview")"
+grep -qF "github.event.action == 'closed'" <<<"$cleanup_job"
+grep -qF 'head.repo.full_name == github.repository' <<<"$cleanup_job"
+grep -qF "startsWith(github.event.pull_request.head.ref, 'ai/')" <<<"$cleanup_job"
+grep -qF 'trunk build index.html' "$preview"
+! grep -q 'APP_PRIVATE_KEY' <<<"$(sed -n '/^  build:$/,/^  publish:$/p' "$preview")"
 grep -q 'pull_request:' "$root/.github/workflows/quality.yml"
 grep -q 'pull_request:' "$root/.github/workflows/performance.yml"
 grep -q 'pull_request:' "$root/.github/workflows/codeql.yml"
@@ -142,8 +144,9 @@ grep -qF 'uses: ./.github/workflows/ai-review-reconciliation.yml' <<<"$after_clo
 grep -qF 'types: [completed]' "$review_recovery"
 grep -q '^  push:$' "$review_recovery"
 grep -qF 'branches: [main]' "$review_recovery"
-grep -qF 'types: [opened, synchronize, reopened]' "$quality"
-! grep -q 'ready_for_review' <<<"$quality_triggers"
+grep -qF 'types: [opened, synchronize, reopened, ready_for_review]' "$quality"
+# Promotion is guarded, not a rerun and never a skipped success.
+grep -q 'ready_for_review' <<<"$quality_triggers"
 # All Central entry points follow protected main; never independently pin
 # discovery or execution to a stale release.
 grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/bounded-review.yml@main' "$review_router"
@@ -157,11 +160,51 @@ for workflow in quality performance codeql ai-pr-preview; do
   file="$root/.github/workflows/$workflow.yml"
   grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/validation-eligibility.yml@main' "$file"
   grep -qF 'automation_pr_author: central-ai-publisher[bot]' "$file"
-  expected=1
-  if [ "$workflow" = quality ]; then expected=2; fi
-  test "$(grep -Fc 'needs: validation-eligibility' "$file")" -eq "$expected"
-  test "$(grep -Fc "needs.validation-eligibility.outputs.run_validation == 'true'" "$file")" -eq "$expected"
+  # The gate checks out the pinned Central policy read-only, reads exact-head
+  # check runs for promotion evidence, and gets nothing else.
+  eligibility_job="$(sed -n '/^  validation-eligibility:$/,/^  [a-z][a-z-]*:$/p' "$file" | sed '$d')"
+  grep -qF 'contents: read' <<<"$eligibility_job"
+  grep -qF 'checks: read' <<<"$eligibility_job"
+  ! grep -qE '(^| )(actions|checks|contents|issues|packages|pull-requests|security-events|statuses): write' <<<"$eligibility_job"
   ! grep -qF 'central-ai-implementation-pending' "$file"
 done
+# Required jobs are fail-closed: a gate error or unproven promotion fails the
+# check instead of leaving a skipped job that native protection can accept.
+for workflow in quality performance codeql; do
+  file="$root/.github/workflows/$workflow.yml"
+  grep -qF 'types: [opened, synchronize, reopened, ready_for_review]' "$file"
+  grep -qF 'if: always()' "$file"
+  grep -qF "needs.validation-eligibility.result != 'success' || needs.validation-eligibility.outputs.run_validation == ''" "$file"
+  grep -qF "needs.validation-eligibility.outputs.run_validation == 'blocked'" "$file"
+  grep -qF "needs.validation-eligibility.outputs.run_validation == 'true'" "$file"
+done
 grep -qF "if: needs.build.result == 'success'" "$preview"
+echo 'PASS: expensive PR jobs consume shared Central validation eligibility and fail closed'
+
 echo 'PASS: expensive PR jobs consume shared Central validation eligibility'
+
+# Shared delivery configuration has one consumer-owned source. Required checks
+# come from a repository variable with a documented fallback, every caller must
+# agree, and the approved base is native default-branch metadata.
+for workflow in adversarial-review ai-review-reconciliation; do
+  grep -qF 'required_checks: ${{ vars.AI_REQUIRED_CHECKS ||' "$root/.github/workflows/$workflow.yml"
+done
+test "$(grep -h 'required_checks:' "$root"/.github/workflows/adversarial-review.yml "$root"/.github/workflows/ai-review-reconciliation.yml | sort -u | wc -l | tr -d ' ')" -eq 1
+! grep -rqE 'approved_base(_branch)?: main$' "$root/.github/workflows"
+grep -qF 'approved_base: ${{ github.event.repository.default_branch }}' "$root/.github/workflows/ai-ci-remediation.yml"
+grep -qF 'approved_base_branch: ${{ github.event.repository.default_branch }}' "$root/.github/workflows/opencode-ai-task.yml"
+# Native event filters cannot use expressions, so `branches: [main]` is a
+# documented exception. Pin its exact extent so a new hardcoded default branch
+# cannot appear silently.
+test "$(grep -rh 'branches: \[main\]' "$root/.github/workflows"/*.yml | wc -l | tr -d ' ')" -eq 5
+# When the repository variable is set, its live value must be a usable list;
+# Central's checker compares it with native protection during rollout.
+if [ -n "${AI_REQUIRED_CHECKS:-}" ]; then
+  jq -e 'type == "array" and length > 0 and (unique | length) == length' <<<"${AI_REQUIRED_CHECKS}" >/dev/null
+fi
+echo 'PASS: shared delivery configuration is owned once and follows native default-branch metadata'
+
+# Experimental Agentic Workflow definitions are retired from the delivery
+# surface (#128); their sources and evidence live in Central.
+test -z "$(find "$root/.github/workflows" -maxdepth 1 -name 'gh-aw-*' -print -quit)"
+echo 'PASS: experimental Agentic Workflow definitions are retired from the delivery surface'
