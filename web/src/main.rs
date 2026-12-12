@@ -3902,7 +3902,6 @@ fn TempoControl(
           <div class="metronome-tempo">
             <div class="metronome-tempo-head">
               <span class="metronome-tempo-label">"Tempo"</span>
-              <span class="metronome-tempo-range">{format!("{}–{} BPM", TEMPO_MIN, TEMPO_MAX)}</span>
             </div>
             <div class="metronome-tempo-adjust">
               <button type="button" class="metronome-tempo-step" aria-label="Decrease tempo by 1 BPM" title="Decrease tempo by 1 BPM"
