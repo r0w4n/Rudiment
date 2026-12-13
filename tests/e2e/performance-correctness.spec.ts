@@ -1,6 +1,7 @@
 import { test, onboardingTest, expect, selectDisplayMode, setCountIn, setLatencyOffset} from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { analyzePlayheadConsistency } from '../../scripts/performance/frame-metrics.mjs';
 
 const manifest=JSON.parse(readFileSync('web/public/exercises/performance/manifest.json','utf8')) as {fixtures:Record<string,{name:string,bars:number,subdivision:number,noteCount:number}>};
 
@@ -67,6 +68,106 @@ onboardingTest('buffered output and calibrated MIDI agree with the audible beat'
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect.poll(()=>page.evaluate(()=>Math.abs((window as any).__beatError))).toBeLessThan(.035);
   await expect(page.locator('.score-note[data-beat="0"]')).toHaveAttribute('data-judgement','perfect');
+});
+
+// Issue #347 F1: the scoring origin was pinned from the output-time fallback
+// before getOutputTimestamp() became usable, so every expected note sat early
+// relative to the audible grid (33-41 ms measured) and on-time hits scored
+// Good. The bridge now reconciles the origin exactly once against the same
+// correlation the playhead uses. This test models a cold start deterministically:
+// the fallback reports zero output latency and the correlation is unusable
+// until the first metronome source is scheduled, after which it reports the
+// real 24 ms output latency. A hit dispatched at a note's audible time must
+// then still score Perfect; without the reconciliation it is ~24 ms late.
+test('cold-start scoring origin is reconciled with the usable output clock',async({page})=>{
+  await installMidiKit(page);
+  await page.addInitScript(()=>{
+    let warmed=false,pair:{contextTime:number,performanceTime:number}|null=null;
+    Object.defineProperty(AudioContext.prototype,'outputLatency',{get:()=>warmed?.024:0});
+    AudioContext.prototype.getOutputTimestamp=function(){
+      if(!warmed)return {contextTime:0,performanceTime:0};
+      // A real implementation holds a (contextTime, performanceTime) pair
+      // between audio callbacks and callers extrapolate with their own
+      // timestamp. Returning a fresh performanceTime on every call instead
+      // quantises the projection to the audio render quantum (measured
+      // ~8-11 ms spread), which is a mock artifact rather than correlation
+      // jitter the assertion should absorb.
+      pair??={contextTime:this.currentTime-.024,performanceTime:performance.now()};
+      return pair;
+    };
+    // Independently model the first metronome click's audible time from the
+    // scheduled audio time and the physical output latency.
+    const start=AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start=function(...args){
+      const app=(window as any).rudiment;
+      if(app?.identifyMetronomeBuffer(this.buffer)&&(window as any).__coldAudible===undefined){
+        Object.assign(window,{__coldAudible:performance.now()+((args[0]??0)-this.context.currentTime+.024)*1000});
+      }
+      return start.apply(this,args);
+    };
+    // The correlation becomes usable only once audio is rendering; model that
+    // as soon as the transport has advanced past its start, which is strictly
+    // after the app pinned its scoring origin from the fallback.
+    const warm=()=>{
+      if((window as any).rudiment?.currentAudioBeat?.()>0)warmed=true;
+      else requestAnimationFrame(warm);
+    };
+    requestAnimationFrame(warm);
+  });
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.getByRole('button',{name:/Start practice/}).click();
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  // The origin is provisional until the correlation is usable, then corrected
+  // exactly once.
+  await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().originProvisional)).toBe(false);
+  const origin=await page.evaluate(()=>{
+    const app=(window as any).rudiment,diagnostics=app.audioDiagnostics();
+    // Independent projection of beat 0 from the playhead's own clock path
+    // (current audible beat at the transport tempo), not from the scoring
+    // origin the fix writes. One timestamp feeds both the projection and the
+    // beat read, so the two values cannot straddle an audio callback.
+    const now=performance.now(),projection=now-app.currentAudioBeat(now)*60000/diagnostics.transportBpm;
+    return {...diagnostics,projection,audible:(window as any).__coldAudible};
+  });
+  expect(origin.originSource).toBe('fallback');
+  expect(origin.originCorrectionMs).not.toBe(0);
+  // The reconciled scoring origin must agree with the playhead's projection of
+  // the same beat, not merely be non-zero. One frame (16.7 ms at 60 Hz) covers
+  // the measured worst-case discrepancy (11.6 ms across 70 parallel repeats,
+  // dominated by the audio-callback quantisation of the correlation pair); the
+  // second assertion is scale-free and fails whenever the correction does not
+  // move the origin strictly closer to the playhead, including when it is
+  // disabled (both gaps then equal). Without the reconciliation the origin
+  // sits ~24 ms early here (33-41 ms measured in #347).
+  const correctedGap=Math.abs(origin.originPerformanceMs-origin.projection);
+  const uncorrectedGap=Math.abs(origin.originPerformanceMs-origin.originCorrectionMs-origin.projection);
+  expect(correctedGap).toBeLessThan(1000/60);
+  expect(correctedGap).toBeLessThan(uncorrectedGap);
+  // A hit at the audible time of a future note is Perfect once the origin is
+  // reconciled. The timestamp is the predicted audible time, so dispatch
+  // jitter cannot move the scored event time.
+  const scored=await page.evaluate(async()=>{
+    const app=(window as any).rudiment,input=(window as any).__performanceInput;
+    const notes=[...document.querySelectorAll('.score-note')]
+      .map(note=>({beat:Number(note.getAttribute('data-beat')),midi:Number(note.getAttribute('data-midi-notes')?.split(',')[0])}))
+      .filter(note=>Number.isFinite(note.beat)&&Number.isFinite(note.midi));
+    const now=performance.now(),current=app.currentAudioBeat();
+    const bpm=app.audioDiagnostics().transportBpm;
+    const next=notes.filter(note=>note.beat>current+1).sort((a,b)=>a.beat-b.beat)[0];
+    if(!next)throw new Error('no future score note');
+    const {beat,midi}=next;
+    const target=now+(beat-current)*60000/bpm;
+    await new Promise<void>(resolve=>{
+      const wait=()=>performance.now()>=target-4?resolve():requestAnimationFrame(wait);
+      wait();
+    });
+    input.dispatch([0x99,midi,100],target);
+    return {beat};
+  });
+  await expect(page.locator(`.score-note[data-beat="${scored.beat}"]`).first()).toHaveAttribute('data-judgement','perfect',{timeout:10_000});
 });
 
 test('high-rate MIDI feedback paints by the next frame and Restart clears it',async({page})=>{
@@ -244,4 +345,59 @@ test('dense MIDI traffic and a delayed frame recover both views to the audio tim
     expect(result.after-result.before).toBeGreaterThan(0.15);
     expect(Math.abs(result.after-result.timeline)).toBeLessThan(0.12);
   }
+});
+
+// Issue 382: the presentation-consistency analysis must run over the real
+// elements, not only injected unit traces. The opt-in playhead debug channel
+// records, per animation frame, the production playhead's rendered beat, the
+// reference projection's beat and the independent authoritative transport, all
+// in the same display coordinate. One cumulative run is reduced by the same
+// analyzePlayheadConsistency used by the deterministic unit tests.
+test('presentation consistency: production playhead and reference projection stay on the transport over a cumulative run',async({page})=>{
+  test.setTimeout(90_000);
+  await page.goto('/?playhead-debug=1');
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('120');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.getByRole('button',{name:/Start practice/}).click();
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/);
+  await expect(page.locator('.playhead-reference-overlay')).toHaveClass(/visible/);
+  await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.05);
+  await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.playheadDebugSnapshot().frames.length)).toBeGreaterThan(120);
+
+  const {samples,loopBeats}=await page.evaluate(()=>{
+    const snapshot=(window as any).rudiment.playheadDebugSnapshot();
+    return {
+      loopBeats:snapshot.loopBeats,
+      samples:snapshot.frames.map((frame:any)=>({
+        intervalMs:frame.frame_interval_ms,
+        beat:frame.green_beat,
+        referenceBeat:frame.blue_beat,
+        transportBeat:frame.transport_beat,
+      })),
+    };
+  });
+  const usable=samples.filter((sample:{beat?:number;referenceBeat?:number;transportBeat?:number})=>
+    Number.isFinite(sample.beat)&&Number.isFinite(sample.referenceBeat)&&Number.isFinite(sample.transportBeat));
+  // A cumulative window, not a handful of frames: the 7.6-beat question is
+  // about accumulation, so a short trace could not settle it.
+  expect(usable.length).toBeGreaterThan(100);
+  expect(Number.isFinite(loopBeats)).toBe(true);
+
+  const analysis=analyzePlayheadConsistency(usable,{loopBeats});
+  expect(analysis.flags.projectionFault,JSON.stringify(analysis.production)).toBe(false);
+  expect(analysis.flags.referenceFault,JSON.stringify(analysis.reference)).toBe(false);
+  expect(analysis.flags.recoveryFault,JSON.stringify(analysis.recovery)).toBe(false);
+  expect(analysis.monotonic.rewindFault).toBe(false);
+
+  // The same real trace with a deliberately broken reference projection must
+  // be flagged, so the assertion above is discriminating rather than vacuous.
+  const broken=usable.map((sample:{referenceBeat:number},index:number)=>
+    index>usable.length/2?{...sample,referenceBeat:sample.referenceBeat+1}:sample);
+  expect(analyzePlayheadConsistency(broken,{loopBeats}).flags.referenceFault).toBe(true);
+
+  await page.getByRole('button',{name:/Pause/}).click();
 });
