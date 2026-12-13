@@ -9,9 +9,9 @@ use rudiment_core::adaptive::{
     AdaptiveSettings,
 };
 use rudiment_core::practice::{
-    BarSelection, BarSequence, Repetition, beats_per_bar, exercise_beats, expanded_sequence_hits,
-    expanded_sequence_tempo_map, expected_notes_per_bar, hits_in_bar, legacy_selected_bars,
-    repeat_bar_segment, retime_tempo_map, scaled_tempo_map, source_bar,
+    BarSelection, BarSequence, ExecutionCompletion, Repetition, beats_per_bar, exercise_beats,
+    expanded_sequence_hits, expanded_sequence_tempo_map, expected_notes_per_bar, hits_in_bar,
+    legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_tempo_map, source_bar,
 };
 use rudiment_core::precision::{
     PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
@@ -64,6 +64,9 @@ struct DrainLedger {
     origin_ms: f64,
     sequence: Arc<BarSequence>,
     last_revision: Cell<u64>,
+    /// Musical completion of the attempt that owns this ledger. Scoring may
+    /// settle after this boundary; the decision waits for both.
+    completion: ExecutionCompletion,
     /// Event ids of the judgements this ledger merged into the running
     /// successor's projection while it drained (issue 278 A). They are the
     /// outgoing attempt's settled tail feedback; once its summary is
@@ -4860,11 +4863,8 @@ fn App() -> impl IntoView {
     // by a reactive per-frame effect or an additional transport subscription.
     let presentation_config = move || {
         let sequence = bar_sequence.get_untracked();
-        let repetitions = if loops.get_untracked() == 0 {
-            CONTINUOUS_LOOP_CHUNK
-        } else {
-            loops.get_untracked()
-        };
+        let repetition = Repetition::from_loops(loops.get_untracked());
+        let repetitions = repetition.transport_loops(CONTINUOUS_LOOP_CHUNK);
         let position = progress.get_untracked();
         let current_phase = phase.get_untracked();
         // Before a new run, show the same count-in position that Tone will
@@ -5243,11 +5243,8 @@ fn App() -> impl IntoView {
                 .take()
                 .unwrap_or_else(|| bar_sequence.get_untracked());
             let range_start = sequence.origin();
-            let configured_loops = if loops.get_untracked() == 0 {
-                CONTINUOUS_LOOP_CHUNK
-            } else {
-                loops.get_untracked()
-            };
+            let repetition = Repetition::from_loops(loops.get_untracked());
+            let configured_loops = repetition.transport_loops(CONTINUOUS_LOOP_CHUNK);
             let total = range_start + sequence.length() * configured_loops as f64;
             let repeat_enabled = repeat_bar_until_good.get_untracked();
             let (segment_start, segment_end) = if repeat_enabled {
@@ -5331,9 +5328,7 @@ fn App() -> impl IntoView {
             let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":adaptive_session_for_launch.get_untracked(),"subdivision":subdivision.get_untracked(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
-            let range_length = sequence.length();
-            let initial_visible_loop =
-                ((offset - range_start).max(0.0) / range_length).floor() as usize;
+            let initial_visible_loop = sequence.repetition_at(offset);
             visible_loop_index.set(initial_visible_loop);
             let scoring_for_frame = scoring_for_launch.clone();
             let frame_sequence = sequence.clone();
@@ -5420,14 +5415,14 @@ fn App() -> impl IntoView {
                                         Err(error) => scoring_error = Some(error),
                                     }
                                 }
-                                drained = ledger.scorer.unsettled_expected() == 0
-                                // The decision must not fire before the
-                                // attempt's musical boundary: a placeholder
-                                // successor keeps the grid gap-free through
-                                // the boundary, and replacing it earlier
-                                // would pull the next downbeat ahead of the
-                                // bar it belongs to.
-                                && beat >= offset - 0.000_001;
+                                let scoring_settled = ledger.scorer.unsettled_expected() == 0;
+                                // The musical boundary and settled scoring are
+                                // separate signals: the transport may reach the
+                                // attempt's end while its scoring tail still
+                                // drains. Decide only when both hold.
+                                let musical_boundary = beat >= offset - 0.000_001;
+                                drained = ledger.completion.decision_ready(scoring_settled)
+                                    && musical_boundary;
                             }
                             Err(error) => scoring_error = Some(error),
                         }
@@ -5568,8 +5563,7 @@ fn App() -> impl IntoView {
                         set_practice_active(true);
                     }
                     if !repeat_enabled && beat >= range_start {
-                        let current_visible_loop =
-                            ((beat - range_start) / range_length).floor() as usize;
+                        let current_visible_loop = frame_sequence.repetition_at(beat);
                         if current_visible_loop > visible_loop_index.get_untracked()
                             && beat < total - 0.000_001
                         {
@@ -5777,7 +5771,9 @@ fn App() -> impl IntoView {
                     return;
                 }
                 if !repeat_enabled {
-                    if app_mode.get_untracked() == AppMode::Practice && loops.get_untracked() == 0 {
+                    if app_mode.get_untracked() == AppMode::Practice
+                        && repetition.completion() == ExecutionCompletion::Continuous
+                    {
                         observed.set(vec![]);
                         presenter_done.replace(vec![]);
                         live_matched_expected.set(HashSet::new());
@@ -5996,6 +5992,7 @@ fn App() -> impl IntoView {
                             origin_ms: run_start_ms_for_handoff.get_untracked(),
                             sequence: drain_sequence_for_handoff.clone(),
                             scorer,
+                            completion: repetition.completion(),
                             settled_event_ids: Vec::new(),
                         });
                         // An assessment placeholder is the one-bar filler;
@@ -6349,11 +6346,8 @@ fn App() -> impl IntoView {
                 &runtime_tempo_map.get_untracked(),
                 &current_exercise,
                 &sequence,
-                if loops.get_untracked() == 0 {
-                    CONTINUOUS_LOOP_CHUNK
-                } else {
-                    loops.get_untracked()
-                },
+                Repetition::from_loops(loops.get_untracked())
+                    .transport_loops(CONTINUOUS_LOOP_CHUNK),
                 beat,
                 value,
             );
@@ -6446,11 +6440,8 @@ fn App() -> impl IntoView {
                     AppMode::Practice
                 },
             );
-            let configured_loops = if loops.get_untracked() == 0 {
-                CONTINUOUS_LOOP_CHUNK
-            } else {
-                loops.get_untracked()
-            };
+            let configured_loops = Repetition::from_loops(loops.get_untracked())
+                .transport_loops(CONTINUOUS_LOOP_CHUNK);
             run_expected.set(Arc::new(expanded_sequence_hits(
                 &current_exercise,
                 &sequence,

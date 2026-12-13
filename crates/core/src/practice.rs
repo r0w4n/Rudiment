@@ -23,6 +23,11 @@
 //!   [`Repetition::completion`] distinguishes a musical end boundary from the
 //!   settled scoring result of an attempt. Repeat-until-success policy lives in
 //!   the application/adaptive layer, not here.
+//! * [`Repetition::transport_loops`] bounds the transport schedule for
+//!   continuous repetition, and [`ExecutionCompletion::decision_ready`] is
+//!   the single predicate for consuming an attempt: the musical boundary must
+//!   have passed *and* scoring must have settled. `web/src/main.rs` uses both
+//!   in its launch, loop-label, drain and done paths.
 //!
 //! # Timing and application semantics
 //!
@@ -37,13 +42,17 @@
 //!
 //! Count-in, transition and metronome controls are intentionally out of scope
 //! here; they belong to the follow-on tempo/metronome/count-in work (#358),
-//! with the remaining transport integration in #359.
+//! with the remaining transport integration in #359. The adaptive
+//! transition/deferred-launch machinery in `web/src/main.rs` therefore still
+//! owns its own scheduling; this module only supplies the completion
+//! semantics it consumes.
 //!
 //! # Validation
 //!
 //! The module's unit tests cover typed selections, invalid and out-of-range
 //! bars, contiguous and non-contiguous ordering, legacy range migration,
-//! fixed/continuous repetition boundaries, timeline position mapping,
+//! fixed/continuous repetition boundaries, bounded transport chunking,
+//! completion-vs-settled-scoring decision gating, timeline position mapping,
 //! per-bar tempo rebasing, loop-tagged hit expansion and repeat segments.
 //! `web/src/main.rs` keeps production-path tests for score ordering, repeated
 //! bar feedback and seamless loop boundaries.
@@ -300,6 +309,16 @@ impl Repetition {
         }
     }
 
+    /// Transport passes to schedule for one bounded run. Continuous
+    /// repetition is scheduled in chunks of at most `chunk` passes, so the end
+    /// of a chunk is a transport boundary but not a musical completion.
+    pub fn transport_loops(self, chunk: u8) -> u8 {
+        match self {
+            Self::Continuous => chunk.max(1),
+            Self::Fixed(loops) => loops,
+        }
+    }
+
     /// Whether `iteration` (zero-based) is the final configured pass.
     pub fn is_last(self, iteration: usize) -> bool {
         match self {
@@ -322,6 +341,20 @@ pub enum ExecutionCompletion {
     Complete { loops: u8 },
     /// Continuous repetition: only an explicit stop ends it.
     Continuous,
+}
+
+impl ExecutionCompletion {
+    /// Whether the configured repetition has a musical end boundary.
+    pub fn is_complete(self) -> bool {
+        matches!(self, Self::Complete { .. })
+    }
+
+    /// Whether an attempt may be consumed for a decision. The musical
+    /// boundary and the settled scoring result are separate events: reaching
+    /// the boundary first must never decide from a partial summary.
+    pub fn decision_ready(self, scoring_settled: bool) -> bool {
+        self.is_complete() && scoring_settled
+    }
 }
 
 /// Loop indicator text: `1/4 LOOPS`, or `1/∞ LOOPS` for continuous.
@@ -606,6 +639,37 @@ mod tests {
         assert_eq!(sequence.repetition_end(continuous), None);
         assert!(!continuous.is_last(99));
         assert_eq!(continuous.label(2), "3/\u{221e} LOOPS");
+    }
+
+    #[test]
+    fn continuous_transport_chunks_are_bounded_but_never_complete() {
+        let continuous = Repetition::from_loops(0);
+        assert_eq!(continuous.transport_loops(240), 240);
+        // A zero chunk would schedule nothing; one pass is the safe minimum.
+        assert_eq!(continuous.transport_loops(0), 1);
+        assert!(!continuous.completion().is_complete());
+
+        let fixed = Repetition::from_loops(3);
+        assert_eq!(fixed.transport_loops(240), 3);
+        assert!(fixed.completion().is_complete());
+    }
+
+    #[test]
+    fn repetition_lifecycle_waits_for_settled_scoring_before_deciding() {
+        let repetition = Repetition::Fixed(2);
+        let mut completion = None;
+        for iteration in 0..2 {
+            assert_eq!(repetition.is_last(iteration), iteration == 1);
+            if repetition.is_last(iteration) {
+                completion = Some(repetition.completion());
+            }
+        }
+        let completion = completion.expect("final pass reports completion");
+        // Musical completion alone is not a decision: the boundary can pass
+        // while the scoring tail is still draining.
+        assert!(!completion.decision_ready(false));
+        assert!(completion.decision_ready(true));
+        assert!(!ExecutionCompletion::Continuous.decision_ready(true));
     }
 
     #[test]
