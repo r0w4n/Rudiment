@@ -439,8 +439,13 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .summary-stars{display:flex;gap:12px;margin-top:8px;color:#f6bd51}
 .summary-stars.mastery{color:#f4f6f5}
 .summary-stars svg{width:38px;height:38px;filter:none}
+.summary-run{display:flex;flex-direction:column;align-items:center;margin-top:10px}
+.summary-run-stars{display:flex;gap:12px;margin-top:5px;color:#f6bd51}
+.summary-run-stars.mastery{color:#f4f6f5}
+.summary-run-stars svg{width:30px;height:30px;filter:none}
 .summary-best{display:flex;flex-direction:column;align-items:center;margin-top:8px}
 .summary-best-label{color:#8b9992;font:800 10px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.summary-run-label{color:#8b9992;font:800 10px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
 .summary-best .summary-stars{margin-top:5px}
 .summary-best-score{margin-top:5px;color:#8b9992;font:700 11px Manrope,sans-serif;font-variant-numeric:tabular-nums}
 .summary-classification{margin-top:6px;color:#eef2ef;font:800 20px Manrope,sans-serif}
@@ -457,6 +462,9 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .breakdown-row>em i{display:block;height:100%;border-radius:inherit;background:currentColor}
 .breakdown-row.perfect{color:var(--feedback-perfect)}.breakdown-row.good{color:var(--feedback-good)}.breakdown-row.early{color:var(--feedback-early)}.breakdown-row.late{color:var(--feedback-late)}.breakdown-row.missed{color:var(--feedback-missed-chart)}
 .breakdown-row.perfect>span i{background:var(--feedback-perfect)}.breakdown-row.good>span i{background:var(--feedback-good)}.breakdown-row.early>span i{background:var(--feedback-early)}.breakdown-row.late>span i{background:var(--feedback-late)}.breakdown-row.missed>span i{background:var(--feedback-missed-chart)}
+.timing-diagnostics{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;padding-top:10px;border-top:1px solid #2a3932;color:#a8b6af;font:600 11px Manrope,sans-serif}
+.timing-diagnostics span{display:inline-flex;align-items:baseline;gap:6px}
+.timing-diagnostics strong{color:#8b9992;font:800 9px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
 .progress-card{padding:14px 20px 10px}
 .progress-card>p{margin:5px 0 4px;color:#829089;font-size:11px}
 .progress-chart{display:block;width:100%;height:170px;overflow:visible}
@@ -493,6 +501,16 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-summary-card{padding:18px 14px}.summary-score strong{font-size:52px}
   .breakdown-card{padding:16px 14px}.breakdown-row{grid-template-columns:minmax(0,1fr) auto;gap:5px 10px}.breakdown-row>strong{text-align:right}.breakdown-row>em{grid-column:1}.breakdown-row>b{grid-column:2}
 }
+/* Short desktop viewports: keep the header and actions fixed while the added
+   run/best and timing detail still fit without scrolling the summary. */
+@media(max-height:760px){
+  .summary-content{gap:10px}
+  .score-summary-card{padding-block:12px}
+  .summary-run{flex-direction:row;align-items:baseline;gap:8px;margin-top:6px}
+  .summary-run-stars{margin-top:0}
+  .progress-card{padding:10px 20px 8px}
+  .progress-chart{height:150px}
+}
 
 #midi-library-trigger{grid-area:library}
 #stats-trigger{grid-area:stats}
@@ -519,10 +537,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    auto-placement pairs the remaining half-width fields, so markup order is
    unchanged. The header gets `order:-2` so the `order:-1` tempo section stays
    the first control while the title/close row keeps the top of the panel. */
-.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help,.metronome-popover .metronome-enabled,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume,.metronome-popover .metronome-latency{grid-column:1/-1}
-.metronome-latency{margin-top:4px;padding-top:8px;border-top:1px solid var(--line)}
-.metronome-latency summary{padding:4px 0;color:var(--muted-raised);font:700 10px Manrope;cursor:pointer}
-.metronome-latency[open] summary{margin-bottom:8px}
+.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help,.metronome-popover .metronome-enabled,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{grid-column:1/-1}
 .metronome-popover .bar-selection-popover-head{margin:0;order:-2}
 .metronome-popover>label,.metronome-popover>.tempo-field{min-width:0;margin:0}
 .metronome-popover .metronome-enabled{align-self:end;min-height:34px}
@@ -558,10 +573,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    trigger, which then intercepts the trigger's own clicks. */
 @media(max-height:600px){
   .metronome-popover{padding:2px 8px 34px;gap:1px}
-  .metronome-popover:has(.metronome-latency[open]){max-height:calc(100dvh - 63px);overflow-y:auto;overscroll-behavior:contain}
   .metronome-popover .metronome-count-in,.metronome-popover .metronome-subdivision,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{gap:1px}
-  .metronome-popover .metronome-latency{margin-top:0;padding-top:1px}
-  .metronome-popover .metronome-latency summary{padding:0;line-height:1.1;font-size:9px}
   .metronome-popover select{height:26px}
   .metronome-popover .metronome-enabled{min-height:26px}
   .metronome-popover .bar-selection-close{min-height:22px}
@@ -581,10 +593,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    block above. */
 .metronome-popover.metronome-compact{
   padding:2px 8px 34px;gap:1px}
-.metronome-popover.metronome-compact:has(.metronome-latency[open]){max-height:calc(100dvh - 63px);overflow-y:auto;overscroll-behavior:contain}
 .metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:1px}
-.metronome-compact .metronome-latency{margin-top:0;padding-top:1px}
-.metronome-compact .metronome-latency summary{padding:0;line-height:1.1;font-size:9px}
 .metronome-compact select{height:26px}
 .metronome-compact .metronome-enabled{min-height:26px}
 .metronome-compact .bar-selection-close{min-height:22px}
