@@ -790,7 +790,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    display theme toggle lives in Settings, and the timing key is shared by
    notation and highway without renderer-specific overrides. */
 .score-card{grid-template-rows:50px minmax(0,1fr) auto 30px}
-.score-meta{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;height:50px;min-height:50px;padding:0 16px 0 20px}
+/* Equal flexible side tracks keep the metronome centred on the full toolbar,
+   independent of how wide the right-hand action group is. Symmetric padding
+   makes that centre match the toolbar's own centre exactly. */
+.score-meta{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;height:50px;min-height:50px;padding:0 16px}
 .score-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:6px;min-width:0;overflow:visible;white-space:normal}
 .score-actions .stats-trigger{width:44px;height:44px;flex:none}
 .score-meta>div.metronome-context{grid-column:2;grid-row:1;justify-self:center;display:flex;align-items:center;gap:6px;position:relative;z-index:20;overflow:visible;white-space:normal}
@@ -822,7 +825,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .library-current-file .file-warnings{margin:0;padding:8px 10px 8px 24px;border-radius:8px;background:#3b3020;color:#f3d3a4;font-size:10px;line-height:1.45}
 @media(max-width:700px){
   .score-card{grid-template-rows:auto minmax(0,1fr) auto 30px}
-  .score-meta{height:52px;min-height:52px;padding:4px 8px;gap:6px}
+  .score-meta{height:52px;min-height:52px;padding:4px 8px;gap:6px;grid-template-columns:auto minmax(0,1fr) auto}
   .score-actions{gap:4px}
   .score-actions .stats-trigger{width:44px;height:44px}
   .score-meta>div.metronome-context{grid-column:2;justify-self:start}
