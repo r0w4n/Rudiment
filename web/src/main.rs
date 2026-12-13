@@ -1373,13 +1373,9 @@ fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSettings> {
 #[derive(Debug, Clone, PartialEq)]
 struct AdaptiveStatus {
     phase: AdaptivePhase,
-    action: AdaptiveAction,
     bpm: f64,
-    target_bpm: f64,
     bars: Vec<usize>,
-    stars: u8,
     explanation: String,
-    completed: bool,
     /// Accuracy of the just-completed attempt, reported only for
     /// whole-selection attempts so bar and full-piece figures stay apart.
     attempt_accuracy: Option<f64>,
@@ -1398,13 +1394,9 @@ impl AdaptiveStatus {
     fn from_decision(decision: &AdaptiveDecision) -> Self {
         Self {
             phase: decision.phase,
-            action: decision.action,
             bpm: decision.bpm,
-            target_bpm: decision.target_bpm,
             bars: decision.bars.clone(),
-            stars: decision.stars,
             explanation: decision.explanation.clone(),
-            completed: decision.completed,
             attempt_accuracy: decision.attempt_accuracy,
             attempt_bpm: decision.attempt_bpm,
             improvement_points: decision.improvement_points,
@@ -1607,12 +1599,11 @@ fn adaptive_count_in_bars(
             AdaptiveAction::Start
             | AdaptiveAction::Repeat
             | AdaptiveAction::AdvanceBar
-            | AdaptiveAction::BeginAssessment
             | AdaptiveAction::BeginConsolidation
             | AdaptiveAction::BeginReassessment
             | AdaptiveAction::BeginDiagnostic => 0,
         },
-        AdaptivePhase::Inactive | AdaptivePhase::Completed => 0,
+        AdaptivePhase::Inactive => 0,
     }
 }
 
@@ -2324,8 +2315,8 @@ struct BestAchievement {
 /// saved history at the same tempo. Eligibility mirrors the authoritative
 /// `learning_paths::best_gold_stars` selector — only scored performances under
 /// the current scoring version earn persistent stars — while identity follows
-/// the same canonical rules as the existing high-score logic (`same_exercise`),
-/// so personal imports and the legacy paradiddle alias stay scoped to their own
+/// the same canonical rules as `learning_paths::same_exercise`, so personal
+/// imports and the legacy paradiddle alias stay scoped to their own
 /// exercise. Stars and scores from another tempo are not comparable and are
 /// excluded from this result-view comparison; the saved history itself is
 /// untouched. Mastery stays a distinct flag: a white mastery performance is
@@ -2339,10 +2330,9 @@ fn best_achievement(current: &SessionRecord, history: &[SessionRecord]) -> BestA
         score: None,
     };
     for session in history {
-        if session.scoring_version != SCORING_VERSION
-            || !same_exercise(session, current)
+        if !learning_paths::eligible_for_best(session)
+            || !learning_paths::same_exercise(session, current)
             || !same_tempo(session.bpm, current.bpm)
-            || session.summary.score.is_none()
         {
             continue;
         }
@@ -2416,19 +2406,11 @@ fn exercise_hash_matches(left: &str, right: &str) -> bool {
         || (left == LEGACY_PARADIDDLE_HASH && right == CANONICAL_PARADIDDLE_HASH)
 }
 
-fn same_exercise(left: &SessionRecord, right: &SessionRecord) -> bool {
-    if !left.exercise_hash.is_empty() && !right.exercise_hash.is_empty() {
-        exercise_hash_matches(&left.exercise_hash, &right.exercise_hash)
-    } else {
-        !left.exercise_id.is_empty() && left.exercise_id == right.exercise_id
-    }
-}
-
 fn progress_sessions(current: &SessionRecord, history: &[SessionRecord]) -> Vec<(String, f64)> {
     let mut matching = history
         .iter()
         .filter(|session| {
-            same_exercise(session, current)
+            learning_paths::same_exercise(session, current)
                 && session.summary.score.is_some()
                 && (session.ended_at.as_str(), session.id.as_str())
                     <= (current.ended_at.as_str(), current.id.as_str())
@@ -4254,7 +4236,6 @@ fn App() -> impl IntoView {
     // moment the transport starts running so it never obscures playing notes
     // or adds playback delay.
     let adaptive_splash = RwSignal::new(None::<AdaptiveSplash>);
-    let adaptive_original_bars = RwSignal::new(Vec::<usize>::new());
     let adaptive_original_bpm = RwSignal::new(60.0);
     let adaptive_original_loops = RwSignal::new(1u8);
     let adaptive_controller = Rc::new(RefCell::new(None::<AdaptiveController>));
@@ -4814,7 +4795,6 @@ fn App() -> impl IntoView {
             midi_learn_surfaces.set(current);
         }
     });
-    let midi_permission = RwSignal::new(None::<String>);
     // Wrapper version reported by the bridge so diagnostics can record exactly
     // which MIDI wrapper produced the audited timestamps.
     let midi_wrapper_version = RwSignal::new(None::<String>);
@@ -6534,7 +6514,6 @@ fn App() -> impl IntoView {
                     .as_ref()
                     .map(|controller| controller.phase());
                 if !adaptive_session_active.get_untracked()
-                    || current_phase == Some(AdaptivePhase::Completed)
                     || current_phase == Some(AdaptivePhase::Inactive)
                 {
                     let current_exercise = exercise.get_untracked();
@@ -6552,7 +6531,6 @@ fn App() -> impl IntoView {
                         sequence.bar_beats,
                     );
                     let decision = controller.start();
-                    adaptive_original_bars.set(bars);
                     adaptive_original_bpm.set(target_bpm);
                     adaptive_original_loops.set(loops.get_untracked());
                     adaptive_controller_for_start
@@ -6652,7 +6630,6 @@ fn App() -> impl IntoView {
         let adaptive_bars_signal = adaptive_bars;
         let adaptive_status_signal = adaptive_status;
         let adaptive_splash_signal = adaptive_splash;
-        let adaptive_session_signal = adaptive_session_active;
         let pending_launch_for_advance = pending_launch.clone();
         let filler_active_for_advance = placeholder_is_filler.clone();
         Rc::new(move |summary: SessionSummary, placeholder_running: bool| {
@@ -6677,39 +6654,6 @@ fn App() -> impl IntoView {
                 current_bpm,
             });
             adaptive_status_signal.set(Some(AdaptiveStatus::from_decision(&decision)));
-            if decision.completed {
-                adaptive_session_signal.set(false);
-                adaptive_bars_signal.set(None);
-                bpm_signal.set(decision.bpm);
-                let record = SessionRecord {
-                    id: format!("adaptive-{}", Date::now()),
-                    ended_at: Date::new_0().to_iso_string().into(),
-                    exercise_id: exercise.get_untracked().id.clone(),
-                    exercise_title: exercise.get_untracked().title.clone(),
-                    exercise_hash: exercise.get_untracked().content_hash.clone(),
-                    bpm: decision.bpm,
-                    input_mode: input_mode.get_untracked(),
-                    scoring_version: SCORING_VERSION.into(),
-                    tolerance_ms: on_time_ms.get_untracked(),
-                    latency_ms: latency_ms.get_untracked(),
-                    summary,
-                    observed: vec![],
-                    schema_version: 1,
-                    mode: AppMode::Practice,
-                };
-                result.set(Some(record));
-                phase.set("complete".into());
-                result_modal_open.set(true);
-                // The automatically opened result dialog is the topmost
-                // surface and must own keyboard focus immediately, exactly
-                // like the standard result path.
-                focus_result_close();
-                result_dismiss_after_ms.set(f64::INFINITY);
-                // The session is over: the bridge left the continuous adaptive
-                // transport running for a successor attempt that will not come.
-                stop_audio();
-                return;
-            }
             drop(controller_ref);
             let start = start.clone();
             // Full-sheet attempts (the initial assessment, repeats, tempo
@@ -7264,7 +7208,6 @@ fn App() -> impl IntoView {
             if event.kind == "state" {
                 midi_ports.set(event.ports.clone());
                 selected_midi.set(event.selected_id.clone());
-                midi_permission.set(event.permission.clone());
                 midi_wrapper_version.set(event.wrapper_version.clone());
                 let selected_changed = {
                     let mut last = callback_last_selected.borrow_mut();
@@ -9164,6 +9107,7 @@ mod precision_projection_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::learning_paths::same_exercise;
     use rudiment_core::{Hand, PerformanceAward};
 
     fn port(id: &str, state: &str, connection: &str) -> MidiPort {
@@ -9452,10 +9396,7 @@ mod tests {
             action: AdaptiveAction::Repeat,
             bpm: 30.0,
             bars: vec![2],
-            target_bpm: 30.0,
-            stars: 0,
             explanation: String::new(),
-            completed: false,
             attempt_accuracy: None,
             attempt_bpm: 30.0,
             improvement_points: None,
@@ -9494,14 +9435,10 @@ mod tests {
     fn adaptive_bar_practice_entry_announces_displayed_bars() {
         let status = AdaptiveStatus {
             phase: AdaptivePhase::BarPractice,
-            action: AdaptiveAction::ReduceTempo,
             bpm: 72.0,
-            target_bpm: 80.0,
             bars: vec![2],
-            stars: 2,
             explanation: "65% accuracy — reducing tempo by 10% to 72 BPM; starting bar practice."
                 .into(),
-            completed: false,
             attempt_accuracy: Some(65.0),
             attempt_bpm: 80.0,
             improvement_points: Some(4.0),
@@ -9549,14 +9486,10 @@ mod tests {
     fn adaptive_splash_reports_accuracy_tempo_and_improvement() {
         let status = AdaptiveStatus {
             phase: AdaptivePhase::BarPractice,
-            action: AdaptiveAction::ReduceTempo,
             bpm: 72.0,
-            target_bpm: 80.0,
             bars: vec![0],
-            stars: 2,
             explanation: "65% accuracy — reducing tempo by 10% to 72 BPM; starting bar practice."
                 .into(),
-            completed: false,
             attempt_accuracy: Some(65.0),
             attempt_bpm: 80.0,
             improvement_points: Some(4.0),
@@ -9597,13 +9530,9 @@ mod tests {
     fn adaptive_diagnostic_transition_announces_the_progress_check() {
         let status = AdaptiveStatus {
             phase: AdaptivePhase::Diagnostic,
-            action: AdaptiveAction::BeginDiagnostic,
             bpm: 100.0,
-            target_bpm: 100.0,
             bars: vec![0, 1, 2, 3],
-            stars: 2,
             explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
-            completed: false,
             attempt_accuracy: Some(99.0),
             attempt_bpm: 70.0,
             improvement_points: None,
@@ -9630,14 +9559,10 @@ mod tests {
     fn adaptive_diagnostic_comparison_reports_both_scores_and_signed_change() {
         let status = AdaptiveStatus {
             phase: AdaptivePhase::Diagnostic,
-            action: AdaptiveAction::BeginConsolidation,
             bpm: 70.0,
-            target_bpm: 100.0,
             bars: vec![0, 1, 2, 3],
-            stars: 1,
             explanation: "30% at 100 BPM against a 12% baseline — resuming training at 70 BPM."
                 .into(),
-            completed: false,
             attempt_accuracy: Some(30.0),
             attempt_bpm: 100.0,
             improvement_points: Some(18.0),
@@ -9687,10 +9612,7 @@ mod tests {
             action: AdaptiveAction::BeginDiagnostic,
             bpm: 100.0,
             bars: vec![0, 1, 2, 3],
-            target_bpm: 100.0,
-            stars: 2,
             explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
-            completed: false,
             attempt_accuracy: Some(99.0),
             attempt_bpm: 70.0,
             improvement_points: None,
