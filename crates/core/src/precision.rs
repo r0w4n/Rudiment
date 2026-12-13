@@ -760,6 +760,51 @@ mod tests {
     }
 
     #[test]
+    fn grace_cluster_keeps_the_conservative_context_floor() {
+        // Grace strokes are ordinary scored candidates in the audible
+        // timeline, so a flam's grace-to-principal spacing is a real
+        // disambiguation constraint. The documented policy is deliberately
+        // conservative: the cap collapses to the Perfect-window floor.
+        let mut flam = hits(&[0.0, 0.03], Instrument::Snare);
+        flam[0].grace = true;
+        assert_eq!(context_cap_ms(&flam, 60.0, &[]), PRECISION_MIN_TOLERANCE_MS);
+        // The same onsets on different instruments never constrain each
+        // other; grace membership does not change that identity rule.
+        let mut mixed = flam;
+        mixed[1].instrument = Instrument::Kick;
+        assert_eq!(
+            context_cap_ms(&mixed, 60.0, &[]),
+            PRECISION_MAX_TOLERANCE_MS
+        );
+    }
+
+    #[test]
+    fn projection_stays_inside_the_configured_canonical_match_window() {
+        let match_ms = 100.0;
+        // Exactly on the inclusive canonical boundary, a matched hit can be
+        // projected into the practice Good category.
+        assert_eq!(
+            project_judgement(Judgement::Late, match_ms, match_ms, match_ms),
+            Judgement::Good
+        );
+        assert_eq!(
+            project_judgement(Judgement::Early, -match_ms, match_ms, match_ms),
+            Judgement::Good
+        );
+        // Beyond it the canonical result is untouched, even with a tolerance
+        // that would otherwise cover the error.
+        assert_eq!(
+            project_judgement(Judgement::Missed, match_ms + 0.001, match_ms, match_ms),
+            Judgement::Missed
+        );
+        // A narrower configured matching window is likewise respected.
+        assert_eq!(
+            project_judgement(Judgement::Late, 80.0, 100.0, 50.0),
+            Judgement::Late
+        );
+    }
+
+    #[test]
     fn sparse_hits_do_not_overstate_dense_capability() {
         // Capability built on a slow, sparse groove is capped for dense
         // sixteenth-note material through the context cap.
