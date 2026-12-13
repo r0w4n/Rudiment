@@ -4825,6 +4825,66 @@ mod tests {
     }
 
     #[test]
+    fn v4_delivery_contract_matrix_matches_the_documented_grace_and_calibration_bound() {
+        // Issue 382 (T2 matrix, from #347 F2/§11): receipt delay is the gap
+        // between an event's own time and the frame watermark at delivery.
+        // main.rs advances that watermark at
+        // `audible now - max(calibration, 0) - SCORING_DELIVERY_GRACE_MS`,
+        // while an event reaches the scorer at `event time - calibration`.
+        // The scorer itself only enforces `event >= watermark`, so this test
+        // pins the resulting tolerated delay, `32 + max(C, 0) - C`, and the
+        // integrity outcome on both sides of it for every calibration sign.
+        const GRACE_MS: f64 = 32.0;
+        const TARGET_MS: f64 = 1_000.0;
+        for calibration in [-60.0_f64, 0.0, 45.0] {
+            let tolerated = GRACE_MS + calibration.max(0.0) - calibration;
+            for delay in [
+                0.0,
+                8.0,
+                16.0,
+                32.0,
+                33.0,
+                64.0,
+                tolerated,
+                tolerated + 1.0,
+                150.0,
+            ] {
+                let expected = dense_expected(1, 1_000.0);
+                let mut scorer = IncrementalScorer::new(
+                    &expected,
+                    60.0,
+                    TARGET_MS,
+                    ScoringConfig::default(),
+                    &[],
+                );
+                let event_ms = TARGET_MS - calibration;
+                let watermark = TARGET_MS + delay - calibration.max(0.0) - GRACE_MS;
+                scorer.advance_event_time(watermark).unwrap();
+                let result = scorer.observe(obs(event_ms, Instrument::Snare), event_ms);
+                let accepted = delay <= tolerated + 0.000_001;
+                assert_eq!(
+                    result.is_ok(),
+                    accepted,
+                    "calibration {calibration} ms, receipt delay {delay} ms (tolerated {tolerated} ms)"
+                );
+                if !accepted {
+                    assert!(matches!(
+                        result,
+                        Err(IncrementalScoringError::LateDelivery { .. })
+                    ));
+                }
+                // A delayed delivery never replaces a settled decision with a
+                // second one: the note is either matched exactly once or
+                // remains a single miss.
+                let summary = scorer.finish().unwrap();
+                assert_eq!(summary.matched, usize::from(accepted));
+                assert_eq!(summary.missed, 1 - usize::from(accepted));
+                assert_eq!(summary.extras, 0);
+            }
+        }
+    }
+
+    #[test]
     fn v4_retained_ledger_attributes_a_boundary_hit_after_the_handoff() {
         // Issue 158: one 4/4 bar of 16 snare sixteenths at 60 BPM. A seamless
         // handoff fires 260 ms before the boundary - before the final note's
