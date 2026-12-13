@@ -141,3 +141,38 @@ function capture(result) {
 - iPad/Safari, physical MIDI and presented frames were not measured.
 - Instrumentation overhead was not quantified with an enabled/disabled comparison.
 - Temporary diagnostic files were removed before commit; their source is reproduced above in abridged form.
+
+## Follow-up evidence
+
+### WASM reuse
+```
+REUSE medium-inf wasm=51.06
+REUSE dense-inf wasm=323.44
+REUSE small-1 wasm=323.44
+REUSE medium-inf-2 wasm=323.44
+REUSE dense-inf-2 wasm=323.44
+```
+
+### 500-cycle churn
+```
+CHURN500 cycle=1 wasm=51.06 heap=11.974 dom=6151
+CHURN500 cycle=50 wasm=77.44 heap=13.179 dom=6151
+CHURN500 cycle=100 wasm=77.44 heap=12.873 dom=6151
+CHURN500 cycle=150 wasm=77.44 heap=13.432 dom=6151
+CHURN500 cycle=200 wasm=77.44 heap=13.598 dom=6151
+CHURN500 cycle=250 wasm=77.44 heap=13.712 dom=6151
+CHURN500 cycle=300 wasm=77.44 heap=13.415 dom=6151
+CHURN500 cycle=350 wasm=77.44 heap=13.802 dom=6151
+CHURN500 cycle=400 wasm=77.44 heap=13.463 dom=6151
+CHURN500 cycle=450 wasm=77.44 heap=13.517 dom=6151
+CHURN500 cycle=500 wasm=90.63 heap=14.014 dom=6151
+```
+
+### History with observed hits
+```
+HISTORY2 [{"bytes":31977,"observed":63,"results":95,"title":"Performance Small","observedBytes":8844,"resultsBytes":22516}]
+```
+
+### Playhead (15-min run, abridged)
+Minute 0: currentAudioBeat=119.866, overlayBeat=119.087 (offset ~0.78 beats).
+Minute 1: currentAudioBeat=240.168, overlayBeat=0.016 (overlay wrapped at loop boundary).

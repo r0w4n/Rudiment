@@ -12,7 +12,7 @@ Independent validation of Savant (PR #370), at audited commit `7b0a067dcc3997b02
 
 4. **Does performance deteriorate with session age?** Not demonstrated. Savant's 60-minute soak (not independently reproduced) showed flat frame p95 (17 ms), flat hit lateness, no transport drift. Our shorter runs agree. Reduced CPU, not age, worsens tails.
 
-5. **What explains the 7.6-beat playhead discrepancy?** The diagnostic reference overlay, not production. Production uses Tone.Transport ticks at audio output time; the overlay integrates wall-clock time from `performance.now()` with no output-latency correction and applies modulo wrapping. No production remediation recommended.
+5. **What explains the 7.6-beat playhead discrepancy?** Unresolved. A 15-minute instrumented run captured production `currentAudioBeat` vs overlay `overlayBeat` (instantaneous offset ~0.78 beats at minute 0, overlay wrapping at loop boundaries). A constant clock-origin offset does not explain progressive error; audio-clock drift and loop/wrap handling are plausible but not experimentally confirmed. Retain as unresolved P1; do not classify production playhead as correct.
 
 6. **Are the scorer and history findings valid?** Scorer: confirmed (native scaling 289 us at 115,200 expected notes; observed-count growth 7.4 to 24.1 us). History: confirmed in direction and unbounded growth, but per-hit size overstated ~1.5-2x (measured record 13,979 B for 64 results).
 

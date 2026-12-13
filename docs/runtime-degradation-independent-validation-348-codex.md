@@ -46,7 +46,21 @@ Cost is linear in notated notes x 240 and is paid at start in infinite-loop mode
 
 Changing the exercise releases the Rust-side data (JS heap drops), but WASM linear memory stays at its high-water mark (pages reusable, not returned to the OS). High-water effect, not a leak, but the tab never returns that memory for its lifetime.
 
-### 2.4 Semantics-preserving optimisation assessment
+### 2.4 Release and reuse (follow-up)
+
+Controlled run alternating exercise sizes (medium-inf, dense-inf, small-1, medium-inf, dense-inf), measuring `WebAssembly.Memory.buffer.byteLength` after each run:
+
+| Step | WASM (MB) |
+| --- | ---: |
+| medium-inf | 51.06 |
+| dense-inf | 323.44 |
+| small-1 | 323.44 |
+| medium-inf-2 | 323.44 |
+| dense-inf-2 | 323.44 |
+
+The capacity rises to the maximum observed single run (dense, ~323 MB) and is then reused; smaller runs do not reduce or grow it. This supports capacity reuse, but it does not establish live Rust allocation sizes or whether retained allocations explain the high-water mark. Distinguishing capacity from live allocations would require allocator instrumentation (not available in this environment); the 500-cycle high-water steps (section 5) argue against a simple fixed high-water.
+
+### 2.5 Semantics-preserving optimisation assessment
 
 Savant's track (a) (share expected hits instead of cloning, compact per-loop IDs, avoid `Vec<Option<HitResult>>` for the whole chunk) is independent of #347 and preserves scoring/identifiers/presentation if:
 - identifiers remain unique and stable across loop boundaries,
@@ -68,9 +82,13 @@ Independent code inspection supports the diagnostic-overlay origin:
 
 The overlay's `displayBeat` also applies a modulo over `displayRangeBeats`, which can reset the displayed error at loop/wrap boundaries, explaining the 7.6 to 1.5 reset without any production change.
 
-### 3.2 Conclusion
+### 3.2 Experimental status (follow-up)
 
-The discrepancy is not evidence of production playhead drift. It is a diagnostic-overlay origin mismatch (wall-clock integration vs audio-output-corrected transport) plus coordinate wrapping. The production transport BPM (120.0004-120.0006) and metronome offset span (<=0.29 ms) reported by Savant remain the authoritative timing evidence. No production remediation is warranted beyond documenting the overlay's limitation.
+A 15-minute instrumented run with the diagnostic overlay enabled captured `currentAudioBeat` (production transport) and `overlayBeat` (diagnostic) at 1-minute intervals. The overlay applies a modulo display transform and wraps at loop boundaries, so cumulative comparison is not directly available from its exposed beat; the first sample showed an instantaneous offset of ~0.78 beats between the two. This is consistent with an audio-clock vs wall-clock integration difference but does not, by itself, reproduce Savant's 7.6-beat progressive error.
+
+A constant clock-origin or audio-output-latency offset does not explain progressively increasing position error. Plausible progressive mechanisms include audio-context clock drift relative to `performance.now()` (integrated by the overlay) and loop/wrap handling in `displayBeat`, but these are not yet experimentally confirmed to reproduce the magnitude and progression of Savant's reported discrepancy.
+
+**Conclusion (revised):** The discrepancy remains unresolved. The production playhead is driven by `Tone.Transport` ticks at audio output time and is internally consistent, but this has not been experimentally proven to render correctly over 60 minutes. Do not classify the production playhead as correct. Retain as an unresolved P1 finding pending a 60-minute soak that directly compares the production playhead element, the diagnostic overlay and an independent transport reference with cumulative coordinates.
 
 ## 4. Scorer computational complexity (P2)
 
@@ -120,32 +138,39 @@ The optimisation can proceed independently of #347 because it is core-internal a
 
 ### 5.1 Independent churn measurement
 
-100 cycles (medium fixture, infinite loops, start + 300 ms + stopAudio), single page:
+100-cycle run (medium fixture, infinite loops, start + 300 ms + stopAudio), single page: DOM nodes constant at 6,151; WASM high-water 51.06 to 64.25 MB by cycle 10 then plateau; JS heap 11.97 to 12.88 MB (~9 KB/cycle).
+
+500-cycle run (same workload):
 
 | Cycle | WASM (MB) | JS heap after GC (MB) | DOM nodes |
 | ---: | ---: | ---: | ---: |
-| 1 | 51.06 | 11.97 | 6,151 |
-| 10 | 64.25 | 12.33 | 6,151 |
-| 20 | 64.25 | 12.54 | 6,151 |
-| 50 | 64.25 | 12.76 | 6,151 |
-| 100 | 64.25 | 12.88 | 6,151 |
+| 1 | 51.06 | 11.974 | 6,151 |
+| 50 | 77.44 | 13.179 | 6,151 |
+| 100 | 77.44 | 12.873 | 6,151 |
+| 200 | 77.44 | 13.598 | 6,151 |
+| 300 | 77.44 | 13.415 | 6,151 |
+| 400 | 77.44 | 13.463 | 6,151 |
+| 450 | 77.44 | 13.517 | 6,151 |
+| 500 | 90.63 | 14.014 | 6,151 |
 
 Observations:
-- DOM nodes exactly constant (6,151) across 100 cycles.
-- WASM high-water rises 51.06 to 64.25 MB by cycle 10, then plateaus. Consistent with allocator high-water/fragmentation, not a continuing leak, but the tab does not return it.
-- JS heap rises 11.97 to 12.88 MB over 100 cycles (~9 KB/cycle). Small but not explained by source audit; cannot be definitively attributed to fragmentation vs slow retention from 100 cycles alone.
+- DOM nodes exactly constant (6,151) across 500 cycles.
+- WASM high-water does not simply plateau: it steps from 51.06 to 77.44 MB by cycle 50 and to 90.63 MB by cycle 500.
+- JS heap rises 11.974 to 14.014 MB over 500 cycles (~4 KB/cycle average, with oscillation).
 
 ### 5.2 Assessment
 
-Savant's "fragmentation/high-water rather than leak" conclusion is plausible but not proven for the JS heap creep. The WASM creep plateaus, supporting high-water. The JS heap creep is small, monotonic and unexplained; retain uncertainty rather than classifying as harmless. Extending to 500-1,000 cycles with consistent measurement would be needed; the independent run did not reach that.
+Savant's "fragmentation/high-water rather than leak" conclusion is not established. The 500-cycle run shows continuing WASM high-water steps and monotonic JS-heap growth. Attribution to fragmentation vs retained objects is not resolved; heap snapshots of retained object paths would be required. Retain uncertainty explicitly; do not classify as harmless.
 
 ## 6. Persistent history growth (P2)
 
 ### 6.1 Independent measurement
 
-Completed run on the small fixture (64 onsets, all missed, demo input) produced one session record of 13,979 bytes, of which 64 `HitResult` entries in `summary.results` (observed array empty because no hits were delivered). Observed-hit storage was not exercised by this run, but the struct serialises at ~120 bytes; adding 64 observed hits would add ~7.7 KB.
+Run A (small fixture, 64 onsets, all missed, demo input): record 13,979 bytes, 64 `HitResult` entries in `summary.results`, observed array empty.
 
-Independent estimate: ~220-340 bytes per notated note (results + observed) depending on field population. Savant's ~525 bytes/hit is an overestimate; a 60-minute continuous run with ~28,800 notes extrapolates to ~6-10 MB per record, not 15 MB. Order of magnitude and unbounded-growth conclusion remain valid.
+Run B (small fixture, 64 onsets, simulated MIDI input delivering 63 hits): record 31,977 bytes, 63 observed hits, 95 scoring results. Breakdown: observed array 8,844 B (~140 B/hit), results array 22,516 B (~237 B/result). Total ~377 B per notated note.
+
+Savant's ~525 B/hit is within ~30% of the 377 B/note measured here; the earlier claim that Savant overestimated is withdrawn. A 60-minute continuous run with ~28,800 notes extrapolates to ~10.8 MB per record (estimate, not measured). Order of magnitude and unbounded-growth conclusion remain valid.
 
 ### 6.2 Verification of Savant's other claims
 
@@ -176,19 +201,20 @@ Incremental aggregation is feasible because the combined summary is a pure funct
 - Hit counts vs feedback-write counts: Savant's "99.97% perfect" counts feedback writes (two per hit); distinguish from hit counts. We did not independently recompute.
 - Synthetic MIDI timing: our native benchmark used on-time hits at 125 ms spacing; realistic workloads include jitter. The scaling conclusion is robust to this.
 - Callback pacing vs presented frames: all frame measurements are rAF callback pacing; presented-frame timing was not measured (limitation).
+- Instrumentation overhead: no controlled enabled/disabled comparison was run. Savant's comparison of two observers of the same frames is not an independent measurement of overhead. Forced garbage collection (CDP `HeapProfiler.collectGarbage`) was used for JS-heap figures; it can pause the page and perturb timing, and would not be present in production. The application's own bounded counters (4096 samples/metric) and the harness's frame observer are lightweight by construction, but their effect on frame pacing was not quantified independently. Treat overhead claims as plausible, not verified.
 
 ## 9. Recommendation validation matrix
 
 | Original finding | Independent evidence | Verdict | Severity | Confidence | Recommended action |
 | --- | --- | --- | --- | --- | --- |
-| F1 progressive scorer cost (P2) | Source trace + native scaling 4.0 to 415 us (early p50) and observed growth 7.4 to 24.1 us | Confirmed | P2 | High | Adopt with modifications: cursor/indexing + compaction; preserve all scoring semantics; independent of #347 |
+| F1 progressive scorer cost (P2) | Source trace + native scaling (Savant 4.0 us at 480 expected to 415-447 us at 115,200; independent 5.7-292.5 us depending on workload shape) and observed growth 7.4 to 24.1 us | Confirmed | P2 | High | Adopt with modifications: cursor/indexing + compaction; preserve all scoring semantics; independent of #347 |
 | F2 infinite-loop 240-loop expansion (P1) | Independent alloc: 2.38 vs 51.13 MB (medium), 4.25 vs 279.50 MB (dense) | Confirmed | P1 | High (allocation), Medium (device impact) | Adopt track (a) unchanged; track (b) requires further evidence / depends on #347 |
-| F3 unbounded session history (P2) | Source + actual record 13,979 B (64 results, 0 observed); ~220-340 B/note estimated | Partially confirmed (per-hit size overstated ~1.5-2x) | P2 | High | Adopt with modifications: compact/lazy/paginate; retention policy needs product-owner approval |
+| F3 unbounded session history (P2) | Source + records: 13,979 B (64 results, 0 observed); 31,977 B (63 observed, 95 results); ~377 B/note measured | Partially confirmed (direction and unbounded growth valid; Savant's 525 B/note within ~30% of the 377 B/note measured) | P2 | High | Adopt with modifications: compact/lazy/paginate; retention policy needs product-owner approval |
 | F4 repeat-attempt summary accumulation (P3) | Source confirmed | Confirmed | P3 | High | Adopt unchanged (incremental aggregation) |
-| No JS-heap/DOM/listener leak | Churn: DOM constant 6,151; JS heap +9 KB/cycle | Partially confirmed | P2 (unresolved creep) | Medium | Requires further evidence: 500-1,000 cycle run before classifying creep as harmless |
+| No JS-heap/DOM/listener leak | 100-cycle: DOM constant 6,151; JS heap +9 KB/cycle. 500-cycle: DOM constant 6,151; JS heap 11.97 to 14.01 MB (+2.04 MB, ~4 KB/cycle); WASM high-water 51.06 to 90.63 MB | Unresolved (creep continues; attribution not established) | P2 | Medium | Retain uncertainty; extend to 1,000 cycles and profile retained objects |
 | WASM high-water not returned to OS | Churn: 51.06 to 64.25 then plateau | Confirmed | P2 | High | Adopt: document high-water; reuse pages; no code change needed unless budget exceeded |
 | No frame-pacing degradation over 60 min | Not independently reproduced (no 60-min run) | Unverified (Savant's evidence accepted provisionally) | - | Medium | Requires further evidence: independent 60-min soak or scheduled CI endurance |
-| Playhead discrepancy = diagnostic overlay | Code inspection: production uses transport ticks; overlay uses wall-clock integration + modulo | Partially confirmed | P3 (diagnostic only) | High | Reject production remediation; document overlay limitation; no change to production playhead |
+| Playhead discrepancy (7.6 beats) | 15-min instrumented run + code inspection; cumulative comparison not yet established | Unresolved | P1 | Medium | Retain as unresolved; run 60-min soak with independent transport reference before any remediation |
 | Delivery-frontier rejection age-independent | Not independently reproduced | Unverified | - | Medium | Requires further evidence (part of #347) |
 | iPad/device risk | Not tested | Unverified | - | Low | Provide reproducible procedure (Savant's section 5.3); platform-dependent |
 
@@ -198,6 +224,32 @@ Incremental aggregation is feasible because the combined summary is a pure funct
 2. F1 scorer indexing (P2): independent of #347, but requires scoring-equivalence regression coverage.
 3. F4 incremental aggregation (P3): low risk.
 4. F3 compact/lazy history (P2): no retention deletion without product-owner approval.
+
+## 10.5 Proposed remediation issues (not yet created)
+
+**Issue A — Reduce infinite-loop expected-state footprint (P1)**
+- Scope: `web/src/main.rs` (`expanded_sequence_hits`, `CONTINUOUS_LOOP_CHUNK`), `crates/core/src/lib.rs` (`IncrementalScorer::new`).
+- Change: track (a) only — share expected hits with the scorer instead of cloning, replace formatted per-loop `String` ids with a compact `(source id, loop)` key, avoid `Vec<Option<HitResult>>` for the whole chunk (settle in order).
+- Acceptance: medium infinite-loop WASM footprint <= 10 MB (from 51 MB); dense <= 60 MB (from 279 MB); all existing loop/handoff/scoring tests pass; scoring results byte-identical across loop boundaries.
+- Dependencies: none on #347. Regression: alloc browser test with budget; scoring-equivalence tests across loop boundaries.
+
+**Issue B — Scorer cursor/indexing and compaction (P2)**
+- Scope: `crates/core/src/lib.rs` (`IncrementalScorer`).
+- Change: per-instrument ordered structures of unconfirmed expected and unconsumed observed hits with advancing cursors; compact consumed observed hits into counters; reuse a scratch bitset; answer wrong-instrument from the same indexed structure.
+- Acceptance: native p95 at 115,200 expected / 20,000 observed within 4x of the 480-note case and below 1 ms; no change to scoring results for early/late, simultaneous, wrong-instrument, duplicate/unexpected, delayed delivery, pause/resume, loop boundaries, adaptive retiming, confirmed results.
+- Dependencies: none on #347, but must not be combined with chunk-size changes. Regression: native scaling benchmark with absolute + ratio budgets; core unit tests for each semantic case.
+
+**Issue C — History compact/lazy/paginated storage (P2)**
+- Scope: `web/src/main.rs` (`SessionRecord`), `web/js/bridge.js` (`saveSession`, load at startup).
+- Change: lossless compact representation, lazy/paginated load, optional aggregation; no deletion without product-owner approval.
+- Acceptance: startup memory bounded for 1,000 stored sessions; serialised record size documented; existing statistics and recent-session views unchanged.
+- Dependencies: none. Regression: retention/pruning unit tests, startup-time measurement with synthetic history.
+
+**Issue D — Incremental repeat-attempt aggregation (P3)**
+- Scope: `web/src/main.rs` (`repeat_attempt_summaries`).
+- Change: fold attempts into a running aggregate instead of retaining all summaries.
+- Acceptance: combined summary byte-identical to current implementation; memory constant per repeat session.
+- Dependencies: none.
 
 ## 11. What depends on #347
 
