@@ -35,7 +35,7 @@ async function seedBestHistory(page: import('@playwright/test').Page) {
           exerciseId,
           exerciseTitle: exerciseId,
           exerciseHash: '',
-          bpm: 60,
+          bpm: 240,
           inputMode: 'demo',
           scoringVersion: 'v4',
           toleranceMs: 35,
@@ -87,14 +87,21 @@ test('a weaker completed session keeps the exercise’s best-achievement stars',
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
   await expect(resultDialog).toBeVisible({ timeout: 15000 });
 
-  // The stars represent the highest eligible recorded achievement, labelled
-  // so it cannot be confused with this session's own result.
-  await expect(resultDialog.locator('.summary-best-label')).toHaveText('Best achievement');
+  // The stars represent the highest eligible recorded achievement at this
+  // tempo, labelled so it cannot be confused with this session's own result.
+  await expect(resultDialog.locator('.summary-best-label')).toHaveText('Best at 240 BPM');
   await expect(resultDialog.locator('.summary-stars')).toHaveAttribute(
     'aria-label',
     'Best achievement: 3 of 3 gold stars',
   );
-  await expect(resultDialog.locator('.summary-best-score')).toHaveText('Personal best · 99 / 100');
+  await expect(resultDialog.locator('.summary-best-score')).toHaveText(
+    'Personal best at this tempo · 99 / 100',
+  );
+  // The current run keeps its own star display, separate from the best.
+  await expect(resultDialog.locator('.summary-run-stars')).toHaveAttribute(
+    'aria-label',
+    /^This run: /,
+  );
 
   // The session statistics remain the actual results of this attempt.
   const sessionScore = Number(await resultDialog.locator('.summary-score strong').textContent());
