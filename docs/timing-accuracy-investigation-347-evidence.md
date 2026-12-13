@@ -11,7 +11,7 @@ re-executed, and the retained diagnostic generators.
 | Field | Value |
 |---|---|
 | Issue | r0w4n/Rudiment #347 |
-| Source revision audited | `7b0a067dcc3997b02fa0d90a01bf54fd571e2aca` (main); the PR branch base `eb570767ce56cd3fff2426cbafa7c12f5bf23523` has an identical source tree (`git diff --stat 7b0a067 eb57076 -- web crates Cargo.toml Cargo.lock package.json` is empty) |
+| Source revision audited | `7b0a067dcc3997b02fa0d90a01bf54fd571e2aca` (main); the PR branch base `eb570767ce56cd3fff2426cbafa7c12f5bf23523` has an identical source tree (`git diff --stat 7b0a067 eb57076 -- web crates Cargo.toml Cargo.lock package.json` is empty). Verified again at branch head `92c7dfe`: `git diff 7b0a067 92c7dfe -- web/js/bridge.js web/src/main.rs crates/core/src/lib.rs` is empty, and this document's commit adds only `docs/` |
 | Delivered documentation head | `fcc776439eef975b1d82f20f7ef859f10d6c0481` plus this audit's documentation commit; `git diff --stat 7b0a067 fcc7764` shows only the two #347 documents |
 | Commit date | 2026-12-13 |
 | Environment | Apple M4, 16 GiB, macOS 26.6.2 (25G83), Node 22.23.1, Rust 1.99.1, Trunk 0.22.1, Playwright 1.65.0, headless Chrome 158.0.8127.109 |
@@ -33,11 +33,13 @@ software measurements, not physical latency.
 | 3 | `cargo test -p rudiment-core --locked` | **153 + 15 + 6 passed, 0 failed** (§4.2) |
 | 4 | `cargo test -p rudiment-web --locked calibration` | **13 passed, 0 failed** (§4.3) |
 | 5 | `cargo run --quiet` in an external harness depending on `rudiment-core` by path | Delivery matrix with signed calibration (§6.4) |
+| 5b | `cargo run --quiet` in a second external harness depending on `rudiment-core` by path | Controlled-hits baseline, 7 conditions × 13 scenarios × 300 hits (§6.8) |
 | 6 | `npx playwright test -c tests/e2e/_diag347.config.ts -g "diag347 origin" --workers=1 --repeat-each=4 --retries=0` | **16 passed** (§6.1, §6.2) |
 | 7 | same, `-g "diag347 delivery" --repeat-each=2` | **16 passed** (§6.3) |
 | 8 | same, `-g "diag347 calibration (cold\|warm)" --repeat-each=4` | **16 passed** (§6.5) |
 | 9 | same, `-g "diag347 pause" --repeat-each=4` | **4 passed** (§6.6) |
 | 10 | same, `-g "diag347 tempo" --repeat-each=4` | **4 passed** (§6.6) |
+| 10b | `npx playwright test -c tests/e2e/_diag347.config.ts -g "diag347 main-thread load" --workers=1 --repeat-each=3 --retries=0` | **6 passed** (§6.9) |
 | 11 | `npx playwright test tests/e2e/performance-correctness.spec.ts tests/e2e/playhead-projection.spec.ts tests/e2e/rudiment.spec.ts -g "buffered output and calibrated\|dense MIDI traffic and a delayed frame\|output-time correlation falls back\|past unplayed notes" --workers=2 --retries=0` | **4 passed** (§4.4) |
 | 12 | No physical loopback, iPad/Safari, camera/display, soak or heap profiling | Not attempted; see §9 |
 
@@ -118,7 +120,7 @@ revision (§1). The source is unchanged between `7b0a067` and the PR head.
 | Calibration cue scheduling and projection | `web/js/bridge.js:1382-1403` |
 | Latency applied from guided result | `web/src/main.rs:8182-8191` |
 | Latency persisted with MIDI profile | `web/src/main.rs:7403` |
-| Latency loaded from settings | `web/src/main.rs:7736-7740` |
+| Latency loaded from settings | `web/src/main.rs:7733-7735` |
 
 ### 3.5 Lifecycle
 
@@ -280,6 +282,14 @@ cold and rejected warm.
 | 120 BPM | sixteenth | 125 ms | 50 ms | 50 ms |
 | 180 BPM | sixteenth | 83.33 ms | 33.33 ms | 35 ms (floor) |
 | 120 BPM | 32nd | 62.5 ms | 25 ms | 35 ms (floor) |
+
+This helper is not the live attribution window: the `IncrementalScorer` is
+constructed with the configured `match_ms` (100 ms default,
+`web/src/main.rs:5663-5675`), so live practice accepts events up to 100 ms from
+a target regardless of subdivision. The controlled baseline confirms that a
+40 ms offset still matches at 180 BPM sixteenths (§6.8). The narrowed values
+above apply where the helper is used (whole-session scoring API) and to the
+separate adaptive precision context cap.
 
 ### 5.5 Presented jitter clamp in milliseconds
 
@@ -463,6 +473,152 @@ RACE order=tick_before_hit event=1000.0 watermark=1032.0 outcome=LateDelivery { 
 BOUNDARY c=-45.0 delay=77.0 threshold=77.0 rejected=false outcome=matched=1 missed=0
 BOUNDARY c=-45.0 delay=77.1 threshold=77.0 rejected=true outcome=LateDelivery { event_ms: 1045.0, watermark_ms: 1045.1 }
 ```
+
+### 6.8 Controlled-hits baseline (BPM/subdivision/offset/jitter/drift)
+
+External harness `diag-baseline` (outside the repository) driving the real
+`IncrementalScorer` with `ScoringConfig::default()`. Each condition generates
+300 expected snare hits on a uniform grid (the simultaneous condition adds a
+kick every fourth hit), stamps each hit at its target plus the scenario error,
+and advances the watermark 40 ms behind the event before observing it, so
+delivery backlog is not the variable under test. Errors are read back from the
+authoritative `HitResult::error_ms`.
+
+| Condition | BPM | Subdivision | Spacing |
+|---|---:|---|---:|
+| `60_quarter` | 60 | quarter | 1000 ms |
+| `60_sixteenth` | 60 | sixteenth | 250 ms |
+| `90_triplet` | 90 | eighth triplet | 222.2 ms |
+| `120_eighth` | 120 | eighth | 250 ms |
+| `120_sixteenth` | 120 | sixteenth | 125 ms |
+| `120_sixteenth_simultaneous` | 120 | sixteenth + kick every 4th | 125 ms |
+| `180_sixteenth` | 180 | sixteenth | 83.3 ms |
+
+Scenarios: no error; constant offsets −40, −25, −10, +10, +25, +40 ms;
+uniform jitter ±15, ±30, ±45 ms from a fixed-seed LCG; linear drift ±2 ms/min;
+and 5% outliers at +80 ms. Metrics per run: sample count, signed mean/median,
+absolute median/p95/p99/max, least-squares recovered drift (ms/min), judgement
+counts and missed/extras/rejections.
+
+| Condition | Scenario | n | signed median | abs median | p95 | p99 | max | drift ms/min | P/G/E/L | missed | extras |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|
+| 60_quarter | none | 300 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.00 | 300/0/0/0 | 0 | 0 |
+| 60_quarter | jitter ±15 | 300 | −0.3 | 7.4 | 14.3 | 14.7 | 15.0 | 0.07 | 300/0/0/0 | 0 | 0 |
+| 60_quarter | jitter ±30 | 300 | −0.5 | 14.7 | 28.7 | 29.5 | 30.0 | 0.13 | 206/94/0/0 | 0 | 0 |
+| 60_quarter | jitter ±45 | 300 | −0.8 | 22.1 | 43.0 | 44.2 | 45.0 | 0.20 | 133/167/0/0 | 0 | 0 |
+| 60_quarter | drift +2 | 300 | 5.0 | 5.0 | 9.5 | 9.9 | 10.0 | 2.00 | 300/0/0/0 | 0 | 0 |
+| 60_quarter | outliers +80 | 300 | 0.0 | 0.0 | 0.0 | 80.0 | 80.0 | −0.00 | 286/0/0/14 | 0 | 0 |
+| 60_sixteenth | none | 300 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.00 | 300/0/0/0 | 0 | 0 |
+| 60_sixteenth | jitter ±30 | 300 | −0.5 | 14.7 | 28.7 | 29.5 | 30.0 | 0.53 | 206/94/0/0 | 0 | 0 |
+| 60_sixteenth | drift +2 | 300 | 1.2 | 1.2 | 2.4 | 2.5 | 2.5 | 2.00 | 300/0/0/0 | 0 | 0 |
+| 60_sixteenth | outliers +80 | 300 | 0.0 | 0.0 | 0.0 | 80.0 | 80.0 | −0.02 | 286/0/0/14 | 0 | 0 |
+| 90_triplet | none | 300 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.00 | 300/0/0/0 | 0 | 0 |
+| 90_triplet | jitter ±30 | 300 | −0.5 | 14.7 | 28.7 | 29.5 | 30.0 | 0.60 | 206/94/0/0 | 0 | 0 |
+| 90_triplet | drift +2 | 300 | 1.1 | 1.1 | 2.1 | 2.2 | 2.2 | 2.00 | 300/0/0/0 | 0 | 0 |
+| 90_triplet | outliers +80 | 300 | 0.0 | 0.0 | 0.0 | 80.0 | 80.0 | −0.02 | 286/0/0/14 | 0 | 0 |
+| 120_eighth | none | 300 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.00 | 300/0/0/0 | 0 | 0 |
+| 120_eighth | jitter ±30 | 300 | −0.5 | 14.7 | 28.7 | 29.5 | 30.0 | 0.53 | 206/94/0/0 | 0 | 0 |
+| 120_eighth | drift +2 | 300 | 1.2 | 1.2 | 2.4 | 2.5 | 2.5 | 2.00 | 300/0/0/0 | 0 | 0 |
+| 120_eighth | outliers +80 | 300 | 0.0 | 0.0 | 0.0 | 80.0 | 80.0 | −0.02 | 286/0/0/14 | 0 | 0 |
+| 120_sixteenth | none | 300 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.00 | 300/0/0/0 | 0 | 0 |
+| 120_sixteenth | jitter ±30 | 300 | −0.5 | 14.7 | 28.7 | 29.5 | 30.0 | 1.06 | 206/94/0/0 | 0 | 0 |
+| 120_sixteenth | drift +2 | 300 | 0.6 | 0.6 | 1.2 | 1.2 | 1.2 | 2.00 | 300/0/0/0 | 0 | 0 |
+| 120_sixteenth | outliers +80 | 299 | 0.0 | 0.0 | 0.0 | 80.0 | 80.0 | −4.19 | 286/1/0/12 | 1 | 1 |
+| 120_sixteenth_simultaneous | none | 375 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.00 | 375/0/0/0 | 0 | 0 |
+| 120_sixteenth_simultaneous | jitter ±30 | 375 | −0.3 | 15.2 | 28.7 | 29.5 | 30.0 | −1.06 | 255/120/0/0 | 0 | 0 |
+| 120_sixteenth_simultaneous | drift +2 | 375 | 0.6 | 0.6 | 1.2 | 1.2 | 1.2 | 2.00 | 375/0/0/0 | 0 | 0 |
+| 120_sixteenth_simultaneous | outliers +80 | 374 | 0.0 | 0.0 | 0.0 | 80.0 | 80.0 | −4.00 | 359/1/0/14 | 1 | 1 |
+| 180_sixteenth | none | 300 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | −0.00 | 300/0/0/0 | 0 | 0 |
+| 180_sixteenth | jitter ±30 | 300 | −0.5 | 14.7 | 28.7 | 29.5 | 30.0 | 1.59 | 206/94/0/0 | 0 | 0 |
+| 180_sixteenth | drift +2 | 300 | 0.4 | 0.4 | 0.8 | 0.8 | 0.8 | 2.00 | 300/0/0/0 | 0 | 0 |
+| 180_sixteenth | outliers +80 | 300 | 0.0 | 0.0 | 0.0 | 80.0 | 80.0 | −0.05 | 286/0/0/14 | 0 | 0 |
+
+Full matrix: 91 rows (7 conditions × 13 scenarios) retained in the run output;
+the rows above are the non-redundant ones. Observations:
+
+- **Zero error is exact:** every `none` run reports 0.0 for median, p95, p99 and
+  max. The scoring arithmetic introduces no measurable error of its own.
+- **Constant offsets are recovered exactly:** ±10, ±25 and ±40 ms produce a
+  signed median equal to the injected value at every condition, with
+  `abs p95 = |offset|`, no misses, extras or rejections. ±10 stays Perfect; ±25
+  and ±40 are Good. A 40 ms offset matches even at 180 BPM sixteenths, because
+  the live `IncrementalScorer` uses the configured 100 ms window
+  (`web/src/main.rs:5663-5675`), not the tempo-narrowed helper in §5.4.
+- **Jitter:** the same fixed-seed sequence is reused per condition, so the error
+  distributions are identical; only the spurious time-regression slope changes
+  with spacing. ±15 ms: all Perfect, p95 14.3, max 15.0. ±30 ms: 206 Perfect /
+  94 Good, p95 28.7, max 30.0. ±45 ms: 133 Perfect / 167 Good, p95 43.0, max
+  45.0. No misses or extras. The non-zero drift column for jitter is regression
+  noise on a random sequence, not real drift.
+- **Drift is recovered exactly:** +2 and −2 ms/min report ±2.00 in every
+  condition. The absolute cumulative error at 300 hits depends on the session
+  duration: 10 ms at 60 BPM quarters, 0.8 ms at 180 BPM sixteenths. Absolute
+  p95 is therefore not comparable across tempos; the rate is.
+- **Outliers:** 5% of hits at +80 ms are classified Late (14 per run) at most
+  conditions. At 120 BPM sixteenths and in the simultaneous condition, one hit
+  is missed and one counted as an extra, and the mean/slope are visibly
+  distorted (−4.19 / −4.00 ms/min). Use median/robust metrics near dense grids.
+- **Simultaneous snare+kick:** all 375 expected events matched in the nominal,
+  jitter and drift scenarios; no cross-instrument misrouting was observed.
+
+Decisive harness logic:
+
+```rust
+let spacing_ms = 60_000.0 / bpm * subdivision;
+let intended = ORIGIN_MS + index as f64 * spacing_ms;
+let elapsed_min = (index as f64 * spacing_ms) / 60_000.0;
+let error = match scenario {
+    Scenario::None => 0.0,
+    Scenario::Offset(value) => value,
+    Scenario::Jitter(half_width) => rng.uniform(half_width),
+    Scenario::Drift(rate) => rate * elapsed_min,
+    Scenario::Outliers(amplitude) => if rng.next() < 0.05 { amplitude } else { 0.0 },
+};
+scorer.advance_event_time(intended + error - 40.0).unwrap();
+scorer.observe(observed(intended + error, instrument), intended + error);
+
+// Per-run metrics from summary.results:
+// signed mean/median, |error| median/p95/p99/max, least-squares slope of
+// error against expected timestamp (×60_000 for ms/min), judgement counts,
+// and summary missed/extras/wrong_instrument.
+```
+
+The LCG is `state = state * 6364136223846793005 + 1442695040888963407`
+(seed `0x347123456789abc`), taking bits 11–63 as a uniform f64.
+Main-thread load and background/foreground transitions are not represented by
+this core harness; lifecycle transitions were measured separately in §6.1 and
+§6.6, a short browser load comparison is in §6.9, and sustained load remains
+#348's scope.
+
+### 6.9 Main-thread load (short browser comparison)
+
+Warm audio context, dense sixteenth exercise, preserved event timestamps
+stamped at each beat's current-correlation audible time. Load is a 20 ms busy
+loop every 40 ms (≈50% main-thread occupancy) installed after playback started.
+Six beats per run, three runs per mode.
+
+| Mode | Dispatch lateness (ms) | Judgement | Error (ms) | Scoring stopped |
+|---|---|---|---|---|
+| Control | 0.2–1.9 (all runs) | Perfect, 18/18 | 0 | No |
+| Loaded | 15.8–18.8 (all runs) | Perfect, 18/18 | 0 | No |
+
+Moderate main-thread contention delays the callback but not the preserved event time;
+delivery stayed inside the 32 ms grace, so scoring was unaffected. This is not a
+claim about severe or sustained load: injected backlogs of 64/150/250 ms are in
+§6.3, and long-session load is #348's scope.
+
+Load injection (installed after playback started):
+
+```js
+setInterval(() => {
+  const end = performance.now() + 20;
+  while (performance.now() < end) { /* controlled occupancy */ }
+}, 40);
+```
+
+Each hit is stamped with the beat's current-correlation audible time (the
+`dispatchAtAudibleTime` logic in §8.1) and `receipt - projected` is recorded as
+dispatch lateness.
 
 ## 7. Inherited prior measurements (not re-executed)
 

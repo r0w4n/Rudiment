@@ -10,9 +10,12 @@ remediation.
 
 - **Source revision audited:** `7b0a067dcc3997b02fa0d90a01bf54fd571e2aca`
   (main, 13 December 2026). The PR branch base
-  `eb570767ce56cd3fff2426cbafa7c12f5bf23523` has an identical source tree; the
-  PR's documentation commits do not touch `web/`, `crates/`, manifests or
-  lockfiles. All line references are valid at both revisions.
+  `eb570767ce56cd3fff2426cbafa7c12f5bf23523` has an identical source tree, and
+  automation merges of main into the branch have not changed the cited timing
+  files: `git diff 7b0a067 92c7dfe -- web/js/bridge.js web/src/main.rs
+  crates/core/src/lib.rs` is empty. The #347 documentation commits do not touch
+  `web/`, `crates/`, manifests or lockfiles. All line references are valid at
+  both revisions.
 - **Environment of this audit:** Apple M4, 16 GiB, macOS 26.6.2, Node 22.23.1,
   Rust 1.99.1, Trunk 0.22.1, Playwright 1.65.0, headless Chrome 158.0.8127.109.
   Synthetic Web MIDI input; no physical MIDI pad, audio interface, iPad or
@@ -80,7 +83,7 @@ wall-clock clock in the musical path.
 | C5 | Tone.Transport ticks / PPQ / seconds | Tone.js 15.1.22 | musical beats, audio-time scheduled | Musical clock, clicks, note onsets, playhead | `web/js/bridge.js:238-244`, `1009-1228` |
 | C6 | Animation-frame timestamp | `requestAnimationFrame` | ms, performance origin | Presented playhead projection | `web/js/bridge.js:1253-1275` |
 | C7 | Rust session timeline | `rudiment-core` f64 ms | ms, `origin_ms + elapsed_ms_at_beat(...)` | Expected-note targets, watermark, judgements | `crates/core/src/lib.rs:1029`, `1144-1166` |
-| C8 | Persisted settings / results | localStorage / IndexedDB | wall-clock only for storage metadata | Survives reloads | `web/src/main.rs:5156-5158`, `7736-7740` |
+| C8 | Persisted settings / results | localStorage / IndexedDB | wall-clock only for storage metadata | Survives reloads | `web/src/main.rs:5156-5158`, `7733-7735` |
 
 Conversions:
 
@@ -190,7 +193,7 @@ cue within ±300 ms (`web/src/main.rs:560-567`, `706-719`), records
 scaled MAD and returns the median retained error (`:750-792`). A positive offset
 means the device/player was **late**; it is applied by subtracting it from hit
 timestamps (`:6920`). That sign convention is internally consistent. The offset
-is persisted in settings and MIDI profiles (`:7403`, `7736-7740`).
+is persisted in settings and MIDI profiles (`:7403`, `7733-7735`).
 
 Because cue times are projected with the same `perfAt`, a cold-start calibration
 inherits part of the clock-reference error into the saved offset. §8 measures
@@ -259,6 +262,7 @@ observations.
 | Delivery backlog rejected, `C < 0`, origin correct | Yes (derived + core) | >32 + \|C\| (77 ms at −45) | **new**, §6.4 |
 | Effective backlog rejected, cold origin error Δ | Yes (app) | ≈32 + Δ; 64 accepted at Δ ≈ 35 | **new**, §6.3 |
 | Calibration contamination, cold | Yes | +6 to +12 ms added to the saved offset | **new**, §6.5 |
+| Controlled-hit error, core baseline | Yes | 0 ms exact at zero injected error; ±30 ms jitter p95 28.7, max 30.0; ±2 ms/min drift recovered exactly; 5% +80 ms outliers Late (one missed+extra at 120 BPM sixteenths) | **new**, evidence §6.8 |
 | Calibration recovery, warm | Yes | Exact injected ±40 ms | **new**, §6.5 |
 | Tempo-change residual over pause/resume | Yes | ≈+10 ms (13–14 vs 1–5) | **new**, §6.6 |
 | Perfect / Good / match windows | Configuration | 20 / 60 / 100 ms (match may narrow to ≥35 ms) | `lib.rs:840-842`, `1789-1811` |
@@ -472,7 +476,7 @@ unverified (F6).
   changes, display latency, or a wrong MIDI timestamp domain. It cannot
   distinguish an on-time strike delivered late from a late strike.
 - **Persistence risk:** the offset is stored per settings and per MIDI profile
-  (`main.rs:7403`, `7736-7740`) but is not tied to an audio route or device
+  (`main.rs:7403`, `7733-7735`) but is not tied to an audio route or device
   identity. A headphone/interface change can silently invalidate it.
 - **Unverified:** whether the physical sign matches the software sign on real
   hardware; device/route-change behaviour; iPad timestamp domains.
@@ -489,7 +493,7 @@ impact if the condition occurs, not its measured incidence.
 | F1 | Cold-start scoring origin pinned from fallback and never reconciled with later output correlation | **Confirmed, measured** | High | `bridge.js:847-864`, `1076`, `1246`; `main.rs:5653-5654`; `lib.rs:1029`; evidence §6.1–6.2 | `rudiment-independent-clock.py` (retained in the #366 evidence appendix) or the documented #347 harness | 33–41 ms scoring bias cold on this host; ~60 ms prior session; on-time hits become Good; playhead can stay correct | High | One-shot origin pinning before C2 is usable | Re-anchor origin when C2 becomes usable, with explicit run/iteration policy and provenance diagnostics; test cold/warm/count-in/tempo/seek. No fixed offset. |
 | F2 | On-time event delivered past the watermark is rejected and the attempt stops; the limit is `G + max(C,0) − C`, raised by a cold origin error | **Confirmed** (corrected) | High robustness / medium incidence | `main.rs:547`, `5727-5732`, `5555`, `5791-5799`, `6920`; `lib.rs:1127-1132`; evidence §6.3–6.4 | Core harness across signed C; app with preserved timestamp at 32/64/150/250 ms | Practice aborts; confirmed results preserved | High mechanism; low incidence | Delivery backlog outruns the watermark; negative C tightens it; cold origin error loosens it | Measure receipt-delay distribution; define a non-fatal late-input policy that never reopens settled notes; keep fail-closed integrity tests. |
 | F3 | Post-start tempo change leaves a small origin/feedback divergence | **Plausible risk, measured small** | Low/Medium | `main.rs:6471-6507`, `5653-5662`; `bridge.js:1005`; `lib.rs:1168-1194`; evidence §6.6 | Tempo 60→120 during playback, resume, compare with pause/resume control | ≈10 ms residual over the control; still Perfect | Medium | `run_start_ms` recomputed from the new map while `scorer.retime` keeps the scorer origin; resume also rebases | Add a focused test asserting origin consistency across tempo changes; keep the pause/resume contract explicit. |
-| F4 | Calibration can absorb clock-reference error and is stale across device/route changes | **Confirmed absorption; persistence risk** | Medium | `main.rs:6920`, `7403`, `7736-7740`, `750-792`; `bridge.js:1399`; evidence §6.5 | Cold vs warm calibration with injected ±40 ms | Cold saves +6–12 ms spurious offset; later warm runs shift early | High absorption; medium device risk | Cue times projected with the same cold `perfAt`; offset not bound to route/device | Calibrate only with a usable correlation (or record its source), bind offsets to device/route identity, prompt re-calibration, and test with known-late simulation. |
+| F4 | Calibration can absorb clock-reference error and is stale across device/route changes | **Confirmed absorption; persistence risk** | Medium | `main.rs:6920`, `7403`, `7733-7735`, `750-792`; `bridge.js:1399`; evidence §6.5 | Cold vs warm calibration with injected ±40 ms | Cold saves +6–12 ms spurious offset; later warm runs shift early | High absorption; medium device risk | Cue times projected with the same cold `perfAt`; offset not bound to route/device | Calibrate only with a usable correlation (or record its source), bind offsets to device/route identity, prompt re-calibration, and test with known-late simulation. |
 | F5 | Playhead and scoring intentionally sample different bases (rAF timestamp vs callback now) | Confirmed design | Low | `bridge.js:1273-1275`, `1321-1339` | Source trace; existing delayed-frame test passes | None if scoring never consumes the presented beat | High | Presentation vs assessment separation | Keep; add a test that no scoring path reads `presentedBeat`. |
 | F6 | Playhead loop-wrap/contention correctness is not established by local passing tests | Unverified | Medium | `bridge.js:1288`, `1350`; `main.rs:5712-5725`; #366 CI record | Loop wrap under forced long tasks; runner-specific worker counts | Possible visual stall/rewind under load | High historical, low portability | Load-sensitive frame service; clamp is per-run | Add loop-wrap monotonicity and stall-recovery tests; measure on the target runner; do not infer a worker cap. Use #348 pacing data. |
 | F7 | Physical end-to-end accuracy and iPad/Safari MIDI timestamp domain are unverified | Unverified | High | `docs/midi-timestamp-audit.md`; #366 limitations | Real hardware loopback / iPad diagnostics | Unknown physical bias | Low | No hardware in automation | Execute §12 protocols; record device/browser/route/version. |
@@ -640,6 +644,13 @@ hits, not from a single "perfect" strike.
   dependence is not expected but is unproven.
 - Background/foreground recovery and long-session drift were not measured;
   long-session behaviour belongs to #348.
+- The controlled-hits baseline is core-level: it covers BPM/subdivision,
+  injected offsets/jitter/drift/outliers and simultaneous instruments. A short
+  browser comparison (§6.9 of the evidence) measured ≈50% main-thread occupancy:
+  dispatch lateness rose to 16–19 ms, but all 18 loaded hits stayed Perfect with
+  zero error and no scoring stop. Severe or sustained load remains unverified
+  and is owned by #348; the browser lifecycle cases measured here are count-in,
+  pause/resume and tempo change.
 - Device/route-change calibration behaviour and iPad/Safari timestamp domains
   remain unverified.
 - The proposed tolerances are engineering hypotheses informed by the existing

@@ -47,7 +47,7 @@ Two conclusions were corrected:
 
 | Defect | Root cause | Measured impact | Confidence |
 |---|---|---|---|
-| Cold-start scoring-origin bias (F1) | `runPerformance` pinned from the fallback during the ~21 ms before `getOutputTimestamp()` is usable; never reconciled | 33–41 ms hit error cold; on-time hits become Good; persists for the run | High |
+| Cold-start scoring-origin bias (F1) | `runPerformance` pinned from the fallback during the ~21 ms before `getOutputTimestamp()` is usable; never reconciled | 20–41 ms hit error cold (most 27–41 ms); on-time hits become Good; persists for the run | High |
 | Delivery-limit contract and fail-closed abort (F2) | Backlog beyond the watermark; negative calibration tightens the limit; a cold origin error loosens it | 32 ms accepted / 64 ms stops when warm; 64 ms accepted cold; 150 ms stops | High mechanism, low incidence |
 | Cold calibration contamination (F4) | Cue times projected with the same cold `perfAt` | +6 to +12 ms added to the saved offset; warm calibration exact | High |
 
@@ -67,8 +67,10 @@ Two conclusions were corrected:
 
 - Physical pad/audio/display/human latency: no hardware, interface, iPad or
   camera in this environment (F7).
-- Playhead loop-wrap monotonicity and sustained contention (F6); frame pacing
-  belongs to #348.
+- Playhead loop-wrap monotonicity and sustained contention (F6); sustained
+  load, frame pacing and long-session behaviour belong to #348. A short load
+  comparison (evidence §6.9) showed 16–19 ms dispatch lateness at ≈50% occupancy
+  with all hits still Perfect, but it is not a sustained-load measurement.
 - Tempo-change residual: ≈10 ms over a pause/resume control, small sample
   (F3, plausible risk).
 - Device/audio-route change effects on calibration; iPad/Safari MIDI timestamp
@@ -104,7 +106,7 @@ limitations.
 
 | Source | Used for |
 |---|---|
-| **New in this audit** | 16 cold/warm origin runs, 4 C2-usability runs, 16 app delivery runs, external core delivery matrix, 16 calibration runs, 8 tempo/pause runs, 4 playhead regressions, full core suite, calibration unit suite |
+| **New in this audit** | 16 cold/warm origin runs, 4 C2-usability runs, 16 app delivery runs, external core delivery matrix, 91-row controlled-hits baseline (7 BPM/subdivision conditions × 13 offset/jitter/drift/outlier scenarios × 300 hits), 16 calibration runs, 8 tempo/pause runs, 4 playhead regressions, full core suite, calibration unit suite |
 | **Inherited from #366** | Prior cold/warm magnitudes (58.6–61.4 ms), the 150 ms delivery observation, target-test matrix, minimal workload table, reproduction generators |
 | **Inherited from #75** | Correlation/fallback residual, rAF delay, presented-vs-callback playhead position |
 | **Inherited from #348** | Host-level methodology constraint only; no performance numbers are claimed here |
@@ -118,6 +120,7 @@ portion is explicitly unverified, or `Not executed`.
 |---:|---|---|---|
 | 1 | Source-backed clock/transport map and timing pathways with file/function/line references at the audited SHA | Met | Report §2 (C1–C8), §3.1–3.5; evidence §3 |
 | 2 | Reproducible measurements, raw/summarised data, commands and environment; measured vs simulated vs inferred separated | Met (software) | Report §5–6; evidence §1–2, §4, §6–8, §10; hardware measurements explicitly unverified |
+| 2b | Reproducible controlled-hits baseline across BPM/subdivisions with injected offsets/jitter, reporting signed bias, median, p95/p99, max, drift, sample counts and missed/misclassified events | Met for the core-level baseline and a short browser load case; sustained load owned by #348 | Evidence §6.8: 7 conditions × 13 scenarios × 300 hits; exact zero-error baseline, exact offset recovery, jitter p95 28.7 ms at ±30, ±2 ms/min drift recovered exactly, outlier miss/extra recorded. §6.9: ≈50% main-thread occupancy, 16–19 ms dispatch lateness, 18/18 hits Perfect at 0 ms error |
 | 3 | Each finding includes severity, evidence, reproduction, impact, confidence, root cause, remediation/verification | Met | Report §9 |
 | 4 | Existing strengths as well as defects; confirmed / plausible / unverified classified separately | Met | Report §1, §9 (F8 strength; F1/F2/F4/F5/F10 confirmed; F3/F9 plausible; F6/F7 unverified) |
 | 5 | Prioritised follow-up issues and a proposed timing specification/regression plan; no speculative fixes applied | Met | Report §10, §11, §13; diff is documentation only |
@@ -131,9 +134,11 @@ portion is explicitly unverified, or `Not executed`.
 ## 10. Limitations
 
 All new measurements are internal software observations in headless Chrome with
-synthetic MIDI. They are not physical latency, audible onset or display
+synthetic MIDI, except the controlled-hits baseline, which is a deterministic
+core-level harness. They are not physical latency, audible onset or display
 measurements. The cold-start magnitude is session-dependent (33–38 ms here vs
-58.6–61.4 ms in #366), so it must not become a universal constant. Sample sizes
-are four per condition (two for the app delivery matrix); they support the
-mechanism and the contract, not precise tail statistics. iPad/Safari, real
+58.6–61.4 ms in #366), so it must not become a universal constant. The baseline
+has 300 samples per condition but no main-thread load (a short load case is in
+evidence §6.9); the browser measurements have four samples per condition (two for the app delivery matrix) and support
+the mechanism and the contract, not precise tail statistics. iPad/Safari, real
 hardware and long-session behaviour remain unverified.
