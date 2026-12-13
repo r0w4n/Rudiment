@@ -240,7 +240,14 @@ impl LearningState {
         if let Some(exercise) = &self.last_exercise
             && exercise != &observation.exercise
         {
+            // New material makes both conclusions and accumulated evidence
+            // inapplicable: accuracy from another exercise cannot support
+            // acceptance, sustained detection or a mastery claim here. The
+            // familiarisation count restarts so the new material is observed
+            // silently before it is assessed.
             self.invalidate_mastery(InvalidationReason::MaterialChanged);
+            self.evidence.clear();
+            self.familiarisation_completed = 0;
         }
         self.last_exercise = Some(observation.exercise.clone());
 
@@ -273,7 +280,10 @@ impl LearningState {
             patterns: observation.patterns.clone(),
         };
 
-        if !familiarisation {
+        if !familiarisation && observation.canonical.expected > 0 {
+            // An attempt with no required notes (a rest-only or empty
+            // selection) carries no performance evidence. Its nominal 100%
+            // accuracy must never count as success or acceptance evidence.
             self.evidence.push(EvidenceSample {
                 attempt: observation.attempt,
                 accuracy_pct: observation.canonical.accuracy_pct(),
@@ -490,6 +500,45 @@ mod tests {
             state.invalidation_reason(),
             Some(InvalidationReason::MaterialChanged)
         );
+    }
+
+    #[test]
+    fn changing_exercise_clears_evidence_and_restarts_familiarisation() {
+        let mut state = LearningState::new(8);
+        state.record(&observation(1, 4, 4), 0);
+        state.record(&observation(2, 4, 4), 0);
+        assert_eq!(state.evidence().samples().len(), 2);
+        state.record_mastery(conditions(60.0, 60.0), 100.0, 2);
+        let mut next = observation(3, 4, 4);
+        next.exercise = "another exercise".into();
+        state.record(&next, 2);
+        assert!(state.mastery().is_empty());
+        assert!(
+            state.evidence().is_empty(),
+            "evidence from the previous exercise cannot support the new one"
+        );
+        assert_eq!(
+            state.familiarisation_completed(),
+            1,
+            "familiarisation restarts for the new material"
+        );
+        assert_eq!(
+            state.invalidation_reason(),
+            Some(InvalidationReason::MaterialChanged)
+        );
+    }
+
+    #[test]
+    fn zero_expected_attempts_do_not_enter_the_evidence_window() {
+        let mut state = LearningState::new(8);
+        state.record(&observation(1, 0, 0), 0);
+        assert!(
+            state.evidence().is_empty(),
+            "a rest-only attempt is not success evidence"
+        );
+        assert_eq!(state.evidence().summary().attempts, 0);
+        state.record(&observation(2, 4, 4), 0);
+        assert_eq!(state.evidence().samples().len(), 1);
     }
 
     #[test]

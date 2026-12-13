@@ -5,13 +5,13 @@
 //! to practise next. Policies compose these operations; swapping a policy does
 //! not require changing them.
 
+use crate::Judgement;
 use crate::precision::{
     PRECISION_MAX_TOLERANCE_MS, PRECISION_MIN_MATCHED_FRACTION, PRECISION_MIN_TOLERANCE_MS,
     project_judgement,
 };
-use crate::{Judgement, ScoringConfig};
 
-use super::observation::{CanonicalAttemptResult, PracticeConditions};
+use super::observation::{CanonicalAttemptResult, CanonicalWindows, PracticeConditions};
 use super::state::{EvidenceSummary, EvidenceWindow, LearningState};
 
 const BPM_EPSILON: f64 = 1e-6;
@@ -586,9 +586,18 @@ impl PrecisionMechanism {
 
     /// Practice-only feedback projection; delegates to the existing precision
     /// mechanism instead of introducing a second scorer.
-    pub fn project(&self, canonical: Judgement, error_ms: f64, tolerance_ms: f64) -> Judgement {
-        let match_ms = ScoringConfig::default().match_ms;
-        project_judgement(canonical, error_ms, tolerance_ms, match_ms)
+    ///
+    /// `canonical` supplies the attempt's recorded canonical windows, so the
+    /// projection can never widen beyond the match window actually in effect
+    /// for that attempt (a non-default scoring configuration included).
+    pub fn project(
+        &self,
+        canonical: Judgement,
+        error_ms: f64,
+        tolerance_ms: f64,
+        windows: CanonicalWindows,
+    ) -> Judgement {
+        project_judgement(canonical, error_ms, tolerance_ms, windows.match_ms)
     }
 }
 
@@ -657,7 +666,18 @@ impl PrecisionOwnership {
             context_cap_ms,
             quality,
         );
-        if self.authority == PrecisionAuthority::LegacyAutonomous && !tempo_changed {
+        // A request is ignored whenever the boundary refused to apply it: a
+        // tempo change always holds, and the legacy authority ignores policy
+        // requests while it owns the tolerance.
+        if tempo_changed {
+            return PrecisionCommand {
+                owner: self.authority,
+                tolerance_ms: application.tolerance_ms,
+                movement: application.movement,
+                policy_request_ignored: requested_ms.is_some(),
+            };
+        }
+        if self.authority == PrecisionAuthority::LegacyAutonomous {
             let held = mechanism.apply(None, previous_ms, false, context_cap_ms, quality);
             return PrecisionCommand {
                 owner: self.authority,
@@ -688,7 +708,7 @@ mod tests {
     use super::*;
     use crate::learning::observation::{
         AttemptObservation, BarObservation, BarPattern, BarRange, CanonicalAttemptResult,
-        MetronomeSupport,
+        CanonicalWindows, MetronomeSupport,
     };
     use crate::learning::state::{EvidenceSample, LearningState};
 
@@ -986,6 +1006,27 @@ mod tests {
     }
 
     #[test]
+    fn projection_uses_the_attempts_recorded_canonical_window_as_ceiling() {
+        let mechanism = PrecisionMechanism::default();
+        let strict = CanonicalWindows {
+            perfect_ms: 10.0,
+            good_ms: 25.0,
+            match_ms: 40.0,
+        };
+        // 60 ms is outside the recorded 40 ms canonical window but inside the
+        // default 100 ms one: practice feedback may not outlive the standard
+        // under which the attempt was actually judged.
+        assert_eq!(
+            mechanism.project(Judgement::Perfect, 60.0, 70.0, strict),
+            Judgement::Perfect
+        );
+        assert_eq!(
+            mechanism.project(Judgement::Perfect, 60.0, 70.0, CanonicalWindows::default()),
+            Judgement::Good
+        );
+    }
+
+    #[test]
     fn only_one_precision_authority_may_act() {
         let mechanism = PrecisionMechanism::default();
         let mut ownership = PrecisionOwnership::legacy();
@@ -993,6 +1034,8 @@ mod tests {
         assert_eq!(legacy.owner, PrecisionAuthority::LegacyAutonomous);
         assert!(legacy.policy_request_ignored);
         assert_eq!(legacy.tolerance_ms, 50.0);
+        let legacy_hold = ownership.command(&mechanism, None, 50.0, false, 100.0, attributable());
+        assert!(!legacy_hold.policy_request_ignored);
         assert!(ownership.cut_over_to_policy());
         assert!(!ownership.cut_over_to_policy(), "cutover is idempotent");
         let policy = ownership.command(&mechanism, Some(90.0), 50.0, false, 100.0, attributable());
@@ -1000,10 +1043,15 @@ mod tests {
         assert!(!policy.policy_request_ignored);
         assert_eq!(policy.tolerance_ms, 90.0);
         assert_eq!(policy.movement, PrecisionMovementKind::Loosened);
-        // Even the policy owner holds across a tempo change.
+        // Even the policy owner holds across a tempo change, and the discarded
+        // request is reported rather than silently applied.
         let held = ownership.command(&mechanism, Some(30.0), 90.0, true, 100.0, attributable());
         assert_eq!(held.movement, PrecisionMovementKind::Held);
         assert_eq!(held.tolerance_ms, 90.0);
+        assert!(held.policy_request_ignored);
+        let held_without_request =
+            ownership.command(&mechanism, None, 90.0, true, 100.0, attributable());
+        assert!(!held_without_request.policy_request_ignored);
     }
 
     #[test]
@@ -1062,8 +1110,18 @@ mod tests {
         // Practice feedback differs; canonical judgement and summary do not.
         let canonical = baseline.results[0].judgement;
         let error = baseline.results[0].error_ms.unwrap();
-        let tight_projection = mechanism.project(canonical, error, tighten.tolerance_ms);
-        let wide_projection = mechanism.project(canonical, error, hold.tolerance_ms);
+        let tight_projection = mechanism.project(
+            canonical,
+            error,
+            tighten.tolerance_ms,
+            CanonicalWindows::default(),
+        );
+        let wide_projection = mechanism.project(
+            canonical,
+            error,
+            hold.tolerance_ms,
+            CanonicalWindows::default(),
+        );
         assert_ne!(tight_projection, wide_projection);
         assert_eq!(canonical, crate::ScoringConfig::default().classify(error));
         assert_eq!(

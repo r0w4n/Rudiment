@@ -142,7 +142,9 @@ anything:
 
 - non-finite or out-of-range tempo/tolerance requests;
 - a tolerance above the material context cap;
-- a precision request when the legacy authority still owns precision;
+- a precision request when the legacy authority still owns precision (the
+  adaptive policy is authority-aware and does not request one, so validation is
+  defence in depth rather than a fail-closed loop);
 - a tempo change combined with a tolerance change (always rejected: the
   tolerance holds across tempo changes);
 - more than one changed difficulty dimension unless the policy explicitly
@@ -255,25 +257,27 @@ across a tempo change.
 
 ## 7. Incremental plan validation (#361-#365)
 
-The individual slice issue texts are not part of this checkout. What can be
-validated here is the sequencing and interface constraints stated in #357. The
-table records, per slice, what this design expects it to consume and whether
-that could be confirmed against the slice text. **Unverified** means the slice
-text was unavailable, not that the design rejects it.
+The individual slice contracts were supplied during revision review, so this
+section validates the design against them instead of inferring their scope from
+#357. **Confirmed** means the design already provides the interface or
+invariant the slice needs. **Open** means the slice needs something this design
+does not yet represent, or a decision that belongs to implementation or owner
+review.
 
-| Slice | Scope inferred from #357 | Interfaces consumed from this design | Migration step | Verification |
-| --- | --- | --- | --- | --- |
-| #361 | Observations, learning state, reusable mechanisms | `AttemptObservation`, `LearningState`, `EvidenceWindow`, acceptance/sustained/practice-area mechanisms | Additive; no cutover, no runtime wiring | **Unverified**: slice text unavailable |
-| #362 | Precision migration/cutover and ownership boundary | `PrecisionMechanism`, `PrecisionOwnership`, `PrecisionAuthority`, `AttemptQuality` | Explicit one-way cutover; legacy tracker disabled; tolerance holds across tempo changes | **Partially verified** against #357: the sequencing/cutover constraint is confirmed; exact scope unverified |
-| #363 | Policy composition and decision model | `LearningPolicy`, `LearningPolicyConfig`, `LearningDecision`, `LearningSession` | Policy decisions replace the old adaptive choices behind the same boundary | **Unverified**: slice text unavailable |
-| #364 | Runtime integration with the practice execution boundary | `LearningSession::observe`, `LearningDecision::validate` | Existing execution applies decisions; no second clock, scheduler or scorer | **Unverified**: slice text unavailable |
-| #365 | Remaining learner-facing behaviour and retirement of the old controller | `LearningDecision`, `DecisionExplanation` | Retire the old controller only after retained capabilities (§1.1) are satisfied and the owner approves removals | **Unverified**: slice text unavailable |
+| Slice | Supplied contract | Interfaces consumed from this design | Status |
+| --- | --- | --- | --- |
+| #361 | Observation/diagnosis only; no support change; legacy adaptive controller stays authoritative; settled comparable evidence; contiguous musically meaningful range; dismissible recommendation | `AttemptObservation`, `LearningState`, `EvidenceWindow::comparable_tail`, `identify_practice_areas`, `diagnose_transition` | **Mostly confirmed.** Read-only observation, settled comparable evidence, contiguous ranges and no cutover are covered. **Open:** a dismissible recommendation has no type here, and "no support change" is a slice constraint (the adaptive policy can request support in later slices) that the #361 implementation must scope. |
+| #362 | First usable trial; explicit opt-in; exactly one owner of execution/tolerance decisions; fixed practice conditions with the precision hold; reintegration and honest reassessment; cancellation restores settings | `PrecisionMechanism`, `PrecisionOwnership`, `PrecisionAuthority`, `AttemptQuality`, `LearningSession` | **Partially confirmed.** Single precision owner, explicit one-way cutover, the tempo-change hold and the context cap are covered. **Open:** opt-in, cancellation restoring settings, and reintegration/reassessment are runtime flow not modelled here; the design assigns tempo/metronome *application* to the execution layer, so the exact "execution/tolerance" ownership boundary needs integration agreement. |
+| #363 | Conservative pattern equivalence and transition localisation, reusing the #362 cycle and policy; no new difficulty algorithm | `repeated_pattern_groups`, `diagnose_transition`, `LearningPolicy` | **Partially confirmed.** Pattern groups merge only equal caller-supplied expected-content keys, transition diagnosis is descriptive, and the policy composes existing mechanisms rather than adding an algorithm. **Open:** the expected-content signature is not exposed by scoring (§9), so equivalence is conservative by construction. |
+| #364 | Stable tempo progression with the #362 hold; original target kept separate; advance only on sustained evidence; no repeated tempo reductions or oscillation | `detect_sustained`, `evaluate_acceptance`, `consecutive_tempo_reductions`, `PrecisionMechanism::apply` | **Partially confirmed.** Precision holds across tempo changes, advancement requires sustained accepted evidence, and consecutive reductions are bounded. **Open:** an "original target" is not an explicit field in `LearningState` or `LearningDecision`; oscillation is limited by the reduction counter but not proven by a full hysteresis model. |
+| #365 | Independent practice-only tolerance and metronome support; reuse the hold boundary and precision mechanisms; cutover review against the legacy controller | `PrecisionRequest`, `MetronomeRequest`, `PrecisionMechanism::project`, `LearningDecision` | **Partially confirmed.** Tolerance and metronome support are separate decision dimensions, practice projection stays separate from canonical scoring, and the hold boundary is shared. **Open:** the cutover review against the legacy controller is an owner/process gate that this design cannot complete; combined changes remain opt-in via `allow_combined_difficulty_change`. |
 
-The hard constraints confirmed from #357 remain:
+The hard constraints confirmed from #357 and the supplied contracts remain:
 
-1. #362 is the precision migration/cutover boundary.
+1. #362 is the precision migration/cutover boundary and the first usable trial.
 2. `PrecisionOwnership` has exactly one authority.
-3. Policy precision requests are rejected before cutover.
+3. Policy precision requests are rejected before cutover; the policy itself is
+   authority-aware and does not request them under the legacy authority.
 4. The legacy tracker is disabled after cutover (no competing authority).
 5. The tempo-change hold and context cap are mechanism invariants.
 6. Mastery evidence is tagged with the tolerance actually in effect.
@@ -281,14 +285,17 @@ The hard constraints confirmed from #357 remain:
 
 ### 7.1 First user trial gate
 
-The first user trial is gated only on the smallest delivered set that can
-observe, decide and apply safely: the observation/state/mechanism slice (#361),
-the precision ownership cutover (#362) and the policy/decision slice (#363),
-with integration from #364. It deliberately does **not** wait for
-repeated-pattern equivalence or transition diagnosis; those are progressive
-enhancements and are not required to run a trial. No speculative future
-capability is a gate. This allocation is a design assumption because the slice
-texts are unavailable and must be confirmed against them before implementation.
+The supplied #362 contract makes that slice the first usable trial: explicit
+opt-in, exactly one owner of execution/tolerance decisions, fixed practice
+conditions with the precision hold, reintegration with honest reassessment, and
+cancellation restoring settings. #361 supplies the observations and diagnosis
+it consumes. #363 (pattern equivalence and transition localisation) and #364
+(tempo progression) are progressive extensions and are not a gate for that
+trial. #365 performs the cutover review against the legacy controller.
+
+This ordering is confirmed against the supplied contracts. The concrete
+opt-in, cancellation-restoration and reassessment flows remain open for the
+implementation and owner review; no speculative future capability is a gate.
 
 ## 8. Coordination with related workstreams
 
@@ -354,6 +361,6 @@ equivalent.
 - Repeated-pattern equivalence and transition diagnosis are represented but
   not yet complete: pattern equivalence needs the expected-content signature
   from §9, and transition diagnosis is descriptive only.
-- Slice scopes #361-#365 are unverified because their issue texts are not in
-  the checkout; §7 records that explicitly rather than claiming validation.
+- Slice contracts #361-#365 were supplied during revision review and are
+  recorded in §7; items marked open still need implementation or owner review.
 - Headless tests cannot establish hardware latency or real-device behaviour.

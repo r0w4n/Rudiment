@@ -490,6 +490,7 @@ pub trait LearningPolicy {
         state: &LearningState,
         observation: &AttemptObservation,
         config: &LearningPolicyConfig,
+        precision_authority: PrecisionAuthority,
     ) -> LearningDecision;
 }
 
@@ -508,6 +509,7 @@ impl LearningPolicy for AdaptiveLearningPolicy {
         state: &LearningState,
         observation: &AttemptObservation,
         config: &LearningPolicyConfig,
+        precision_authority: PrecisionAuthority,
     ) -> LearningDecision {
         let current = observation.conditions;
         let remaining = familiarisation_remaining(
@@ -632,7 +634,8 @@ impl LearningPolicy for AdaptiveLearningPolicy {
                             .into(),
                     );
                 }
-                let precision = if config.precision.adapt_on_success
+                let precision = if precision_authority == PrecisionAuthority::PolicyOwned
+                    && config.precision.adapt_on_success
                     && current.practice_tolerance_ms
                         > config.precision.min_tolerance_ms + TOLERANCE_EPSILON_MS
                 {
@@ -688,7 +691,8 @@ impl LearningPolicy for AdaptiveLearningPolicy {
                         ),
                     );
                 }
-                if config.precision.adapt_on_difficulty
+                if precision_authority == PrecisionAuthority::PolicyOwned
+                    && config.precision.adapt_on_difficulty
                     && AttemptQuality::from_canonical(observation.canonical).attributable()
                     && current.practice_tolerance_ms
                         < config.precision.max_tolerance_ms - TOLERANCE_EPSILON_MS
@@ -779,6 +783,7 @@ impl LearningPolicy for FixedRepeatPolicy {
         state: &LearningState,
         observation: &AttemptObservation,
         config: &LearningPolicyConfig,
+        _precision_authority: PrecisionAuthority,
     ) -> LearningDecision {
         let remaining = familiarisation_remaining(
             state.familiarisation_completed(),
@@ -930,8 +935,10 @@ mod tests {
         let replay = successful_replay();
         let state = replay_into_state(&replay, &config);
         let last = replay.iter().last().unwrap();
-        let adaptive = AdaptiveLearningPolicy.decide(&state, last, &config);
-        let fixed = FixedRepeatPolicy.decide(&state, last, &config);
+        let adaptive =
+            AdaptiveLearningPolicy.decide(&state, last, &config, PrecisionAuthority::PolicyOwned);
+        let fixed =
+            FixedRepeatPolicy.decide(&state, last, &config, PrecisionAuthority::LegacyAutonomous);
 
         // Identical observations produce identical evidence and explanations
         // of the evidence; only the chosen action differs.
@@ -954,7 +961,12 @@ mod tests {
         assert!(recorded.familiarisation);
         assert!(state.evidence().is_empty());
         assert_eq!(state.attempts()[0].canonical.accuracy_pct(), 25.0);
-        let decision = AdaptiveLearningPolicy.decide(&state, &observation, &config);
+        let decision = AdaptiveLearningPolicy.decide(
+            &state,
+            &observation,
+            &config,
+            PrecisionAuthority::PolicyOwned,
+        );
         assert_eq!(decision.intent, PracticeIntent::Familiarise);
         assert_eq!(decision.evidence.familiarisation_remaining, 2);
         assert_eq!(decision.changed_dimensions(observation.conditions), vec![]);
@@ -996,7 +1008,8 @@ mod tests {
         }
         let state = replay_into_state(&replay, &config);
         let last = replay.iter().last().unwrap();
-        let decision = AdaptiveLearningPolicy.decide(&state, last, &config);
+        let decision =
+            AdaptiveLearningPolicy.decide(&state, last, &config, PrecisionAuthority::PolicyOwned);
         assert_eq!(decision.intent, PracticeIntent::AddSupport);
         assert_eq!(decision.scope, PracticeScope::Section(BarRange::new(2, 2)));
         assert_eq!(
@@ -1024,7 +1037,12 @@ mod tests {
         }
         let changed = observation(5, 65.0, MetronomeSupport::Off, 4, 4);
         state.record(&changed, config.familiarisation_attempts);
-        let decision = AdaptiveLearningPolicy.decide(&state, &changed, &config);
+        let decision = AdaptiveLearningPolicy.decide(
+            &state,
+            &changed,
+            &config,
+            PrecisionAuthority::PolicyOwned,
+        );
         assert_eq!(decision.intent, PracticeIntent::Repeat);
         assert_eq!(decision.precision, PrecisionRequest::Hold);
         assert_eq!(
@@ -1046,7 +1064,12 @@ mod tests {
         // One strong attempt at the new tempo is not yet a comparable run.
         let changed = observation(5, 65.0, MetronomeSupport::Off, 4, 4);
         state.record(&changed, config.familiarisation_attempts);
-        let decision = AdaptiveLearningPolicy.decide(&state, &changed, &config);
+        let decision = AdaptiveLearningPolicy.decide(
+            &state,
+            &changed,
+            &config,
+            PrecisionAuthority::PolicyOwned,
+        );
         assert_eq!(decision.intent, PracticeIntent::Repeat);
         assert_eq!(decision.evidence.success_streak, 0);
         assert_eq!(decision.evidence.assessed_attempts, 1);
@@ -1174,7 +1197,8 @@ mod tests {
         let replay = successful_replay();
         let state = replay_into_state(&replay, &config);
         let last = replay.iter().last().unwrap();
-        let decision = AdaptiveLearningPolicy.decide(&state, last, &config);
+        let decision =
+            AdaptiveLearningPolicy.decide(&state, last, &config, PrecisionAuthority::PolicyOwned);
         assert!(!decision.explanation.summary.is_empty());
         assert_eq!(decision.evidence.assessed_attempts, 3);
         assert_eq!(decision.evidence.mean_accuracy_pct, Some(100.0));
