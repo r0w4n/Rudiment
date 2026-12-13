@@ -45,7 +45,7 @@
 //!   (`pas_learning_order`) instead of duplicating its 40 IDs, so the learning
 //!   sequence can never drift from the library.
 
-use rudiment_core::{SCORING_VERSION, performance_rating};
+use rudiment_core::SCORING_VERSION;
 
 use crate::{BuiltinRudiment, Difficulty, SessionRecord, builtin_catalogue, exercise_hash_matches};
 
@@ -325,7 +325,7 @@ fn best_scored_stars(exercise_id: &str, history: &[SessionRecord]) -> Option<u8>
         .iter()
         .filter(|session| eligible_for_best(session))
         .filter(|session| record_matches_builtin(session, entry))
-        .map(|session| performance_rating(&session.summary).stars)
+        .map(|session| session.stars())
         .max()
 }
 
@@ -388,7 +388,7 @@ pub fn path_complete(path_id: &str, history: &[SessionRecord]) -> bool {
 mod tests {
     use super::*;
     use crate::CANONICAL_PARADIDDLE_HASH;
-    use rudiment_core::SessionSummary;
+    use rudiment_core::{SessionSummary, performance_rating};
 
     fn summary(score: f64) -> SessionSummary {
         SessionSummary {
@@ -423,6 +423,7 @@ mod tests {
             latency_ms: 0.0,
             summary: summary(score),
             observed: vec![],
+            aggregates: None,
             schema_version: 1,
             mode: crate::AppMode::Performance,
         }
