@@ -1,0 +1,1208 @@
+//! Learning policy: the independently editable progression strategy.
+//!
+//! A policy composes the mechanisms in [`super::mechanisms`] into an explicit
+//! [`LearningDecision`]. It owns pedagogical choices (when to repeat,
+//! consolidate, advance, add or remove support, revisit material or complete)
+//! but never transport, metronome scheduling, tempo application, hit matching
+//! or scoring. The decision is applied by the existing practice execution
+//! capabilities at an attempt boundary.
+//!
+//! Two concrete policies exist as design evidence: [`AdaptiveLearningPolicy`]
+//! (the agreed learning cycle) and [`FixedRepeatPolicy`] (a deliberately
+//! simple contrast). There is no policy registry or plugin framework.
+
+use std::fmt;
+
+use super::mechanisms::{
+    Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PracticeArea,
+    PrecisionAuthority, PrecisionError, Sustained, conditions_changed,
+    consecutive_tempo_reductions, detect_sustained, evaluate_acceptance, familiarisation_remaining,
+    identify_practice_areas,
+};
+use super::observation::{AttemptObservation, BarRange, MetronomeSupport, PracticeConditions};
+use super::state::LearningState;
+
+const BPM_EPSILON: f64 = 1e-6;
+const TOLERANCE_EPSILON_MS: f64 = 1e-9;
+
+/// Tempo parameters of a learning policy.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TempoPolicyConfig {
+    pub start_bpm: f64,
+    pub min_bpm: f64,
+    pub max_bpm: f64,
+    pub step_bpm: f64,
+}
+
+impl Default for TempoPolicyConfig {
+    fn default() -> Self {
+        Self {
+            start_bpm: 60.0,
+            min_bpm: 30.0,
+            max_bpm: 200.0,
+            step_bpm: 5.0,
+        }
+    }
+}
+
+/// Practice-tolerance parameters of a learning policy. Safety bounds live in
+/// [`super::mechanisms::PrecisionMechanism`], not here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PrecisionPolicyConfig {
+    pub initial_tolerance_ms: f64,
+    pub step_ms: f64,
+    pub min_tolerance_ms: f64,
+    pub max_tolerance_ms: f64,
+    /// Pedagogical choice: tighten the practice window after consistent
+    /// success. Never changes canonical scoring.
+    pub adapt_on_success: bool,
+    /// Pedagogical choice: loosen the practice window before lowering tempo.
+    pub adapt_on_difficulty: bool,
+}
+
+impl Default for PrecisionPolicyConfig {
+    fn default() -> Self {
+        Self {
+            initial_tolerance_ms: 60.0,
+            step_ms: 8.0,
+            min_tolerance_ms: 20.0,
+            max_tolerance_ms: 100.0,
+            adapt_on_success: true,
+            adapt_on_difficulty: true,
+        }
+    }
+}
+
+/// Metronome-support parameters of a learning policy.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MetronomePolicyConfig {
+    pub enable_below_accuracy_pct: f64,
+    pub disable_above_accuracy_pct: f64,
+}
+
+impl Default for MetronomePolicyConfig {
+    fn default() -> Self {
+        Self {
+            enable_below_accuracy_pct: 80.0,
+            disable_above_accuracy_pct: 95.0,
+        }
+    }
+}
+
+/// Explicit, inspectable parameters for one learning policy.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LearningPolicyConfig {
+    pub familiarisation_attempts: u32,
+    pub evidence_capacity: usize,
+    pub acceptance: AcceptanceCriteria,
+    pub difficulty_accuracy_pct: f64,
+    pub sustained_attempts: u32,
+    pub recurring_bar_failures: u32,
+    pub max_section_bars: usize,
+    pub max_consecutive_reductions: u32,
+    pub tempo: TempoPolicyConfig,
+    pub precision: PrecisionPolicyConfig,
+    pub metronome: MetronomePolicyConfig,
+    /// Deliberately opt in to changing more than one difficulty dimension in
+    /// one decision. Defaults to false ("one dimension at a time").
+    pub allow_combined_difficulty_change: bool,
+}
+
+impl Default for LearningPolicyConfig {
+    fn default() -> Self {
+        Self {
+            familiarisation_attempts: 3,
+            evidence_capacity: 8,
+            acceptance: AcceptanceCriteria::default(),
+            difficulty_accuracy_pct: 80.0,
+            sustained_attempts: 3,
+            recurring_bar_failures: 2,
+            max_section_bars: 4,
+            max_consecutive_reductions: 2,
+            tempo: TempoPolicyConfig::default(),
+            precision: PrecisionPolicyConfig::default(),
+            metronome: MetronomePolicyConfig::default(),
+            allow_combined_difficulty_change: false,
+        }
+    }
+}
+
+impl LearningPolicyConfig {
+    /// Reject settings that would make decisions ambiguous or unsafe.
+    pub fn validated(self) -> Result<Self, ConfigError> {
+        let tempo = self.tempo;
+        if !tempo.start_bpm.is_finite() || !tempo.min_bpm.is_finite() || !tempo.max_bpm.is_finite()
+        {
+            return Err(ConfigError::NonFiniteTempo);
+        }
+        if tempo.min_bpm >= tempo.max_bpm {
+            return Err(ConfigError::InvertedTempoRange);
+        }
+        if !(tempo.min_bpm..=tempo.max_bpm).contains(&tempo.start_bpm) {
+            return Err(ConfigError::StartTempoOutOfRange);
+        }
+        if !tempo.step_bpm.is_finite() || tempo.step_bpm <= 0.0 {
+            return Err(ConfigError::NonPositiveTempoStep);
+        }
+
+        let precision = self.precision;
+        if !precision.initial_tolerance_ms.is_finite()
+            || !precision.step_ms.is_finite()
+            || !precision.min_tolerance_ms.is_finite()
+            || !precision.max_tolerance_ms.is_finite()
+        {
+            return Err(ConfigError::NonFinitePrecision);
+        }
+        if precision.min_tolerance_ms >= precision.max_tolerance_ms {
+            return Err(ConfigError::InvertedToleranceRange);
+        }
+        if !(precision.min_tolerance_ms..=precision.max_tolerance_ms)
+            .contains(&precision.initial_tolerance_ms)
+        {
+            return Err(ConfigError::InitialToleranceOutOfRange);
+        }
+        if precision.step_ms <= 0.0 {
+            return Err(ConfigError::NonPositiveToleranceStep);
+        }
+
+        if self.evidence_capacity == 0 {
+            return Err(ConfigError::EmptyEvidenceWindow);
+        }
+        if self.sustained_attempts == 0 {
+            return Err(ConfigError::ZeroSustainedAttempts);
+        }
+        if self.recurring_bar_failures == 0 {
+            return Err(ConfigError::ZeroRecurringFailures);
+        }
+        if self.max_section_bars == 0 {
+            return Err(ConfigError::EmptySectionLimit);
+        }
+        if !self.difficulty_accuracy_pct.is_finite()
+            || !(0.0..=100.0).contains(&self.difficulty_accuracy_pct)
+            || self.difficulty_accuracy_pct >= self.acceptance.min_accuracy_pct
+        {
+            return Err(ConfigError::InvalidDifficultyThreshold);
+        }
+        if !self.metronome.enable_below_accuracy_pct.is_finite()
+            || !self.metronome.disable_above_accuracy_pct.is_finite()
+            || self.metronome.enable_below_accuracy_pct >= self.metronome.disable_above_accuracy_pct
+        {
+            return Err(ConfigError::InvalidMetronomeThresholds);
+        }
+        self.acceptance
+            .validate()
+            .map_err(ConfigError::Acceptance)?;
+        Ok(self)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigError {
+    NonFiniteTempo,
+    InvertedTempoRange,
+    StartTempoOutOfRange,
+    NonPositiveTempoStep,
+    NonFinitePrecision,
+    InvertedToleranceRange,
+    InitialToleranceOutOfRange,
+    NonPositiveToleranceStep,
+    EmptyEvidenceWindow,
+    ZeroSustainedAttempts,
+    ZeroRecurringFailures,
+    EmptySectionLimit,
+    InvalidDifficultyThreshold,
+    InvalidMetronomeThresholds,
+    Acceptance(MechanismError),
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "invalid learning policy configuration: {self:?}")
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+/// The explicit next step a policy requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PracticeIntent {
+    Familiarise,
+    Repeat,
+    Consolidate,
+    Advance,
+    AddSupport,
+    RemoveSupport,
+    Revisit,
+    Hold,
+    Complete,
+}
+
+impl PracticeIntent {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Familiarise => "familiarise",
+            Self::Repeat => "repeat",
+            Self::Consolidate => "consolidate",
+            Self::Advance => "advance",
+            Self::AddSupport => "add support",
+            Self::RemoveSupport => "remove support",
+            Self::Revisit => "revisit",
+            Self::Hold => "hold",
+            Self::Complete => "complete",
+        }
+    }
+}
+
+/// Requested tempo, always absolute so applying it is unambiguous.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TempoRequest {
+    Hold,
+    Set(f64),
+}
+
+/// Requested metronome support.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetronomeRequest {
+    Hold,
+    Set(MetronomeSupport),
+}
+
+/// Requested practice-only tolerance. Never a canonical scoring change.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PrecisionRequest {
+    Hold,
+    SetToleranceMs(f64),
+}
+
+/// Which material the next attempt should cover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PracticeScope {
+    FullSelection,
+    Section(BarRange),
+}
+
+/// One difficulty dimension a decision changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DifficultyDimension {
+    Tempo,
+    Metronome,
+    Precision,
+}
+
+/// Structured explanation: a stable code plus a human-readable summary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecisionExplanation {
+    pub code: ExplanationCode,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExplanationCode {
+    Familiarising,
+    EvidenceInsufficient,
+    SustainedSuccess,
+    SustainedDifficulty,
+    MasteryUnderConditions,
+    ConditionBoundaryHold,
+    SupportAdded,
+    SupportRemoved,
+    TempoAdvanced,
+    TempoReduced,
+    PrecisionAdjusted,
+    PolicyHold,
+    Complete,
+}
+
+/// Evidence snapshot used by a decision, so an explanation is auditable.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DecisionEvidence {
+    pub assessed_attempts: u32,
+    pub mean_accuracy_pct: Option<f64>,
+    pub success_streak: u32,
+    pub difficulty_streak: u32,
+    pub familiarisation_remaining: u32,
+    pub mastery_under_conditions: bool,
+}
+
+impl DecisionEvidence {
+    fn gather(
+        state: &LearningState,
+        observation: &AttemptObservation,
+        config: &LearningPolicyConfig,
+    ) -> Self {
+        let summary = state.evidence().comparable_summary(observation.conditions);
+        let sustained = detect_sustained(
+            state.evidence(),
+            config.acceptance.min_accuracy_pct,
+            config.difficulty_accuracy_pct,
+            config.sustained_attempts,
+            observation.conditions,
+        )
+        .unwrap_or(Sustained::None);
+        let (success_streak, difficulty_streak) = match sustained {
+            Sustained::Success { attempts } => (attempts, 0),
+            Sustained::Difficulty { attempts } => (0, attempts),
+            Sustained::None => (0, 0),
+        };
+        Self {
+            assessed_attempts: summary.attempts,
+            mean_accuracy_pct: summary.mean_accuracy_pct,
+            success_streak,
+            difficulty_streak,
+            familiarisation_remaining: familiarisation_remaining(
+                state.familiarisation_completed(),
+                config.familiarisation_attempts,
+            ),
+            mastery_under_conditions: state.mastery_under(observation.conditions).is_some(),
+        }
+    }
+}
+
+/// The explicit intent produced at one attempt boundary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LearningDecision {
+    pub intent: PracticeIntent,
+    pub scope: PracticeScope,
+    pub tempo: TempoRequest,
+    pub metronome: MetronomeRequest,
+    pub precision: PrecisionRequest,
+    pub explanation: DecisionExplanation,
+    pub evidence: DecisionEvidence,
+}
+
+impl LearningDecision {
+    /// Difficulty dimensions this decision would actually change.
+    pub fn changed_dimensions(&self, current: PracticeConditions) -> Vec<DifficultyDimension> {
+        let mut changed = Vec::new();
+        if let TempoRequest::Set(bpm) = self.tempo
+            && (bpm - current.bpm).abs() > BPM_EPSILON
+        {
+            changed.push(DifficultyDimension::Tempo);
+        }
+        if let MetronomeRequest::Set(metronome) = self.metronome
+            && metronome != current.metronome
+        {
+            changed.push(DifficultyDimension::Metronome);
+        }
+        if let PrecisionRequest::SetToleranceMs(tolerance) = self.precision
+            && (tolerance - current.practice_tolerance_ms).abs() > TOLERANCE_EPSILON_MS
+        {
+            changed.push(DifficultyDimension::Precision);
+        }
+        changed
+    }
+
+    /// Reject ambiguous, unsafe or unauthorised decisions before the execution
+    /// layer applies them.
+    pub fn validate(
+        &self,
+        config: &LearningPolicyConfig,
+        current: PracticeConditions,
+        precision_authority: PrecisionAuthority,
+    ) -> Result<(), DecisionError> {
+        match self.tempo {
+            TempoRequest::Hold => {}
+            TempoRequest::Set(bpm) => {
+                if !bpm.is_finite() {
+                    return Err(DecisionError::NonFiniteTempo);
+                }
+                if !(config.tempo.min_bpm..=config.tempo.max_bpm).contains(&bpm) {
+                    return Err(DecisionError::TempoOutOfBounds { bpm });
+                }
+            }
+        }
+        match self.precision {
+            PrecisionRequest::Hold => {}
+            PrecisionRequest::SetToleranceMs(tolerance) => {
+                if !tolerance.is_finite() {
+                    return Err(DecisionError::NonFiniteTolerance);
+                }
+                if !(config.precision.min_tolerance_ms..=config.precision.max_tolerance_ms)
+                    .contains(&tolerance)
+                {
+                    return Err(DecisionError::ToleranceOutOfBounds { tolerance });
+                }
+                if tolerance > current.context_cap_ms + TOLERANCE_EPSILON_MS {
+                    return Err(DecisionError::ToleranceAboveContextCap {
+                        tolerance,
+                        cap: current.context_cap_ms,
+                    });
+                }
+                if precision_authority == PrecisionAuthority::LegacyAutonomous {
+                    return Err(DecisionError::PrecisionNotAuthorised);
+                }
+            }
+        }
+
+        let changed = self.changed_dimensions(current);
+        if changed.contains(&DifficultyDimension::Tempo)
+            && changed.contains(&DifficultyDimension::Precision)
+        {
+            return Err(DecisionError::PrecisionMustHoldAcrossTempoChange);
+        }
+        if !config.allow_combined_difficulty_change && changed.len() > 1 {
+            return Err(DecisionError::MultipleDifficultyChanges { changed });
+        }
+        if self.intent == PracticeIntent::Familiarise && !changed.is_empty() {
+            return Err(DecisionError::FamiliarisationChangedDifficulty);
+        }
+        if self.intent == PracticeIntent::Advance
+            && let TempoRequest::Set(bpm) = self.tempo
+            && bpm < current.bpm - BPM_EPSILON
+        {
+            return Err(DecisionError::AdvanceReducedTempo);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DecisionError {
+    NonFiniteTempo,
+    NonFiniteTolerance,
+    TempoOutOfBounds { bpm: f64 },
+    ToleranceOutOfBounds { tolerance: f64 },
+    ToleranceAboveContextCap { tolerance: f64, cap: f64 },
+    PrecisionNotAuthorised,
+    PrecisionMustHoldAcrossTempoChange,
+    MultipleDifficultyChanges { changed: Vec<DifficultyDimension> },
+    FamiliarisationChangedDifficulty,
+    AdvanceReducedTempo,
+}
+
+impl fmt::Display for DecisionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "rejected learning decision: {self:?}")
+    }
+}
+
+impl std::error::Error for DecisionError {}
+
+/// A learning strategy that composes the shared mechanisms.
+///
+/// The trait is deliberately small: two concrete policies justify it, and it
+/// carries no registry, lifecycle or plugin machinery.
+pub trait LearningPolicy {
+    fn id(&self) -> &'static str;
+
+    fn decide(
+        &self,
+        state: &LearningState,
+        observation: &AttemptObservation,
+        config: &LearningPolicyConfig,
+        precision_authority: PrecisionAuthority,
+    ) -> LearningDecision;
+}
+
+/// The agreed learning cycle: observe silently, familiarise, assess repeated
+/// comparable attempts, then change one difficulty dimension at a time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AdaptiveLearningPolicy;
+
+impl LearningPolicy for AdaptiveLearningPolicy {
+    fn id(&self) -> &'static str {
+        "adaptive"
+    }
+
+    fn decide(
+        &self,
+        state: &LearningState,
+        observation: &AttemptObservation,
+        config: &LearningPolicyConfig,
+        precision_authority: PrecisionAuthority,
+    ) -> LearningDecision {
+        let current = observation.conditions;
+        let remaining = familiarisation_remaining(
+            state.familiarisation_completed(),
+            config.familiarisation_attempts,
+        );
+        if remaining > 0 {
+            return decision(
+                state,
+                observation,
+                config,
+                PracticeIntent::Familiarise,
+                PracticeScope::FullSelection,
+                TempoRequest::Hold,
+                MetronomeRequest::Hold,
+                PrecisionRequest::Hold,
+                ExplanationCode::Familiarising,
+                format!(
+                    "Familiarisation: {remaining} attempt(s) before progression is assessed; feedback stays normal."
+                ),
+            );
+        }
+
+        if conditions_changed(state.previous_conditions(), current) {
+            return decision(
+                state,
+                observation,
+                config,
+                PracticeIntent::Repeat,
+                PracticeScope::FullSelection,
+                TempoRequest::Hold,
+                MetronomeRequest::Hold,
+                PrecisionRequest::Hold,
+                ExplanationCode::ConditionBoundaryHold,
+                "Practice conditions changed at this boundary: repeating at stable conditions until comparable evidence exists."
+                    .into(),
+            );
+        }
+
+        let sustained = detect_sustained(
+            state.evidence(),
+            config.acceptance.min_accuracy_pct,
+            config.difficulty_accuracy_pct,
+            config.sustained_attempts,
+            current,
+        )
+        .unwrap_or(Sustained::None);
+        let acceptance = evaluate_acceptance(&config.acceptance, state.evidence(), current);
+        let summary = state.evidence().comparable_summary(observation.conditions);
+
+        match sustained {
+            Sustained::Success { attempts } => {
+                if current.metronome != MetronomeSupport::Off
+                    && summary.mean_accuracy_pct.unwrap_or(0.0)
+                        >= config.metronome.disable_above_accuracy_pct
+                {
+                    return decision(
+                        state,
+                        observation,
+                        config,
+                        PracticeIntent::RemoveSupport,
+                        PracticeScope::FullSelection,
+                        TempoRequest::Hold,
+                        MetronomeRequest::Set(MetronomeSupport::Off),
+                        PrecisionRequest::Hold,
+                        ExplanationCode::SupportRemoved,
+                        format!(
+                            "{attempts} consistent attempts: removing metronome support at the same tempo."
+                        ),
+                    );
+                }
+                if matches!(acceptance, Acceptance::Accepted { .. }) {
+                    let mastery = state.mastery_under(current).is_some();
+                    let next = (current.bpm + config.tempo.step_bpm).min(config.tempo.max_bpm);
+                    if mastery
+                        && current.metronome == MetronomeSupport::Off
+                        && next <= current.bpm + BPM_EPSILON
+                    {
+                        return decision(
+                            state,
+                            observation,
+                            config,
+                            PracticeIntent::Complete,
+                            PracticeScope::FullSelection,
+                            TempoRequest::Hold,
+                            MetronomeRequest::Hold,
+                            PrecisionRequest::Hold,
+                            ExplanationCode::Complete,
+                            "Competence demonstrated under the current conditions at the supported maximum."
+                                .into(),
+                        );
+                    }
+                    if next > current.bpm + BPM_EPSILON {
+                        return decision(
+                            state,
+                            observation,
+                            config,
+                            PracticeIntent::Advance,
+                            PracticeScope::FullSelection,
+                            TempoRequest::Set(next),
+                            MetronomeRequest::Hold,
+                            PrecisionRequest::Hold,
+                            ExplanationCode::TempoAdvanced,
+                            format!(
+                                "Accepted evidence at {}% mean accuracy: advancing to {} BPM; practice tolerance holds across the tempo change.",
+                                summary.mean_accuracy_pct.unwrap_or(0.0).round(),
+                                next.round()
+                            ),
+                        );
+                    }
+                    return decision(
+                        state,
+                        observation,
+                        config,
+                        PracticeIntent::Consolidate,
+                        PracticeScope::FullSelection,
+                        TempoRequest::Hold,
+                        MetronomeRequest::Hold,
+                        PrecisionRequest::Hold,
+                        ExplanationCode::MasteryUnderConditions,
+                        "Competence demonstrated at the supported maximum; consolidating."
+                            .into(),
+                    );
+                }
+                let precision = if precision_authority == PrecisionAuthority::PolicyOwned
+                    && config.precision.adapt_on_success
+                    && current.practice_tolerance_ms
+                        > config.precision.min_tolerance_ms + TOLERANCE_EPSILON_MS
+                {
+                    PrecisionRequest::SetToleranceMs(
+                        (current.practice_tolerance_ms - config.precision.step_ms)
+                            .max(config.precision.min_tolerance_ms),
+                    )
+                } else {
+                    PrecisionRequest::Hold
+                };
+                let code = if precision == PrecisionRequest::Hold {
+                    ExplanationCode::SustainedSuccess
+                } else {
+                    ExplanationCode::PrecisionAdjusted
+                };
+                decision(
+                    state,
+                    observation,
+                    config,
+                    PracticeIntent::Consolidate,
+                    PracticeScope::FullSelection,
+                    TempoRequest::Hold,
+                    MetronomeRequest::Hold,
+                    precision,
+                    code,
+                    "Consistent success: consolidating; at most one difficulty dimension changes."
+                        .into(),
+                )
+            }
+            Sustained::Difficulty { attempts } => {
+                let areas = identify_practice_areas(
+                    state,
+                    config.recurring_bar_failures,
+                    config.max_section_bars,
+                );
+                let scope = areas
+                    .first()
+                    .map(|area: &PracticeArea| PracticeScope::Section(area.range))
+                    .unwrap_or(PracticeScope::FullSelection);
+                if current.metronome == MetronomeSupport::Off {
+                    return decision(
+                        state,
+                        observation,
+                        config,
+                        PracticeIntent::AddSupport,
+                        scope,
+                        TempoRequest::Hold,
+                        MetronomeRequest::Set(MetronomeSupport::Click),
+                        PrecisionRequest::Hold,
+                        ExplanationCode::SupportAdded,
+                        format!(
+                            "{attempts} difficult attempts: adding metronome support before changing tempo."
+                        ),
+                    );
+                }
+                if precision_authority == PrecisionAuthority::PolicyOwned
+                    && config.precision.adapt_on_difficulty
+                    && AttemptQuality::from_canonical(observation.canonical).attributable()
+                    && current.practice_tolerance_ms
+                        < config.precision.max_tolerance_ms - TOLERANCE_EPSILON_MS
+                {
+                    return decision(
+                        state,
+                        observation,
+                        config,
+                        PracticeIntent::Revisit,
+                        scope,
+                        TempoRequest::Hold,
+                        MetronomeRequest::Hold,
+                        PrecisionRequest::SetToleranceMs(
+                            (current.practice_tolerance_ms + config.precision.step_ms)
+                                .min(config.precision.max_tolerance_ms),
+                        ),
+                        ExplanationCode::PrecisionAdjusted,
+                        "Difficult attempts: widening the practice-only window before lowering tempo."
+                            .into(),
+                    );
+                }
+                let reductions = consecutive_tempo_reductions(state);
+                if reductions < config.max_consecutive_reductions {
+                    let next = (current.bpm - config.tempo.step_bpm).max(config.tempo.min_bpm);
+                    if next < current.bpm - BPM_EPSILON {
+                        return decision(
+                            state,
+                            observation,
+                            config,
+                            PracticeIntent::Revisit,
+                            scope,
+                            TempoRequest::Set(next),
+                            MetronomeRequest::Hold,
+                            PrecisionRequest::Hold,
+                            ExplanationCode::TempoReduced,
+                            format!(
+                                "Difficult attempts: reducing tempo to {} BPM after exhausting support and precision options.",
+                                next.round()
+                            ),
+                        );
+                    }
+                }
+                decision(
+                    state,
+                    observation,
+                    config,
+                    PracticeIntent::Revisit,
+                    scope,
+                    TempoRequest::Hold,
+                    MetronomeRequest::Hold,
+                    PrecisionRequest::Hold,
+                    ExplanationCode::PolicyHold,
+                    "Difficult attempts: holding at stable conditions instead of repeating a tempo reduction."
+                        .into(),
+                )
+            }
+            Sustained::None => decision(
+                state,
+                observation,
+                config,
+                PracticeIntent::Repeat,
+                PracticeScope::FullSelection,
+                TempoRequest::Hold,
+                MetronomeRequest::Hold,
+                PrecisionRequest::Hold,
+                ExplanationCode::EvidenceInsufficient,
+                "Not enough comparable settled evidence yet: repeating without changing difficulty."
+                    .into(),
+            ),
+        }
+    }
+}
+
+/// A contrasting strategy: familiarise, then repeat unchanged forever.
+///
+/// It uses the same state, evidence window and familiarisation mechanism as
+/// [`AdaptiveLearningPolicy`]; only the policy composition differs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FixedRepeatPolicy;
+
+impl LearningPolicy for FixedRepeatPolicy {
+    fn id(&self) -> &'static str {
+        "fixed-repeat"
+    }
+
+    fn decide(
+        &self,
+        state: &LearningState,
+        observation: &AttemptObservation,
+        config: &LearningPolicyConfig,
+        _precision_authority: PrecisionAuthority,
+    ) -> LearningDecision {
+        let remaining = familiarisation_remaining(
+            state.familiarisation_completed(),
+            config.familiarisation_attempts,
+        );
+        if remaining > 0 {
+            return decision(
+                state,
+                observation,
+                config,
+                PracticeIntent::Familiarise,
+                PracticeScope::FullSelection,
+                TempoRequest::Hold,
+                MetronomeRequest::Hold,
+                PrecisionRequest::Hold,
+                ExplanationCode::Familiarising,
+                format!("Familiarisation: {remaining} attempt(s) remaining."),
+            );
+        }
+        decision(
+            state,
+            observation,
+            config,
+            PracticeIntent::Repeat,
+            PracticeScope::FullSelection,
+            TempoRequest::Hold,
+            MetronomeRequest::Hold,
+            PrecisionRequest::Hold,
+            ExplanationCode::PolicyHold,
+            "Fixed policy: repeating the same material at the same conditions.".into(),
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decision(
+    state: &LearningState,
+    observation: &AttemptObservation,
+    config: &LearningPolicyConfig,
+    intent: PracticeIntent,
+    scope: PracticeScope,
+    tempo: TempoRequest,
+    metronome: MetronomeRequest,
+    precision: PrecisionRequest,
+    code: ExplanationCode,
+    summary: String,
+) -> LearningDecision {
+    LearningDecision {
+        intent,
+        scope,
+        tempo,
+        metronome,
+        precision,
+        explanation: DecisionExplanation { code, summary },
+        evidence: DecisionEvidence::gather(state, observation, config),
+    }
+}
+
+/// Convenience for callers that only need the tolerance part of a decision.
+pub fn requested_tolerance(request: PrecisionRequest) -> Option<f64> {
+    match request {
+        PrecisionRequest::Hold => None,
+        PrecisionRequest::SetToleranceMs(tolerance) => Some(tolerance),
+    }
+}
+
+/// Map a strict precision error into a decision error.
+impl From<PrecisionError> for DecisionError {
+    fn from(error: PrecisionError) -> Self {
+        match error {
+            PrecisionError::NonFinite => Self::NonFiniteTolerance,
+            PrecisionError::InvertedBounds => Self::ToleranceOutOfBounds { tolerance: 0.0 },
+            PrecisionError::AboveContextCap { requested, cap } => Self::ToleranceAboveContextCap {
+                tolerance: requested,
+                cap,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::learning::mechanisms::{PrecisionMechanism, PrecisionOwnership};
+    use crate::learning::observation::{BarObservation, CanonicalAttemptResult, ObservationReplay};
+    use crate::learning::state::LearningState;
+
+    fn config() -> LearningPolicyConfig {
+        LearningPolicyConfig::default().validated().unwrap()
+    }
+
+    fn conditions(bpm: f64, metronome: MetronomeSupport, tolerance: f64) -> PracticeConditions {
+        PracticeConditions::new(bpm, metronome, tolerance, 100.0)
+    }
+
+    fn observation(
+        attempt: u64,
+        bpm: f64,
+        metronome: MetronomeSupport,
+        perfect: usize,
+        expected: usize,
+    ) -> AttemptObservation {
+        let mut observation = AttemptObservation::new(
+            attempt,
+            "exercise",
+            BarRange::new(0, 3),
+            conditions(bpm, metronome, 60.0),
+        );
+        observation.canonical = CanonicalAttemptResult {
+            expected,
+            perfect,
+            ..CanonicalAttemptResult::default()
+        };
+        observation.bars = vec![BarObservation {
+            bar: 0,
+            expected,
+            perfect,
+            good: 0,
+            early: 0,
+            late: 0,
+            missed: expected - perfect,
+            extra: 0,
+            wrong_instrument: 0,
+            matched_errors_ms: vec![10.0; perfect],
+        }];
+        observation
+    }
+
+    fn successful_replay() -> ObservationReplay {
+        (1..=6)
+            .map(|attempt| observation(attempt, 60.0, MetronomeSupport::Off, 4, 4))
+            .collect()
+    }
+
+    fn replay_into_state(
+        replay: &ObservationReplay,
+        config: &LearningPolicyConfig,
+    ) -> LearningState {
+        let mut state = LearningState::new(config.evidence_capacity);
+        for observation in replay.iter() {
+            state.record(observation, config.familiarisation_attempts);
+        }
+        state
+    }
+
+    #[test]
+    fn two_strategies_share_mechanisms_and_diverge_only_in_policy() {
+        let config = config();
+        let replay = successful_replay();
+        let state = replay_into_state(&replay, &config);
+        let last = replay.iter().last().unwrap();
+        let adaptive =
+            AdaptiveLearningPolicy.decide(&state, last, &config, PrecisionAuthority::PolicyOwned);
+        let fixed =
+            FixedRepeatPolicy.decide(&state, last, &config, PrecisionAuthority::LegacyAutonomous);
+
+        // Identical observations produce identical evidence and explanations
+        // of the evidence; only the chosen action differs.
+        assert_eq!(adaptive.evidence, fixed.evidence);
+        assert_eq!(adaptive.evidence.assessed_attempts, 3);
+        assert_eq!(adaptive.intent, PracticeIntent::Advance);
+        assert_eq!(adaptive.tempo, TempoRequest::Set(65.0));
+        assert_eq!(fixed.intent, PracticeIntent::Repeat);
+        assert_eq!(fixed.tempo, TempoRequest::Hold);
+        assert_eq!(adaptive.precision, PrecisionRequest::Hold);
+        assert_eq!(adaptive.explanation.code, ExplanationCode::TempoAdvanced);
+    }
+
+    #[test]
+    fn familiarisation_is_silent_for_progression_but_not_for_feedback() {
+        let config = config();
+        let observation = observation(1, 60.0, MetronomeSupport::Off, 1, 4);
+        let mut state = LearningState::new(config.evidence_capacity);
+        let recorded = state.record(&observation, config.familiarisation_attempts);
+        assert!(recorded.familiarisation);
+        assert!(state.evidence().is_empty());
+        assert_eq!(state.attempts()[0].canonical.accuracy_pct(), 25.0);
+        let decision = AdaptiveLearningPolicy.decide(
+            &state,
+            &observation,
+            &config,
+            PrecisionAuthority::PolicyOwned,
+        );
+        assert_eq!(decision.intent, PracticeIntent::Familiarise);
+        assert_eq!(decision.evidence.familiarisation_remaining, 2);
+        assert_eq!(decision.changed_dimensions(observation.conditions), vec![]);
+    }
+
+    #[test]
+    fn difficulty_isolates_a_section_then_adds_one_support_dimension() {
+        let config = config();
+        let mut replay = ObservationReplay::default();
+        for attempt in 1..=6 {
+            let mut observation = observation(attempt, 60.0, MetronomeSupport::Off, 2, 4);
+            observation.bars = vec![
+                BarObservation {
+                    bar: 2,
+                    expected: 2,
+                    perfect: 0,
+                    good: 0,
+                    early: 0,
+                    late: 0,
+                    missed: 2,
+                    extra: 0,
+                    wrong_instrument: 0,
+                    matched_errors_ms: vec![],
+                },
+                BarObservation {
+                    bar: 3,
+                    expected: 2,
+                    perfect: 2,
+                    good: 0,
+                    early: 0,
+                    late: 0,
+                    missed: 0,
+                    extra: 0,
+                    wrong_instrument: 0,
+                    matched_errors_ms: vec![10.0, 12.0],
+                },
+            ];
+            replay.push(observation);
+        }
+        let state = replay_into_state(&replay, &config);
+        let last = replay.iter().last().unwrap();
+        let decision =
+            AdaptiveLearningPolicy.decide(&state, last, &config, PrecisionAuthority::PolicyOwned);
+        assert_eq!(decision.intent, PracticeIntent::AddSupport);
+        assert_eq!(decision.scope, PracticeScope::Section(BarRange::new(2, 2)));
+        assert_eq!(
+            decision.metronome,
+            MetronomeRequest::Set(MetronomeSupport::Click)
+        );
+        assert_eq!(decision.tempo, TempoRequest::Hold);
+        assert_eq!(decision.precision, PrecisionRequest::Hold);
+        assert_eq!(
+            decision.changed_dimensions(last.conditions),
+            vec![DifficultyDimension::Metronome]
+        );
+        assert!(!identify_practice_areas(&state, 2, 4).is_empty());
+    }
+
+    #[test]
+    fn tempo_change_holds_precision_explicitly() {
+        let config = config();
+        let mut state = LearningState::new(config.evidence_capacity);
+        for attempt in 1..=4 {
+            state.record(
+                &observation(attempt, 60.0, MetronomeSupport::Off, 4, 4),
+                config.familiarisation_attempts,
+            );
+        }
+        let changed = observation(5, 65.0, MetronomeSupport::Off, 4, 4);
+        state.record(&changed, config.familiarisation_attempts);
+        let decision = AdaptiveLearningPolicy.decide(
+            &state,
+            &changed,
+            &config,
+            PrecisionAuthority::PolicyOwned,
+        );
+        assert_eq!(decision.intent, PracticeIntent::Repeat);
+        assert_eq!(decision.precision, PrecisionRequest::Hold);
+        assert_eq!(
+            decision.explanation.code,
+            ExplanationCode::ConditionBoundaryHold
+        );
+    }
+
+    #[test]
+    fn a_tempo_change_hold_does_not_inherit_the_previous_run() {
+        let config = config();
+        let mut state = LearningState::new(config.evidence_capacity);
+        for attempt in 1..=4 {
+            state.record(
+                &observation(attempt, 60.0, MetronomeSupport::Off, 4, 4),
+                config.familiarisation_attempts,
+            );
+        }
+        // One strong attempt at the new tempo is not yet a comparable run.
+        let changed = observation(5, 65.0, MetronomeSupport::Off, 4, 4);
+        state.record(&changed, config.familiarisation_attempts);
+        let decision = AdaptiveLearningPolicy.decide(
+            &state,
+            &changed,
+            &config,
+            PrecisionAuthority::PolicyOwned,
+        );
+        assert_eq!(decision.intent, PracticeIntent::Repeat);
+        assert_eq!(decision.evidence.success_streak, 0);
+        assert_eq!(decision.evidence.assessed_attempts, 1);
+        assert_eq!(
+            decision.explanation.code,
+            ExplanationCode::ConditionBoundaryHold
+        );
+    }
+
+    #[test]
+    fn invalid_configuration_is_rejected() {
+        let config = LearningPolicyConfig {
+            tempo: TempoPolicyConfig {
+                min_bpm: 200.0,
+                ..TempoPolicyConfig::default()
+            },
+            ..LearningPolicyConfig::default()
+        };
+        assert_eq!(config.validated(), Err(ConfigError::InvertedTempoRange));
+        let config = LearningPolicyConfig {
+            precision: PrecisionPolicyConfig {
+                step_ms: 0.0,
+                ..PrecisionPolicyConfig::default()
+            },
+            ..LearningPolicyConfig::default()
+        };
+        assert_eq!(
+            config.validated(),
+            Err(ConfigError::NonPositiveToleranceStep)
+        );
+        let config = LearningPolicyConfig {
+            evidence_capacity: 0,
+            ..LearningPolicyConfig::default()
+        };
+        assert_eq!(config.validated(), Err(ConfigError::EmptyEvidenceWindow));
+    }
+
+    #[test]
+    fn conflicting_decision_requests_are_rejected() {
+        let config = config();
+        let current = conditions(60.0, MetronomeSupport::Off, 60.0);
+        let decision = LearningDecision {
+            intent: PracticeIntent::Advance,
+            scope: PracticeScope::FullSelection,
+            tempo: TempoRequest::Set(65.0),
+            metronome: MetronomeRequest::Hold,
+            precision: PrecisionRequest::SetToleranceMs(50.0),
+            explanation: DecisionExplanation {
+                code: ExplanationCode::TempoAdvanced,
+                summary: "conflicting".into(),
+            },
+            evidence: DecisionEvidence {
+                assessed_attempts: 3,
+                mean_accuracy_pct: Some(100.0),
+                success_streak: 3,
+                difficulty_streak: 0,
+                familiarisation_remaining: 0,
+                mastery_under_conditions: false,
+            },
+        };
+        assert_eq!(
+            decision.validate(&config, current, PrecisionAuthority::PolicyOwned),
+            Err(DecisionError::PrecisionMustHoldAcrossTempoChange)
+        );
+        let mut metronome = decision.clone();
+        metronome.precision = PrecisionRequest::Hold;
+        metronome.metronome = MetronomeRequest::Set(MetronomeSupport::Click);
+        assert!(matches!(
+            metronome.validate(&config, current, PrecisionAuthority::PolicyOwned),
+            Err(DecisionError::MultipleDifficultyChanges { .. })
+        ));
+    }
+
+    #[test]
+    fn precision_requests_require_policy_ownership() {
+        let config = config();
+        let current = conditions(60.0, MetronomeSupport::Off, 60.0);
+        let decision = LearningDecision {
+            intent: PracticeIntent::Consolidate,
+            scope: PracticeScope::FullSelection,
+            tempo: TempoRequest::Hold,
+            metronome: MetronomeRequest::Hold,
+            precision: PrecisionRequest::SetToleranceMs(52.0),
+            explanation: DecisionExplanation {
+                code: ExplanationCode::PrecisionAdjusted,
+                summary: "tighten".into(),
+            },
+            evidence: DecisionEvidence {
+                assessed_attempts: 3,
+                mean_accuracy_pct: Some(100.0),
+                success_streak: 3,
+                difficulty_streak: 0,
+                familiarisation_remaining: 0,
+                mastery_under_conditions: false,
+            },
+        };
+        assert_eq!(
+            decision.validate(&config, current, PrecisionAuthority::LegacyAutonomous),
+            Err(DecisionError::PrecisionNotAuthorised)
+        );
+        assert_eq!(
+            decision.validate(&config, current, PrecisionAuthority::PolicyOwned),
+            Ok(())
+        );
+        let mechanism = PrecisionMechanism::default();
+        let ownership = PrecisionOwnership::policy_owned();
+        let command = ownership.command(
+            &mechanism,
+            Some(52.0),
+            60.0,
+            false,
+            100.0,
+            AttemptQuality::new(8, 8, true),
+        );
+        assert_eq!(command.tolerance_ms, 52.0);
+        assert_eq!(
+            command.movement,
+            crate::learning::mechanisms::PrecisionMovementKind::Tightened
+        );
+    }
+
+    #[test]
+    fn decisions_are_explainable_with_structured_evidence() {
+        let config = config();
+        let replay = successful_replay();
+        let state = replay_into_state(&replay, &config);
+        let last = replay.iter().last().unwrap();
+        let decision =
+            AdaptiveLearningPolicy.decide(&state, last, &config, PrecisionAuthority::PolicyOwned);
+        assert!(!decision.explanation.summary.is_empty());
+        assert_eq!(decision.evidence.assessed_attempts, 3);
+        assert_eq!(decision.evidence.mean_accuracy_pct, Some(100.0));
+        assert_eq!(decision.evidence.success_streak, 3);
+        assert_eq!(decision.evidence.difficulty_streak, 0);
+    }
+}
