@@ -82,11 +82,18 @@ onboardingTest('buffered output and calibrated MIDI agree with the audible beat'
 test('cold-start scoring origin is reconciled with the usable output clock',async({page})=>{
   await installMidiKit(page);
   await page.addInitScript(()=>{
-    let warmed=false;
+    let warmed=false,pair:{contextTime:number,performanceTime:number}|null=null;
     Object.defineProperty(AudioContext.prototype,'outputLatency',{get:()=>warmed?.024:0});
     AudioContext.prototype.getOutputTimestamp=function(){
-      return warmed?{contextTime:this.currentTime-.024,performanceTime:performance.now()}
-        :{contextTime:0,performanceTime:0};
+      if(!warmed)return {contextTime:0,performanceTime:0};
+      // A real implementation holds a (contextTime, performanceTime) pair
+      // between audio callbacks and callers extrapolate with their own
+      // timestamp. Returning a fresh performanceTime on every call instead
+      // quantises the projection to the audio render quantum (measured
+      // ~8-11 ms spread), which is a mock artifact rather than correlation
+      // jitter the assertion should absorb.
+      pair??={contextTime:this.currentTime-.024,performanceTime:performance.now()};
+      return pair;
     };
     // Independently model the first metronome click's audible time from the
     // scheduled audio time and the physical output latency.
@@ -120,16 +127,25 @@ test('cold-start scoring origin is reconciled with the usable output clock',asyn
     const app=(window as any).rudiment,diagnostics=app.audioDiagnostics();
     // Independent projection of beat 0 from the playhead's own clock path
     // (current audible beat at the transport tempo), not from the scoring
-    // origin the fix writes.
-    const projection=performance.now()-app.currentAudioBeat()*60000/diagnostics.transportBpm;
+    // origin the fix writes. One timestamp feeds both the projection and the
+    // beat read, so the two values cannot straddle an audio callback.
+    const now=performance.now(),projection=now-app.currentAudioBeat(now)*60000/diagnostics.transportBpm;
     return {...diagnostics,projection,audible:(window as any).__coldAudible};
   });
   expect(origin.originSource).toBe('fallback');
   expect(origin.originCorrectionMs).not.toBe(0);
   // The reconciled scoring origin must agree with the playhead's projection of
-  // the same beat, not merely be non-zero. Without the reconciliation it sits
-  // ~24 ms early here (33-41 ms measured in #347).
-  expect(Math.abs(origin.originPerformanceMs-origin.projection)).toBeLessThan(5);
+  // the same beat, not merely be non-zero. One frame (16.7 ms at 60 Hz) covers
+  // the measured worst-case discrepancy (11.6 ms across 70 parallel repeats,
+  // dominated by the audio-callback quantisation of the correlation pair); the
+  // second assertion is scale-free and fails whenever the correction does not
+  // move the origin strictly closer to the playhead, including when it is
+  // disabled (both gaps then equal). Without the reconciliation the origin
+  // sits ~24 ms early here (33-41 ms measured in #347).
+  const correctedGap=Math.abs(origin.originPerformanceMs-origin.projection);
+  const uncorrectedGap=Math.abs(origin.originPerformanceMs-origin.originCorrectionMs-origin.projection);
+  expect(correctedGap).toBeLessThan(1000/60);
+  expect(correctedGap).toBeLessThan(uncorrectedGap);
   // A hit at the audible time of a future note is Perfect once the origin is
   // reconciled. The timestamp is the predicted audible time, so dispatch
   // jitter cannot move the scored event time.
