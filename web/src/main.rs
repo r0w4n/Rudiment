@@ -4384,7 +4384,7 @@ fn App() -> impl IntoView {
     // Tone had already scheduled) must not score, commit or consume resume
     // state on behalf of a run that was replaced.
     let run_generation = RwSignal::new(0u64);
-    let run_expected = RwSignal::new(Arc::new(Vec::<ExpectedHit>::new()));
+    let run_expected = RwSignal::new(Arc::<[ExpectedHit]>::from(Vec::new()));
     let active_segment_start = RwSignal::new(0.0);
     let visible_loop_index = RwSignal::new(0usize);
     // The loop readout mirrors the bar label's memoisation: the view closure
@@ -5500,19 +5500,19 @@ fn App() -> impl IntoView {
             );
             filler_sequence.origin = segment_end;
             let filler_sequence_for_handoff = Arc::new(filler_sequence);
-            let filler_expected_for_handoff = Arc::new(expanded_sequence_hits(
+            let filler_expected_for_handoff = Arc::<[ExpectedHit]>::from(expanded_sequence_hits(
                 &current_exercise,
                 &filler_sequence_for_handoff,
                 1,
             ));
-            let scoring_expected = if repeat_enabled {
-                hits_in_bar(
+            let scoring_expected: Arc<[ExpectedHit]> = if repeat_enabled {
+                Arc::from(hits_in_bar(
                     run_expected.get_untracked().as_ref(),
                     segment_start,
                     segment_end,
-                )
+                ))
             } else {
-                run_expected.get_untracked().as_ref().clone()
+                run_expected.get_untracked()
             };
             let resuming = paused_run_start_ms.get_untracked().is_some();
             if !resuming {
@@ -5755,8 +5755,8 @@ fn App() -> impl IntoView {
                         }
                     }
                     if scoring_for_frame.borrow().is_none() {
-                        *scoring_for_frame.borrow_mut() = Some(IncrementalScorer::new(
-                            &scoring_expected,
+                        *scoring_for_frame.borrow_mut() = Some(IncrementalScorer::from_shared(
+                            scoring_expected.clone(),
                             scoring_bpm,
                             session_start,
                             ScoringConfig {
@@ -6687,7 +6687,7 @@ fn App() -> impl IntoView {
             } else {
                 loops.get_untracked()
             };
-            run_expected.set(Arc::new(expanded_sequence_hits(
+            run_expected.set(Arc::from(expanded_sequence_hits(
                 &current_exercise,
                 &sequence,
                 configured_loops,
@@ -11486,10 +11486,11 @@ mod tests {
             .split("#[cfg(test)]\nmod tests")
             .next()
             .expect("production source");
-        assert_eq!(
-            production_source.matches("IncrementalScorer::new(").count(),
-            1
-        );
+        let constructors = production_source.matches("IncrementalScorer::new(").count()
+            + production_source
+                .matches("IncrementalScorer::from_shared(")
+                .count();
+        assert_eq!(constructors, 1);
     }
 
     fn diagnostic_sample(velocity: u8) -> DiagnosticSample {
