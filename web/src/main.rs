@@ -2246,7 +2246,7 @@ fn is_new_high_score(current: &SessionRecord, history: &[SessionRecord]) -> bool
         .iter()
         .filter(|session| {
             session.id != current.id
-                && learning_paths::same_exercise(session, current)
+                && exercise_hash_matches(&session.exercise_hash, &current.exercise_hash)
                 && session.scoring_version == current.scoring_version
         })
         .filter_map(|session| session.summary.score)
@@ -5222,7 +5222,7 @@ fn App() -> impl IntoView {
             .get_untracked()
             .iter()
             .filter(|session| {
-                learning_paths::same_exercise(session, &current)
+                session.exercise_hash == current.exercise_hash
                     && (session.bpm - current.bpm).abs() < 0.01
                     && session.input_mode == current.input_mode
                     && session.scoring_version == current.scoring_version

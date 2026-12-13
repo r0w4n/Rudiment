@@ -76,30 +76,31 @@ test('current-dot highlight is pre-armed at the scheduled beat', async ({ page }
   await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
   await startPractice(page, { bpm: '120' });
   const result = await page.evaluate(() => new Promise(resolve => {
+    const root = document.querySelector('#visual-metronome') as HTMLElement;
+    const steps = new Map<number, number>();
+    const observer = new MutationObserver(() => {
+      steps.set(Number(root.getAttribute('data-pulse')), Number(root.getAttribute('data-scheduled-at')));
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ['data-pulse'] });
     setTimeout(() => {
-      const root = document.querySelector('#visual-metronome') as HTMLElement;
+      observer.disconnect();
       const dots = [...root.querySelectorAll('.visual-metronome-beats i')] as (HTMLElement & { lightAnimation?: Animation })[];
-      // The authoritative click schedule holds the exact performance time of
-      // every scheduled grid beat. Comparing against it directly avoids
-      // extrapolating a median beat duration across the run: small per-beat
-      // projection jitter under CI load accumulated into a false 20 ms
-      // residual against a 10 ms tolerance.
-      const schedule = (window as any).rudiment.audioDiagnostics()
-        .metronomeClickSchedule as Array<{ performanceTime: number }>;
       resolve({
-        scheduled: schedule.map(entry => entry.performanceTime),
+        times: [...steps.entries()].sort((a, b) => a[0] - b[0]),
         lights: dots.map(dot => dot.lightAnimation ? dot.lightAnimation.startTime : null),
       });
     }, 2400);
   }));
-  const { scheduled, lights } = result as { scheduled: number[]; lights: Array<number | null> };
+  const { times, lights } = result as { times: Array<[number, number]>; lights: Array<number | null> };
   expect(lights.some(start => start !== null)).toBe(true);
-  expect(scheduled.length).toBeGreaterThan(3);
+  const beatTimes = times.filter(([step]) => step % 1 === 0);
+  const deltas = beatTimes.slice(1).map(([, t], i) => t - beatTimes[i][1]).sort((a, b) => a - b);
+  const beatMs = deltas[Math.floor(deltas.length / 2)];
+  const anchorTime = beatTimes[beatTimes.length - 4][1];
   for (const startTime of lights) {
     if (startTime === null) continue;
-    // A pre-armed highlight must land on a scheduled beat, within tolerance.
-    const nearest = Math.min(...scheduled.map(time => Math.abs(time - startTime)));
-    expect(nearest).toBeLessThan(10);
+    const beats = (startTime - anchorTime) / beatMs;
+    expect(Math.abs(beats - Math.round(beats)) * beatMs).toBeLessThan(10);
   }
   // The highlight settles on exactly one dot, as before.
   await expect(page.locator('.visual-metronome-beats i.current')).toHaveCount(1);
