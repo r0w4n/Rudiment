@@ -1510,7 +1510,8 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
 test('progress chart uses persisted scores for the same exercise and tempo',async({page})=>{
   await page.goto('/');
   await page.evaluate(async()=>new Promise<void>((resolve,reject)=>{
-    const request=indexedDB.open('rudiment',2);
+    const request=indexedDB.open('rudiment');
+    request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains('sessions'))request.result.createObjectStore('sessions',{keyPath:'id'});};
     request.onerror=()=>reject(request.error);
     request.onsuccess=()=>{
       const db=request.result,transaction=db.transaction('sessions','readwrite'),store=transaction.objectStore('sessions');
@@ -1542,6 +1543,50 @@ test('progress chart uses persisted scores for the same exercise and tempo',asyn
   const currentScore=Number(await resultDialog.locator('.summary-score strong').textContent());
   if(currentScore>67)await expect(resultDialog.locator('.new-high-score')).toBeVisible();
   else await expect(resultDialog.locator('.new-high-score')).toBeHidden();
+});
+
+test('an existing version 2 database upgrades to version 3 and keeps its sessions',async({page})=>{
+  await page.addInitScript(()=>{
+    const request=indexedDB.open('rudiment',2);
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      if(!db.objectStoreNames.contains('sessions'))db.createObjectStore('sessions',{keyPath:'id'});
+      if(!db.objectStoreNames.contains('settings'))db.createObjectStore('settings',{keyPath:'key'});
+      if(!db.objectStoreNames.contains('imports'))db.createObjectStore('imports',{keyPath:'hash'});
+      if(!db.objectStoreNames.contains('profiles'))db.createObjectStore('profiles',{keyPath:'id'});
+    };
+    request.onsuccess=()=>{
+      const db=request.result,transaction=db.transaction('sessions','readwrite');
+      transaction.objectStore('sessions').put({
+        id:'legacy-v2',endedAt:'2026-11-10T18:00:00Z',exerciseId:'single-paradiddle',exerciseTitle:'Single Paradiddle',exerciseHash:'builtin-paradiddle-v1',bpm:120,inputMode:'demo',scoringVersion:'v4',toleranceMs:60,latencyMs:0,
+        summary:{score:73,matched:32,expected:32,missed:0,extras:0,wrong_instrument:0,mean_abs_error_ms:20,signed_mean_error_ms:0,timing_consistency_ms:10,scoring_version:'v4',results:[{expected_id:'a'}]},
+        observed:[{timestamp_ms:10}],schemaVersion:1,mode:'performance'
+      });
+      transaction.oncomplete=()=>db.close();
+    };
+  });
+  await page.goto('/');
+  const stored=await page.evaluate(async()=>{
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+      const request=indexedDB.open('rudiment');
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>resolve(request.result);
+    });
+    const version=db.version,stores=Array.from(db.objectStoreNames);
+    const sessions=await new Promise<any[]>((resolve,reject)=>{
+      const request=db.transaction('sessions','readonly').objectStore('sessions').getAll();
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>resolve(request.result);
+    });
+    db.close();
+    return {version,stores,sessions};
+  });
+  expect(stored.version).toBe(3);
+  expect(stored.stores).toContain('sessionDetails');
+  const legacy=stored.sessions.find(session=>session.id==='legacy-v2');
+  expect(legacy?.observed).toEqual([{timestamp_ms:10}]);
+  expect(legacy?.summary.results).toEqual([{expected_id:'a'}]);
+  await expect.poll(()=>page.evaluate(async()=>(await (window as any).rudiment.loadSessions()).some((session:any)=>session.id==='legacy-v2'&&session.summary.score===73))).toBe(true);
 });
 
 test('one drum hit dismisses results and a second hit starts the next run',async({page})=>{

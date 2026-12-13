@@ -31,6 +31,10 @@ existing record shape.
 
 ## Compatibility and retention
 
+- An existing version 2 database is upgraded in place to version 3, which only
+  adds the `sessionDetails` store; every existing session record is preserved.
+  Browser coverage seeds a v2 database, loads the app and asserts the stored
+  session is still readable after the upgrade.
 - Existing records are preserved exactly as they are in IndexedDB. Records
   written before this change still carry their detail inline; on load their
   aggregates are derived once and the inline detail is dropped from the
