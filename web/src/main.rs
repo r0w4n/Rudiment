@@ -39,7 +39,7 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 #[allow(dead_code)]
 mod learning_paths;
 
-type FrameCallback = Closure<dyn FnMut(f64, f64, f64)>;
+type FrameCallback = Closure<dyn FnMut(f64, f64, f64, f64)>;
 type DoneCallback = Closure<dyn FnMut()>;
 type CallbackSlot<T> = Rc<RefCell<Option<T>>>;
 type LaunchRun = Rc<dyn Fn(f64, f64, bool, bool)>;
@@ -5498,76 +5498,77 @@ fn App() -> impl IntoView {
             let advance_holder_for_handoff = adaptive_advance_holder_for_launch.clone();
             let precision_for_done = precision_for_launch.clone();
             let precision_last_bpm_for_done = precision_last_bpm_for_launch.clone();
-            let frame = Closure::wrap(Box::new(move |beat: f64, now: f64, start: f64| {
-                // Tone can still deliver a frame callback that was already
-                // scheduled when the pause stopped the transport. A paused
-                // run must score, commit or advance nothing; worse, treating
-                // such a straggler as a resume frame would consume the
-                // resume marker (paused_run_start_ms), so the actual resume
-                // launched as a fresh run, discarded the preserved scorer and
-                // re-scored already-decided notes over confirmed feedback.
-                if phase.get_untracked() == "paused" {
-                    return;
-                }
-                // A callback from a replaced run must do nothing at all: the
-                // deferred scoring tick that stop_audio() flushes belongs to
-                // the old run, and a new launch may already have claimed the
-                // generation before that flush runs.
-                if run_generation.get_untracked() != generation {
-                    return;
-                }
-                let score_tempo_map = runtime_tempo_map.get_untracked();
-                let scoring_bpm = score_tempo_map
-                    .first()
-                    .map(|change| change.bpm)
-                    .unwrap_or(bpm.get_untracked());
-                // Retained previous attempt ledger (issue 158): drive the
-                // attempt that handed off across the boundary on the same
-                // transport frames. Its event frontier advances here, its
-                // settled notes emit feedback, and once every expected note
-                // is settled its summary finally drives the adaptive
-                // decision - never an incomplete one at the handoff itself.
-                if drain_for_frame.borrow().is_some() {
-                    let Some(mut ledger) = drain_for_frame.borrow_mut().take() else {
+            let frame = Closure::wrap(Box::new(
+                move |beat: f64, now: f64, start: f64, origin_correction_ms: f64| {
+                    // Tone can still deliver a frame callback that was already
+                    // scheduled when the pause stopped the transport. A paused
+                    // run must score, commit or advance nothing; worse, treating
+                    // such a straggler as a resume frame would consume the
+                    // resume marker (paused_run_start_ms), so the actual resume
+                    // launched as a fresh run, discarded the preserved scorer and
+                    // re-scored already-decided notes over confirmed feedback.
+                    if phase.get_untracked() == "paused" {
                         return;
-                    };
-                    let watermark =
-                        now - latency_ms.get_untracked().max(0.0) - SCORING_DELIVERY_GRACE_MS;
-                    let mut scoring_error = None;
-                    let mut drained = false;
-                    match ledger.scorer.advance_event_time(watermark) {
-                        Ok(()) => {
-                            if ledger.scorer.revision() != ledger.last_revision.get() {
-                                ledger.last_revision.set(ledger.scorer.revision());
-                                match ledger.scorer.take_feedback_update() {
-                                    Ok(feedback) => {
-                                        let update = live_feedback_from_scoring(
-                                            &feedback,
-                                            &ledger.sequence,
-                                            scoring_bpm,
-                                            &score_tempo_map,
-                                            ledger.origin_ms,
-                                            latency_ms.get_untracked(),
-                                        );
-                                        // The retained attempt settled these
-                                        // notes now; show them even though the
-                                        // running successor owns the visible
-                                        // loop iteration. Every merged
-                                        // judgement's event id is recorded so
-                                        // the outgoing attempt's tail feedback
-                                        // can be erased exactly when its
-                                        // summary is complete (issue 278 A).
-                                        ledger.settled_event_ids.extend(
-                                            update
-                                                .iter()
-                                                .filter_map(|judgement| judgement.event_id.clone()),
-                                        );
-                                        presenter_frame.merge(update, |_| false);
+                    }
+                    // A callback from a replaced run must do nothing at all: the
+                    // deferred scoring tick that stop_audio() flushes belongs to
+                    // the old run, and a new launch may already have claimed the
+                    // generation before that flush runs.
+                    if run_generation.get_untracked() != generation {
+                        return;
+                    }
+                    let score_tempo_map = runtime_tempo_map.get_untracked();
+                    let scoring_bpm = score_tempo_map
+                        .first()
+                        .map(|change| change.bpm)
+                        .unwrap_or(bpm.get_untracked());
+                    // Retained previous attempt ledger (issue 158): drive the
+                    // attempt that handed off across the boundary on the same
+                    // transport frames. Its event frontier advances here, its
+                    // settled notes emit feedback, and once every expected note
+                    // is settled its summary finally drives the adaptive
+                    // decision - never an incomplete one at the handoff itself.
+                    if drain_for_frame.borrow().is_some() {
+                        let Some(mut ledger) = drain_for_frame.borrow_mut().take() else {
+                            return;
+                        };
+                        let watermark =
+                            now - latency_ms.get_untracked().max(0.0) - SCORING_DELIVERY_GRACE_MS;
+                        let mut scoring_error = None;
+                        let mut drained = false;
+                        match ledger.scorer.advance_event_time(watermark) {
+                            Ok(()) => {
+                                if ledger.scorer.revision() != ledger.last_revision.get() {
+                                    ledger.last_revision.set(ledger.scorer.revision());
+                                    match ledger.scorer.take_feedback_update() {
+                                        Ok(feedback) => {
+                                            let update = live_feedback_from_scoring(
+                                                &feedback,
+                                                &ledger.sequence,
+                                                scoring_bpm,
+                                                &score_tempo_map,
+                                                ledger.origin_ms,
+                                                latency_ms.get_untracked(),
+                                            );
+                                            // The retained attempt settled these
+                                            // notes now; show them even though the
+                                            // running successor owns the visible
+                                            // loop iteration. Every merged
+                                            // judgement's event id is recorded so
+                                            // the outgoing attempt's tail feedback
+                                            // can be erased exactly when its
+                                            // summary is complete (issue 278 A).
+                                            ledger.settled_event_ids.extend(
+                                                update.iter().filter_map(|judgement| {
+                                                    judgement.event_id.clone()
+                                                }),
+                                            );
+                                            presenter_frame.merge(update, |_| false);
+                                        }
+                                        Err(error) => scoring_error = Some(error),
                                     }
-                                    Err(error) => scoring_error = Some(error),
                                 }
-                            }
-                            drained = ledger.scorer.unsettled_expected() == 0
+                                drained = ledger.scorer.unsettled_expected() == 0
                                 // The decision must not fire before the
                                 // attempt's musical boundary: a placeholder
                                 // successor keeps the grid gap-free through
@@ -5575,200 +5576,10 @@ fn App() -> impl IntoView {
                                 // would pull the next downbeat ahead of the
                                 // bar it belongs to.
                                 && beat >= offset - 0.000_001;
+                            }
+                            Err(error) => scoring_error = Some(error),
                         }
-                        Err(error) => scoring_error = Some(error),
-                    }
-                    if let Some(error) = scoring_error {
-                        set_practice_active(false);
-                        phase.set("error".into());
-                        import_error.set(Some(format!(
-                            "Scoring stopped to preserve reliable results: {error}"
-                        )));
-                        stop_audio();
-                        return;
-                    }
-                    if drained {
-                        match ledger.scorer.finish() {
-                            Ok(summary) => {
-                                let drained_ids = std::mem::take(&mut ledger.settled_event_ids);
-                                drop(ledger);
-                                let advance = advance_holder_for_drain.borrow().as_ref().cloned();
-                                if let Some(advance) = advance {
-                                    advance(summary, true);
-                                }
-                                // A completed session stops the transport; no
-                                // closure of this superseded run may finish or
-                                // re-decide it afterwards.
-                                if !adaptive_session_for_launch.get_untracked() {
-                                    run_generation.set(run_generation.get_untracked() + 1);
-                                    return;
-                                }
-                                // Issue 278 (A): the outgoing attempt's settled
-                                // tail feedback was merged onto these frames
-                                // during the drain and the attempt that owns it
-                                // is now complete. On a same-bar repeat the
-                                // confirmed placeholder continues as the new
-                                // attempt, so erase exactly those judgements:
-                                // every note of the new attempt begins
-                                // unjudged, while the successor's own hits
-                                // (keyed separately) stay visible.
-                                presenter_frame.remove_event_ids(&drained_ids);
-                            }
-                            Err(error) => {
-                                set_practice_active(false);
-                                phase.set("error".into());
-                                import_error.set(Some(format!(
-                                    "Scoring could not finish the adaptive attempt safely: {error}"
-                                )));
-                                stop_audio();
-                                return;
-                            }
-                        }
-                    } else {
-                        // Not drained yet: the retained ledger keeps
-                        // ownership of its remaining boundary events.
-                        *drain_for_frame.borrow_mut() = Some(ledger);
-                    }
-                }
-                let session_start =
-                    session_start_ms_at_beat(start, offset, scoring_bpm, &score_tempo_map);
-                if let Some(previous_start) = paused_run_start_ms.get_untracked() {
-                    observed
-                        .update(|hits| rebase_hits_for_resume(hits, previous_start, session_start));
-                    if let Some(scorer) = scoring_for_frame.borrow_mut().as_mut() {
-                        scorer.rebase_origin(session_start);
-                    }
-                    paused_run_start_ms.set(None);
-                }
-                if scoring_for_frame.borrow().is_none() {
-                    *scoring_for_frame.borrow_mut() = Some(IncrementalScorer::new(
-                        &scoring_expected,
-                        scoring_bpm,
-                        session_start,
-                        ScoringConfig {
-                            perfect_ms: excellent_ms.get_untracked(),
-                            good_ms: on_time_ms.get_untracked(),
-                            ..ScoringConfig::default()
-                        },
-                        &score_tempo_map,
-                    ));
-                }
-                // The run origin is constant during a run: skip the signal
-                // write when unchanged so the 30 Hz tick does not churn
-                // reactivity on devices with a tight frame budget.
-                if run_start_ms.get_untracked() != session_start {
-                    run_start_ms.set(session_start);
-                }
-                // A continuation run (issue 127) is live slightly before its
-                // first downbeat; its negative-axis beats are projected onto
-                // the previous bar's tail so the playhead continues through
-                // the bar end and wraps at the boundary instead of rewinding
-                // or freezing at the seam.
-                let visible_beat = if continuation && beat < 0.0 {
-                    segment_end + beat
-                } else {
-                    beat.min(segment_end - 0.000_001)
-                };
-                progress.set(visible_beat);
-                // Every ~30 Hz transport tick updates the timeline so the
-                // progress line advances continuously with the musical clock
-                // instead of stepping at the former 10 Hz throttle boundaries;
-                // the per-tick write costs one composited transform update.
-                timeline_beat.set(visible_beat);
-                if repeat_enabled
-                    && !origin_set.replace(true)
-                    && accepted_observed.get_untracked().is_empty()
-                {
-                    practice_origin_ms.set(session_start);
-                }
-                if beat >= offset - 0.000_001
-                    && matches!(phase.get_untracked().as_str(), "count_in" | "starting")
-                {
-                    phase.set("running".into());
-                }
-                if beat >= offset - 0.000_001 && !tracking_started.replace(true) {
-                    set_practice_active(true);
-                }
-                if !repeat_enabled && beat >= range_start {
-                    let current_visible_loop =
-                        ((beat - range_start) / range_length).floor() as usize;
-                    if current_visible_loop > visible_loop_index.get_untracked()
-                        && beat < total - 0.000_001
-                    {
-                        visible_loop_index.set(current_visible_loop);
-                        // The scorer continues across iterations; only reset
-                        // the renderer projection so a previous loop cannot
-                        // leave stale notation colours or unbounded markers.
-                        presenter_frame.replace(vec![]);
-                        presenter_frame.mark_clean();
-                        clear_score_feedback_preserve_viewport();
-                    }
-                }
-                if beat >= offset - 0.000_001 {
-                    let watermark = (session_start
-                        + elapsed_ms_at_beat(beat, scoring_bpm, &score_tempo_map))
-                    .min(now)
-                        - latency_ms.get_untracked().max(0.0)
-                        - SCORING_DELIVERY_GRACE_MS;
-                    let scoring_result = {
-                        let mut scoring = scoring_for_frame.borrow_mut();
-                        let scorer = scoring.as_mut().expect("scorer initialized above");
-                        scorer.advance_event_time(watermark).and_then(|_| {
-                            let revision = scorer.revision();
-                            if revision == last_scoring_revision.get() {
-                                Ok(None)
-                            } else {
-                                last_scoring_revision.set(revision);
-                                scorer.take_feedback_update().map(Some)
-                            }
-                        })
-                    };
-                    match scoring_result {
-                        Ok(Some(feedback)) => {
-                            let mut update = live_feedback_from_scoring(
-                                &feedback,
-                                &frame_sequence,
-                                scoring_bpm,
-                                &score_tempo_map,
-                                session_start,
-                                latency_ms.get_untracked(),
-                            );
-                            if !repeat_enabled {
-                                let iteration = visible_loop_index.get_untracked();
-                                update.retain(|judgement| {
-                                    judgement.iteration.is_none_or(|value| value >= iteration)
-                                });
-                            }
-                            // While a decided successor launch is deferred to
-                            // the placeholder's own boundary (issue 158
-                            // review), the placeholder's filler bar is
-                            // unscored by design: its judgements would be
-                            // shown for one bar and then erased by the
-                            // decided attempt's start, so they are not
-                            // merged.
-                            let deferred_filler_bar = pending_launch_for_frame.borrow().is_some();
-                            // Keyed merge into the authoritative projection;
-                            // the serialized commit below is the only
-                            // presentation work for this frame.
-                            if !deferred_filler_bar {
-                                presenter_frame.merge(update, |visible| {
-                                    if !repeat_enabled {
-                                        let iteration = visible_loop_index.get_untracked();
-                                        let before = visible.len();
-                                        visible.retain(|judgement| {
-                                            judgement
-                                                .iteration
-                                                .is_none_or(|value| value == iteration)
-                                        });
-                                        before != visible.len()
-                                    } else {
-                                        false
-                                    }
-                                });
-                            }
-                        }
-                        Ok(None) => {}
-                        Err(error) => {
+                        if let Some(error) = scoring_error {
                             set_practice_active(false);
                             phase.set("error".into());
                             import_error.set(Some(format!(
@@ -5777,23 +5588,232 @@ fn App() -> impl IntoView {
                             stop_audio();
                             return;
                         }
+                        if drained {
+                            match ledger.scorer.finish() {
+                                Ok(summary) => {
+                                    let drained_ids = std::mem::take(&mut ledger.settled_event_ids);
+                                    drop(ledger);
+                                    let advance =
+                                        advance_holder_for_drain.borrow().as_ref().cloned();
+                                    if let Some(advance) = advance {
+                                        advance(summary, true);
+                                    }
+                                    // A completed session stops the transport; no
+                                    // closure of this superseded run may finish or
+                                    // re-decide it afterwards.
+                                    if !adaptive_session_for_launch.get_untracked() {
+                                        run_generation.set(run_generation.get_untracked() + 1);
+                                        return;
+                                    }
+                                    // Issue 278 (A): the outgoing attempt's settled
+                                    // tail feedback was merged onto these frames
+                                    // during the drain and the attempt that owns it
+                                    // is now complete. On a same-bar repeat the
+                                    // confirmed placeholder continues as the new
+                                    // attempt, so erase exactly those judgements:
+                                    // every note of the new attempt begins
+                                    // unjudged, while the successor's own hits
+                                    // (keyed separately) stay visible.
+                                    presenter_frame.remove_event_ids(&drained_ids);
+                                }
+                                Err(error) => {
+                                    set_practice_active(false);
+                                    phase.set("error".into());
+                                    import_error.set(Some(format!(
+                                    "Scoring could not finish the adaptive attempt safely: {error}"
+                                )));
+                                    stop_audio();
+                                    return;
+                                }
+                            }
+                        } else {
+                            // Not drained yet: the retained ledger keeps
+                            // ownership of its remaining boundary events.
+                            *drain_for_frame.borrow_mut() = Some(ledger);
+                        }
                     }
-                }
-                // One visual commit per frame: confirmation ticks and any
-                // hits scored since the previous frame share this single
-                // serialization instead of cloning and serializing the whole
-                // projection per hit.
-                if beat >= offset - 0.000_001
-                    && let Some(judgement_values) = presenter_frame.take_commit()
-                {
-                    // Feedback only: the deferred scoring tick runs after the
-                    // frame's commit, so it must not reposition the playhead
-                    // (the transport frame owns position and scrolling, and a
-                    // post-commit beat would rewind it visibly). Same pattern
-                    // as the MIDI input turn.
-                    queue_score_feedback(judgement_values);
-                }
-            }) as Box<dyn FnMut(f64, f64, f64)>);
+                    let session_start =
+                        session_start_ms_at_beat(start, offset, scoring_bpm, &score_tempo_map);
+                    if let Some(previous_start) = paused_run_start_ms.get_untracked() {
+                        observed.update(|hits| {
+                            rebase_hits_for_resume(hits, previous_start, session_start)
+                        });
+                        if let Some(scorer) = scoring_for_frame.borrow_mut().as_mut() {
+                            scorer.rebase_origin(session_start);
+                        }
+                        paused_run_start_ms.set(None);
+                    }
+                    // One-shot cold-start origin reconciliation (issue 347 F1):
+                    // the bridge re-projected the first practice beat from the now
+                    // usable output correlation and reports the difference. The
+                    // origin is corrected for the whole run (the scorer owns the
+                    // authoritative expected-note timeline), so every expected
+                    // target, the watermark and retained hits move together.
+                    if origin_correction_ms.is_finite() && origin_correction_ms != 0.0 {
+                        let previous_start = run_start_ms.get_untracked();
+                        observed.update(|hits| {
+                            rebase_hits_for_resume(hits, previous_start, session_start)
+                        });
+                        if let Some(scorer) = scoring_for_frame.borrow_mut().as_mut() {
+                            scorer.rebase_origin(session_start);
+                        }
+                    }
+                    if scoring_for_frame.borrow().is_none() {
+                        *scoring_for_frame.borrow_mut() = Some(IncrementalScorer::new(
+                            &scoring_expected,
+                            scoring_bpm,
+                            session_start,
+                            ScoringConfig {
+                                perfect_ms: excellent_ms.get_untracked(),
+                                good_ms: on_time_ms.get_untracked(),
+                                ..ScoringConfig::default()
+                            },
+                            &score_tempo_map,
+                        ));
+                    }
+                    // The run origin is constant during a run: skip the signal
+                    // write when unchanged so the 30 Hz tick does not churn
+                    // reactivity on devices with a tight frame budget.
+                    if run_start_ms.get_untracked() != session_start {
+                        run_start_ms.set(session_start);
+                    }
+                    // A continuation run (issue 127) is live slightly before its
+                    // first downbeat; its negative-axis beats are projected onto
+                    // the previous bar's tail so the playhead continues through
+                    // the bar end and wraps at the boundary instead of rewinding
+                    // or freezing at the seam.
+                    let visible_beat = if continuation && beat < 0.0 {
+                        segment_end + beat
+                    } else {
+                        beat.min(segment_end - 0.000_001)
+                    };
+                    progress.set(visible_beat);
+                    // Every ~30 Hz transport tick updates the timeline so the
+                    // progress line advances continuously with the musical clock
+                    // instead of stepping at the former 10 Hz throttle boundaries;
+                    // the per-tick write costs one composited transform update.
+                    timeline_beat.set(visible_beat);
+                    if repeat_enabled
+                        && !origin_set.replace(true)
+                        && accepted_observed.get_untracked().is_empty()
+                    {
+                        practice_origin_ms.set(session_start);
+                    }
+                    if beat >= offset - 0.000_001
+                        && matches!(phase.get_untracked().as_str(), "count_in" | "starting")
+                    {
+                        phase.set("running".into());
+                    }
+                    if beat >= offset - 0.000_001 && !tracking_started.replace(true) {
+                        set_practice_active(true);
+                    }
+                    if !repeat_enabled && beat >= range_start {
+                        let current_visible_loop =
+                            ((beat - range_start) / range_length).floor() as usize;
+                        if current_visible_loop > visible_loop_index.get_untracked()
+                            && beat < total - 0.000_001
+                        {
+                            visible_loop_index.set(current_visible_loop);
+                            // The scorer continues across iterations; only reset
+                            // the renderer projection so a previous loop cannot
+                            // leave stale notation colours or unbounded markers.
+                            presenter_frame.replace(vec![]);
+                            presenter_frame.mark_clean();
+                            clear_score_feedback_preserve_viewport();
+                        }
+                    }
+                    if beat >= offset - 0.000_001 {
+                        let watermark = (session_start
+                            + elapsed_ms_at_beat(beat, scoring_bpm, &score_tempo_map))
+                        .min(now)
+                            - latency_ms.get_untracked().max(0.0)
+                            - SCORING_DELIVERY_GRACE_MS;
+                        let scoring_result = {
+                            let mut scoring = scoring_for_frame.borrow_mut();
+                            let scorer = scoring.as_mut().expect("scorer initialized above");
+                            scorer.advance_event_time(watermark).and_then(|_| {
+                                let revision = scorer.revision();
+                                if revision == last_scoring_revision.get() {
+                                    Ok(None)
+                                } else {
+                                    last_scoring_revision.set(revision);
+                                    scorer.take_feedback_update().map(Some)
+                                }
+                            })
+                        };
+                        match scoring_result {
+                            Ok(Some(feedback)) => {
+                                let mut update = live_feedback_from_scoring(
+                                    &feedback,
+                                    &frame_sequence,
+                                    scoring_bpm,
+                                    &score_tempo_map,
+                                    session_start,
+                                    latency_ms.get_untracked(),
+                                );
+                                if !repeat_enabled {
+                                    let iteration = visible_loop_index.get_untracked();
+                                    update.retain(|judgement| {
+                                        judgement.iteration.is_none_or(|value| value >= iteration)
+                                    });
+                                }
+                                // While a decided successor launch is deferred to
+                                // the placeholder's own boundary (issue 158
+                                // review), the placeholder's filler bar is
+                                // unscored by design: its judgements would be
+                                // shown for one bar and then erased by the
+                                // decided attempt's start, so they are not
+                                // merged.
+                                let deferred_filler_bar =
+                                    pending_launch_for_frame.borrow().is_some();
+                                // Keyed merge into the authoritative projection;
+                                // the serialized commit below is the only
+                                // presentation work for this frame.
+                                if !deferred_filler_bar {
+                                    presenter_frame.merge(update, |visible| {
+                                        if !repeat_enabled {
+                                            let iteration = visible_loop_index.get_untracked();
+                                            let before = visible.len();
+                                            visible.retain(|judgement| {
+                                                judgement
+                                                    .iteration
+                                                    .is_none_or(|value| value == iteration)
+                                            });
+                                            before != visible.len()
+                                        } else {
+                                            false
+                                        }
+                                    });
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(error) => {
+                                set_practice_active(false);
+                                phase.set("error".into());
+                                import_error.set(Some(format!(
+                                    "Scoring stopped to preserve reliable results: {error}"
+                                )));
+                                stop_audio();
+                                return;
+                            }
+                        }
+                    }
+                    // One visual commit per frame: confirmation ticks and any
+                    // hits scored since the previous frame share this single
+                    // serialization instead of cloning and serializing the whole
+                    // projection per hit.
+                    if beat >= offset - 0.000_001
+                        && let Some(judgement_values) = presenter_frame.take_commit()
+                    {
+                        // Feedback only: the deferred scoring tick runs after the
+                        // frame's commit, so it must not reposition the playhead
+                        // (the transport frame owns position and scrolling, and a
+                        // post-commit beat would rewind it visibly). Same pattern
+                        // as the MIDI input turn.
+                        queue_score_feedback(judgement_values);
+                    }
+                },
+            ) as Box<dyn FnMut(f64, f64, f64, f64)>);
             let done_finish = finish_run.clone();
             let repeat_launch = launch_holder.clone();
             let scoring_for_done = scoring_for_launch.clone();
