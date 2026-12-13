@@ -281,6 +281,38 @@ from the policies that orchestrate them. The following are design contracts
 for the incremental refactoring in progress, not a claim that every module
 or capability is already delivered.
 
+```mermaid
+flowchart TD
+    Manual["Manual practice / performance"]
+    Pathway["Structured learning pathways"]
+    subgraph Learning["Adaptive learning controller"]
+        State["Learning state and reusable mechanisms"]
+        Policy["Independently editable Rust policy"]
+        State -->|"Evidence and context"| Policy
+    end
+    subgraph Engines["Shared musical engines"]
+        Execution["Practice execution engine"]
+        Scoring["Scoring engine"]
+    end
+    Clock["Tone.Transport — authoritative musical clock"]
+    Input["MIDI / keyboard input"]
+    Manual -->|"Execution requests"| Execution
+    Pathway -->|"Execution requests"| Execution
+    Policy -->|"Execution requests"| Execution
+    Policy -->|"Practice-feedback requests"| Scoring
+    Execution -->|"Practice context"| State
+    Execution -->|"Expected musical sequence"| Scoring
+    Scoring -->|"Authoritative performance evidence"| State
+    Scoring -->|"Canonical results"| Manual
+    Scoring -->|"Canonical results"| Pathway
+    Clock --> Execution
+    Clock --> Scoring
+    Input --> Scoring
+```
+
+Arrows show conceptual requests and data flow, not source-code dependencies.
+The engines do not depend on the learning controller.
+
 - **Scoring engine:** the single authoritative source of hit matching,
   timing judgements, scores and performance evidence. Its rules are shared
   across practice modes and learning pathways. Practice-only timing feedback
@@ -314,8 +346,8 @@ until a replacement is validated and safely integrated. Any deliberate
 departure from these architectural contracts should be explicitly justified
 and reviewed before adoption.
 
-See [AGENTS.md](AGENTS.md) for repository-wide engineering and verification
-constraints, and [the adaptive controller design issue](https://github.com/r0w4n/Rudiment/issues/357)
+See [AGENTS.md](AGENTS.md#core-engine-architecture-and-orchestration-boundaries)
+for the binding engine architecture and agent constraints, and [the adaptive controller design issue](https://github.com/r0w4n/Rudiment/issues/357)
 for the current design and migration work.
 
 
