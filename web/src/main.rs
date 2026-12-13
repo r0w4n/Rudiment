@@ -1212,8 +1212,11 @@ extern "C" {
     fn trap_dialog_tab(event: &web_sys::KeyboardEvent, selector: &str);
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveSession)]
     fn save_session(value: JsValue) -> Promise;
-    #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessions)]
-    fn load_sessions() -> Promise;
+    // Issue 380 revision: startup pages through the sessions store so a legacy
+    // record's inline detail is materialised one page at a time, never all at
+    // once. `after` is the last key of the previous page (exclusive).
+    #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessionPage)]
+    fn load_session_page(after: Option<String>, limit: usize) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = clearHistory)]
     fn clear_history() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setPracticeActive)]
@@ -1748,6 +1751,38 @@ fn articulation_key(articulation: Articulation) -> &'static str {
     }
 }
 
+/// Small, view-facing aggregates derived from a session's per-hit detail.
+///
+/// The statistics, recent-session and result views need only these values, so
+/// they can be persisted next to the summary while the (much larger) observed
+/// hits and full result list live in a separate IndexedDB store and are loaded
+/// lazily for export. `None` on an older record means the aggregates are
+/// derived from the inline detail when it is first read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionAggregates {
+    perfect: usize,
+    good: usize,
+    early: usize,
+    late: usize,
+    mastery: bool,
+    stars: u8,
+}
+
+impl SessionAggregates {
+    fn from_summary(summary: &SessionSummary) -> Self {
+        let (perfect, good, early, late) = timing_hit_counts(summary);
+        Self {
+            perfect,
+            good,
+            early,
+            late,
+            mastery: is_white_mastery(summary),
+            stars: performance_rating(summary).stars,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SessionRecord {
@@ -1766,9 +1801,60 @@ struct SessionRecord {
     #[serde(default)]
     observed: Vec<ObservedHit>,
     #[serde(default)]
+    aggregates: Option<SessionAggregates>,
+    #[serde(default)]
     schema_version: u8,
     #[serde(default)]
     mode: AppMode,
+}
+
+impl SessionRecord {
+    /// View-facing aggregates, derived from the full summary when this record
+    /// predates their persistence or still carries its per-hit detail.
+    fn aggregates(&self) -> SessionAggregates {
+        self.aggregates
+            .unwrap_or_else(|| SessionAggregates::from_summary(&self.summary))
+    }
+
+    fn timing_counts(&self) -> (usize, usize, usize, usize) {
+        let aggregates = self.aggregates();
+        (
+            aggregates.perfect,
+            aggregates.good,
+            aggregates.early,
+            aggregates.late,
+        )
+    }
+
+    fn stars(&self) -> u8 {
+        self.aggregates().stars
+    }
+
+    fn mastery(&self) -> bool {
+        self.aggregates().mastery
+    }
+
+    /// Freezes the aggregates before the per-hit detail is split out for
+    /// storage, so a reloaded record renders exactly like the live one.
+    fn with_aggregates(mut self) -> Self {
+        if self.aggregates.is_none() {
+            self.aggregates = Some(SessionAggregates::from_summary(&self.summary));
+        }
+        self
+    }
+
+    /// Keeps only what the history views read. Used when loading: a record
+    /// written before detail was split out still has its results and observed
+    /// hits inline in IndexedDB (so export is unaffected), but there is no
+    /// reason to hold them in memory once the aggregates are known.
+    fn into_compact(mut self) -> Self {
+        if self.aggregates.is_none() {
+            self.aggregates = Some(SessionAggregates::from_summary(&self.summary));
+        }
+        self.observed = Vec::new();
+        self.summary.results = Vec::new();
+        self
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -2337,12 +2423,12 @@ fn best_achievement(current: &SessionRecord, history: &[SessionRecord]) -> BestA
         {
             continue;
         }
-        let stars = performance_rating(&session.summary).stars;
+        let stars = session.stars();
         if stars > best.stars {
             best.stars = stars;
-            best.mastery = is_white_mastery(&session.summary);
+            best.mastery = session.mastery();
         } else if stars == best.stars {
-            best.mastery = best.mastery || is_white_mastery(&session.summary);
+            best.mastery = best.mastery || session.mastery();
         }
         if session
             .summary
@@ -2374,11 +2460,11 @@ fn is_white_mastery(summary: &SessionSummary) -> bool {
         })
 }
 
-fn achievement_copy(summary: &SessionSummary) -> (&'static str, &'static str) {
-    if is_white_mastery(summary) {
+fn achievement_copy(session: &SessionRecord) -> (&'static str, &'static str) {
+    if session.mastery() {
         ("Mastered!", "Every expected note landed cleanly.")
     } else {
-        match performance_rating(summary).stars {
+        match session.stars() {
             3 => (
                 "Exercise complete!",
                 "Strong work — keep refining the details.",
@@ -5018,9 +5104,11 @@ fn App() -> impl IntoView {
             latency_ms: latency_ms.get_untracked(),
             summary,
             observed: observed.get_untracked(),
+            aggregates: None,
             schema_version: 1,
             mode: app_mode.get_untracked(),
-        };
+        }
+        .with_aggregates();
         if app_mode.get_untracked() == AppMode::Practice {
             result.set(None);
             phase.set("complete".into());
@@ -5048,7 +5136,7 @@ fn App() -> impl IntoView {
         history.update(|items| items.push(current.clone()));
         // Issue 181: the fresh three-star check must read the just-finished
         // record before it is moved into the result signal.
-        let fresh_stars = performance_rating(&current.summary).stars;
+        let fresh_stars = current.stars();
         result.set(Some(current));
         phase.set("complete".into());
         if auto_show_statistics.get_untracked() {
@@ -7322,20 +7410,51 @@ fn App() -> impl IntoView {
         });
     }
     spawn_local(async move {
-        if let Ok(value) = JsFuture::from(load_sessions()).await {
+        // Issue 380 revision: read the store in bounded pages. Each page is a
+        // small JS array; every record is deserialised, compacted and dropped
+        // before the next one, so legacy inline detail is never held for the
+        // whole store at once. The compact records are all that is retained.
+        const SESSION_PAGE_SIZE: usize = 20;
+        let mut items = Vec::new();
+        let mut total = 0usize;
+        let mut after: Option<String> = None;
+        loop {
+            let Ok(value) =
+                JsFuture::from(load_session_page(after.clone(), SESSION_PAGE_SIZE)).await
+            else {
+                break;
+            };
             let records = Array::from(&value);
-            let mut items = records
-                .iter()
-                .filter_map(|record| serde_wasm_bindgen::from_value::<SessionRecord>(record).ok())
-                .collect::<Vec<_>>();
-            incomplete_history.set(records.length() as usize - items.len());
-            items.sort_by(|left, right| {
-                left.ended_at
-                    .cmp(&right.ended_at)
-                    .then_with(|| left.id.cmp(&right.id))
+            let count = records.length() as usize;
+            if count == 0 {
+                break;
+            }
+            total += count;
+            for record in records.iter() {
+                if let Ok(parsed) = serde_wasm_bindgen::from_value::<SessionRecord>(record) {
+                    items.push(parsed.into_compact());
+                }
+            }
+            let last_id = records.iter().last().and_then(|record| {
+                js_sys::Reflect::get(&record, &JsValue::from_str("id"))
+                    .ok()
+                    .and_then(|id| id.as_string())
             });
-            history.set(items);
+            if count < SESSION_PAGE_SIZE {
+                break;
+            }
+            match last_id {
+                Some(id) => after = Some(id),
+                None => break,
+            }
         }
+        incomplete_history.set(total.saturating_sub(items.len()));
+        items.sort_by(|left, right| {
+            left.ended_at
+                .cmp(&right.ended_at)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        history.set(items);
     });
     spawn_local(async move {
         if let Ok(value) = JsFuture::from(load_profiles()).await {
@@ -8134,20 +8253,20 @@ fn App() -> impl IntoView {
                     <div class="summary-score"><strong>{move || display_score(displayed_result.get().and_then(|session|session.summary.score))}</strong><span>"/ 100"</span></div>
                     <div class="summary-run">
                       <span class="summary-run-label">"This run"</span>
-                      <div class=move || displayed_result.get().map(|session| if is_white_mastery(&session.summary){"summary-run-stars mastery"}else{"summary-run-stars"}).unwrap_or("summary-run-stars") role="img" aria-label=move || displayed_result.get().map(|session|{if is_white_mastery(&session.summary){"This run: mastery, three white stars".into()}else{format!("This run: {} of 3 gold stars",performance_rating(&session.summary).stars)}}).unwrap_or_default()>{move || {let stars=displayed_result.get().map(|session|performance_rating(&session.summary).stars).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
+                      <div class=move || displayed_result.get().map(|session| if session.mastery(){"summary-run-stars mastery"}else{"summary-run-stars"}).unwrap_or("summary-run-stars") role="img" aria-label=move || displayed_result.get().map(|session|{if session.mastery(){"This run: mastery, three white stars".into()}else{format!("This run: {} of 3 gold stars",session.stars())}}).unwrap_or_default()>{move || {let stars=displayed_result.get().map(|session|session.stars()).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
                     </div>
                     <div class="summary-best">
                       <span class="summary-best-label">{move || displayed_result.get().map(|session|format!("Best at {:.0} BPM",session.bpm)).unwrap_or_else(||"Best achievement".into())}</span>
                       <div class=move || if displayed_best.get().is_some_and(|best|best.mastery){"summary-stars mastery"}else{"summary-stars"} role="img" aria-label=move || displayed_best.get().map(|best|{if best.mastery{"Best achievement: mastery, three white stars".into()}else if best.stars>0{format!("Best achievement: {} of 3 gold stars",best.stars)}else{"Best achievement: none yet".to_string()}}).unwrap_or_default()>{move || {let stars=displayed_best.get().map(|best|best.stars).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
                       <span class="summary-best-score">{move || displayed_best.get().map(|best|match best.score{Some(score)=>format!("Personal best at this tempo · {:.0} / 100",score),None=>"No saved result at this tempo".into()}).unwrap_or_default()}</span>
                     </div>
-                    <strong class="summary-classification">{move || displayed_result.get().map(|session|achievement_copy(&session.summary).0).unwrap_or("")}</strong>
-                    <p>{move || displayed_result.get().map(|session|achievement_copy(&session.summary).1).unwrap_or("")}</p>
+                    <strong class="summary-classification">{move || displayed_result.get().map(|session|achievement_copy(&session).0).unwrap_or("")}</strong>
+                    <p>{move || displayed_result.get().map(|session|achievement_copy(&session).1).unwrap_or("")}</p>
                     <span class=move || if historical_result.get().is_none()&&displayed_result.get().is_some_and(|session|is_new_high_score(&session,&history.get())){"new-high-score"}else{"new-high-score hidden"}>"↗ New high score"</span>
                   </section>
                   <section class="summary-card breakdown-card">
                     <h3>"Hit Breakdown"</h3>
-                    <div class="breakdown-list">{move || displayed_result.get().map(|session|{let (perfect,good,early,late)=timing_hit_counts(&session.summary);[("Perfect","perfect",perfect),("Good","good",good),("Early","early",early),("Late","late",late),("Missed","missed",session.summary.missed)].into_iter().map(|(label,class,count)|{let value=percentage(count,session.summary.expected);view!{<article class=format!("breakdown-row {class}")><span><i></i>{label}</span><strong>{format!("{count} / {}",session.summary.expected)}</strong><em><i style=format!("width:{value:.3}%")></i></em><b>{format!("{value:.0}%")}</b></article>}}).collect_view()}).unwrap_or_default()}</div>
+                    <div class="breakdown-list">{move || displayed_result.get().map(|session|{let (perfect,good,early,late)=session.timing_counts();[("Perfect","perfect",perfect),("Good","good",good),("Early","early",early),("Late","late",late),("Missed","missed",session.summary.missed)].into_iter().map(|(label,class,count)|{let value=percentage(count,session.summary.expected);view!{<article class=format!("breakdown-row {class}")><span><i></i>{label}</span><strong>{format!("{count} / {}",session.summary.expected)}</strong><em><i style=format!("width:{value:.3}%")></i></em><b>{format!("{value:.0}%")}</b></article>}}).collect_view()}).unwrap_or_default()}</div>
                     {move || displayed_result.get().and_then(|session|timing_diagnostic(&session.summary)).map(|diagnostic|view!{
                       <div class="timing-diagnostics" role="group" aria-label="Timing diagnostics">
                         <span><strong>"Average timing"</strong>{diagnostic.average_label()}</span>
@@ -8191,7 +8310,7 @@ fn App() -> impl IntoView {
                   // three-star result only. Anything below three stars keeps
                   // the unobtrusive context and the established retry controls
                   // without any next-exercise action or automatic advancement.
-                  if performance_rating(&session.summary).stars==3 && let Some(next_step)=next{
+                  if session.stars()==3 && let Some(next_step)=next{
                     let next_title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
                     let fire=fire_for_view.get_value();
                     let cancel=cancel_for_view.get_value();
@@ -8477,10 +8596,10 @@ fn App() -> impl IntoView {
                   <article><span>"SESSIONS"</span><strong>{move || history.get().len()}</strong></article>
                   <article><span>"PERSONAL BEST"</span><strong>{move || display_score(history.get().iter().filter_map(|session|session.summary.score).max_by(|left,right|left.total_cmp(right)))}</strong></article>
                   <article><span>"AVERAGE SCORE"</span><strong>{move || {let scores=history.get().iter().filter_map(|session|session.summary.score).collect::<Vec<_>>();if scores.is_empty(){"—".into()}else{format!("{:.1}%",scores.iter().sum::<f64>()/scores.len() as f64)}}}</strong></article>
-                  <article><span>"PERFECT HITS"</span><strong>{move || history.get().iter().map(|session|timing_hit_counts(&session.summary).0).sum::<usize>()}</strong></article>
-                  <article><span>"GOOD HITS"</span><strong>{move || history.get().iter().map(|session|timing_hit_counts(&session.summary).1).sum::<usize>()}</strong></article>
-                  <article><span>"EARLY HITS"</span><strong>{move || history.get().iter().map(|session|timing_hit_counts(&session.summary).2).sum::<usize>()}</strong></article>
-                  <article><span>"LATE HITS"</span><strong>{move || history.get().iter().map(|session|timing_hit_counts(&session.summary).3).sum::<usize>()}</strong></article>
+                  <article><span>"PERFECT HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().0).sum::<usize>()}</strong></article>
+                  <article><span>"GOOD HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().1).sum::<usize>()}</strong></article>
+                  <article><span>"EARLY HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().2).sum::<usize>()}</strong></article>
+                  <article><span>"LATE HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().3).sum::<usize>()}</strong></article>
                   <article><span>"MISSED NOTES"</span><strong>{move || history.get().iter().map(|session|session.summary.missed).sum::<usize>()}</strong></article>
                   <article class="practice-time-card"><span>"PRACTICE TIME"</span><strong>{move || practice_time_ms.get().map(format_practice_time).unwrap_or_else(||"—".into())}</strong></article>
                 </div>
@@ -8494,7 +8613,7 @@ fn App() -> impl IntoView {
                     history.get().iter().rev().take(8).map(|session|{let selected=session.clone();view!{
                       <li>
                         <button class="stats-session" on:click=move |_|{historical_result.set(Some(selected.clone()));stats_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);result_modal_open.set(true);focus_result_close();}>
-                        <span><strong>{session.exercise_title.clone()}</strong><small>{let (perfect,good,early,late)=timing_hit_counts(&session.summary);format!("{:.0} BPM · {} · {} · {} perfect, {} good, {} early, {} late, {} missed",session.bpm,match session.input_mode{InputSource::Demo=>"Demo",InputSource::Midi=>"MIDI"},session.ended_at.get(..10).unwrap_or_default(),perfect,good,early,late,session.summary.missed)}</small></span>
+                        <span><strong>{session.exercise_title.clone()}</strong><small>{let (perfect,good,early,late)=session.timing_counts();format!("{:.0} BPM · {} · {} · {} perfect, {} good, {} early, {} late, {} missed",session.bpm,match session.input_mode{InputSource::Demo=>"Demo",InputSource::Midi=>"MIDI"},session.ended_at.get(..10).unwrap_or_default(),perfect,good,early,late,session.summary.missed)}</small></span>
                         <b>{format!("{}/100",display_score(session.summary.score))}</b>
                         </button>
                       </li>
@@ -9482,6 +9601,89 @@ mod tests {
         ]
     }
 
+    /// Issue 380: the compact stored record keeps every history view's values
+    /// while dropping the per-hit detail that dominated its size. The numbers
+    /// are measured from serialisation (the same encoding IndexedDB writes),
+    /// not estimated from field counts.
+    #[test]
+    fn compact_history_record_materially_shrinks_size_and_preserves_views() {
+        let base = session_record("size", "size-hash", SCORING_VERSION, 92.5);
+        let mut full = base.clone();
+        let template = full.summary.results.clone();
+        full.summary.results = (0..200)
+            .map(|index| {
+                let mut result = template[index % template.len()].clone();
+                result.expected_id = Some(format!("note-{index}"));
+                result.expected_beat = Some(index as f64 / 2.0);
+                result.expected_timestamp_ms = Some(index as f64 * 500.0);
+                result.observed_ms = Some(1_000.0 + index as f64 * 10.0);
+                result.actual_timestamp_ms = Some(1_010.0 + index as f64 * 10.0);
+                result.error_ms = Some(index as f64 % 7.0 - 3.0);
+                result.midi_note = Some(38);
+                result
+            })
+            .collect();
+        full.observed = (0..200)
+            .map(|index| ObservedHit {
+                timestamp_ms: 1_000.0 + index as f64 * 10.0,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Center,
+                velocity: 100,
+                source: InputSource::Midi,
+                raw_note: Some(38),
+                raw_channel: Some(9),
+            })
+            .collect();
+        full.aggregates = None;
+
+        let full_bytes = serde_json::to_vec(&full).unwrap().len();
+        let aggregates = SessionAggregates::from_summary(&full.summary);
+        let stored = SessionRecord {
+            observed: vec![],
+            summary: SessionSummary {
+                results: vec![],
+                ..full.summary.clone()
+            },
+            aggregates: Some(aggregates),
+            ..full.clone()
+        };
+        let stored_bytes = serde_json::to_vec(&stored).unwrap().len();
+        println!(
+            "issue 380: full record {full_bytes} B, stored record {stored_bytes} B, 1,000 stored sessions {} B",
+            stored_bytes * 1_000
+        );
+        assert!(
+            stored_bytes * 4 < full_bytes,
+            "stored record {stored_bytes} B should be far below {full_bytes} B"
+        );
+
+        // Every history view reads these; they must be identical to the live
+        // record that still carries its detail.
+        assert_eq!(stored.timing_counts(), timing_hit_counts(&full.summary));
+        assert_eq!(stored.stars(), performance_rating(&full.summary).stars);
+        assert_eq!(stored.mastery(), is_white_mastery(&full.summary));
+
+        // A legacy record loaded from IndexedDB keeps the same view values
+        // while its inline detail is dropped from memory only.
+        let loaded = full.clone().into_compact();
+        assert!(loaded.observed.is_empty());
+        assert!(loaded.summary.results.is_empty());
+        assert_eq!(loaded.timing_counts(), timing_hit_counts(&full.summary));
+        assert_eq!(loaded.stars(), performance_rating(&full.summary).stars);
+        assert_eq!(loaded.mastery(), is_white_mastery(&full.summary));
+
+        // Startup materialises only compact records: 1,000 stored sessions.
+        let thousand = stored_bytes * 1_000;
+        assert!(
+            thousand < 4 * 1024 * 1024,
+            "1,000 compact sessions are {thousand} B, expected under 4 MiB"
+        );
+        assert!(
+            full_bytes * 1_000 > thousand * 8,
+            "splitting should reduce a thousand-session load by at least 8x"
+        );
+    }
+
     fn session_record(id: &str, hash: &str, version: &str, score: f64) -> SessionRecord {
         let expected = two_note_bar();
         let mut summary = score_session_with_tempo_map(
@@ -9508,6 +9710,7 @@ mod tests {
             latency_ms: 0.0,
             summary,
             observed: vec![],
+            aggregates: None,
             schema_version: 1,
             mode: AppMode::Performance,
         }
