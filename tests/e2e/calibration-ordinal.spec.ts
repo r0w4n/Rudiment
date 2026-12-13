@@ -279,3 +279,56 @@ test('a remembered kit arriving mid-attempt neither dismisses onboarding nor can
   await expect(page.locator('#onboarding')).toBeHidden();
   await expect(page.locator('main.app')).not.toHaveAttribute('inert', '');
 });
+
+// Issue 347 F4: the calibration cue times are projected into the performance
+// clock. While getOutputTimestamp() is unusable and output latency is not yet
+// established, that projection misses the output latency, and the saved offset
+// absorbs the error (6-12 ms measured). The bridge now waits, bounded, for a
+// usable output clock before scheduling. This test keeps the clock cold while
+// the attempt starts, then makes it usable, and strikes every cue at its true
+// audible time: a contaminated projection would report the output latency as
+// the suggested offset instead of ~0.
+test('a cold output clock cannot contaminate the suggested calibration offset', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    let warmed = false;
+    Object.assign(window, { __setWarmClock: () => { warmed = true; } });
+    Object.defineProperty(AudioContext.prototype, 'outputLatency', { get: () => (warmed ? 0.024 : 0) });
+    AudioContext.prototype.getOutputTimestamp = function () {
+      return warmed
+        ? { contextTime: this.currentTime - 0.024, performanceTime: performance.now() }
+        : { contextTime: 0, performanceTime: 0 };
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const name = (window as any).rudiment?.identifyMetronomeBuffer?.(this.buffer);
+      if (name?.startsWith('woodblock')) {
+        // Physical audible time of this scheduled cue.
+        const audible = performance.now() + ((args[0] ?? 0) - this.context.currentTime + 0.024) * 1000;
+        setTimeout(
+          () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true })),
+          Math.max(0, audible - performance.now()),
+        );
+      }
+      return start.apply(this, args);
+    };
+  });
+  await page.goto('/');
+  await expect(page.locator('#onboarding')).toBeVisible();
+  // Warm the modelled output clock after a fixed number of frames, so the
+  // attempt starts against the unusable clock and the guard has to wait.
+  await page.evaluate(() => {
+    let frames = 0;
+    const tick = () => {
+      frames += 1;
+      if (frames >= 20) (window as any).__setWarmClock();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.locator('.onboarding-calibration').getByRole('button', { name: 'Start guided calibration' }).click();
+  const suggested = page.locator('.onboarding-calibration .cal-suggested');
+  await expect(suggested).toHaveText(/[+-]\d+ ms/, { timeout: 45_000 });
+  const value = Number((await suggested.textContent())?.replace(/[^\d+.-]/g, '') ?? Number.NaN);
+  expect(Math.abs(value), `suggested offset ${value} ms`).toBeLessThan(12);
+});
