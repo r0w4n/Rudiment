@@ -127,6 +127,17 @@ animation frame's own timestamp removes that variable deterministically.
   cumulative reference drift. Each broken trace is flagged by its own verdict;
   the matching healthy trace is not. No expectation depends on a worker count
   or a runner-specific refresh rate.
+- **Real-element cumulative run.** The opt-in playhead-debug trace now records
+  `green_beat` (the production mirror's `#playhead[data-beat]`), `blue_beat`
+  (the reference projection) and `transport_beat` (the independent
+  `currentAudioBeat` reference) per frame, plus the run's `loopBeats`.
+  `tests/e2e/performance-correctness.spec.ts` starts one practice run at a fixed
+  tempo, collects more than 100 usable frames and applies the same
+  `analyzePlayheadConsistency` with that loop length: no production, reference,
+  recovery or rewind fault. The identical real trace with the reference shifted
+  by one beat after the midpoint must raise `referenceFault`, so the healthy
+  verdict is discriminating rather than vacuous. This is the measurement the
+  issue asked for; the unit traces remain its deterministic companion.
 - **7.6-beat discrepancy.** It is **not reproducible** as production playhead
   drift with the measured bound. In the 60-minute soak (#348 §4.2) the
   production metronome offset, transport BPM and frame pacing stayed flat while
