@@ -1,6 +1,7 @@
 import { test, onboardingTest, expect, selectDisplayMode, setCountIn, setLatencyOffset} from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { analyzePlayheadConsistency } from '../../scripts/performance/frame-metrics.mjs';
 
 const manifest=JSON.parse(readFileSync('web/public/exercises/performance/manifest.json','utf8')) as {fixtures:Record<string,{name:string,bars:number,subdivision:number,noteCount:number}>};
 
@@ -328,4 +329,59 @@ test('dense MIDI traffic and a delayed frame recover both views to the audio tim
     expect(result.after-result.before).toBeGreaterThan(0.15);
     expect(Math.abs(result.after-result.timeline)).toBeLessThan(0.12);
   }
+});
+
+// Issue 382: the presentation-consistency analysis must run over the real
+// elements, not only injected unit traces. The opt-in playhead debug channel
+// records, per animation frame, the production playhead's rendered beat, the
+// reference projection's beat and the independent authoritative transport, all
+// in the same display coordinate. One cumulative run is reduced by the same
+// analyzePlayheadConsistency used by the deterministic unit tests.
+test('presentation consistency: production playhead and reference projection stay on the transport over a cumulative run',async({page})=>{
+  test.setTimeout(90_000);
+  await page.goto('/?playhead-debug=1');
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('120');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.getByRole('button',{name:/Start practice/}).click();
+  await expect(page.locator('.playhead-overlay')).toHaveClass(/visible/);
+  await expect(page.locator('.playhead-reference-overlay')).toHaveClass(/visible/);
+  await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.05);
+  await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.playheadDebugSnapshot().frames.length)).toBeGreaterThan(120);
+
+  const {samples,loopBeats}=await page.evaluate(()=>{
+    const snapshot=(window as any).rudiment.playheadDebugSnapshot();
+    return {
+      loopBeats:snapshot.loopBeats,
+      samples:snapshot.frames.map((frame:any)=>({
+        intervalMs:frame.frame_interval_ms,
+        beat:frame.green_beat,
+        referenceBeat:frame.blue_beat,
+        transportBeat:frame.transport_beat,
+      })),
+    };
+  });
+  const usable=samples.filter((sample:{beat?:number;referenceBeat?:number;transportBeat?:number})=>
+    Number.isFinite(sample.beat)&&Number.isFinite(sample.referenceBeat)&&Number.isFinite(sample.transportBeat));
+  // A cumulative window, not a handful of frames: the 7.6-beat question is
+  // about accumulation, so a short trace could not settle it.
+  expect(usable.length).toBeGreaterThan(100);
+  expect(Number.isFinite(loopBeats)).toBe(true);
+
+  const analysis=analyzePlayheadConsistency(usable,{loopBeats});
+  expect(analysis.flags.projectionFault,JSON.stringify(analysis.production)).toBe(false);
+  expect(analysis.flags.referenceFault,JSON.stringify(analysis.reference)).toBe(false);
+  expect(analysis.flags.recoveryFault,JSON.stringify(analysis.recovery)).toBe(false);
+  expect(analysis.monotonic.rewindFault).toBe(false);
+
+  // The same real trace with a deliberately broken reference projection must
+  // be flagged, so the assertion above is discriminating rather than vacuous.
+  const broken=usable.map((sample:{referenceBeat:number},index:number)=>
+    index>usable.length/2?{...sample,referenceBeat:sample.referenceBeat+1}:sample);
+  expect(analyzePlayheadConsistency(broken,{loopBeats}).flags.referenceFault).toBe(true);
+
+  await page.getByRole('button',{name:/Pause/}).click();
 });
