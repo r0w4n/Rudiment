@@ -1207,8 +1207,10 @@ extern "C" {
     fn trap_dialog_tab(event: &web_sys::KeyboardEvent, selector: &str);
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveSession)]
     fn save_session(value: JsValue) -> Promise;
-    #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessions)]
-    fn load_sessions() -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessionKeys)]
+    fn load_session_keys() -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessionsByKeys)]
+    fn load_sessions_by_keys(keys: Array) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = clearHistory)]
     fn clear_history() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setPracticeActive)]
@@ -7643,21 +7645,44 @@ fn App() -> impl IntoView {
         });
     }
     spawn_local(async move {
-        if let Ok(value) = JsFuture::from(load_sessions()).await {
+        // Issue 380: load history in bounded batches. A legacy record still
+        // carries its per-hit detail inline in IndexedDB, so deserialising the
+        // whole store at once would peak at the size of the entire history
+        // before `into_compact` could drop it. Keys are tiny; fetching one
+        // batch at a time bounds the peak by SESSION_PAGE_SIZE records while
+        // the retained history stays compact.
+        const SESSION_PAGE_SIZE: u32 = 20;
+        let Ok(value) = JsFuture::from(load_session_keys()).await else {
+            return;
+        };
+        let keys = Array::from(&value);
+        let total = keys.length();
+        let mut items = Vec::with_capacity(total as usize);
+        let mut offset = 0;
+        while offset < total {
+            let end = (offset + SESSION_PAGE_SIZE).min(total);
+            let Ok(value) = JsFuture::from(load_sessions_by_keys(keys.slice(offset, end))).await
+            else {
+                break;
+            };
             let records = Array::from(&value);
-            let mut items = records
-                .iter()
-                .filter_map(|record| serde_wasm_bindgen::from_value::<SessionRecord>(record).ok())
-                .map(SessionRecord::into_compact)
-                .collect::<Vec<_>>();
-            incomplete_history.set(records.length() as usize - items.len());
-            items.sort_by(|left, right| {
-                left.ended_at
-                    .cmp(&right.ended_at)
-                    .then_with(|| left.id.cmp(&right.id))
-            });
-            history.set(items);
+            items.extend(
+                records
+                    .iter()
+                    .filter_map(|record| {
+                        serde_wasm_bindgen::from_value::<SessionRecord>(record).ok()
+                    })
+                    .map(SessionRecord::into_compact),
+            );
+            offset = end;
         }
+        incomplete_history.set(total as usize - items.len());
+        items.sort_by(|left, right| {
+            left.ended_at
+                .cmp(&right.ended_at)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        history.set(items);
     });
     spawn_local(async move {
         if let Ok(value) = JsFuture::from(load_profiles()).await {

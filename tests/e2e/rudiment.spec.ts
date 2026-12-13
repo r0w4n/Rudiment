@@ -1586,7 +1586,93 @@ test('an existing version 2 database upgrades to version 3 and keeps its session
   const legacy=stored.sessions.find(session=>session.id==='legacy-v2');
   expect(legacy?.observed).toEqual([{timestamp_ms:10}]);
   expect(legacy?.summary.results).toEqual([{expected_id:'a'}]);
-  await expect.poll(()=>page.evaluate(async()=>(await (window as any).rudiment.loadSessions()).some((session:any)=>session.id==='legacy-v2'&&session.summary.score===73))).toBe(true);
+  await expect.poll(()=>page.evaluate(async()=>(await (window as any).rudiment.loadSessionsByKeys(['legacy-v2'])).some((session:any)=>session.id==='legacy-v2'&&session.summary.score===73))).toBe(true);
+});
+
+test('startup memory stays bounded for 1,000 stored sessions',async({page})=>{
+  // Issue 380: seed 1,000 version-2 records, each still carrying its per-hit
+  // detail inline in the `sessions` store, then measure the real startup path.
+  // The app must page the store rather than materialising every record at once.
+  // Seed in a separate page so its temporary record objects are not part of
+  // the measured page's baseline heap.
+  const seedPage=await page.context().newPage();
+  await seedPage.goto('/__session-history-memory-seed');
+  await seedPage.evaluate(async()=>{
+    const request=indexedDB.open('rudiment',2);
+    await new Promise<void>((resolve,reject)=>{
+      request.onupgradeneeded=()=>{
+        const db=request.result;
+        if(!db.objectStoreNames.contains('sessions'))db.createObjectStore('sessions',{keyPath:'id'});
+        if(!db.objectStoreNames.contains('settings'))db.createObjectStore('settings',{keyPath:'key'});
+        if(!db.objectStoreNames.contains('imports'))db.createObjectStore('imports',{keyPath:'hash'});
+        if(!db.objectStoreNames.contains('profiles'))db.createObjectStore('profiles',{keyPath:'id'});
+      };
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>{
+        const db=request.result,tx=db.transaction('sessions','readwrite'),store=tx.objectStore('sessions');
+        for(let index=0;index<1000;index++){
+          const results=Array.from({length:40},(_,hit)=>({
+            expected_id:`note-${hit}`,expected_beat:hit/2,expected_timestamp_ms:hit*500,
+            observed_ms:1000+hit*10,actual_timestamp_ms:1010+hit*10,error_ms:3,window_ms:60,
+            instrument:'snare',midi_note:38,judgement:'perfect',excellent:true,note_score:100,missed:false,
+          }));
+          const observed=Array.from({length:40},(_,hit)=>({
+            timestamp_ms:1000+hit*10,instrument:'snare',articulation:'center',velocity:100,
+            source:'midi',raw_note:38,raw_channel:9,
+          }));
+          store.put({
+            id:`seed-${index}`,endedAt:`2026-11-10T18:00:00Z`,exerciseId:'single-paradiddle',
+            exerciseTitle:'Single Paradiddle',exerciseHash:'builtin-paradiddle-v1',bpm:120,
+            inputMode:'demo',scoringVersion:'v4',toleranceMs:60,latencyMs:0,
+            summary:{score:90,matched:40,expected:40,missed:0,extras:0,wrong_instrument:0,
+              mean_abs_error_ms:20,signed_mean_error_ms:0,timing_consistency_ms:10,
+              scoring_version:'v4',results},
+            observed,schemaVersion:1,mode:'performance',
+          });
+        }
+        tx.oncomplete=()=>{db.close();resolve();};
+        tx.onerror=()=>reject(tx.error);
+        tx.onabort=()=>reject(tx.error);
+      };
+    });
+  });
+  await seedPage.close();
+
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Runtime.enable');
+  await cdp.send('HeapProfiler.enable');
+  await cdp.send('HeapProfiler.collectGarbage');
+  const baseline=(await cdp.send('Runtime.getHeapUsage')).usedSize;
+  let peak=baseline,sampling=true;
+  const sampler=(async()=>{
+    while(sampling){
+      const usage=await cdp.send('Runtime.getHeapUsage');
+      peak=Math.max(peak,usage.usedSize);
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+  })();
+
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await expect(page.getByText('1000 completed performance(s) stored only in this browser.')).toBeVisible();
+  sampling=false;
+  await sampler;
+
+  // The seeded records are still inline in IndexedDB, so the measured path
+  // really does exercise legacy detail rather than a pre-compacted store.
+  const legacyDetail=await page.evaluate(async()=>{
+    const record=(await (window as any).rudiment.loadSessionsByKeys(['seed-0']))[0];
+    return {observed:record.observed.length,results:record.summary.results.length};
+  });
+  expect(legacyDetail).toEqual({observed:40,results:40});
+
+  const growth=peak-baseline;
+  await cdp.send('HeapProfiler.collectGarbage');
+  const retained=(await cdp.send('Runtime.getHeapUsage')).usedSize-baseline;
+  // Peak includes allocations V8 has not collected yet, so it is bounded with
+  // headroom; the post-GC figure is the memory the loaded history retains.
+  expect(retained,`1,000 stored sessions retained ${(retained/1024/1024).toFixed(1)} MiB after GC`).toBeLessThan(8*1024*1024);
+  expect(growth,`startup heap grew by ${(growth/1024/1024).toFixed(1)} MiB for 1,000 stored sessions`).toBeLessThan(32*1024*1024);
 });
 
 test('one drum hit dismisses results and a second hit starts the next run',async({page})=>{

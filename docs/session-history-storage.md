@@ -25,9 +25,17 @@ view that previously derived those values from `summary.results` now reads the
 aggregates, falling back to the inline detail when an older record has none, so
 the rendered values are unchanged.
 
-Startup (`loadSessions`) reads only the compact store. Full detail is loaded on
-demand (`loadSessionDetail`) and joined back for **Export JSON**, which keeps its
+Startup reads only the compact store. Full detail is loaded on demand
+(`loadSessionDetail`) and joined back for **Export JSON**, which keeps its
 existing record shape.
+
+Startup pages the store instead of calling `getAll`: it reads the (tiny) key
+list once and fetches 20 records at a time (`loadSessionKeys` /
+`loadSessionsByKeys`). A record written before the split still carries its
+per-hit arrays inline, so loading everything at once would materialise the whole
+history before `SessionRecord::into_compact` could drop the detail. Paging keeps
+the peak bounded by the batch size plus the retained compact history, while the
+stored legacy detail is untouched and export still reads it.
 
 ## Compatibility and retention
 
@@ -60,6 +68,18 @@ with the same JSON encoding used for persistence:
 | 1,000 compact sessions at startup    | 555,000 B (~0.53 MiB) |
 | 1,000 full sessions (for comparison) | ~80.8 MB              |
 
-That is a ~99.3% reduction for the representative run, and the startup working
-set for 1,000 stored sessions stays well under 4 MiB (asserted by the test)
-instead of growing with every hit of every historical run.
+That is a ~99.3% reduction for the representative run. The Rust test measures
+the serialised working set of the retained compact records; it is not a heap
+measurement.
+
+Actual startup memory is measured by the browser test
+`startup memory stays bounded for 1,000 stored sessions` in
+`tests/e2e/rudiment.spec.ts`. It seeds 1,000 version-2 records whose per-hit
+detail is still inline in the `sessions` store, drives the real application load
+path, samples `Runtime.getHeapUsage` throughout, and asserts that peak heap
+growth stays under 32 MiB and that the retained heap after a forced GC stays
+under 8 MiB. Current runs measure roughly 17-20 MiB peak and about 5 MiB
+retained. The peak includes allocations V8 has not collected yet; the retained
+figure is what the loaded history actually holds. Because the records are not
+pre-compacted, the measurement covers the legacy inline-detail case as well as
+the paged read.
