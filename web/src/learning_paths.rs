@@ -122,7 +122,8 @@ fn foundations_stages() -> Vec<LearningStageDefinition> {
             id: "foundations-beginner",
             title: "Foundations",
             // Beginner fundamentals in playing order: singles across
-            // subdivisions, first doubles, canonical sticking, then kick
+            // subdivisions, doubles from eighths to sixteenths, then the
+            // singles→doubles transition, canonical sticking, kick
             // coordination, accents, musical grooves and a warm-up to
             // consolidate the stage.
             exercise_ids: vec![
@@ -130,6 +131,7 @@ fn foundations_stages() -> Vec<LearningStageDefinition> {
                 "f02_singles_eighths",
                 "f04_singles_sixteenths",
                 "f05_doubles_eighths",
+                "f06_doubles_sixteenths",
                 "w09_singles_to_doubles",
                 "single-paradiddle",
                 "w01_eight_on_a_hand",
@@ -144,13 +146,12 @@ fn foundations_stages() -> Vec<LearningStageDefinition> {
         LearningStageDefinition {
             id: "foundations-intermediate",
             title: "Developing",
-            // New subdivisions (triplets, sixteenth doubles), kick and accent
-            // control at speed, groove vocabulary, then structured pyramids
-            // (including the beginner-labelled pyramids as consolidation and
-            // the intermediate bridge pyramids) and the intermediate warm-up.
+            // New subdivisions (triplets), kick and accent control at speed,
+            // groove vocabulary, then structured pyramids (including the
+            // beginner-labelled pyramids as consolidation and the intermediate
+            // bridge pyramids) and the intermediate warm-up.
             exercise_ids: vec![
                 "f03_singles_triplets",
-                "f06_doubles_sixteenths",
                 "f09_singles_kick_triplets",
                 "f10_singles_kick_sixteenths",
                 "f12_accent_displacement_sixteenths",
@@ -516,6 +517,58 @@ mod tests {
                 Difficulty::Advanced
             );
         }
+    }
+
+    #[test]
+    fn foundations_practises_sixteenth_doubles_before_the_singles_to_doubles_transition() {
+        let steps = path_steps(FOUNDATIONS_ID).unwrap();
+        let position = |exercise_id: &str| {
+            steps
+                .iter()
+                .position(|step| step.exercise_id == exercise_id)
+                .unwrap_or_else(|| panic!("{exercise_id} missing from Foundations"))
+        };
+        // One new dimension at a time: singles across subdivisions, then
+        // doubles from eighths to sixteenths, then the combined transition.
+        let eighth_singles = position("f02_singles_eighths");
+        let sixteenth_singles = position("f04_singles_sixteenths");
+        let eighth_doubles = position("f05_doubles_eighths");
+        let sixteenth_doubles = position("f06_doubles_sixteenths");
+        let transition = position("w09_singles_to_doubles");
+        assert!(eighth_singles < sixteenth_singles);
+        assert!(sixteenth_singles < eighth_doubles);
+        assert_eq!(sixteenth_doubles, eighth_doubles + 1);
+        assert_eq!(transition, sixteenth_doubles + 1);
+        assert_eq!(steps[sixteenth_doubles].stage_id, "foundations-beginner");
+
+        // Moving a step between stages never changes exercise identity, so a
+        // saved achievement still counts at the bridge's new position.
+        let bridge_completed = vec![record("saved", "f06_doubles_sixteenths", 99.0)];
+        assert_eq!(
+            step_status(&steps[sixteenth_doubles], &bridge_completed),
+            StepStatus::Completed
+        );
+
+        // An incomplete bridge is recommended in order, and completing it
+        // advances to the singles→doubles transition.
+        let mut history: Vec<SessionRecord> = steps[..sixteenth_doubles]
+            .iter()
+            .enumerate()
+            .map(|(index, step)| record(&format!("r{index}"), step.exercise_id, 99.0))
+            .collect();
+        assert_eq!(
+            next_recommended_step(FOUNDATIONS_ID, &history)
+                .unwrap()
+                .exercise_id,
+            "f06_doubles_sixteenths"
+        );
+        history.push(record("bridge", "f06_doubles_sixteenths", 99.0));
+        assert_eq!(
+            next_recommended_step(FOUNDATIONS_ID, &history)
+                .unwrap()
+                .exercise_id,
+            "w09_singles_to_doubles"
+        );
     }
 
     #[test]
