@@ -328,6 +328,24 @@ end-to-end latency claim. Reproduce with:
 cargo run -p rudiment-core --locked --release --example scoring_v4
 ```
 
+### Retained-state scaling (issue #348 F1)
+
+`crates/core/examples/scoring_retained.rs` keeps the observed workload fixed
+while the expected set grows to the continuous-loop chunk size. One
+release-mode run on the same host and workload, before and after the
+per-instrument indexing and observed-hit compaction:
+
+| Expected / observed | Before p50 / p95 (ms) | After p50 / p95 (ms) |
+| ------------------- | --------------------- | -------------------- |
+| 480 / 2,000         | 0.0074 / 0.0092       | 0.0005 / 0.0014      |
+| 3,840 / 2,000       | 0.0115 / 0.0183       | 0.0013 / 0.0015      |
+| 115,200 / 2,000     | 0.1855 / 0.1984       | 0.0014 / 0.0016      |
+| 115,200 / 20,000    | 0.1835 / 0.1924       | 0.0007 / 0.0010      |
+
+The per-hit cost is now independent of the retained expected-set size. The
+browser `score_update_ms` and `midi_callback_ms` measurements remain the
+production budgets; this native diagnostic isolates the core work.
+
 ## Hardware-in-the-loop
 
 Simulation validates Rudiment's browser event path, filtering, matching and rendering, not physical latency. Use the USB drum-kit checklist in `TESTING.md` for actual devices. Record Chrome/OS, interface and drum module, connection type, audio route, calibration, at least 100 strikes at each tested tempo, and p50/p95/p99/max arrival-to-processing and acoustic/loopback measurements. Do not merge hardware results with simulated delivery latency.
