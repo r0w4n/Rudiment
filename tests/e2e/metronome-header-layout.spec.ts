@@ -22,7 +22,9 @@ const headerGeometry = (page: Page) =>
     const metronome = document.querySelector<HTMLElement>('#visual-metronome')!;
     const context = metronome.closest<HTMLElement>('.metronome-context')!;
     const controls = [
-      ...document.querySelectorAll<HTMLElement>('#midi-library-trigger,#stats-trigger,.settings-trigger,#view-toggle'),
+      ...document.querySelectorAll<HTMLElement>(
+        '#view-toggle,#learning-paths-trigger,#midi-library-trigger,#stats-trigger,.settings-trigger',
+      ),
     ].map(box);
     return {
       meta: box(meta),
@@ -79,6 +81,53 @@ test('narrow tablet keeps the left alignment while desktop stays centred', async
   const desktop = await headerGeometry(page);
   expect(desktop.metronomeJustify, 'desktop metronome alignment').toBe('center');
   expect(desktop.horizontalOverflow, 'desktop horizontal overflow').toBe(false);
+});
+
+test('wide layouts centre the metronome on the full header regardless of the action group', async ({ page }) => {
+  await page.goto('/');
+  const widths = [701, 768, 900, 1024, 1280, 1440];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    const layout = await headerGeometry(page);
+    const metaCentre = (layout.meta.left + layout.meta.right) / 2;
+    const metronomeCentre = (layout.metronome.left + layout.metronome.right) / 2;
+    expect(Math.abs(metronomeCentre - metaCentre), `${width}px metronome centre`).toBeLessThanOrEqual(1);
+    expect(layout.horizontalOverflow, `${width}px horizontal overflow`).toBe(false);
+    // Centring must not come at the cost of overlapping the action group.
+    expect(layout.metronome.right, `${width}px metronome/action overlap`).toBeLessThanOrEqual(
+      Math.min(...layout.controls.map((control) => control.left)),
+    );
+  }
+
+  // A wider right-hand action group must not drag the metronome off-centre.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.score-actions')!.style.minWidth = '420px';
+  });
+  const widened = await headerGeometry(page);
+  const metaCentre = (widened.meta.left + widened.meta.right) / 2;
+  const metronomeCentre = (widened.metronome.left + widened.metronome.right) / 2;
+  expect(Math.abs(metronomeCentre - metaCentre), 'metronome centre with a wider action group').toBeLessThanOrEqual(1);
+  expect(widened.horizontalOverflow, 'widened action group horizontal overflow').toBe(false);
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.score-actions')!.style.minWidth = '';
+  });
+
+  // Rotating/resizing between narrow and wide keeps the left alignment on the
+  // narrow layout and returns to the centred one without overflow.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const portrait = await headerGeometry(page);
+  expect(portrait.metronomeJustify, 'portrait metronome alignment').toBe('start');
+  expect(portrait.horizontalOverflow, 'portrait horizontal overflow').toBe(false);
+  await page.setViewportSize({ width: 844, height: 390 });
+  const landscape = await headerGeometry(page);
+  expect(landscape.horizontalOverflow, 'landscape horizontal overflow').toBe(false);
+  expect(
+    Math.abs(
+      (landscape.metronome.left + landscape.metronome.right) / 2 - (landscape.meta.left + landscape.meta.right) / 2,
+    ),
+    'landscape metronome centre',
+  ).toBeLessThanOrEqual(1);
 });
 
 // Issue 268 removed the sweep: the beat lights are the metronome's whole
