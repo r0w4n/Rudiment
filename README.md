@@ -274,6 +274,51 @@ domain (MIDI parsing, timing, instrument classification and scoring) lives in
 audio, the Web MIDI API, VexFlow notation and IndexedDB. Tone.Transport is the
 sole musical clock; scoring and the playhead share its timeline.
 
+#### Core engine architecture and orchestration boundaries
+
+The agreed architectural direction is to separate reusable musical engines
+from the policies that orchestrate them. The following are design contracts
+for the incremental refactoring in progress, not a claim that every module
+or capability is already delivered.
+
+- **Scoring engine:** the single authoritative source of hit matching,
+  timing judgements, scores and performance evidence. Its rules are shared
+  across practice modes and learning pathways. Practice-only timing feedback
+  may be projected from canonical results, but must not silently change
+  canonical scores, stars or saved history.
+- **Practice execution engine:** owns reusable, independently configurable
+  mechanisms for bar selection, sequencing, repetition, tempo, metronome
+  subdivision and count-in behaviour. It applies explicit execution decisions
+  at musically safe boundaries and does not decide what the learner should
+  practise or when they have demonstrated competence.
+- **Adaptive learning controller and policy:** consumes authoritative
+  performance evidence and practice context, maintains learning state and
+  composes reusable learning mechanisms to decide what to practise next.
+  Keep the Rust learning policy independently editable and testable, separate
+  from its mechanisms, state and runtime integration. The controller requests
+  execution and practice-feedback changes through authoritative interfaces;
+  it does not implement scoring, musical scheduling or playback itself.
+
+The scoring and practice execution engines must remain independent of
+adaptive learning. Manual practice, performance mode, structured learning
+pathways and adaptive strategies should reuse their relevant capabilities
+rather than introduce parallel engines or competing authoritative state.
+Tone.Transport remains the sole musical clock; browser integration and
+rendering retain their established boundaries.
+
+Protect these ownership and dependency boundaries as architectural decisions.
+Keep learning strategies and their parameters free to evolve through
+incremental implementation, practical feedback and evidence. Avoid
+speculative frameworks or duplicate controllers; preserve existing behaviour
+until a replacement is validated and safely integrated. Any deliberate
+departure from these architectural contracts should be explicitly justified
+and reviewed before adoption.
+
+See [AGENTS.md](AGENTS.md) for repository-wide engineering and verification
+constraints, and [the adaptive controller design issue](https://github.com/r0w4n/Rudiment/issues/357)
+for the current design and migration work.
+
+
 Useful documentation:
 
 - [QA.md](QA.md) — test commands, prerequisites and QA gates
