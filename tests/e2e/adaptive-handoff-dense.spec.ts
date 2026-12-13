@@ -178,41 +178,24 @@ async function playDenseBar(page: Page, count: number): Promise<number[]> {
           __denseInput: { dispatch: (data: number[], timestamp?: number) => void };
           rudiment: { currentAudioBeat(): number };
         };
-        // A frame callback (or a delayed timer) can overshoot its target by
-        // several dropped frames under parallel CI load, which turns on-time
-        // sixteenths into Late judgements. Wake well before the target and
-        // spin the final stretch so the dispatch stays on time without
-        // blocking the main thread between notes.
         const waitForTime = (target: number) =>
           new Promise<void>((resolveWait) => {
             const check = () => {
-              const remaining = target - performance.now();
-              if (remaining <= 0) resolveWait();
-              else if (remaining > 120) setTimeout(check, remaining - 100);
-              else {
-                while (performance.now() < target) {
-                  /* spin the final stretch for sub-frame precision */
-                }
-                resolveWait();
-              }
+              if (performance.now() >= target) resolveWait();
+              else requestAnimationFrame(check);
             };
             check();
           });
         const dispatched: number[] = [];
         void (async () => {
-          // Derive the first downbeat from the audio clock in the same frame
-          // as `performance.now()`. Waiting for the metronome click log (or a
-          // frame callback) can discover the downbeat only after it sounded
-          // under load, which made the first sixteenth late while every later
-          // one was on time. Reading the audible beat and the wall clock
-          // together is accurate even when the frame itself is delayed.
           const firstDownbeat = await new Promise<number>((resolveBeat) => {
             const check = () => {
-              const diagnostics = (runtime.rudiment as any).audioDiagnostics();
-              const bpm = Number(diagnostics.transportBpm);
-              if (diagnostics.activeRun && Number.isFinite(diagnostics.currentBeat) && bpm > 0) {
-                resolveBeat(performance.now() - (diagnostics.currentBeat * 60_000) / bpm);
-              } else requestAnimationFrame(check);
+              const clicks = (runtime.rudiment as any).audioDiagnostics().metronomeClickSchedule as {
+                beat: number; performanceTime: number
+              }[];
+              const downbeat = clicks.find((click) => click.beat === 0);
+              if (downbeat) resolveBeat(downbeat.performanceTime);
+              else requestAnimationFrame(check);
             };
             check();
           });
