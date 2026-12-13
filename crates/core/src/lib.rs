@@ -1180,9 +1180,16 @@ impl IncrementalScorer {
                 .total_cmp(&self.expected[*right].target_ms)
                 .then(left.cmp(right))
         });
+        // A retime only moves unconfirmed targets, so a retimed note can sort
+        // before an already-confirmed one. The cursor must point at the first
+        // unconfirmed note in the new order: a binary partition would assume
+        // the confirmed notes form a prefix and could skip an unconfirmed note
+        // that now sits between two confirmed ones.
         self.next_expected = self
             .expected_order
-            .partition_point(|index| self.expected[*index].confirmed);
+            .iter()
+            .position(|index| !self.expected[*index].confirmed)
+            .unwrap_or(self.expected_order.len());
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -4368,8 +4375,8 @@ mod tests {
     fn reference_v4_assignments(
         expected: &[ExpectedHit],
         observed: &[ObservedHit],
+        config: ScoringConfig,
     ) -> Vec<Option<usize>> {
-        let config = ScoringConfig::default();
         let targets = expected
             .iter()
             .map(|hit| elapsed_ms_at_beat(hit.beat, 60.0, &[]))
@@ -4457,16 +4464,101 @@ mod tests {
                 for third in second..candidates.len() {
                     let observed = [first, second, third]
                         .map(|index| obs(candidates[index], Instrument::Snare));
-                    let reference = reference_v4_assignments(&expected, &observed)
-                        .into_iter()
-                        .map(|assignment| assignment.map(|index| observed[index].timestamp_ms))
-                        .collect::<Vec<_>>();
+                    let reference =
+                        reference_v4_assignments(&expected, &observed, ScoringConfig::default())
+                            .into_iter()
+                            .map(|assignment| assignment.map(|index| observed[index].timestamp_ms))
+                            .collect::<Vec<_>>();
                     let summary = score_session(&expected, &observed, 60.0, 0.0, 0.0);
                     let actual = summary.results[..expected.len()]
                         .iter()
                         .map(|result| result.observed_ms)
                         .collect::<Vec<_>>();
                     assert_eq!(actual, reference, "case {first}/{second}/{third}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn v4_engine_matches_independent_reference_across_spacings_and_configured_windows() {
+        let configs = [
+            ScoringConfig::default(),
+            ScoringConfig {
+                perfect_ms: 10.0,
+                good_ms: 30.0,
+                ..ScoringConfig::default()
+            },
+            ScoringConfig {
+                perfect_ms: 40.0,
+                good_ms: 60.0,
+                ..ScoringConfig::default()
+            },
+        ];
+        let candidates = [
+            -120.0, -60.0, -20.0, 0.0, 20.0, 60.0, 120.0, 180.0, 240.0, 300.0, 420.0, 480.0,
+        ];
+        for spacing in [50.0, 100.0, 200.0] {
+            let expected = dense_expected(3, spacing);
+            for config in configs {
+                for first in 0..candidates.len() {
+                    for second in first..candidates.len() {
+                        for third in second..candidates.len() {
+                            let observed = [first, second, third]
+                                .map(|index| obs(candidates[index], Instrument::Snare));
+                            let reference = reference_v4_assignments(&expected, &observed, config)
+                                .into_iter()
+                                .map(|assignment| {
+                                    assignment.map(|index| observed[index].timestamp_ms)
+                                })
+                                .collect::<Vec<_>>();
+                            let summary = score_session_with_config(
+                                &expected, &observed, 60.0, 0.0, 0.0, config,
+                            );
+                            let actual = summary.results[..expected.len()]
+                                .iter()
+                                .map(|result| result.observed_ms)
+                                .collect::<Vec<_>>();
+                            assert_eq!(
+                                actual, reference,
+                                "spacing {spacing} config {config:?} case {first}/{second}/{third}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn v4_grace_cluster_matches_independent_reference() {
+        // A flam: the grace stroke is an ordinary scored candidate slightly
+        // before its principal, so its overlapping window is resolved by the
+        // same ordered score-first reference, with no grace-specific window.
+        let mut expected = dense_expected(2, 30.0);
+        expected[0].grace = true;
+        expected[1].beat = 0.03;
+        let mut later = dense_expected(1, 130.0).remove(0);
+        later.beat = 0.13;
+        later.id = "grace-principal-later".into();
+        expected.push(later);
+        let candidates = [-20.0, 0.0, 10.0, 30.0, 40.0, 60.0, 100.0, 130.0, 160.0];
+        for first in 0..candidates.len() {
+            for second in first..candidates.len() {
+                for third in second..candidates.len() {
+                    let observed = [first, second, third]
+                        .map(|index| obs(candidates[index], Instrument::Snare));
+                    let reference =
+                        reference_v4_assignments(&expected, &observed, ScoringConfig::default())
+                            .into_iter()
+                            .map(|assignment| assignment.map(|index| observed[index].timestamp_ms))
+                            .collect::<Vec<_>>();
+                    let summary = score_session(&expected, &observed, 60.0, 0.0, 0.0);
+                    let actual = summary.results[..expected.len()]
+                        .iter()
+                        .map(|result| result.observed_ms)
+                        .collect::<Vec<_>>();
+                    assert_eq!(actual, reference, "grace case {first}/{second}/{third}");
                 }
             }
         }
@@ -4738,6 +4830,41 @@ mod tests {
         assert_eq!(summary.missed, 0);
         assert_eq!(summary.extras, 0);
         assert_eq!(summary.results[15].judgement, Judgement::Perfect);
+    }
+
+    #[test]
+    fn v4_retime_settles_every_unconfirmed_note_even_when_targets_reorder() {
+        // A retime can move unconfirmed targets before already-confirmed ones.
+        // The next-note cursor must follow the first unconfirmed note in the
+        // retimed order, not a binary partition that assumes confirmed notes
+        // form a prefix (they no longer do). Otherwise an unconfirmed note
+        // between two confirmed ones is never finalized.
+        let mut expected = dense_expected(7, 1_000.0);
+        let mut last = dense_expected(1, 1_000.0).remove(0);
+        last.beat = 20.0;
+        last.id = "retime-last".into();
+        expected.push(last);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        scorer.advance_event_time(5_200.001).unwrap();
+        assert_eq!(scorer.unsettled_expected(), 2);
+        let retimed_map = [
+            TempoChange {
+                tick: 0,
+                beat: 0.0,
+                bpm: 720.0,
+            },
+            TempoChange {
+                tick: 3_120,
+                beat: 6.5,
+                bpm: 30.0,
+            },
+        ];
+        scorer.retime(720.0, &retimed_map);
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.expected, expected.len());
+        assert_eq!(summary.results.len(), expected.len());
+        assert_eq!(scorer.unsettled_expected(), 0);
     }
 
     #[test]
