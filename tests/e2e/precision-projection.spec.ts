@@ -1,6 +1,10 @@
 import type { Page } from '@playwright/test';
 import { test, expect, setCountIn, setLatencyOffset} from './fixtures';
 
+// These precision checks start from a fresh profile so the startup MIDI
+// setup's calibration surface is available (issue 345).
+test.use({ skipOnboarding: false });
+
 // Issue 209: adaptive timing precision is a practice-only projection of the
 // fixed canonical scoring. With Adaptive Learning enabled the visible
 // feedback collapses Perfect/Good into one combined Good category for
@@ -70,9 +74,10 @@ async function installAlignedInput(page: Page) {
 }
 
 async function disableCountIn(page: Page) {
+  await setLatencyOffset(page, '150');
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await page.getByRole('button', { name: 'Open settings' }).click();
   await setCountIn(page, '0');
-  await setLatencyOffset(page, '150');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
