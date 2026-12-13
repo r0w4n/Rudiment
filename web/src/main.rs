@@ -38,6 +38,7 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 /// domain surface is deliberately dormant (unused) until that stage lands.
 #[allow(dead_code)]
 mod learning_paths;
+mod warm_up;
 
 type FrameCallback = Closure<dyn FnMut(f64, f64, f64, f64)>;
 type DoneCallback = Closure<dyn FnMut()>;
@@ -1201,6 +1202,8 @@ extern "C" {
     fn load_bundled(url: &str, callback: &Function, save_to_library: bool, display_name: &str);
     #[wasm_bindgen(js_namespace = rudiment, js_name = loadBundledFromLibrary)]
     fn load_bundled_from_library(url: &str, display_name: &str, builtin_id: &str);
+    #[wasm_bindgen(js_namespace = rudiment, js_name = fetchBundledMidi)]
+    fn fetch_bundled_midi(url: &str) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = bindDrop)]
     fn bind_drop(callback: &Function, max_file_bytes: usize);
     #[wasm_bindgen(js_namespace = rudiment, js_name = trapDialogTab)]
@@ -4333,6 +4336,13 @@ fn App() -> impl IntoView {
     let historical_result = RwSignal::new(None::<SessionRecord>);
     let displayed_result = Signal::derive(move || historical_result.get().or_else(|| result.get()));
     let history = RwSignal::new(Vec::<SessionRecord>::new());
+    let warm_up_active = RwSignal::new(false);
+    let pending_warm_up_load = RwSignal::new(false);
+    let warm_up_request = RwSignal::new(0u64);
+    let warm_up_loading = RwSignal::new(false);
+    let warm_up_offer = RwSignal::new(true);
+    let warm_up_history_ready = RwSignal::new(false);
+    let warm_up_favourites_ready = RwSignal::new(false);
     // Issue 279: the result modal shows the exercise's best-ever achievement
     // rather than the latest session's stars. The history signal already
     // contains the just-saved attempt when it was eligible, so a fresh
@@ -5257,6 +5267,17 @@ fn App() -> impl IntoView {
             schema_version: 1,
             mode: app_mode.get_untracked(),
         };
+        if warm_up_active.get_untracked() {
+            comparison.set(None);
+            result.set(Some(current));
+            phase.set("complete".into());
+            if auto_show_statistics.get_untracked() {
+                result_dismiss_after_ms.set(f64::INFINITY);
+                result_modal_open.set(true);
+                focus_result_close();
+            }
+            return;
+        }
         if app_mode.get_untracked() == AppMode::Practice {
             result.set(None);
             phase.set("complete".into());
@@ -7033,6 +7054,10 @@ fn App() -> impl IntoView {
               error: String,
               save_to_library: JsValue,
               builtin_id: String| {
+            warm_up_request.update(|request| *request += 1);
+            let is_warm_up = pending_warm_up_load.get_untracked();
+            pending_warm_up_load.set(false);
+            warm_up_active.set(false);
             let initiated_path = pending_path_load.get_untracked();
             pending_path_load.set(None);
             path_origin_for_file.set(initiated_path.clone());
@@ -7080,6 +7105,10 @@ fn App() -> impl IntoView {
             match parse_midi(&data, &name, None) {
                 Ok(parsed) => {
                     let parsed = canonical_library_exercise(parsed, &builtin_id);
+                    warm_up_active.set(is_warm_up);
+                    if is_warm_up {
+                        app_mode.set(AppMode::Performance);
+                    }
                     if !restoring_import.get_untracked() {
                         bpm.set(parsed.tempo_bpm.clamp(TEMPO_MIN, TEMPO_MAX).round());
                     }
@@ -7126,6 +7155,8 @@ fn App() -> impl IntoView {
                                 ))),
                             }
                         });
+                    } else if is_warm_up {
+                        selected_import.set(None);
                     } else {
                         selected_import.set(None);
                         spawn_local(async move {
@@ -7141,7 +7172,7 @@ fn App() -> impl IntoView {
                     }
                     context_popup.set(None);
                     selection_changed.set(false);
-                    if initiated_path.is_some() {
+                    if initiated_path.is_some() || is_warm_up {
                         // Issue 196: a pathway-initiated load (entry or
                         // advancement) must start from a standard, full-sheet,
                         // single-pass attempt: Adaptive Learning and any active
@@ -7187,7 +7218,7 @@ fn App() -> impl IntoView {
                         ));
                         clear_announcement_after_for_file();
                     }
-                    if !restoring_import.get_untracked() {
+                    if !restoring_import.get_untracked() && !is_warm_up {
                         save_for_file();
                     }
                 }
@@ -7196,6 +7227,88 @@ fn App() -> impl IntoView {
         },
     )
         as Box<dyn FnMut(Uint8Array, String, String, JsValue, String)>));
+
+    let start_warm_up: Rc<dyn Fn()> = {
+        let callback = file_callback.clone();
+        Rc::new(move || {
+            if warm_up_loading.get_untracked()
+                || !warm_up_history_ready.get_untracked()
+                || !warm_up_favourites_ready.get_untracked()
+            {
+                return;
+            }
+            warm_up_loading.set(true);
+            let request = warm_up_request.get_untracked() + 1;
+            warm_up_request.set(request);
+            let plan = warm_up::plan(&history.get_untracked(), &favourites.get_untracked());
+            let callback = callback.clone();
+            spawn_local(async move {
+                let mut loaded = std::collections::HashMap::<String, Exercise>::new();
+                let mut sources = Vec::new();
+                let mut error = None;
+                for id in &plan.exercise_ids {
+                    if !loaded.contains_key(id) {
+                        let url = format!("public/exercises/rudiments/{id}.mid");
+                        match JsFuture::from(fetch_bundled_midi(&url)).await {
+                            Ok(value) => {
+                                let bytes = Uint8Array::new(&value).to_vec();
+                                match parse_midi(&bytes, id, None) {
+                                    Ok(exercise) => {
+                                        loaded.insert(id.clone(), exercise);
+                                    }
+                                    Err(problem) => {
+                                        error = Some(problem.to_string());
+                                        break;
+                                    }
+                                }
+                            }
+                            Err(problem) => {
+                                error = Some(
+                                    problem
+                                        .as_string()
+                                        .unwrap_or_else(|| format!("{problem:?}")),
+                                );
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(exercise) = loaded.get(id) {
+                        sources.push(exercise.clone());
+                    }
+                }
+                if warm_up_request.get_untracked() != request {
+                    return;
+                }
+                let bytes = error.map_or_else(
+                    || {
+                        rudiment_core::warm_up::assemble(&sources, plan.bpm)
+                            .map_err(|problem| problem.to_string())
+                    },
+                    Err,
+                );
+                warm_up_loading.set(false);
+                match bytes {
+                    Ok(bytes) => {
+                        pending_warm_up_load.set(true);
+                        let function = callback.as_ref().as_ref().unchecked_ref::<Function>();
+                        let _ = function.call5(
+                            &JsValue::NULL,
+                            &Uint8Array::from(bytes.as_slice()),
+                            &JsValue::from_str("Personal warm-up.mid"),
+                            &JsValue::from_str(""),
+                            &JsValue::FALSE,
+                            &JsValue::from_str(""),
+                        );
+                        warm_up_offer.set(false);
+                        onboarding_open.set(false);
+                    }
+                    Err(problem) => {
+                        import_error.set(Some(format!("Warm-up could not load: {problem}")))
+                    }
+                }
+            });
+        })
+    };
 
     let save_for_midi = save_current_settings.clone();
     let midi_hit = hit_input.clone();
@@ -7499,6 +7612,7 @@ fn App() -> impl IntoView {
                     Err(_) => favourites.set(Favourites::default()),
                 }
             }
+            warm_up_favourites_ready.set(true);
             let Ok(value) = JsFuture::from(load_settings()).await else {
                 imports_restored.set(true);
                 return;
@@ -7572,6 +7686,7 @@ fn App() -> impl IntoView {
             });
             history.set(items);
         }
+        warm_up_history_ready.set(true);
     });
     spawn_local(async move {
         if let Ok(value) = JsFuture::from(load_profiles()).await {
@@ -8198,12 +8313,17 @@ fn App() -> impl IntoView {
     // Entering the practice workspace closes onboarding for this session. The
     // opt-out is persisted only when "Don't show me this again" is checked.
     let enter_practice: Rc<dyn Fn()> = Rc::new(move || {
+        warm_up_request.update(|request| *request += 1);
+        warm_up_loading.set(false);
+        warm_up_offer.set(false);
         if onboarding_skip.get_untracked() {
             save_onboarding_skip(true);
         }
         onboarding_open.set(false);
     });
     let enter_practice_action = enter_practice.clone();
+    let start_warm_up_onboarding = StoredValue::new_local(start_warm_up.clone());
+    let start_warm_up_workspace = StoredValue::new_local(start_warm_up);
     let presenter_view = presenter.clone();
     // Issue 181: handles for the results-modal view closures — the prominent
     // manual "Next exercise" action and the visible countdown controls.
@@ -8254,6 +8374,7 @@ fn App() -> impl IntoView {
           </Show>
           <label class="toggle-row onboarding-skip"><input type="checkbox" prop:checked=move || onboarding_skip.get() on:change=move |event|onboarding_skip.set(event_target_checked(&event))/><span>"Don't show me this again"</span></label>
           <div class="onboarding-actions">
+            <button id="onboarding-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_onboarding.get_value()()>{move || if warm_up_loading.get(){"Preparing warm-up…"}else{"Start personalised warm-up"}}</button>
             <button id="onboarding-enter" class="primary" on:click=move |_|enter_practice_action()>"Enter practice workspace"</button>
           </div>
         </div>
@@ -8262,6 +8383,13 @@ fn App() -> impl IntoView {
         <p class="exercise-heading sr-only" role="status"><span class="eyebrow">"CURRENT EXERCISE"</span><strong>{move || exercise.get().title}</strong></p>
 
           <section class=move || if highway.get() && !diagnostic_highway_disabled.get(){"workspace highway-workspace"}else{"workspace"}>
+            <Show when=move || warm_up_offer.get() && !onboarding_open.get()>
+              <aside class="warm-up-offer" aria-label="Optional warm-up">
+                <span>"Start with a short session built from familiar exercises."</span>
+                <button id="workspace-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_workspace.get_value()()>{move || if warm_up_loading.get(){"Preparing…"}else{"Warm up"}}</button>
+                <button id="workspace-skip-warm-up" type="button" on:click=move |_|{warm_up_request.update(|request|*request+=1);warm_up_loading.set(false);warm_up_offer.set(false);}>"Skip"</button>
+              </aside>
+            </Show>
             <section id="score-card" class=move || if highway.get() && !diagnostic_highway_disabled.get(){"score-card highway-active"}else if notation_dark.get(){"score-card notation-dark"}else{"score-card"}>
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">
@@ -8364,22 +8492,23 @@ fn App() -> impl IntoView {
                   <button id="result-modal-close" aria-label="Close session results" on:click={let cancel=cancel_for_close.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}><X size=21/></button>
                 </header>
                 <div class="summary-content">
+                <p class=move || if warm_up_active.get() && historical_result.get().is_none(){"warm-up-result-note"}else{"warm-up-result-note hidden"}>"Warm-up feedback only. This session did not update scores, mastery or learning paths."</p>
                 <div class="summary-cards">
                   <section class="summary-card score-summary-card summary-achievement">
                     <h3>"Session Score"</h3>
                     <div class="summary-score"><strong>{move || display_score(displayed_result.get().and_then(|session|session.summary.score))}</strong><span>"/ 100"</span></div>
                     <div class="summary-run">
-                      <span class="summary-run-label">"This run"</span>
+                      <span class="summary-run-label">{move || if warm_up_active.get() && historical_result.get().is_none(){"Warm-up feedback"}else{"This run"}}</span>
                       <div class=move || displayed_result.get().map(|session| if is_white_mastery(&session.summary){"summary-run-stars mastery"}else{"summary-run-stars"}).unwrap_or("summary-run-stars") role="img" aria-label=move || displayed_result.get().map(|session|{if is_white_mastery(&session.summary){"This run: mastery, three white stars".into()}else{format!("This run: {} of 3 gold stars",performance_rating(&session.summary).stars)}}).unwrap_or_default()>{move || {let stars=displayed_result.get().map(|session|performance_rating(&session.summary).stars).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
                     </div>
-                    <div class="summary-best">
+                    <div class=move || if warm_up_active.get() && historical_result.get().is_none(){"summary-best hidden"}else{"summary-best"}>
                       <span class="summary-best-label">{move || displayed_result.get().map(|session|format!("Best at {:.0} BPM",session.bpm)).unwrap_or_else(||"Best achievement".into())}</span>
                       <div class=move || if displayed_best.get().is_some_and(|best|best.mastery){"summary-stars mastery"}else{"summary-stars"} role="img" aria-label=move || displayed_best.get().map(|best|{if best.mastery{"Best achievement: mastery, three white stars".into()}else if best.stars>0{format!("Best achievement: {} of 3 gold stars",best.stars)}else{"Best achievement: none yet".to_string()}}).unwrap_or_default()>{move || {let stars=displayed_best.get().map(|best|best.stars).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
                       <span class="summary-best-score">{move || displayed_best.get().map(|best|match best.score{Some(score)=>format!("Personal best at this tempo · {:.0} / 100",score),None=>"No saved result at this tempo".into()}).unwrap_or_default()}</span>
                     </div>
-                    <strong class="summary-classification">{move || displayed_result.get().map(|session|achievement_copy(&session.summary).0).unwrap_or("")}</strong>
-                    <p>{move || displayed_result.get().map(|session|achievement_copy(&session.summary).1).unwrap_or("")}</p>
-                    <span class=move || if historical_result.get().is_none()&&displayed_result.get().is_some_and(|session|is_new_high_score(&session,&history.get())){"new-high-score"}else{"new-high-score hidden"}>"↗ New high score"</span>
+                    <strong class="summary-classification">{move || if warm_up_active.get() && historical_result.get().is_none(){"Warm-up complete"}else{displayed_result.get().map(|session|achievement_copy(&session.summary).0).unwrap_or("")}}</strong>
+                    <p>{move || if warm_up_active.get() && historical_result.get().is_none(){"Keep practising the familiar patterns when you are ready."}else{displayed_result.get().map(|session|achievement_copy(&session.summary).1).unwrap_or("")}}</p>
+                    <span class=move || if !warm_up_active.get()&&historical_result.get().is_none()&&displayed_result.get().is_some_and(|session|is_new_high_score(&session,&history.get())){"new-high-score"}else{"new-high-score hidden"}>"↗ New high score"</span>
                   </section>
                   <section class="summary-card breakdown-card">
                     <h3>"Hit Breakdown"</h3>
@@ -8392,7 +8521,7 @@ fn App() -> impl IntoView {
                     })}
                   </section>
                 </div>
-                <section class="summary-card progress-card">
+                <section class=move || if warm_up_active.get() && historical_result.get().is_none(){"summary-card progress-card hidden"}else{"summary-card progress-card"}>
                   <h3>"Your Progress"</h3><p>"Session score over time"</p>
                   {move || displayed_result.get().map(|session|{let entries=progress_sessions(&session,&history.get());let scores=entries.iter().map(|(_,score)|*score).collect::<Vec<_>>();let points=progress_chart_points(&scores);let selected=entries.iter().position(|(id,_)|id==&session.id);let line=points.iter().map(|(x,y)|format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ");let latest=selected.and_then(|index|points.get(index).copied().zip(scores.get(index).copied()));view!{
                     <svg class="progress-chart" viewBox="0 0 760 190" preserveAspectRatio="none" role="img" aria-label=format!("Scores for {} sessions through the selected session",scores.len())>

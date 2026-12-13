@@ -7,6 +7,7 @@
 export const browserSuites = [
   'tests/e2e/server.spec.ts',
   'tests/e2e/midi-startup.spec.ts',
+  'tests/e2e/warm-up.spec.ts',
   'tests/e2e/rudiment.spec.ts',
   'tests/e2e/transport-controls.spec.ts',
   'tests/e2e/performance-correctness.spec.ts',

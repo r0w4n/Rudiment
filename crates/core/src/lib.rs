@@ -9,6 +9,7 @@ use thiserror::Error;
 pub mod adaptive;
 pub mod dynamics;
 pub mod precision;
+pub mod warm_up;
 
 pub const SCORING_VERSION: &str = "v4";
 pub const SCORING_INVALID_HIT_PENALTY: f64 = 50.0;
