@@ -1173,8 +1173,7 @@ impl IncrementalScorer {
                     .take_while(|index| {
                         self.expected[**index].target_ms <= calibrated_ms + match_ms
                     })
-                    .next()
-                    .is_some()
+                    .any(|index| !only_unconfirmed || !self.expected[*index].confirmed)
             })
     }
 
@@ -1483,6 +1482,11 @@ impl IncrementalScorer {
             for &index in &slot.indices[slot.cursor..] {
                 #[cfg(test)]
                 EXPECTED_SCAN_STEPS.with(|steps| steps.set(steps.get() + 1));
+                // A retime can interleave confirmed notes after the cursor
+                // (the cursor is the first unconfirmed, not a partition).
+                if self.expected[index].confirmed {
+                    continue;
+                }
                 let target_ms = self.expected[index].target_ms;
                 if target_ms > upper_ms + 0.000_001 {
                     break;
