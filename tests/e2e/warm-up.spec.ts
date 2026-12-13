@@ -19,6 +19,14 @@ test('a returning player can skip the optional warm-up', async ({ page }) => {
   await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
 });
 
+test('starting normal practice dismisses the warm-up offer', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#workspace-warm-up')).toBeVisible();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
+  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
+});
+
 test('finishing a warm-up shows feedback without saving an assessed attempt', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#workspace-warm-up')).toBeEnabled();
