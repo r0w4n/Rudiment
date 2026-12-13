@@ -5634,6 +5634,7 @@ fn App() -> impl IntoView {
                     }
                     let session_start =
                         session_start_ms_at_beat(start, offset, scoring_bpm, &score_tempo_map);
+                    let mut origin_rebased = false;
                     if let Some(previous_start) = paused_run_start_ms.get_untracked() {
                         observed.update(|hits| {
                             rebase_hits_for_resume(hits, previous_start, session_start)
@@ -5642,6 +5643,7 @@ fn App() -> impl IntoView {
                             scorer.rebase_origin(session_start);
                         }
                         paused_run_start_ms.set(None);
+                        origin_rebased = true;
                     }
                     // One-shot cold-start origin reconciliation (issue 347 F1):
                     // the bridge re-projected the first practice beat from the now
@@ -5649,7 +5651,13 @@ fn App() -> impl IntoView {
                     // origin is corrected for the whole run (the scorer owns the
                     // authoritative expected-note timeline), so every expected
                     // target, the watermark and retained hits move together.
-                    if origin_correction_ms.is_finite() && origin_correction_ms != 0.0 {
+                    // A resume in this frame already rebased from the preserved
+                    // origin; rebasing again from the stale run_start_ms would
+                    // double-shift, and the resumed run was re-pinned warm.
+                    if !origin_rebased
+                        && origin_correction_ms.is_finite()
+                        && origin_correction_ms != 0.0
+                    {
                         let previous_start = run_start_ms.get_untracked();
                         observed.update(|hits| {
                             rebase_hits_for_resume(hits, previous_start, session_start)
