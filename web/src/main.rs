@@ -4814,6 +4814,11 @@ fn App() -> impl IntoView {
     // the user's data with defaults.
     let settings_persist = RwSignal::new(false);
     let imports_restored = RwSignal::new(false);
+    Effect::new(move |_| {
+        if imports_restored.get() {
+            warm_up_favourites_ready.set(true);
+        }
+    });
     let snare_note = RwSignal::new(38u8);
     let snare_channel = RwSignal::new(10u8);
     let latency_ms = RwSignal::new(0.0);
@@ -7612,7 +7617,6 @@ fn App() -> impl IntoView {
                     Err(_) => favourites.set(Favourites::default()),
                 }
             }
-            warm_up_favourites_ready.set(true);
             let Ok(value) = JsFuture::from(load_settings()).await else {
                 imports_restored.set(true);
                 return;

@@ -89,13 +89,13 @@ pub fn assemble(sources: &[Exercise], bpm: u32) -> Result<Vec<u8>, WarmUpError> 
             let channel = u4::new(hit.channel.min(15));
             let key = u7::new(hit.note.min(127));
             let lyric = match hit.hand {
-                Hand::R => Some(b"R".as_slice()),
-                Hand::L => Some(b"L".as_slice()),
-                Hand::Unknown => None,
+                Hand::R => b"R".as_slice(),
+                Hand::L => b"L".as_slice(),
+                // Onset-rank pairing needs a placeholder for every
+                // simultaneous non-hand stroke, including kick notes.
+                Hand::Unknown => b"F".as_slice(),
             };
-            if let Some(lyric) = lyric {
-                events.push((start, 1, TrackEventKind::Meta(MetaMessage::Lyric(lyric))));
-            }
+            events.push((start, 1, TrackEventKind::Meta(MetaMessage::Lyric(lyric))));
             events.push((
                 start,
                 2,
@@ -174,5 +174,29 @@ mod tests {
         assert!(composite.hits.iter().all(|hit| hit.beat < 16.0));
         assert_eq!(composite.hits[0].note, 38);
         assert_eq!(composite.hits[0].hand, Hand::R);
+    }
+
+    #[test]
+    fn simultaneous_kick_and_hand_notes_keep_their_sticking() {
+        let source = parse_midi(
+            include_bytes!("../../../web/public/exercises/rudiments/f07_singles_kick_quarters.mid"),
+            "coordination.mid",
+            None,
+        )
+        .unwrap();
+        let expected = source
+            .hits
+            .iter()
+            .filter(|hit| hit.beat < 8.0)
+            .map(|hit| (hit.beat, hit.note, hit.hand))
+            .collect::<Vec<_>>();
+        assert!(expected.windows(2).any(|pair| pair[0].0 == pair[1].0));
+        let composite = parse_midi(&assemble(&[source], 60).unwrap(), "warm-up.mid", None).unwrap();
+        let actual = composite
+            .hits
+            .iter()
+            .map(|hit| (hit.beat, hit.note, hit.hand))
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected);
     }
 }

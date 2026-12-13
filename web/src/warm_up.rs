@@ -4,7 +4,7 @@ use rudiment_core::performance_rating;
 
 use crate::{
     BuiltinRudiment, Difficulty, Favourites, SessionRecord, builtin_catalogue,
-    learning_paths::{eligible_for_best, record_matches_builtin},
+    learning_paths::{best_gold_stars, eligible_for_best, record_matches_builtin},
 };
 
 const FOUNDATIONS: [&str; 3] = [
@@ -62,7 +62,12 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
                 })
                 .count();
             let favourite = favourites.builtin.contains(&entry.id);
-            (played > 0 || favourite).then_some((entry, played * 4 + usize::from(favourite) * 6))
+            (played > 0 || favourite).then_some((
+                entry,
+                played * 4
+                    + usize::from(favourite) * 6
+                    + usize::from(best_gold_stars(&entry.id, history)) * 2,
+            ))
         })
         .collect::<Vec<_>>();
     ranked.sort_by(|(left, left_score), (right, right_score)| {
@@ -210,6 +215,33 @@ mod tests {
             !selected
                 .exercise_ids
                 .contains(&"f06_doubles_sixteenths".into())
+        );
+    }
+
+    #[test]
+    fn completed_material_outweighs_equally_frequent_attempts() {
+        let selected = plan(
+            &[
+                record("f02_singles_eighths", 60.0),
+                record("f04_singles_sixteenths", 95.0),
+                record("f05_doubles_eighths", 80.0),
+            ],
+            &Favourites::default(),
+        );
+        assert!(
+            selected
+                .exercise_ids
+                .contains(&"f04_singles_sixteenths".into())
+        );
+        assert!(
+            selected
+                .exercise_ids
+                .contains(&"f05_doubles_eighths".into())
+        );
+        assert!(
+            !selected
+                .exercise_ids
+                .contains(&"f02_singles_eighths".into())
         );
     }
 }
