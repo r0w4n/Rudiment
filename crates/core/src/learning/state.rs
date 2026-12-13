@@ -6,7 +6,7 @@
 //! decides what to practise next; that belongs to a policy.
 
 use super::observation::{
-    AttemptObservation, BarRange, CanonicalAttemptResult, PracticeConditions,
+    AttemptObservation, BarPattern, BarRange, CanonicalAttemptResult, PracticeConditions,
 };
 
 /// Maximum attempts retained for practice-area diagnosis. Older attempts are
@@ -35,6 +35,7 @@ pub struct AttemptRecord {
     pub familiarisation: bool,
     pub progression_eligible: bool,
     pub bar_failures: Vec<BarFailureRecord>,
+    pub patterns: Vec<BarPattern>,
 }
 
 impl AttemptRecord {
@@ -88,6 +89,30 @@ impl EvidenceSummary {
         clean_attempts: 0,
         total_bar_failures: 0,
     };
+
+    /// Aggregate a slice of samples. Empty slices return [`Self::EMPTY`].
+    pub fn from_samples(samples: &[EvidenceSample]) -> Self {
+        if samples.is_empty() {
+            return Self::EMPTY;
+        }
+        let count = samples.len() as f64;
+        let mean = samples
+            .iter()
+            .map(|sample| sample.accuracy_pct)
+            .sum::<f64>()
+            / count;
+        let min = samples
+            .iter()
+            .map(|sample| sample.accuracy_pct)
+            .fold(f64::INFINITY, f64::min);
+        Self {
+            attempts: samples.len() as u32,
+            mean_accuracy_pct: Some(mean),
+            min_accuracy_pct: Some(min),
+            clean_attempts: samples.iter().filter(|sample| sample.clean).count() as u32,
+            total_bar_failures: samples.iter().map(|sample| sample.bar_failures).sum(),
+        }
+    }
 }
 
 /// Bounded rolling window of assessed attempts, oldest first.
@@ -129,28 +154,30 @@ impl EvidenceWindow {
     }
 
     pub fn summary(&self) -> EvidenceSummary {
-        if self.samples.is_empty() {
-            return EvidenceSummary::EMPTY;
+        EvidenceSummary::from_samples(&self.samples)
+    }
+
+    /// Contiguous trailing samples performed under `conditions`.
+    ///
+    /// Evidence is comparable only within one run of identical conditions: a
+    /// tempo, metronome or practice-tolerance change starts a new run, so
+    /// earlier samples can never be averaged into the current attempt's
+    /// conclusion.
+    pub fn comparable_tail(&self, conditions: PracticeConditions) -> &[EvidenceSample] {
+        let mut start = self.samples.len();
+        while start > 0
+            && self.samples[start - 1]
+                .conditions
+                .comparable_with(conditions)
+        {
+            start -= 1;
         }
-        let count = self.samples.len() as f64;
-        let mean = self
-            .samples
-            .iter()
-            .map(|sample| sample.accuracy_pct)
-            .sum::<f64>()
-            / count;
-        let min = self
-            .samples
-            .iter()
-            .map(|sample| sample.accuracy_pct)
-            .fold(f64::INFINITY, f64::min);
-        EvidenceSummary {
-            attempts: self.samples.len() as u32,
-            mean_accuracy_pct: Some(mean),
-            min_accuracy_pct: Some(min),
-            clean_attempts: self.samples.iter().filter(|sample| sample.clean).count() as u32,
-            total_bar_failures: self.samples.iter().map(|sample| sample.bar_failures).sum(),
-        }
+        &self.samples[start..]
+    }
+
+    /// Aggregate of the comparable trailing run only.
+    pub fn comparable_summary(&self, conditions: PracticeConditions) -> EvidenceSummary {
+        EvidenceSummary::from_samples(self.comparable_tail(conditions))
     }
 
     /// Trailing samples, newest first.
@@ -243,6 +270,7 @@ impl LearningState {
             familiarisation,
             progression_eligible: !familiarisation,
             bar_failures,
+            patterns: observation.patterns.clone(),
         };
 
         if !familiarisation {

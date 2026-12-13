@@ -28,13 +28,15 @@ pub mod policy;
 pub mod state;
 
 pub use mechanisms::{
-    Acceptance, AcceptanceCriteria, MechanismError, PracticeArea, PracticeAreaReason,
-    PrecisionApplication, PrecisionAuthority, PrecisionBounds, PrecisionCommand, PrecisionError,
-    PrecisionMechanism, PrecisionMovementKind, PrecisionOwnership, Sustained,
+    Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PracticeArea,
+    PracticeAreaReason, PrecisionApplication, PrecisionAuthority, PrecisionBounds,
+    PrecisionCommand, PrecisionError, PrecisionMechanism, PrecisionMovementKind,
+    PrecisionOwnership, RepeatedPattern, Sustained, TransitionDiagnosis, conditions_changed,
+    diagnose_transition, repeated_pattern_groups,
 };
 pub use observation::{
-    AttemptObservation, BarObservation, BarRange, CanonicalAttemptResult, CanonicalWindows,
-    MetronomeSupport, ObservationReplay, PracticeConditions,
+    AttemptObservation, BarObservation, BarPattern, BarRange, CanonicalAttemptResult,
+    CanonicalWindows, MetronomeSupport, ObservationReplay, PracticeConditions,
 };
 pub use policy::{
     AdaptiveLearningPolicy, ConfigError, DecisionError, DecisionEvidence, DecisionExplanation,

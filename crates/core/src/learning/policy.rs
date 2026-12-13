@@ -14,9 +14,10 @@
 use std::fmt;
 
 use super::mechanisms::{
-    Acceptance, AcceptanceCriteria, MechanismError, PracticeArea, PrecisionAuthority,
-    PrecisionError, Sustained, consecutive_tempo_reductions, detect_sustained, evaluate_acceptance,
-    familiarisation_remaining, identify_practice_areas, tempo_changed,
+    Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PracticeArea,
+    PrecisionAuthority, PrecisionError, Sustained, conditions_changed,
+    consecutive_tempo_reductions, detect_sustained, evaluate_acceptance, familiarisation_remaining,
+    identify_practice_areas,
 };
 use super::observation::{AttemptObservation, BarRange, MetronomeSupport, PracticeConditions};
 use super::state::LearningState;
@@ -302,7 +303,7 @@ pub enum ExplanationCode {
     SustainedSuccess,
     SustainedDifficulty,
     MasteryUnderConditions,
-    TempoBoundaryHold,
+    ConditionBoundaryHold,
     SupportAdded,
     SupportRemoved,
     TempoAdvanced,
@@ -329,12 +330,13 @@ impl DecisionEvidence {
         observation: &AttemptObservation,
         config: &LearningPolicyConfig,
     ) -> Self {
-        let summary = state.evidence().summary();
+        let summary = state.evidence().comparable_summary(observation.conditions);
         let sustained = detect_sustained(
             state.evidence(),
             config.acceptance.min_accuracy_pct,
             config.difficulty_accuracy_pct,
             config.sustained_attempts,
+            observation.conditions,
         )
         .unwrap_or(Sustained::None);
         let (success_streak, difficulty_streak) = match sustained {
@@ -529,7 +531,7 @@ impl LearningPolicy for AdaptiveLearningPolicy {
             );
         }
 
-        if tempo_changed(state.previous_conditions(), current) {
+        if conditions_changed(state.previous_conditions(), current) {
             return decision(
                 state,
                 observation,
@@ -539,8 +541,8 @@ impl LearningPolicy for AdaptiveLearningPolicy {
                 TempoRequest::Hold,
                 MetronomeRequest::Hold,
                 PrecisionRequest::Hold,
-                ExplanationCode::TempoBoundaryHold,
-                "Tempo changed at this boundary: repeating at stable conditions before adapting."
+                ExplanationCode::ConditionBoundaryHold,
+                "Practice conditions changed at this boundary: repeating at stable conditions until comparable evidence exists."
                     .into(),
             );
         }
@@ -550,10 +552,11 @@ impl LearningPolicy for AdaptiveLearningPolicy {
             config.acceptance.min_accuracy_pct,
             config.difficulty_accuracy_pct,
             config.sustained_attempts,
+            current,
         )
         .unwrap_or(Sustained::None);
-        let acceptance = evaluate_acceptance(&config.acceptance, state.evidence());
-        let summary = state.evidence().summary();
+        let acceptance = evaluate_acceptance(&config.acceptance, state.evidence(), current);
+        let summary = state.evidence().comparable_summary(observation.conditions);
 
         match sustained {
             Sustained::Success { attempts } => {
@@ -686,6 +689,7 @@ impl LearningPolicy for AdaptiveLearningPolicy {
                     );
                 }
                 if config.precision.adapt_on_difficulty
+                    && AttemptQuality::from_canonical(observation.canonical).attributable()
                     && current.practice_tolerance_ms
                         < config.precision.max_tolerance_ms - TOLERANCE_EPSILON_MS
                 {
@@ -1025,7 +1029,30 @@ mod tests {
         assert_eq!(decision.precision, PrecisionRequest::Hold);
         assert_eq!(
             decision.explanation.code,
-            ExplanationCode::TempoBoundaryHold
+            ExplanationCode::ConditionBoundaryHold
+        );
+    }
+
+    #[test]
+    fn a_tempo_change_hold_does_not_inherit_the_previous_run() {
+        let config = config();
+        let mut state = LearningState::new(config.evidence_capacity);
+        for attempt in 1..=4 {
+            state.record(
+                &observation(attempt, 60.0, MetronomeSupport::Off, 4, 4),
+                config.familiarisation_attempts,
+            );
+        }
+        // One strong attempt at the new tempo is not yet a comparable run.
+        let changed = observation(5, 65.0, MetronomeSupport::Off, 4, 4);
+        state.record(&changed, config.familiarisation_attempts);
+        let decision = AdaptiveLearningPolicy.decide(&state, &changed, &config);
+        assert_eq!(decision.intent, PracticeIntent::Repeat);
+        assert_eq!(decision.evidence.success_streak, 0);
+        assert_eq!(decision.evidence.assessed_attempts, 1);
+        assert_eq!(
+            decision.explanation.code,
+            ExplanationCode::ConditionBoundaryHold
         );
     }
 
@@ -1126,7 +1153,14 @@ mod tests {
         );
         let mechanism = PrecisionMechanism::default();
         let ownership = PrecisionOwnership::policy_owned();
-        let command = ownership.command(&mechanism, Some(52.0), 60.0, false, 100.0);
+        let command = ownership.command(
+            &mechanism,
+            Some(52.0),
+            60.0,
+            false,
+            100.0,
+            AttemptQuality::new(8, 8, true),
+        );
         assert_eq!(command.tolerance_ms, 52.0);
         assert_eq!(
             command.movement,

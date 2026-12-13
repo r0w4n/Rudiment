@@ -5,11 +5,14 @@
 //! to practise next. Policies compose these operations; swapping a policy does
 //! not require changing them.
 
-use crate::precision::{PRECISION_MAX_TOLERANCE_MS, PRECISION_MIN_TOLERANCE_MS, project_judgement};
+use crate::precision::{
+    PRECISION_MAX_TOLERANCE_MS, PRECISION_MIN_MATCHED_FRACTION, PRECISION_MIN_TOLERANCE_MS,
+    project_judgement,
+};
 use crate::{Judgement, ScoringConfig};
 
-use super::observation::PracticeConditions;
-use super::state::{EvidenceWindow, LearningState};
+use super::observation::{CanonicalAttemptResult, PracticeConditions};
+use super::state::{EvidenceSummary, EvidenceWindow, LearningState};
 
 const BPM_EPSILON: f64 = 1e-6;
 const TOLERANCE_EPSILON_MS: f64 = 1e-9;
@@ -106,6 +109,91 @@ pub struct PracticeArea {
     pub reason: PracticeAreaReason,
 }
 
+/// Bars that share one conservative expected-content key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatedPattern {
+    pub key: u64,
+    pub bars: Vec<usize>,
+    pub failed_required: usize,
+    pub wrong_instrument: usize,
+}
+
+/// Group repeated musical patterns conservatively.
+///
+/// Only bars whose caller-supplied expected-content keys are equal are
+/// equivalent; a bar without a key is never grouped. Groups are ordered by
+/// accumulated failure evidence, then by key, so a policy can choose the most
+/// demanding repeated pattern without inferring a cause. A pattern that merely
+/// looks similar in performance is not merged.
+pub fn repeated_pattern_groups(state: &LearningState) -> Vec<RepeatedPattern> {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut groups: BTreeMap<u64, (BTreeSet<usize>, usize, usize)> = BTreeMap::new();
+    for attempt in state.attempts() {
+        let keys: BTreeMap<usize, u64> = attempt
+            .patterns
+            .iter()
+            .map(|pattern| (pattern.bar, pattern.key))
+            .collect();
+        for pattern in &attempt.patterns {
+            groups.entry(pattern.key).or_default().0.insert(pattern.bar);
+        }
+        for failure in &attempt.bar_failures {
+            if let Some(key) = keys.get(&failure.bar) {
+                let entry = groups.entry(*key).or_default();
+                entry.1 += failure.failed_required;
+                entry.2 += failure.wrong_instrument;
+            }
+        }
+    }
+
+    let mut patterns: Vec<RepeatedPattern> = groups
+        .into_iter()
+        .filter(|(_, (bars, _, _))| bars.len() >= 2)
+        .map(
+            |(key, (bars, failed_required, wrong_instrument))| RepeatedPattern {
+                key,
+                bars: bars.into_iter().collect(),
+                failed_required,
+                wrong_instrument,
+            },
+        )
+        .collect();
+    patterns.sort_by(|a, b| {
+        b.failed_required
+            .cmp(&a.failed_required)
+            .then_with(|| a.key.cmp(&b.key))
+    });
+    patterns
+}
+
+/// Where a practice area sits relative to the selected section boundaries.
+///
+/// This is descriptive: a failure near an entry or exit transition is
+/// *consistent* with a transition problem, but the evidence cannot prove that
+/// cause. The policy may therefore prefer the transition when choosing what to
+/// isolate, without asserting why it failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransitionDiagnosis {
+    pub touches_entry: bool,
+    pub touches_exit: bool,
+    pub interior: bool,
+}
+
+/// Classify a practice area against the selection it was performed in.
+pub fn diagnose_transition(
+    area: PracticeArea,
+    selection: super::observation::BarRange,
+) -> TransitionDiagnosis {
+    let touches_entry = area.range.start <= selection.start;
+    let touches_exit = area.range.end >= selection.end;
+    TransitionDiagnosis {
+        touches_entry,
+        touches_exit,
+        interior: !touches_entry && !touches_exit,
+    }
+}
+
 /// Familiarisation attempts still required before progression assessment.
 pub fn familiarisation_remaining(completed: u32, required: u32) -> u32 {
     required.saturating_sub(completed)
@@ -116,9 +204,31 @@ pub fn tempo_changed(previous: Option<PracticeConditions>, current: PracticeCond
     previous.is_some_and(|previous| (previous.bpm - current.bpm).abs() > BPM_EPSILON)
 }
 
-/// Apply acceptance criteria to the bounded evidence window.
-pub fn evaluate_acceptance(criteria: &AcceptanceCriteria, evidence: &EvidenceWindow) -> Acceptance {
-    let summary = evidence.summary();
+/// Whether any difficulty dimension differs from the previous conditions.
+///
+/// Policies use this to hold after a tempo, metronome or practice-tolerance
+/// change until enough comparable attempts exist; precision uses
+/// [`tempo_changed`] because only tempo changes invalidate a timing estimate.
+pub fn conditions_changed(
+    previous: Option<PracticeConditions>,
+    current: PracticeConditions,
+) -> bool {
+    previous.is_some_and(|previous| !previous.comparable_with(current))
+}
+
+/// Apply acceptance criteria to the comparable evidence at `current`
+/// conditions.
+///
+/// Only the contiguous trailing run of attempts performed under the same
+/// conditions counts; an attempt after a tempo, metronome or tolerance change
+/// starts a fresh run and cannot inherit the previous run's evidence.
+pub fn evaluate_acceptance(
+    criteria: &AcceptanceCriteria,
+    evidence: &EvidenceWindow,
+    current: PracticeConditions,
+) -> Acceptance {
+    let comparable = evidence.comparable_tail(current);
+    let summary = EvidenceSummary::from_samples(comparable);
     if summary.attempts < criteria.min_attempts {
         return Acceptance::InsufficientEvidence {
             attempts: summary.attempts,
@@ -135,8 +245,9 @@ pub fn evaluate_acceptance(criteria: &AcceptanceCriteria, evidence: &EvidenceWin
             reason: RejectionReason::NotClean,
         };
     }
-    let consistent = evidence
-        .newest_first()
+    let consistent = comparable
+        .iter()
+        .rev()
         .take_while(|sample| {
             sample.accuracy_pct >= criteria.min_accuracy_pct
                 && (!criteria.require_clean || sample.clean)
@@ -153,12 +264,14 @@ pub fn evaluate_acceptance(criteria: &AcceptanceCriteria, evidence: &EvidenceWin
     }
 }
 
-/// Detect a trailing run of comparable success or difficulty.
+/// Detect a trailing run of comparable success or difficulty at `current`
+/// conditions.
 pub fn detect_sustained(
     evidence: &EvidenceWindow,
     success_threshold_pct: f64,
     difficulty_threshold_pct: f64,
     min_attempts: u32,
+    current: PracticeConditions,
 ) -> Result<Sustained, MechanismError> {
     if !success_threshold_pct.is_finite()
         || !difficulty_threshold_pct.is_finite()
@@ -167,15 +280,18 @@ pub fn detect_sustained(
         return Err(MechanismError::InvertedSustainThresholds);
     }
     let min_attempts = min_attempts.max(1);
-    let success = evidence
-        .newest_first()
+    let comparable = evidence.comparable_tail(current);
+    let success = comparable
+        .iter()
+        .rev()
         .take_while(|sample| sample.accuracy_pct >= success_threshold_pct && sample.clean)
         .count() as u32;
     if success >= min_attempts {
         return Ok(Sustained::Success { attempts: success });
     }
-    let difficulty = evidence
-        .newest_first()
+    let difficulty = comparable
+        .iter()
+        .rev()
         .take_while(|sample| {
             sample.accuracy_pct < difficulty_threshold_pct || sample.bar_failures > 0
         })
@@ -273,6 +389,51 @@ pub fn identify_practice_areas(
             .then_with(|| a.range.start.cmp(&b.range.start))
     });
     areas
+}
+
+/// Canonical attempt attribution, used before any tolerance widening.
+///
+/// Misses, wrong instruments and extra hits make a low in-window fraction
+/// unattributable to timing skill. Widening the practice window on such an
+/// attempt would mistake absent or wrong notes for imprecise timing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttemptQuality {
+    pub expected: usize,
+    pub matched: usize,
+    pub clean: bool,
+}
+
+impl AttemptQuality {
+    pub fn new(expected: usize, matched: usize, clean: bool) -> Self {
+        Self {
+            expected,
+            matched,
+            clean,
+        }
+    }
+
+    pub fn from_canonical(canonical: CanonicalAttemptResult) -> Self {
+        Self {
+            expected: canonical.expected,
+            matched: canonical.matched(),
+            clean: canonical.is_clean(),
+        }
+    }
+
+    pub fn matched_fraction(&self) -> f64 {
+        if self.expected == 0 {
+            0.0
+        } else {
+            self.matched as f64 / self.expected as f64
+        }
+    }
+
+    /// Whether timing evidence may widen the practice tolerance. The gate is a
+    /// mechanism invariant, not a policy option: an attempt with no expected
+    /// notes, unclean hits or a low matched fraction never widens the window.
+    pub fn attributable(&self) -> bool {
+        self.expected > 0 && self.clean && self.matched_fraction() >= PRECISION_MIN_MATCHED_FRACTION
+    }
 }
 
 /// Safe bounds for the practice-only timing tolerance.
@@ -374,13 +535,16 @@ impl PrecisionMechanism {
 
     /// Apply a request (or hold) at an attempt boundary. A tempo change always
     /// holds the previous tolerance, subject to the context cap: no tolerance
-    /// adaptation happens across an incomparable boundary.
+    /// adaptation happens across an incomparable boundary. Widening is also
+    /// refused unless the attempt is attributable to timing skill
+    /// ([`AttemptQuality::attributable`]).
     pub fn apply(
         &self,
         requested_ms: Option<f64>,
         previous_ms: f64,
         tempo_changed: bool,
         context_cap_ms: f64,
+        quality: AttemptQuality,
     ) -> PrecisionApplication {
         let cap = self.context_cap(context_cap_ms);
         let previous = previous_ms.clamp(self.bounds.min_ms, cap);
@@ -398,8 +562,15 @@ impl PrecisionMechanism {
                 held: false,
             };
         };
-        let requested = requested.clamp(self.bounds.min_ms, cap);
-        let movement = if requested < previous - TOLERANCE_EPSILON_MS {
+        let mut requested = requested.clamp(self.bounds.min_ms, cap);
+        let mut held = false;
+        if requested > previous + TOLERANCE_EPSILON_MS && !quality.attributable() {
+            requested = previous;
+            held = true;
+        }
+        let movement = if held {
+            PrecisionMovementKind::Unchanged
+        } else if requested < previous - TOLERANCE_EPSILON_MS {
             PrecisionMovementKind::Tightened
         } else if requested > previous + TOLERANCE_EPSILON_MS {
             PrecisionMovementKind::Loosened
@@ -409,7 +580,7 @@ impl PrecisionMechanism {
         PrecisionApplication {
             tolerance_ms: requested,
             movement,
-            held: false,
+            held,
         }
     }
 
@@ -469,6 +640,7 @@ impl PrecisionOwnership {
     }
 
     /// Resolve one tolerance request through the single owning authority.
+    #[allow(clippy::too_many_arguments)]
     pub fn command(
         &self,
         mechanism: &PrecisionMechanism,
@@ -476,10 +648,17 @@ impl PrecisionOwnership {
         previous_ms: f64,
         tempo_changed: bool,
         context_cap_ms: f64,
+        quality: AttemptQuality,
     ) -> PrecisionCommand {
-        let application = mechanism.apply(requested_ms, previous_ms, tempo_changed, context_cap_ms);
+        let application = mechanism.apply(
+            requested_ms,
+            previous_ms,
+            tempo_changed,
+            context_cap_ms,
+            quality,
+        );
         if self.authority == PrecisionAuthority::LegacyAutonomous && !tempo_changed {
-            let held = mechanism.apply(None, previous_ms, false, context_cap_ms);
+            let held = mechanism.apply(None, previous_ms, false, context_cap_ms, quality);
             return PrecisionCommand {
                 owner: self.authority,
                 tolerance_ms: held.tolerance_ms,
@@ -508,12 +687,17 @@ pub struct PrecisionCommand {
 mod tests {
     use super::*;
     use crate::learning::observation::{
-        AttemptObservation, BarObservation, BarRange, CanonicalAttemptResult, MetronomeSupport,
+        AttemptObservation, BarObservation, BarPattern, BarRange, CanonicalAttemptResult,
+        MetronomeSupport,
     };
     use crate::learning::state::{EvidenceSample, LearningState};
 
     fn conditions(bpm: f64) -> PracticeConditions {
         PracticeConditions::new(bpm, MetronomeSupport::Off, 60.0, 100.0)
+    }
+
+    fn attributable() -> AttemptQuality {
+        AttemptQuality::new(8, 8, true)
     }
 
     fn observation(attempt: u64, bpm: f64, perfect: usize, expected: usize) -> AttemptObservation {
@@ -552,7 +736,7 @@ mod tests {
             });
         }
         assert_eq!(
-            detect_sustained(&evidence, 95.0, 80.0, 3),
+            detect_sustained(&evidence, 95.0, 80.0, 3, conditions(60.0)),
             Ok(Sustained::Success { attempts: 3 })
         );
         for attempt in 4..=6 {
@@ -565,11 +749,11 @@ mod tests {
             });
         }
         assert_eq!(
-            detect_sustained(&evidence, 95.0, 80.0, 3),
+            detect_sustained(&evidence, 95.0, 80.0, 3, conditions(60.0)),
             Ok(Sustained::Difficulty { attempts: 3 })
         );
         assert_eq!(
-            detect_sustained(&evidence, 80.0, 95.0, 3),
+            detect_sustained(&evidence, 80.0, 95.0, 3, conditions(60.0)),
             Err(MechanismError::InvertedSustainThresholds)
         );
     }
@@ -579,7 +763,7 @@ mod tests {
         let criteria = AcceptanceCriteria::default();
         let mut evidence = EvidenceWindow::new(8);
         assert_eq!(
-            evaluate_acceptance(&criteria, &evidence),
+            evaluate_acceptance(&criteria, &evidence, conditions(60.0)),
             Acceptance::InsufficientEvidence { attempts: 0 }
         );
         for attempt in 1..=3 {
@@ -592,11 +776,121 @@ mod tests {
             });
         }
         assert_eq!(
-            evaluate_acceptance(&criteria, &evidence),
+            evaluate_acceptance(&criteria, &evidence, conditions(60.0)),
             Acceptance::Rejected {
                 reason: RejectionReason::LowAccuracy
             }
         );
+    }
+
+    #[test]
+    fn mixed_conditions_are_not_counted_as_comparable_evidence() {
+        let mut evidence = EvidenceWindow::new(8);
+        for attempt in 1..=3 {
+            evidence.push(EvidenceSample {
+                attempt,
+                accuracy_pct: 100.0,
+                clean: true,
+                bar_failures: 0,
+                conditions: conditions(60.0),
+            });
+        }
+        // The current attempt is at a new tempo: the old run cannot support a
+        // success conclusion, and mastery must wait for comparable attempts.
+        assert_eq!(
+            detect_sustained(&evidence, 95.0, 80.0, 3, conditions(65.0)),
+            Ok(Sustained::None)
+        );
+        assert_eq!(
+            evaluate_acceptance(&AcceptanceCriteria::default(), &evidence, conditions(65.0)),
+            Acceptance::InsufficientEvidence { attempts: 0 }
+        );
+        // One comparable attempt is still short of the configured three.
+        evidence.push(EvidenceSample {
+            attempt: 4,
+            accuracy_pct: 100.0,
+            clean: true,
+            bar_failures: 0,
+            conditions: conditions(65.0),
+        });
+        assert_eq!(
+            detect_sustained(&evidence, 95.0, 80.0, 3, conditions(65.0)),
+            Ok(Sustained::None)
+        );
+        assert_eq!(
+            evaluate_acceptance(&AcceptanceCriteria::default(), &evidence, conditions(65.0)),
+            Acceptance::InsufficientEvidence { attempts: 1 }
+        );
+    }
+
+    #[test]
+    fn repeated_patterns_group_only_equal_expected_content_keys() {
+        let mut state = LearningState::new(8);
+        let mut attempt = observation(1, 60.0, 2, 4);
+        attempt.patterns = vec![
+            BarPattern { bar: 0, key: 7 },
+            BarPattern { bar: 4, key: 7 },
+            BarPattern { bar: 2, key: 9 },
+        ];
+        attempt.bars = vec![
+            BarObservation {
+                bar: 0,
+                expected: 2,
+                perfect: 0,
+                good: 0,
+                early: 0,
+                late: 0,
+                missed: 2,
+                extra: 0,
+                wrong_instrument: 0,
+                matched_errors_ms: vec![],
+            },
+            BarObservation {
+                bar: 4,
+                expected: 2,
+                perfect: 1,
+                good: 0,
+                early: 0,
+                late: 0,
+                missed: 1,
+                extra: 0,
+                wrong_instrument: 0,
+                matched_errors_ms: vec![10.0],
+            },
+        ];
+        state.record(&attempt, 0);
+        let groups = repeated_pattern_groups(&state);
+        assert_eq!(
+            groups.len(),
+            1,
+            "a key seen in one bar is not a repeated pattern"
+        );
+        assert_eq!(groups[0].key, 7);
+        assert_eq!(groups[0].bars, vec![0, 4]);
+        assert_eq!(groups[0].failed_required, 3);
+        assert_eq!(groups[0].wrong_instrument, 0);
+    }
+
+    #[test]
+    fn transition_diagnosis_is_descriptive_about_boundaries() {
+        let selection = BarRange::new(2, 9);
+        let area = |start, end| PracticeArea {
+            range: BarRange::new(start, end),
+            failed_required: 1,
+            wrong_instrument: 0,
+            extra: 0,
+            reason: PracticeAreaReason::RepeatedFailures,
+        };
+        let entry = diagnose_transition(area(2, 3), selection);
+        assert!(entry.touches_entry);
+        assert!(!entry.touches_exit);
+        assert!(!entry.interior);
+        let exit = diagnose_transition(area(8, 9), selection);
+        assert!(exit.touches_exit);
+        assert!(!exit.touches_entry);
+        let interior = diagnose_transition(area(4, 5), selection);
+        assert!(interior.interior);
+        assert!(!interior.touches_entry && !interior.touches_exit);
     }
 
     #[test]
@@ -643,35 +937,71 @@ mod tests {
     #[test]
     fn tolerance_holds_across_a_tempo_change_and_respects_the_context_cap() {
         let mechanism = PrecisionMechanism::default();
-        let held = mechanism.apply(Some(90.0), 50.0, true, 100.0);
+        let held = mechanism.apply(Some(90.0), 50.0, true, 100.0, attributable());
         assert!(held.held);
         assert_eq!(held.tolerance_ms, 50.0);
         assert_eq!(held.movement, PrecisionMovementKind::Held);
-        let tightened = mechanism.apply(Some(40.0), 50.0, false, 100.0);
+        let tightened = mechanism.apply(Some(40.0), 50.0, false, 100.0, attributable());
         assert_eq!(tightened.tolerance_ms, 40.0);
         assert_eq!(tightened.movement, PrecisionMovementKind::Tightened);
-        let capped = mechanism.apply(Some(95.0), 50.0, false, 40.0);
+        let capped = mechanism.apply(Some(95.0), 50.0, false, 40.0, attributable());
         assert_eq!(capped.tolerance_ms, 40.0);
         assert_eq!(capped.movement, PrecisionMovementKind::Unchanged);
+    }
+
+    #[test]
+    fn unattributable_attempts_never_widen_the_practice_window() {
+        let mechanism = PrecisionMechanism::default();
+        // Misses: only 4 of 16 expected notes matched.
+        let missed = mechanism.apply(
+            Some(90.0),
+            50.0,
+            false,
+            100.0,
+            AttemptQuality::new(16, 4, true),
+        );
+        assert_eq!(missed.tolerance_ms, 50.0);
+        assert_eq!(missed.movement, PrecisionMovementKind::Unchanged);
+        assert!(missed.held);
+        // Wrong instruments make the attempt unclean even at a high fraction.
+        let wrong = mechanism.apply(
+            Some(90.0),
+            50.0,
+            false,
+            100.0,
+            AttemptQuality::new(8, 8, false),
+        );
+        assert_eq!(wrong.tolerance_ms, 50.0);
+        assert!(wrong.held);
+        // Tightening is always safe and stays available.
+        let tighten = mechanism.apply(
+            Some(30.0),
+            50.0,
+            false,
+            100.0,
+            AttemptQuality::new(16, 4, true),
+        );
+        assert_eq!(tighten.tolerance_ms, 30.0);
+        assert_eq!(tighten.movement, PrecisionMovementKind::Tightened);
     }
 
     #[test]
     fn only_one_precision_authority_may_act() {
         let mechanism = PrecisionMechanism::default();
         let mut ownership = PrecisionOwnership::legacy();
-        let legacy = ownership.command(&mechanism, Some(90.0), 50.0, false, 100.0);
+        let legacy = ownership.command(&mechanism, Some(90.0), 50.0, false, 100.0, attributable());
         assert_eq!(legacy.owner, PrecisionAuthority::LegacyAutonomous);
         assert!(legacy.policy_request_ignored);
         assert_eq!(legacy.tolerance_ms, 50.0);
         assert!(ownership.cut_over_to_policy());
         assert!(!ownership.cut_over_to_policy(), "cutover is idempotent");
-        let policy = ownership.command(&mechanism, Some(90.0), 50.0, false, 100.0);
+        let policy = ownership.command(&mechanism, Some(90.0), 50.0, false, 100.0, attributable());
         assert_eq!(policy.owner, PrecisionAuthority::PolicyOwned);
         assert!(!policy.policy_request_ignored);
         assert_eq!(policy.tolerance_ms, 90.0);
         assert_eq!(policy.movement, PrecisionMovementKind::Loosened);
         // Even the policy owner holds across a tempo change.
-        let held = ownership.command(&mechanism, Some(30.0), 90.0, true, 100.0);
+        let held = ownership.command(&mechanism, Some(30.0), 90.0, true, 100.0, attributable());
         assert_eq!(held.movement, PrecisionMovementKind::Held);
         assert_eq!(held.tolerance_ms, 90.0);
     }
@@ -715,8 +1045,8 @@ mod tests {
 
         let mechanism = PrecisionMechanism::default();
         // Two tolerance policies over identical evidence: tighten vs hold.
-        let tighten = mechanism.apply(Some(30.0), 60.0, false, 100.0);
-        let hold = mechanism.apply(None, 60.0, false, 100.0);
+        let tighten = mechanism.apply(Some(30.0), 60.0, false, 100.0, attributable());
+        let hold = mechanism.apply(None, 60.0, false, 100.0, attributable());
         assert_eq!(tighten.movement, PrecisionMovementKind::Tightened);
         assert_eq!(hold.movement, PrecisionMovementKind::Unchanged);
         assert_ne!(tighten.tolerance_ms, hold.tolerance_ms);
@@ -743,7 +1073,7 @@ mod tests {
 
         // Both policies explicitly hold across a tempo change.
         for requested in [Some(30.0), None] {
-            let held = mechanism.apply(requested, 60.0, true, 100.0);
+            let held = mechanism.apply(requested, 60.0, true, 100.0, attributable());
             assert_eq!(held.movement, PrecisionMovementKind::Held);
             assert_eq!(held.tolerance_ms, 60.0);
         }

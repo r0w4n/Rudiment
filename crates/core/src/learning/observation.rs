@@ -152,6 +152,24 @@ impl PracticeConditions {
             canonical: CanonicalWindows::default(),
         }
     }
+
+    /// True when two attempts were performed under the same conditions, so
+    /// their timing/consistency evidence may be compared.
+    ///
+    /// Every difficulty dimension participates: tempo, metronome support,
+    /// practice-only tolerance and the material context cap. A different
+    /// canonical window is also incomparable because the standard changed.
+    /// Floating-point values use the same tolerances as the decision layer.
+    pub fn comparable_with(self, other: Self) -> bool {
+        const BPM_EPSILON: f64 = 1e-6;
+        const TOLERANCE_EPSILON_MS: f64 = 1e-9;
+        (self.bpm - other.bpm).abs() <= BPM_EPSILON
+            && self.metronome == other.metronome
+            && (self.practice_tolerance_ms - other.practice_tolerance_ms).abs()
+                <= TOLERANCE_EPSILON_MS
+            && (self.context_cap_ms - other.context_cap_ms).abs() <= TOLERANCE_EPSILON_MS
+            && self.canonical == other.canonical
+    }
 }
 
 /// Canonical per-attempt counts, as reported by the scoring engine.
@@ -249,6 +267,18 @@ impl BarObservation {
     }
 }
 
+/// Opaque expected-content key for conservative repeated-pattern equivalence.
+///
+/// Supplied by the integration layer from the expected musical content
+/// (instrument, onset subdivision, articulation); the learning layer never
+/// derives it from a performer's errors. Two bars are equivalent only when
+/// their keys are equal, and a bar without a key is never assumed equivalent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BarPattern {
+    pub bar: usize,
+    pub key: u64,
+}
+
 /// One completed attempt, complete enough to replay deterministically.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttemptObservation {
@@ -262,6 +292,8 @@ pub struct AttemptObservation {
     pub canonical: CanonicalAttemptResult,
     /// Per-bar evidence; may omit rest-only bars.
     pub bars: Vec<BarObservation>,
+    /// Optional expected-content keys for conservative pattern equivalence.
+    pub patterns: Vec<BarPattern>,
 }
 
 impl AttemptObservation {
@@ -278,6 +310,7 @@ impl AttemptObservation {
             conditions,
             canonical: CanonicalAttemptResult::default(),
             bars: Vec::new(),
+            patterns: Vec::new(),
         }
     }
 
@@ -372,5 +405,35 @@ mod tests {
             conditions.practice_tolerance_ms,
             conditions.canonical.match_ms
         );
+    }
+
+    #[test]
+    fn comparability_requires_every_difficulty_dimension_to_match() {
+        let base = PracticeConditions::new(90.0, MetronomeSupport::Click, 45.0, 80.0);
+        assert!(base.comparable_with(base));
+        assert!(!base.comparable_with(PracticeConditions::new(
+            95.0,
+            MetronomeSupport::Click,
+            45.0,
+            80.0
+        )));
+        assert!(!base.comparable_with(PracticeConditions::new(
+            90.0,
+            MetronomeSupport::Off,
+            45.0,
+            80.0
+        )));
+        assert!(!base.comparable_with(PracticeConditions::new(
+            90.0,
+            MetronomeSupport::Click,
+            50.0,
+            80.0
+        )));
+        assert!(!base.comparable_with(PracticeConditions::new(
+            90.0,
+            MetronomeSupport::Click,
+            45.0,
+            70.0
+        )));
     }
 }

@@ -160,6 +160,13 @@ metronome thresholds.
   feedback but excluded from the evidence window (`progression_eligible`).
 - **Evidence**: bounded rolling window with mean/min accuracy, clean attempts
   and bar failures.
+- **Comparable evidence**: `PracticeConditions::comparable_with` requires the
+  same tempo, metronome support, practice tolerance, context cap and canonical
+  window. Acceptance and sustained detection only ever aggregate the
+  contiguous trailing run at the current conditions, and a policy holds after
+  any difficulty-dimension change until that run is long enough. A tempo,
+  metronome or tolerance change therefore cannot inherit the previous run's
+  streak or average.
 - **Acceptance**: configurable attempts, accuracy, clean and consistency
   criteria; returns `InsufficientEvidence`, `Accepted` or a specific
   `Rejected` reason.
@@ -168,10 +175,24 @@ metronome thresholds.
   capped and ranked by evidence. The reason is descriptive
   (`RepeatedFailures`, `WrongInstrument`, `ExcessHits`); no cause is inferred
   beyond the evidence.
+- **Transition diagnosis**: `diagnose_transition` reports whether a practice
+  area touches the entry or exit boundary of the selection (`TransitionDiagnosis`).
+  It is descriptive (a boundary failure is *consistent with* a transition
+  problem) and lets a policy prefer boundary material without asserting a cause.
+- **Repeated-pattern equivalence**: represented conservatively by an opaque
+  expected-content key supplied with the observation, never inferred from a
+  performer's errors. Bars are equivalent only when the keys are equal; a bar
+  without a key is never assumed equivalent. The key needs expected-note
+  identity that the current scoring results do not expose (§9), so the first
+  slice does not depend on it (see §7.1).
 - **Tempo-reduction count**: prevents repeatedly lowering tempo for the same
   difficulty.
 - **Precision**: validate/bound/apply a practice tolerance, hold across tempo
-  changes, delegate projection to `precision::project_judgement`.
+  changes, refuse widening for unattributable attempts and delegate projection
+  to `precision::project_judgement`. `AttemptQuality::attributable` is the
+  always-on gate (matched fraction ≥ 90%, no extra or wrong-instrument hits,
+  at least one expected note), so misses, wrong instruments and extras can
+  never be mistaken for timing imprecision.
 
 ## 4. Example policy composition
 
@@ -225,31 +246,99 @@ across a tempo change.
 - `LearningSession::observe` records, decides and validates at one boundary.
 - `replay_decisions` runs a policy over a replay for offline analysis.
 - Tests cover: shared mechanisms with divergent policies, familiarisation
-  exclusion, section isolation, one-dimension changes, explicit tempo-boundary
-  holds, invalid configs, conflicting decisions, unauthorised precision
-  requests, mastery scoping/invalidation, bounded evidence, practice-area
-  merging and canonical-result preservation.
+  exclusion, section isolation, one-dimension changes, explicit condition-boundary
+  holds, mixed-condition evidence exclusion, invalid configs, conflicting
+  decisions, unauthorised precision requests, unattributable tolerance
+  widening, mastery scoping/invalidation, bounded evidence, practice-area
+  merging, repeated-pattern grouping, transition diagnosis and canonical-result
+  preservation.
 
 ## 7. Incremental plan validation (#361-#365)
 
-The individual slice issue texts are not part of this checkout, so only the
-sequencing constraint stated in #357 is validated here: #362 is the precision
-migration/cutover boundary. This design requires #362 to deliver all of:
+The individual slice issue texts are not part of this checkout. What can be
+validated here is the sequencing and interface constraints stated in #357. The
+table records, per slice, what this design expects it to consume and whether
+that could be confirmed against the slice text. **Unverified** means the slice
+text was unavailable, not that the design rejects it.
 
-1. `PrecisionOwnership` with exactly one authority;
-2. policy precision requests rejected before cutover;
-3. the legacy tracker disabled after cutover (no competing authority);
-4. the tempo-change hold and context cap preserved as mechanism invariants;
-5. mastery evidence tagged with the tolerance actually in effect.
+| Slice | Scope inferred from #357 | Interfaces consumed from this design | Migration step | Verification |
+| --- | --- | --- | --- | --- |
+| #361 | Observations, learning state, reusable mechanisms | `AttemptObservation`, `LearningState`, `EvidenceWindow`, acceptance/sustained/practice-area mechanisms | Additive; no cutover, no runtime wiring | **Unverified**: slice text unavailable |
+| #362 | Precision migration/cutover and ownership boundary | `PrecisionMechanism`, `PrecisionOwnership`, `PrecisionAuthority`, `AttemptQuality` | Explicit one-way cutover; legacy tracker disabled; tolerance holds across tempo changes | **Partially verified** against #357: the sequencing/cutover constraint is confirmed; exact scope unverified |
+| #363 | Policy composition and decision model | `LearningPolicy`, `LearningPolicyConfig`, `LearningDecision`, `LearningSession` | Policy decisions replace the old adaptive choices behind the same boundary | **Unverified**: slice text unavailable |
+| #364 | Runtime integration with the practice execution boundary | `LearningSession::observe`, `LearningDecision::validate` | Existing execution applies decisions; no second clock, scheduler or scorer | **Unverified**: slice text unavailable |
+| #365 | Remaining learner-facing behaviour and retirement of the old controller | `LearningDecision`, `DecisionExplanation` | Retire the old controller only after retained capabilities (§1.1) are satisfied and the owner approves removals | **Unverified**: slice text unavailable |
 
-Slices #361, #363, #364 and #365 must consume these contracts without adding a
-second controller, scheduler or scorer. Their exact scopes should be confirmed
-against the tracker before implementation; this design deliberately stops at
-the interfaces they need. The existing controller remains available until the
-replacement satisfies the retained capabilities in §1.1 and the owner approves
-any deliberate removals.
+The hard constraints confirmed from #357 remain:
 
-## 8. Non-goals in this ticket
+1. #362 is the precision migration/cutover boundary.
+2. `PrecisionOwnership` has exactly one authority.
+3. Policy precision requests are rejected before cutover.
+4. The legacy tracker is disabled after cutover (no competing authority).
+5. The tempo-change hold and context cap are mechanism invariants.
+6. Mastery evidence is tagged with the tolerance actually in effect.
+7. No slice adds a second controller, scheduler or scorer.
+
+### 7.1 First user trial gate
+
+The first user trial is gated only on the smallest delivered set that can
+observe, decide and apply safely: the observation/state/mechanism slice (#361),
+the precision ownership cutover (#362) and the policy/decision slice (#363),
+with integration from #364. It deliberately does **not** wait for
+repeated-pattern equivalence or transition diagnosis; those are progressive
+enhancements and are not required to run a trial. No speculative future
+capability is a gate. This allocation is a design assumption because the slice
+texts are unavailable and must be confirmed against them before implementation.
+
+## 8. Coordination with related workstreams
+
+This design is self-contained and requests **no interface changes** from the
+related workstreams. The expected boundary for each is:
+
+| Workstream | Expected interface | Coordination status |
+| --- | --- | --- |
+| #356/#358/#359 (practice execution primitives) | Attempt boundary, tempo application, metronome scheduling, count-in | No change requested: the policy emits `LearningDecision` intent and the existing execution layer applies it |
+| #360 (behaviour-preserving scoring extraction) | Canonical `HitResult`/`SessionSummary` values and per-bar evidence | No change requested: observations consume canonical results read-only |
+| #347 (timing investigation) | Latency-corrected signed timing errors | No change requested: observations use the errors the canonical engine reports |
+
+If any of those workstreams changes the shape of these interfaces, the mapping
+must be reconciled before the relevant slice is implemented; this document does
+not claim an agreement that is not recorded elsewhere.
+
+## 9. Missing scoring interfaces
+
+The learning observations are a read-only projection of canonical scoring. The
+current engine exposes `HitResult` (`expected_id`, `expected_beat`,
+`expected_timestamp_ms`, `observed_ms`, `error_ms`, `window_ms`, `instrument`,
+`judgement`) and `SessionSummary` aggregates, which are sufficient for
+attempt-level counts, matched timing errors and clean/attributable checks.
+`AttemptObservation` and `BarObservation` are assembled by the integration
+layer from those results.
+
+The following are **not** exposed today and are proposed for a separate
+scoring-engine ticket rather than being expanded into #357:
+
+1. **Bar/measure index per result.** `HitResult` carries `expected_beat` but no
+   bar number, so grouping into `BarObservation` requires the exercise meter
+   and an integration-side mapping. A scored bar index (or per-bar summary)
+   would make the grouping authoritative and shared.
+2. **Expected-content signature per bar.** Conservative repeated-pattern
+   equivalence needs an opaque key derived from expected notes (instrument,
+   onset subdivision, articulation). `HitResult` exposes `expected_id` but not
+   the note content, and `BarObservation` carries only counts.
+3. **Practice-condition metadata.** Tempo, metronome support, practice
+   tolerance and context cap are not part of a scoring result; they are
+   supplied by the practice execution layer (already represented in
+   `PracticeConditions`).
+4. **Section/transition boundaries.** Transition diagnosis needs the selected
+   bar range and its boundaries; these come from the exercise selection, not
+   from scoring.
+
+None of these block the first slices: the integration layer can group by
+expected beat, and a bar without a pattern key is conservatively treated as not
+equivalent.
+
+## 10. Non-goals in this ticket
 
 - Replacing or deleting `AdaptiveController`.
 - Wiring a policy into `web/src/main.rs` or changing user-visible behaviour.
@@ -257,9 +346,14 @@ any deliberate removals.
 - Changing canonical scoring, curriculum, learning paths or persistence.
 - Implementing a second production policy.
 
-## 9. Limitations
+## 11. Limitations
 
 - Policy parameters are engineering hypotheses, not validated constants.
 - The design prototype covers evidence and decisions, not transport timing or
   audio scheduling; those remain with the existing execution layer.
+- Repeated-pattern equivalence and transition diagnosis are represented but
+  not yet complete: pattern equivalence needs the expected-content signature
+  from §9, and transition diagnosis is descriptive only.
+- Slice scopes #361-#365 are unverified because their issue texts are not in
+  the checkout; §7 records that explicitly rather than claiming validation.
 - Headless tests cannot establish hardware latency or real-device behaviour.
