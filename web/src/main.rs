@@ -8383,14 +8383,14 @@ fn App() -> impl IntoView {
         <p class="exercise-heading sr-only" role="status"><span class="eyebrow">"CURRENT EXERCISE"</span><strong>{move || exercise.get().title}</strong></p>
 
           <section class=move || if highway.get() && !diagnostic_highway_disabled.get(){"workspace highway-workspace"}else{"workspace"}>
-            <Show when=move || warm_up_offer.get() && !onboarding_open.get()>
-              <aside class="warm-up-offer" aria-label="Optional warm-up">
-                <span>"Start with a short session built from familiar exercises."</span>
-                <button id="workspace-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_workspace.get_value()()>{move || if warm_up_loading.get(){"Preparing…"}else{"Warm up"}}</button>
-                <button id="workspace-skip-warm-up" type="button" on:click=move |_|{warm_up_request.update(|request|*request+=1);warm_up_loading.set(false);warm_up_offer.set(false);}>"Skip"</button>
-              </aside>
-            </Show>
             <section id="score-card" class=move || if highway.get() && !diagnostic_highway_disabled.get(){"score-card highway-active"}else if notation_dark.get(){"score-card notation-dark"}else{"score-card"}>
+              <Show when=move || warm_up_offer.get() && !onboarding_open.get()>
+                <aside class="warm-up-offer" aria-label="Optional warm-up">
+                  <span>"Start with a short session built from familiar exercises."</span>
+                  <button id="workspace-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_workspace.get_value()()>{move || if warm_up_loading.get(){"Preparing…"}else{"Warm up"}}</button>
+                  <button id="workspace-skip-warm-up" type="button" on:click=move |_|{warm_up_request.update(|request|*request+=1);warm_up_loading.set(false);warm_up_offer.set(false);}>"Skip"</button>
+                </aside>
+              </Show>
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">
                   <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
