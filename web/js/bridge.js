@@ -1391,6 +1391,18 @@ const audio = {
     if((this.calibrationGeneration??0)!==generation)return [];
     await this.waitForMetronome('crisp');
     if((this.calibrationGeneration??0)!==generation)return [];
+    // Cue times are projected into the performance clock. A projection made
+    // while getOutputTimestamp() is unusable AND output latency is not yet
+    // established folds the clock-reference error into the saved offset
+    // (issue 347 F4: 6-12 ms measured with a cold context). The correlation
+    // becomes usable within a few frames, so wait for it (bounded) before
+    // scheduling instead of calibrating against a wrong clock.
+    for(let attempt=0;attempt<30;attempt++){
+      this.outputTime(performance.now());
+      if(this.lastOutputSource==='correlated'||(this.outputContext?.outputLatency??0)>0)break;
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      if((this.calibrationGeneration??0)!==generation)return [];
+    }
     const beatSeconds=.75, start=this.raw.currentTime+.6, cues=[], sink=new Set();
     this.calibrationVoices=sink;
     for(let i=0;i<16;i++){
