@@ -25,6 +25,53 @@
 
 - GitHub Pages builds with `--public-url "./"`; preserve relative asset paths so the app also works under a repository subpath.
 
+## Core engine architecture and orchestration boundaries
+
+These are architectural contracts for the incremental engine refactoring
+(#360, #356, #358, #359) and adaptive learning work (#357, #361–#365).
+Preserve them as the refactoring proceeds; do not assume all target
+capabilities or module boundaries are already implemented.
+
+- **Scoring engine:** maintain one authoritative implementation of hit
+  matching, timing judgements, canonical scoring and performance evidence.
+  Reuse it across practice modes and learning pathways. Keep practice-only
+  timing feedback separate from canonical scores, stars and history; derive
+  it from authoritative observations and preserve matching and safety bounds.
+- **Practice execution engine:** provide reusable, independently configurable
+  primitives for bar selection, sequencing, repetition, tempo, metronome
+  subdivision and count-in. Own the execution of explicit requests at
+  musically safe boundaries, not the pedagogical decision to make them.
+  Keep execution state authoritative and avoid duplicate playback, scheduling
+  or repetition mechanisms.
+- **Adaptive learning controller and policy:** consume authoritative scoring
+  evidence and practice context; own learning observations, state and
+  pedagogical decisions. Keep the policy in an independently editable and
+  testable Rust module, separate from reusable learning mechanisms, learning
+  state and runtime integration. Express decisions as explicit requests to
+  the existing engine and practice-feedback interfaces; do not reimplement
+  scoring, transport, scheduling or playback.
+
+The scoring and practice execution engines must not depend on adaptive
+learning or any particular teaching strategy. Manual practice, performance
+mode, structured pathways and adaptive policies reuse the same relevant
+engine capabilities. Keep Rust responsible for domain and execution rules,
+JavaScript responsible for browser/library integration, and Tone.Transport
+the single authoritative musical clock. Do not introduce parallel engines,
+competing authoritative state or a second autonomous difficulty controller.
+
+Protect these responsibility and dependency boundaries, not incidental file
+locations or current teaching parameters. Evolve learning strategies through
+bounded increments, deterministic tests and practical learner feedback.
+Do not introduce speculative frameworks or generic policy runtimes without
+a demonstrated need. Preserve existing capabilities until their replacements
+are validated; retire superseded mechanisms through an explicit safe cutover.
+
+Any proposed departure from these architectural contracts requires an explicit
+rationale, impact assessment, relevant validation and owner approval before
+adoption. Do not silently remove or weaken these constraints as part of
+unrelated work. Ordinary policy changes within the contracts remain iterative
+and do not require a new architectural decision.
+
 ## Presentation architecture and rendering boundaries
 
 The application separates musical domain logic, renderer-independent presentation state and visual rendering. Preserve this separation when implementing the MIDI highway or changing existing notation.
