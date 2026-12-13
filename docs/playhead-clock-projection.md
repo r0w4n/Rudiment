@@ -109,6 +109,42 @@ animation frame's own timestamp removes that variable deterministically.
 - The hidden SVG playhead mirror, scoring, feedback and metronome rendering
   paths are untouched.
 
+## Issue 382 follow-up: contention, consistency and delivery-contract coverage
+
+- **Deterministic consistency analysis.** `analyzePlayheadConsistency` in
+  `scripts/performance/frame-metrics.mjs` reduces per-frame
+  `{intervalMs, beat, referenceBeat, transportBeat}` samples to three
+  independent verdicts: loop-wrap monotonicity (a wrap is a near-whole-loop
+  backward step; any other backward step beyond the documented 0.05-beat jitter
+  clamp is a rewind), cumulative position error against the independent
+  transport reference for both the production and reference projections, and
+  recovery after a forced long task (the next three frames must return inside
+  the tolerance). Frame pacing is summarised separately and never contributes
+  to a correctness flag.
+- **Fault-injection tests.** `tests/unit/frame-metrics.test.mjs` feeds the same
+  analysis a healthy looped trace and deliberately broken projections: a
+  mid-bar rewind, a projection that stays behind after a 95 ms long task, and a
+  cumulative reference drift. Each broken trace is flagged by its own verdict;
+  the matching healthy trace is not. No expectation depends on a worker count
+  or a runner-specific refresh rate.
+- **7.6-beat discrepancy.** It is **not reproducible** as production playhead
+  drift with the measured bound. In the 60-minute soak (#348 §4.2) the
+  production metronome offset, transport BPM and frame pacing stayed flat while
+  the *reference overlay's own integrated projection* reached 7.6 beats and
+  then reset to 1.5. The cumulative analysis above reproduces and flags exactly
+  that failure mode for a reference that integrates away from the transport,
+  while a consistent trace measures a bound below 0.001 beats in the unit
+  window. The remaining device-side bound is the overlay's independent
+  integration, not the production playhead.
+- **T2 receipt-delay/calibration matrix.**
+  `v4_delivery_contract_matrix_matches_the_documented_grace_and_calibration_bound`
+  in `crates/core/src/lib.rs` pins the scorer-boundary contract for receipt
+  delays `{0, 8, 16, 32, 33, 64, 92, 150}` ms across calibration
+  `{-60, 0, +45}` ms. It mirrors `main.rs`'s watermark
+  (`audible now - max(C, 0) - 32 ms`) and asserts acceptance exactly at
+  `32 + max(C, 0) - C` ms, rejection above it, and that a delayed delivery
+  never produces a second decision (one match or one miss, never both).
+
 ## Limitations
 
 - No physical iPad, Web MIDI hardware or speaker route was available. The
