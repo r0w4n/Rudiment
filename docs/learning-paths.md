@@ -38,14 +38,17 @@ each appearing exactly once:
 
 | Stage ID                  | Title        | Contents (practice order) |
 | ------------------------- | ------------ | ------------------------- |
-| `foundations-beginner`    | Foundations  | Singles across subdivisions, first doubles and the singles→doubles transition, the canonical `single-paradiddle`, eight-on-a-hand, kick coordination, accent displacement, basic grooves, beginner warm-up. |
-| `foundations-intermediate`| Developing   | Triplets and sixteenth doubles, kick at speed, accent displacement sixteenths, accent/ghost control, moving-kick and fill grooves, then the structured pyramids (including beginner-labelled pyramids as consolidation and the intermediate full pyramids as bridges) and the intermediate warm-up. |
+| `foundations-beginner`    | Foundations  | Singles across subdivisions, doubles from eighths to sixteenths (the sixteenth-note doubles bridge before the combined transition), the singles→doubles transition, the canonical `single-paradiddle`, eight-on-a-hand, kick coordination, accent displacement, basic grooves, beginner warm-up. |
+| `foundations-intermediate`| Developing   | Triplets, kick at speed, accent displacement sixteenths, accent/ghost control, moving-kick and fill grooves, then the structured pyramids (including beginner-labelled pyramids as consolidation and the intermediate full pyramids as bridges) and the intermediate warm-up. |
 | `foundations-advanced`    | Advanced     | The three Advanced-labelled capstones: advanced subdivision pyramid, advanced coordination pyramid, advanced warm-up. |
 
 Ordering is pedagogical, **not** a sort by manifest difficulty: grooves sit
 where they are musically introduced, beginner-labelled pyramids act as
 intermediate-stage consolidation, and the advanced stage contains only
-Advanced-labelled entries.
+Advanced-labelled entries. The intermediate-labelled `f06_doubles_sixteenths`
+sits in the beginner stage deliberately: it consolidates RRLL sticking at
+sixteenth-note density before `w09_singles_to_doubles` combines both changes.
+Catalogue difficulty is independent of pathway placement.
 
 ### `pas-40` — "PAS 40"
 
@@ -138,10 +141,11 @@ scoring engine or the results view itself:
 
 ## Tests
 
-`cargo test -p rudiment-web --locked learning_paths` (14 tests) covers:
+`cargo test -p rudiment-web --locked learning_paths` (15 tests) covers:
 catalogue validation and no duplicate steps, Foundations stage order and full
-non-PAS coverage, PAS 40 exactly-40 in `pas_learning_order` with official
-numbering preserved, initial user, 0/1/2/3-star boundary, recommendation
+non-PAS coverage, the sixteenth-note doubles bridge's stage and order before
+the singles→doubles transition, PAS 40 exactly-40 in `pas_learning_order` with
+official numbering preserved, initial user, 0/1/2/3-star boundary, recommendation
 position with later attempts, weaker subsequent performances, all-complete,
 unknown path/retired IDs, missing/aborted/stale-version/foreign records, and
 shared-exercise identity across paths.
