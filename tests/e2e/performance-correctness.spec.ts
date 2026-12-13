@@ -69,6 +69,90 @@ onboardingTest('buffered output and calibrated MIDI agree with the audible beat'
   await expect(page.locator('.score-note[data-beat="0"]')).toHaveAttribute('data-judgement','perfect');
 });
 
+// Issue #347 F1: the scoring origin was pinned from the output-time fallback
+// before getOutputTimestamp() became usable, so every expected note sat early
+// relative to the audible grid (33-41 ms measured) and on-time hits scored
+// Good. The bridge now reconciles the origin exactly once against the same
+// correlation the playhead uses. This test models a cold start deterministically:
+// the fallback reports zero output latency and the correlation is unusable
+// until the first metronome source is scheduled, after which it reports the
+// real 24 ms output latency. A hit dispatched at a note's audible time must
+// then still score Perfect; without the reconciliation it is ~24 ms late.
+test('cold-start scoring origin is reconciled with the usable output clock',async({page})=>{
+  await installMidiKit(page);
+  await page.addInitScript(()=>{
+    let warmed=false;
+    Object.defineProperty(AudioContext.prototype,'outputLatency',{get:()=>warmed?.024:0});
+    AudioContext.prototype.getOutputTimestamp=function(){
+      return warmed?{contextTime:this.currentTime-.024,performanceTime:performance.now()}
+        :{contextTime:0,performanceTime:0};
+    };
+    // Independently model the first metronome click's audible time from the
+    // scheduled audio time and the physical output latency.
+    const start=AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start=function(...args){
+      const app=(window as any).rudiment;
+      if(app?.identifyMetronomeBuffer(this.buffer)&&(window as any).__coldAudible===undefined){
+        Object.assign(window,{__coldAudible:performance.now()+((args[0]??0)-this.context.currentTime+.024)*1000});
+      }
+      return start.apply(this,args);
+    };
+    // The correlation becomes usable only once audio is rendering; model that
+    // as soon as the transport has advanced past its start, which is strictly
+    // after the app pinned its scoring origin from the fallback.
+    const warm=()=>{
+      if((window as any).rudiment?.currentAudioBeat?.()>0)warmed=true;
+      else requestAnimationFrame(warm);
+    };
+    requestAnimationFrame(warm);
+  });
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.getByRole('button',{name:/Start practice/}).click();
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  // The origin is provisional until the correlation is usable, then corrected
+  // exactly once.
+  await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().originProvisional)).toBe(false);
+  const origin=await page.evaluate(()=>{
+    const app=(window as any).rudiment,diagnostics=app.audioDiagnostics();
+    // Independent projection of beat 0 from the playhead's own clock path
+    // (current audible beat at the transport tempo), not from the scoring
+    // origin the fix writes.
+    const projection=performance.now()-app.currentAudioBeat()*60000/diagnostics.transportBpm;
+    return {...diagnostics,projection,audible:(window as any).__coldAudible};
+  });
+  expect(origin.originSource).toBe('fallback');
+  expect(origin.originCorrectionMs).not.toBe(0);
+  // The reconciled scoring origin must agree with the playhead's projection of
+  // the same beat, not merely be non-zero. Without the reconciliation it sits
+  // ~24 ms early here (33-41 ms measured in #347).
+  expect(Math.abs(origin.originPerformanceMs-origin.projection)).toBeLessThan(5);
+  // A hit at the audible time of a future note is Perfect once the origin is
+  // reconciled. The timestamp is the predicted audible time, so dispatch
+  // jitter cannot move the scored event time.
+  const scored=await page.evaluate(async()=>{
+    const app=(window as any).rudiment,input=(window as any).__performanceInput;
+    const notes=[...document.querySelectorAll('.score-note')]
+      .map(note=>({beat:Number(note.getAttribute('data-beat')),midi:Number(note.getAttribute('data-midi-notes')?.split(',')[0])}))
+      .filter(note=>Number.isFinite(note.beat)&&Number.isFinite(note.midi));
+    const now=performance.now(),current=app.currentAudioBeat();
+    const bpm=app.audioDiagnostics().transportBpm;
+    const next=notes.filter(note=>note.beat>current+1).sort((a,b)=>a.beat-b.beat)[0];
+    if(!next)throw new Error('no future score note');
+    const {beat,midi}=next;
+    const target=now+(beat-current)*60000/bpm;
+    await new Promise<void>(resolve=>{
+      const wait=()=>performance.now()>=target-4?resolve():requestAnimationFrame(wait);
+      wait();
+    });
+    input.dispatch([0x99,midi,100],target);
+    return {beat};
+  });
+  await expect(page.locator(`.score-note[data-beat="${scored.beat}"]`).first()).toHaveAttribute('data-judgement','perfect',{timeout:10_000});
+});
+
 test('high-rate MIDI feedback paints by the next frame and Restart clears it',async({page})=>{
   await installMidiKit(page);
   await page.goto('/');

@@ -1002,7 +1002,14 @@ const audio = {
     const rawBeat=run.offset+elapsed-run.countBeats,exerciseBeat=Math.max(run.offset,rawBeat);
     const value=tempoAtBeat(exerciseBeat,run.tempoMap,run.sourceBpm)*run.tempoScale;
     transport.bpm.setValueAtTime(value,Tone.now());
-    if(rawBeat<0)run.runPerformance=performance.now()+(-rawBeat)*60000/value;
+    if(rawBeat<0){
+      run.runPerformance=performance.now()+(-rawBeat)*60000/value;
+      // The count-in origin was rewritten from the wall clock: a later
+      // cold-start reconciliation would rebase against a value that no longer
+      // describes the pinned audio target. Leave the run on this explicit
+      // tempo origin; the tempo/origin consistency is tracked separately.
+      run.originProvisional=false;
+    }
     playheadDebug.setTempo(requested);
     return true;
   },
@@ -1043,7 +1050,7 @@ const audio = {
     if(generation!==this.generation)return {cancelled:true,state:this.state};
     const transport = Tone.getTransport(), tempoMap=(options.tempoMap||[]).slice().sort((a,b)=>a.beat-b.beat),sourceBpm=options.sourceBpm||options.bpm,tempoScale=options.bpm/sourceBpm,offset = options.offsetBeat || 0,initialBpm=tempoAtBeat(offset,tempoMap,sourceBpm)*tempoScale;
     let countBeats = Math.max(0,Number.isFinite(Number(options.countInBeats))?Number(options.countInBeats):Number(options.countInBars||0)*options.meter);
-    let transportStart=null,runPerformance=null;
+    let transportStart=null,runPerformance=null,originAudioTime=null,originProvisional=false;
     if(adopt){
       // The successor's beat axis is pinned to the adopted transport: its
       // "count" is the transport's elapsed beats at the boundary, so
@@ -1058,7 +1065,7 @@ const audio = {
     const remaining = Math.max(0, options.totalBeats - offset), scoringTailBeats=Math.max(0,Number(options.scoringTailBeats)||0);
     const countInSeconds=countBeats*60/initialBpm,subdivision = Math.max(1, options.subdivision || 1), interval = `${4*subdivision}n`;
     const referenceNotes=(options.referenceNotes||[]).filter(note=>Number.isFinite(Number(note.beat))&&Number(note.beat)>=offset-.000001&&Number(note.beat)<options.totalBeats-.000001&&Number(note.velocity)>0);
-    this.activeRun={tempoMap,sourceBpm,tempoScale,offset,countBeats,totalBeats:options.totalBeats,runPerformance:0,referenceNoteCount:referenceNotes.length,metronome:options.metronome,timbre:options.timbre,boundaryBeats:countBeats+remaining,boundaryPerf:0,superseded:false,handoffFired:false,handoffMarginBeats:0,adoptTail:0,tempoSegments:[]};
+    this.activeRun={tempoMap,sourceBpm,tempoScale,offset,countBeats,totalBeats:options.totalBeats,runPerformance:0,referenceNoteCount:referenceNotes.length,metronome:options.metronome,timbre:options.timbre,boundaryBeats:countBeats+remaining,boundaryPerf:0,superseded:false,handoffFired:false,handoffMarginBeats:0,adoptTail:0,tempoSegments:[],originAudioTime:null,originProvisional:false,originSource:adopt?'adopted':null,adopted:Boolean(adopt),originCorrectionMs:0,originCorrectionResidualMs:Number.NaN};
     if(adopt)this.activeRun.adoptTail=Math.max(0,previousRun.totalBeats-previousRun.offset);
     transport.timeSignature = options.meter;
     // Establish the scheduled clock start before content scheduling so the
@@ -1073,8 +1080,27 @@ const audio = {
       transportStart=options.immediate
         ?Math.max(this.raw.currentTime+clock.updateInterval,this.outputTime(performance.now())+clock.lookAhead)
         :Tone.now();
-      runPerformance=this.perfAt(transportStart+countInSeconds);
+      // The first practice beat's audio time. The origin (performance time of
+      // that beat) is projected from it below and, if the output-clock
+      // correlation is not yet usable, reconciled once it becomes usable.
+      originAudioTime=transportStart+countInSeconds;
+      runPerformance=this.perfAt(originAudioTime);
+      // getOutputTimestamp() is unusable for the first ~20 ms after the audio
+      // context starts rendering, so perfAt() falls back to
+      // currentTime - outputLatency. When output latency is not established
+      // yet (the measured cold-start case) that projection misses it and the
+      // correlation the playhead later uses, biasing every expected note early
+      // (issue 347 F1). Mark only that origin provisional; the frame loop
+      // re-projects it exactly once from the usable correlation. A fallback
+      // that already knows the output latency is left alone: re-projecting it
+      // would fold audio-clock startup lag into the scoring grid.
+      originProvisional=this.lastOutputSource!=='correlated'
+        &&!(this.outputContext?.outputLatency>0);
       transport.bpm.value = initialBpm;
+      // Record provenance after pinning (the run object above predates it).
+      this.activeRun.originAudioTime=originAudioTime;
+      this.activeRun.originProvisional=originProvisional;
+      this.activeRun.originSource=originProvisional?'fallback':'correlated';
     }
     this.activeRun.tempoSegments = adopt
       ? previousRun.tempoSegments.concat([{beat:adopt.boundaryBeats,bpm:initialBpm}])
@@ -1243,7 +1269,7 @@ const audio = {
     const run=this.activeRun;
     const displayBeatOf=value=>adopt&&value<0?options.totalBeats+value:value;
     updateScore(scoreBeatForDisplay(Math.min(displayBeatOf(initialBeat),options.totalBeats-.000001),offset,options));
-    onFrame(initialBeat,performance.now(),runPerformance);
+    onFrame(initialBeat,performance.now(),runPerformance,0);
     if(presentation.isActive())presentation.position(displayBeatOf(initialBeat),transport.bpm.value);
     // The successor has claimed the transport: stop driving the previous
     // run's visuals so the two frame loops never fight over the playhead.
@@ -1271,6 +1297,27 @@ const audio = {
       // own timestamp; a late frame anchors at the actual callback time so
       // both views recover to the audio timeline in that same frame.
       const elapsedBeats=elapsedTransportBeats(run,now);
+      // One-shot origin reconciliation (issue 347 F1): the scoring origin was
+      // pinned from the output-time fallback before getOutputTimestamp() was
+      // usable. Now that the same correlation the playhead uses is available,
+      // re-project the first practice beat's performance time and hand the
+      // difference to the scoring tick so Rust rebases its origin. Bounded and
+      // one-shot: a later correlation jitter must never re-time a running
+      // attempt, and a correction larger than any plausible startup error is
+      // treated as a clock discontinuity rather than silently applied.
+      let originCorrection=0;
+      if(run.originProvisional&&this.lastOutputSource==='correlated'){
+        run.originProvisional=false;
+        const corrected=this.perfAt(run.originAudioTime),delta=corrected-run.runPerformance;
+        if(Number.isFinite(delta)&&Math.abs(delta)>0.5&&Math.abs(delta)<=250){
+          run.runPerformance+=delta;
+          run.boundaryPerf+=delta;
+          run.originCorrectionMs=delta;
+          run.originCorrectionResidualMs=this.lastOutputResidualMs;
+          originCorrection=delta;
+          playheadDebug.reconcileOrigin(delta);
+        }
+      }
       const projectedMs=Number.isFinite(frameTimestamp)&&now-frameTimestamp<=FRAME_DISPATCH_TOLERANCE_MS?frameTimestamp:now;
       const projectedBeats=elapsedTransportBeats(run,projectedMs);
       const frameInterval=now-lastAnimationFrame;
@@ -1318,7 +1365,7 @@ const audio = {
       // playhead and transport keep moving while the scoring/state work stops
       // (results are not saved for such a run), isolating its contribution to
       // frame pacing. Run completion is checked below, independent of this.
-      if(diagnostics.stateTick&&(now-lastStateFrame>=32||beat>=options.totalBeats)){
+      if(diagnostics.stateTick&&(now-lastStateFrame>=32||beat>=options.totalBeats||originCorrection!==0)){
         lastStateFrame=now;
         const tickBeat=beat,tickNow=now,tickStart=run.runPerformance??runPerformance;
         // iPadOS evidence: running the WASM scoring/UI tick inside this
@@ -1335,7 +1382,16 @@ const audio = {
         // dispatched tick. Neither timeout completion nor rAF completion is
         // itself a presentation fence: the compositor presents
         // asynchronously.
-        deferTick(()=>{ if(generation!==this.generation)return; const started=performance.now(); onFrame(tickBeat,tickNow,tickStart); recordTickDuration(performance.now()-started); });
+        // The origin correction is delivered synchronously and exactly once:
+        // deferral coalesces ticks, and a superseded tick must not lose the
+        // rebase while a later frame already reports the corrected origin.
+        if(originCorrection!==0){
+          const started=performance.now();
+          onFrame(tickBeat,tickNow,tickStart,originCorrection);
+          recordTickDuration(performance.now()-started);
+        }else{
+          deferTick(()=>{ if(generation!==this.generation)return; const started=performance.now(); onFrame(tickBeat,tickNow,tickStart,0); recordTickDuration(performance.now()-started); });
+        }
       }
       // Adaptive handoff (issue 127): slightly before the musical boundary,
       // hand the running transport to the successor attempt. The transport
@@ -2009,6 +2065,13 @@ const playheadDebug={
     const now=performance.now(),beat=this.beatAt(now);
     this.run.baseBeat=beat;this.run.basePerformance=now;this.run.tempoScale=bpm/this.run.sourceBpm;
   },
+  // The scoring origin was reconciled with the output correlation: the
+  // reference's wall-clock integration must follow the same origin or it
+  // would manufacture a position error out of the correction (issue 347).
+  reconcileOrigin(deltaMs){
+    if(!this.run||!Number.isFinite(deltaMs))return;
+    this.run.basePerformance+=deltaMs;
+  },
   beatAt(now){
     const run=this.run;if(!run)return Number.NaN;
     let remaining=now-run.basePerformance,beat=run.baseBeat;
@@ -2632,7 +2695,7 @@ function downloadJson(value,name){downloadText(value,name,'application/json');}
 
 window.rudiment={
   bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,savedLibraryFilters,saveLibraryFilters,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
-  ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat})),referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
+  ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,originProvisional:audio.activeRun?.originProvisional??false,originSource:audio.activeRun?.originSource??null,originPerformanceMs:audio.activeRun?.runPerformance??null,originAudioTime:audio.activeRun?.originAudioTime??null,originCorrectionMs:audio.activeRun?.originCorrectionMs??0,originCorrectionResidualMs:audio.activeRun?.originCorrectionResidualMs??null,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat})),referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
   setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done,handoff)=>audio.start(options,frame,done,handoff),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:()=>audio.activeRun?audibleBeat(audio.activeRun):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),pauseAudio:()=>audio.stop(true),startCalibration:()=>audio.calibration(),stopCalibration:()=>audio.stopCalibration(),
   renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
   saveSession:record=>put('sessions',record),loadSessions:()=>all('sessions'),clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings,loadSettings,saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await queueSettingsWrite(async()=>{const db=await dbPromise,tx=db.transaction(['settings','profiles'],'readwrite');await tx.objectStore('settings').delete('app');await tx.objectStore('profiles').clear();await tx.done;});localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},
