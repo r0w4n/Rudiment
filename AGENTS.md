@@ -17,7 +17,7 @@
 
 ## Architecture and generated assets
 
-- `crates/core/src/lib.rs` is the web-independent MIDI/timing/scoring domain; `web/src/main.rs` is the Leptos/WASM UI and practice state. `web/js/bridge.js` handles Web MIDI, Tone.js audio, VexFlow notation and IndexedDB. Tone.Transport is the authoritative musical clock; rendering must not become a second scheduler.
+- `crates/core` is the web-independent MIDI/timing/scoring domain; `web/src/main.rs` is the Leptos/WASM UI and practice state. `web/js/bridge.js` handles Web MIDI, Tone.js audio, VexFlow notation and IndexedDB. Tone.Transport is the authoritative musical clock; rendering must not become a second scheduler.
 
 - Edit `web/js/bridge.js`, not the generated `web/public/bridge.js`. `npm run build` regenerates fixtures and bundles the bridge before Trunk writes `dist/`; `npm run dev` does the same and watches sources into `web/dist/` (port 5173, override with `RUDIMENT_PORT`).
 
@@ -36,20 +36,29 @@ capabilities or module boundaries are already implemented.
   matching, timing judgements, canonical scoring and performance evidence.
   Reuse it across practice modes and learning pathways. Keep practice-only
   timing feedback separate from canonical scores, stars and history; derive
-  it from authoritative observations and preserve matching and safety bounds.
+  it from authoritative observations through the existing precision mechanisms
+  and preserve matching and safety bounds. Practice tolerance must never
+  change canonical matching or scoring; mastery and progression are policy.
 - **Practice execution engine:** provide reusable, independently configurable
   primitives for bar selection, sequencing, repetition, tempo, metronome
   subdivision and count-in. Own the execution of explicit requests at
   musically safe boundaries, not the pedagogical decision to make them.
-  Keep execution state authoritative and avoid duplicate playback, scheduling
-  or repetition mechanisms.
+  Separate count-in configuration from the explicit choice to use it on a
+  transition; preserve seamless handoffs. Keep execution state authoritative
+  and avoid duplicate playback, scheduling or repetition mechanisms. Actual
+  browser audio scheduling and transport integration stay in the platform
+  layer. Distinguish execution completion from settled scoring evidence.
 - **Adaptive learning controller and policy:** consume authoritative scoring
   evidence and practice context; own learning observations, state and
   pedagogical decisions. Keep the policy in an independently editable and
   testable Rust module, separate from reusable learning mechanisms, learning
   state and runtime integration. Express decisions as explicit requests to
   the existing engine and practice-feedback interfaces; do not reimplement
-  scoring, transport, scheduling or playback.
+  scoring, transport, scheduling or playback. The application coordinates
+  observation assembly, decision application, session lifecycle and history;
+  consume settled results with actual practice conditions, not merely a
+  playback-completion event. Keep precision tolerance ownership mutually
+  exclusive during migration.
 
 The scoring and practice execution engines must not depend on adaptive
 learning or any particular teaching strategy. Manual practice, performance
@@ -78,7 +87,7 @@ The application separates musical domain logic, renderer-independent presentatio
 
 ### Domain and application state
 
-- `crates/core/src/lib.rs` owns web-independent MIDI exercise data, expected hits, timing, instrument classification and scoring.
+- `crates/core` owns web-independent MIDI exercise data, expected hits, timing, instrument classification and scoring.
 
 - `web/src/main.rs` owns Leptos application/practice state and connects it to the browser bridge.
 
