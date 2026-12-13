@@ -8,6 +8,11 @@ use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
     AdaptiveSettings,
 };
+use rudiment_core::practice::{
+    BarSelection, BarSequence, Repetition, beats_per_bar, exercise_beats, expanded_sequence_hits,
+    expanded_sequence_tempo_map, expected_notes_per_bar, hits_in_bar, legacy_selected_bars,
+    repeat_bar_segment, retime_tempo_map, scaled_tempo_map, source_bar,
+};
 use rudiment_core::precision::{
     PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
 };
@@ -2177,10 +2182,6 @@ struct LiveJudgement {
     confirmed: bool,
 }
 
-fn beats_per_bar(exercise: &Exercise) -> f64 {
-    exercise.meter_numerator as f64 * 4.0 / exercise.meter_denominator.max(1) as f64
-}
-
 fn format_practice_time(milliseconds: f64) -> String {
     let minutes = (milliseconds.max(0.0) / 60_000.0).floor() as u64;
     let hours = minutes / 60;
@@ -2458,199 +2459,8 @@ fn progress_chart_points(scores: &[f64]) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn exercise_beats(exercise: &Exercise) -> f64 {
-    let last = exercise.hits.iter().map(|hit| hit.beat).fold(0.0, f64::max);
-    let bar_beats = beats_per_bar(exercise);
-    ((last + 0.001) / bar_beats).ceil().max(1.0) * bar_beats
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct BarSequence {
-    bars: Vec<usize>,
-    bar_beats: f64,
-    origin: f64,
-    total_bars: usize,
-}
-
-impl BarSequence {
-    fn new(exercise: &Exercise, selected: &[usize]) -> Self {
-        let bar_beats = beats_per_bar(exercise);
-        let count = (exercise_beats(exercise) / bar_beats).ceil().max(1.0) as usize;
-        let mut bars = selected
-            .iter()
-            .copied()
-            .filter(|bar| *bar < count)
-            .collect::<Vec<_>>();
-        bars.sort_unstable();
-        bars.dedup();
-        if bars.is_empty() {
-            bars = (0..count).collect();
-        }
-        let origin = bars[0] as f64 * bar_beats;
-        Self {
-            bars,
-            bar_beats,
-            origin,
-            total_bars: count,
-        }
-    }
-
-    fn length(&self) -> f64 {
-        self.bars.len() as f64 * self.bar_beats
-    }
-
-    fn display_beat(&self, beat: f64) -> f64 {
-        let within = (beat - self.origin).rem_euclid(self.length());
-        let index = ((within / self.bar_beats).floor() as usize).min(self.bars.len() - 1);
-        self.bars[index] as f64 * self.bar_beats + within - index as f64 * self.bar_beats
-    }
-}
-
-fn expected_notes_per_bar(exercise: &Exercise) -> Vec<usize> {
-    let bar_beats = beats_per_bar(exercise);
-    let total_bars = (exercise_beats(exercise) / bar_beats).ceil().max(1.0) as usize;
-    let mut counts = vec![0usize; total_bars];
-    for hit in &exercise.hits {
-        if let Some(count) = counts.get_mut(source_bar(hit, bar_beats)) {
-            *count += 1;
-        }
-    }
-    counts
-}
-
-fn legacy_selected_bars(exercise: &Exercise, start: usize, end: usize) -> Vec<usize> {
-    let count = (exercise_beats(exercise) / beats_per_bar(exercise))
-        .ceil()
-        .max(1.0) as usize;
-    let start = start.min(count - 1);
-    let end = end.min(count - 1).max(start);
-    if start == 0 && end + 1 == count {
-        Vec::new()
-    } else {
-        (start..=end).collect()
-    }
-}
-
-fn expanded_tempo_map(exercise: &Exercise, loops: u8) -> Vec<TempoChange> {
-    let length = exercise_beats(exercise);
-    (0..loops)
-        .flat_map(|repetition| {
-            exercise
-                .tempo_map
-                .iter()
-                .filter(|change| change.beat < length)
-                .cloned()
-                .map(move |mut change| {
-                    change.beat += repetition as f64 * length;
-                    change.tick += (repetition as f64 * length * exercise.ticks_per_beat as f64)
-                        .round() as u64;
-                    change
-                })
-        })
-        .collect()
-}
-
-fn scaled_tempo_map(exercise: &Exercise, loops: u8, bpm: f64) -> Vec<TempoChange> {
-    let scale = bpm / exercise.tempo_bpm.max(1.0);
-    expanded_tempo_map(exercise, loops)
-        .into_iter()
-        .map(|mut change| {
-            change.bpm *= scale;
-            change
-        })
-        .collect()
-}
-
-fn expanded_sequence_tempo_map(
-    exercise: &Exercise,
-    sequence: &BarSequence,
-    loops: u8,
-) -> Vec<TempoChange> {
-    let mut result = Vec::new();
-    for repetition in 0..loops {
-        for (index, bar) in sequence.bars.iter().enumerate() {
-            let source_start = *bar as f64 * sequence.bar_beats;
-            let timeline_start = sequence.origin
-                + repetition as f64 * sequence.length()
-                + index as f64 * sequence.bar_beats;
-            let first_after = exercise
-                .tempo_map
-                .partition_point(|change| change.beat <= source_start + 0.000_001);
-            let start_bpm = first_after
-                .checked_sub(1)
-                .map(|index| exercise.tempo_map[index].bpm)
-                .unwrap_or(exercise.tempo_bpm);
-            let changes = std::iter::once((timeline_start, start_bpm)).chain(
-                exercise.tempo_map[first_after..]
-                    .iter()
-                    .take_while(|change| {
-                        change.beat < source_start + sequence.bar_beats - 0.000_001
-                    })
-                    .map(|change| (timeline_start + change.beat - source_start, change.bpm)),
-            );
-            for (beat, bpm) in changes {
-                if result
-                    .last()
-                    .is_none_or(|last: &TempoChange| (last.bpm - bpm).abs() > 0.000_001)
-                {
-                    result.push(TempoChange {
-                        tick: (beat * exercise.ticks_per_beat as f64).round() as u64,
-                        beat,
-                        bpm,
-                    });
-                }
-            }
-        }
-    }
-    result
-}
-
-fn retime_tempo_map(
-    existing: &[TempoChange],
-    exercise: &Exercise,
-    sequence: &BarSequence,
-    loops: u8,
-    beat: f64,
-    bpm: f64,
-) -> Vec<TempoChange> {
-    let source = expanded_sequence_tempo_map(exercise, sequence, loops);
-    let scale = bpm / exercise.tempo_bpm.max(1.0);
-    let source_current = source
-        .iter()
-        .take_while(|change| change.beat <= beat + 0.000_001)
-        .last()
-        .map(|change| change.bpm)
-        .unwrap_or(exercise.tempo_bpm);
-    let mut result = existing
-        .iter()
-        .filter(|change| change.beat < beat - 0.000_001)
-        .cloned()
-        .collect::<Vec<_>>();
-    result.push(TempoChange {
-        tick: (beat.max(0.0) * exercise.ticks_per_beat as f64).round() as u64,
-        beat: beat.max(0.0),
-        bpm: source_current * scale,
-    });
-    result.extend(
-        source
-            .into_iter()
-            .filter(|change| change.beat > beat + 0.000_001)
-            .map(|mut change| {
-                change.bpm *= scale;
-                change
-            }),
-    );
-    result
-}
-
 fn json_compatible<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-}
-
-fn source_bar(hit: &ExpectedHit, bar_beats: f64) -> usize {
-    ((hit.notation_beat + 0.000_001) / bar_beats)
-        .floor()
-        .max(0.0) as usize
 }
 
 #[derive(Serialize)]
@@ -2683,50 +2493,6 @@ fn presentation_exercise(exercise: &Exercise) -> PresentationExercise<'_> {
             })
             .collect(),
     }
-}
-
-fn expanded_sequence_hits(
-    exercise: &Exercise,
-    sequence: &BarSequence,
-    loops: u8,
-) -> Vec<ExpectedHit> {
-    let mut source_by_bar = vec![Vec::new(); sequence.bars.last().copied().unwrap_or(0) + 1];
-    for hit in &exercise.hits {
-        let bar = source_bar(hit, sequence.bar_beats);
-        if let Some(hits) = source_by_bar.get_mut(bar) {
-            hits.push(hit);
-        }
-    }
-    let mut result = Vec::new();
-    for repetition in 0..loops {
-        for (index, bar) in sequence.bars.iter().enumerate() {
-            let source_start = *bar as f64 * sequence.bar_beats;
-            let timeline_start = sequence.origin
-                + repetition as f64 * sequence.length()
-                + index as f64 * sequence.bar_beats;
-            for hit in &source_by_bar[*bar] {
-                let mut copy = (*hit).clone();
-                copy.id = format!("{}-loop{}", copy.id, repetition + 1);
-                copy.beat = timeline_start + hit.beat - source_start;
-                result.push(copy);
-            }
-        }
-    }
-    result.sort_by(|left, right| left.beat.total_cmp(&right.beat));
-    result
-}
-
-fn hits_in_bar(expected: &[ExpectedHit], start_beat: f64, end_beat: f64) -> Vec<ExpectedHit> {
-    expected
-        .iter()
-        .filter(|hit| hit.beat >= start_beat && hit.beat < end_beat)
-        .cloned()
-        .collect()
-}
-
-fn repeat_bar_segment(offset: f64, bar_beats: f64, total_beats: f64) -> (f64, f64) {
-    let start = (offset.max(0.0) / bar_beats).floor() * bar_beats;
-    (start, (start + bar_beats).min(total_beats))
 }
 
 #[cfg(test)]
@@ -2770,14 +2536,6 @@ fn count_in_hit_is_scorable(scorer_active: bool, timestamp_ms: f64, first_hit_ms
 /// visible loop index, so the first pass reads "1/1 LOOPS" and the final
 /// configured pass reads "N/N LOOPS". A configured value of 0 is the endless
 /// loop, whose total is shown as "∞" while the index keeps incrementing.
-fn loop_label(iteration: usize, configured_loops: u8) -> String {
-    if configured_loops == 0 {
-        format!("{}/\u{221e} LOOPS", iteration + 1)
-    } else {
-        format!("{}/{} LOOPS", iteration + 1, configured_loops)
-    }
-}
-
 fn session_start_ms_at_beat(
     start_ms: f64,
     offset: f64,
@@ -2915,12 +2673,13 @@ fn live_feedback_from_scoring(
                     .and_then(|value| value.checked_sub(1))
                     .or_else(|| {
                         actual_timeline_beat.map(|beat| {
-                            ((beat - sequence.origin).max(0.0) / sequence.length()).floor() as usize
+                            ((beat - sequence.origin()).max(0.0) / sequence.length()).floor()
+                                as usize
                         })
                     }),
                 expected_beat: result.expected_beat.map(|beat| sequence.display_beat(beat)),
                 actual_beat: actual_timeline_beat
-                    .map(|beat| sequence.display_beat(beat.max(sequence.origin))),
+                    .map(|beat| sequence.display_beat(beat.max(sequence.origin()))),
                 instrument: result.instrument,
                 judgement: result.judgement,
                 error_ms: result.error_ms.unwrap_or(0.0),
@@ -3288,7 +3047,7 @@ fn live_judgement_for_hit(
         actual_beat: Some(
             context
                 .sequence
-                .display_beat(actual_beat.max(context.sequence.origin)),
+                .display_beat(actual_beat.max(context.sequence.origin())),
         ),
         instrument: observed.instrument,
         judgement: if wrong_instrument {
@@ -4272,7 +4031,10 @@ fn App() -> impl IntoView {
     let start_holder: StartSlot = Rc::new(RefCell::new(None));
     let bar_sequence = Memo::new(move |_| {
         let bars = adaptive_bars.get().unwrap_or_else(|| selected_bars.get());
-        Arc::new(BarSequence::new(&exercise.get(), &bars))
+        Arc::new(BarSequence::from_selection(
+            &exercise.get(),
+            &BarSelection::from_bars(&bars),
+        ))
     });
     let selection_changed = RwSignal::new(false);
     let context_popup = RwSignal::new(None::<ContextPopup>);
@@ -4287,7 +4049,8 @@ fn App() -> impl IntoView {
     let displayed_bar = Memo::new(move |_| {
         let sequence = bar_sequence.get();
         let beat: f64 = progress.get();
-        (sequence.display_beat(beat.max(sequence.origin)) / sequence.bar_beats).floor() as usize + 1
+        (sequence.display_beat(beat.max(sequence.origin())) / sequence.bar_beats()).floor() as usize
+            + 1
     });
     let timeline_beat = RwSignal::new(-1.0);
     let run_start_ms = RwSignal::new(0.0);
@@ -4305,7 +4068,8 @@ fn App() -> impl IntoView {
     // re-evaluates cheaply, but `visible_loop_index` only changes at launch
     // and at actual loop boundaries, so the label notifies the view once per
     // pass rather than on every bar transition or transport frame.
-    let displayed_loop = Memo::new(move |_| loop_label(visible_loop_index.get(), loops.get()));
+    let displayed_loop =
+        Memo::new(move |_| Repetition::from_loops(loops.get()).label(visible_loop_index.get()));
     let observed = RwSignal::new(Vec::<ObservedHit>::new());
     let accepted_observed = RwSignal::new(Vec::<ObservedHit>::new());
     let practice_origin_ms = RwSignal::new(0.0);
@@ -5026,15 +4790,15 @@ fn App() -> impl IntoView {
         // progress already equals the configured count-in start, so the
         // presented beat follows progress in every non-idle phase.
         let presentation_position = if current_phase == "idle" {
-            sequence.origin - sequence.bar_beats * f64::from(count_in.get_untracked())
+            sequence.origin() - sequence.bar_beats() * f64::from(count_in.get_untracked())
         } else if position < 0.0 && current_phase != "count_in" && current_phase != "paused" {
-            sequence.origin
+            sequence.origin()
         } else {
             position
         };
         serde_json::json!({
-            "bars": sequence.bars,
-            "endBeat": sequence.origin + sequence.length() * f64::from(repetitions),
+            "bars": sequence.bars(),
+            "endBeat": sequence.origin() + sequence.length() * f64::from(repetitions),
             "position": presentation_position,
             "phase": current_phase,
             "tempoBpm": bpm.get_untracked(),
@@ -5390,7 +5154,7 @@ fn App() -> impl IntoView {
                 .borrow_mut()
                 .take()
                 .unwrap_or_else(|| bar_sequence.get_untracked());
-            let range_start = sequence.origin;
+            let range_start = sequence.origin();
             let configured_loops = if loops.get_untracked() == 0 {
                 CONTINUOUS_LOOP_CHUNK
             } else {
@@ -5406,11 +5170,11 @@ fn App() -> impl IntoView {
             // Repeat the first source bar on the transport timeline directly
             // after this attempt. The filler occupies exactly one bar from
             // the old boundary, even when the assessment covered many bars.
-            let mut filler_sequence = BarSequence::new(
+            let filler_sequence = BarSequence::new(
                 &current_exercise,
                 &[(range_start / bar_beats).floor() as usize],
             );
-            filler_sequence.origin = segment_end;
+            let filler_sequence = filler_sequence.with_origin(segment_end);
             let filler_sequence_for_handoff = Arc::new(filler_sequence);
             let filler_expected_for_handoff = Arc::new(expanded_sequence_hits(
                 &current_exercise,
@@ -5476,7 +5240,7 @@ fn App() -> impl IntoView {
             let scoring_tail_beats = (SCORING_TAIL_MS + latency_ms.get_untracked().max(0.0))
                 * final_effective_bpm
                 / 60_000.0;
-            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars,"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":adaptive_session_for_launch.get_untracked(),"subdivision":subdivision.get_untracked(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
+            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":adaptive_session_for_launch.get_untracked(),"subdivision":subdivision.get_untracked(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
             let range_length = sequence.length();
@@ -6547,8 +6311,8 @@ fn App() -> impl IntoView {
                     let current_exercise = exercise.get_untracked();
                     let sequence = bar_sequence.get_untracked();
                     let target_bpm = bpm.get_untracked();
-                    let bars = sequence.bars.clone();
-                    let total_bars = sequence.total_bars;
+                    let bars = sequence.bars().to_vec();
+                    let total_bars = sequence.total_bars();
                     let counts = expected_notes_per_bar(&current_exercise);
                     let mut controller = AdaptiveController::new(
                         adaptive_settings.get_untracked(),
@@ -6556,7 +6320,7 @@ fn App() -> impl IntoView {
                         bars.clone(),
                         total_bars,
                         counts,
-                        sequence.bar_beats,
+                        sequence.bar_beats(),
                     );
                     let decision = controller.start();
                     adaptive_original_bpm.set(target_bpm);
@@ -6582,9 +6346,9 @@ fn App() -> impl IntoView {
             }
             let current_exercise = exercise.get_untracked();
             let sequence = bar_sequence.get_untracked();
-            let start_beat = sequence.origin;
+            let start_beat = sequence.origin();
             app_mode.set(
-                if sequence.bars.len() == sequence.total_bars
+                if sequence.bars().len() == sequence.total_bars()
                     && loops.get_untracked() == 1
                     && !repeat_bar_until_good.get_untracked()
                     && !adaptive_mode.get_untracked()
@@ -6668,7 +6432,7 @@ fn App() -> impl IntoView {
                 stop_audio();
                 return;
             };
-            let performed = bar_sequence.get_untracked().bars.clone();
+            let performed = bar_sequence.get_untracked().bars().to_vec();
             let performed_for_placeholder = performed.clone();
             let current_bpm = bpm_signal.get_untracked();
             // The controller phase before `observe` is the phase the completed
@@ -6924,7 +6688,7 @@ fn App() -> impl IntoView {
                         let first_beat = if repeat_bar_until_good.get_untracked() {
                             active_segment_start.get_untracked()
                         } else {
-                            bar_sequence.get_untracked().origin
+                            bar_sequence.get_untracked().origin()
                         };
                         let first_hit_ms = run_start_ms.get_untracked()
                             + elapsed_ms_at_beat(first_beat, scoring_bpm, &tempo_map)
@@ -8334,7 +8098,7 @@ fn App() -> impl IntoView {
               <div class=move || if import_error.get().is_some()||settings_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().or_else(||settings_error.get()).unwrap_or_default()}</div>
               <div class="position-row">
                 <div class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-control open"}else{"bar-selection-control"}>
-                  <button id="bar-selection-trigger" class="bar-selection-trigger" type="button" aria-labelledby="bar-selection-label bar-selection-current" aria-haspopup="dialog" aria-controls="bar-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Bars)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Bars){None}else{Some(ContextPopup::Bars)})><span id="bar-selection-label" class="sr-only">"Select bars"</span><span id="bar-selection-current">{move || {let sequence=bar_sequence.get();let total=sequence.total_bars;let current=displayed_bar.get();if repeat_bar_until_good.get(){format!("BAR {current} / {total} · TRY {}",bar_attempt.get())}else{format!("BAR {current} / {total}")}}}</span></button>
+                  <button id="bar-selection-trigger" class="bar-selection-trigger" type="button" aria-labelledby="bar-selection-label bar-selection-current" aria-haspopup="dialog" aria-controls="bar-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Bars)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Bars){None}else{Some(ContextPopup::Bars)})><span id="bar-selection-label" class="sr-only">"Select bars"</span><span id="bar-selection-current">{move || {let sequence=bar_sequence.get();let total=sequence.total_bars();let current=displayed_bar.get();if repeat_bar_until_good.get(){format!("BAR {current} / {total} · TRY {}",bar_attempt.get())}else{format!("BAR {current} / {total}")}}}</span></button>
                   <div id="bar-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-popover"}else{"bar-selection-popover hidden"} role="dialog" aria-label="Bar selection">
                     <div class="bar-selection-popover-head"><strong>"Practise bars"</strong><button class="bar-selection-close" type="button" aria-label="Close bar selection" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Bars);}><X size=15/></button></div>
                     <div class="bar-checkboxes" role="group" aria-label="Individual practice bars">{move || {let count=(exercise_beats(&exercise.get())/beats_per_bar(&exercise.get())).ceil().max(1.0) as usize;let toggle=toggle_bar.get_value();(0..count).map(|bar|{let toggle=toggle.clone();view!{<label><input type="checkbox" disabled=move || adaptive_session_active.get() aria-label=format!("Bar {}",bar+1) prop:checked=move || selected_bars.get().binary_search(&bar).is_ok() on:change=move |_|toggle(bar)/><span>{format!("Bar {}",bar+1)}</span></label>}}).collect_view()}}</div>
@@ -8342,7 +8106,7 @@ fn App() -> impl IntoView {
                     <small>{move || {let bars=selected_bars.get();if bars.is_empty(){"All bars · Performance when played once".into()}else{format!("{} selected · Practice",bars.iter().map(|bar|format!("{}",bar+1)).collect::<Vec<_>>().join(", "))}}}</small>
                   </div>
                 </div>
-                <div class="timeline"><i style=move || {let sequence=bar_sequence.get();let fraction=(((timeline_beat.get().max(sequence.origin)-sequence.origin)/sequence.length()*100.0).rem_euclid(100.0).clamp(0.0,100.0))/100.0;format!("transform:scaleX({:.4})",fraction)}></i></div>
+                <div class="timeline"><i style=move || {let sequence=bar_sequence.get();let fraction=(((timeline_beat.get().max(sequence.origin())-sequence.origin())/sequence.length()*100.0).rem_euclid(100.0).clamp(0.0,100.0))/100.0;format!("transform:scaleX({:.4})",fraction)}></i></div>
                 <div class=move || if context_popup.get()==Some(ContextPopup::Loops){"loop-control open"}else{"loop-control"}>
                   <button id="loop-control-trigger" class="loop-control-trigger" type="button" disabled=move || adaptive_session_active.get() aria-haspopup="dialog" aria-controls="loop-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Loops)).to_string() aria-label=move || format!("Loops: {}", displayed_loop.get()) title="Choose how many times to play the selected bars" on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Loops){None}else{Some(ContextPopup::Loops)})>{move || displayed_loop.get()}</button>
                   <div id="loop-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Loops){"bar-selection-popover loop-selection-popover"}else{"bar-selection-popover loop-selection-popover hidden"} role="dialog" aria-label="Loop count">
@@ -8490,7 +8254,7 @@ fn App() -> impl IntoView {
             <section class="practice-controls">
               <div class="transport">
                 <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let restart=restart_run.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
               // The adaptive status replaces the timing key while an adaptive
               // session owns the run, and the key returns when the session
@@ -9136,6 +8900,7 @@ mod precision_projection_tests {
 mod tests {
     use super::*;
     use crate::learning_paths::same_exercise;
+    use rudiment_core::practice::loop_label;
     use rudiment_core::{Hand, PerformanceAward};
 
     fn port(id: &str, state: &str, connection: &str) -> MidiPort {
@@ -10154,12 +9919,16 @@ mod tests {
             ..two_note_bar()[0].clone()
         }];
         let mut matched = HashSet::new();
-        let sequence = BarSequence {
-            bars: vec![7],
-            bar_beats: 4.0,
-            origin: 28.0,
-            total_bars: 8,
-        };
+        let mut exercise = paradiddle();
+        for bar in 4..8 {
+            let mut extra = exercise.hits[0].clone();
+            extra.id = format!("p-{bar}-0");
+            extra.beat = bar as f64 * 4.0;
+            extra.notation_beat = extra.beat;
+            exercise.hits.push(extra);
+        }
+        let sequence = BarSequence::new(&exercise, &[7]);
+        assert_eq!(sequence.origin(), 28.0);
         let result = live_judgement_for_hit(
             &expected,
             &mut matched,
@@ -10203,8 +9972,8 @@ mod tests {
         fifth.notation_beat = 16.0;
         exercise.hits.push(fifth);
         let sequence = BarSequence::new(&exercise, &[4, 1, 2]);
-        assert_eq!(sequence.bars, vec![1, 2, 4]);
-        assert_eq!(sequence.origin, 4.0);
+        assert_eq!(sequence.bars(), &[1, 2, 4]);
+        assert_eq!(sequence.origin(), 4.0);
         for (timeline, score) in [
             (4.0, 4.0),
             (8.0, 8.0),
@@ -10245,7 +10014,7 @@ mod tests {
         assert_eq!(summary.matched, hits.len());
         assert_eq!(summary.missed, 0);
         assert_eq!(summary.extras, 0);
-        assert_eq!(BarSequence::new(&exercise, &[]).bars, vec![0, 1, 2, 3, 4]);
+        assert_eq!(BarSequence::new(&exercise, &[]).bars(), &[0, 1, 2, 3, 4]);
     }
 
     #[test]
