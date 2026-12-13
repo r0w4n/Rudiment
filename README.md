@@ -283,6 +283,8 @@ Useful documentation:
 - [docs/scoring-policy-v4.md](docs/scoring-policy-v4.md) — scoring policy
 - [docs/presentation-integration.md](docs/presentation-integration.md) — the
   renderer/presentation integration boundary
+- [docs/pwa.md](docs/pwa.md) — installing Rudiment as an app, offline caching,
+  the update strategy and platform limitations
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — bundled audio and library
   licences and attribution
 - [DEPENDENCY_DECISIONS.md](DEPENDENCY_DECISIONS.md) — why each dependency was

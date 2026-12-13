@@ -29,4 +29,10 @@ export default [
     },
     rules: sharedRules,
   },
+  {
+    // The offline service worker uses Service Worker globals (`self`,
+    // `caches`, `clients`) that the shared browser/node set does not cover.
+    files: ['web/sw.js'],
+    languageOptions: { globals: globals.serviceworker },
+  },
 ];

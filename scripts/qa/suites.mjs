@@ -65,6 +65,9 @@ export const browserSuites = [
   'tests/e2e/learning-path-announcement.spec.ts',
   'tests/e2e/result-best-stars.spec.ts',
   'tests/e2e/sticking-system-clearance.spec.ts',
+  // Issue 264: installable manifest and offline relaunch of the cached shell,
+  // exercise library and samples.
+  'tests/e2e/pwa.spec.ts',
 ];
 
 // Suites run by their own QA check rather than `qa:browser`.

@@ -7,8 +7,15 @@
     <meta name="description" content="Notation-led rudiment practice for electronic drums" />
     <title>Rudiment — deliberate drum practice</title>
     <link rel="icon" href="public/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="public/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="manifest.json" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Rudiment" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link data-trunk rel="css" href="styles.css" />
     <link data-trunk rel="copy-dir" href="public" />
+    <link data-trunk rel="copy-file" href="manifest.json" />
+    <link data-trunk rel="copy-file" href="sw.js" />
     <script>
       // Diagnostic-only redirect: hand the page over to the standalone
       // animation demo before the app bundle loads. No effect otherwise.
@@ -16,6 +23,16 @@
         location.replace('./public/animation-demo.html' + location.search);
     </script>
     <script src="public/bridge.js?v=20261203-1"></script>
+    <script>
+      // Installable/offline support (issue 264). Registration is optional:
+      // unsupported or insecure contexts, and automated browsers that block
+      // service workers, keep working as an ordinary website.
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('sw.js').catch(() => {});
+        });
+      }
+    </script>
   </head>
   <body></body>
 </html>

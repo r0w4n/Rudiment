@@ -45,6 +45,10 @@ export default defineConfig({
     baseURL: process.env.RUDIMENT_E2E_BASE_URL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // Deterministic default: a service worker would sit between the page and
+    // Playwright's request interception, breaking specs that mock MIDI/audio.
+    // The dedicated PWA spec opts back in with `test.use`.
+    serviceWorkers: 'block',
   },
   projects: [
     {
