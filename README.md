@@ -276,80 +276,102 @@ sole musical clock; scoring and the playhead share its timeline.
 
 #### Core engine architecture and orchestration boundaries
 
-The agreed architectural direction is to separate reusable musical engines
-from the policies that orchestrate them. The following are design contracts
-for the incremental refactoring in progress, not a claim that every module
-or capability is already delivered.
+**Target logical architecture (incremental refactoring).** The diagram
+describes responsibility and data flow, not the current module layout or
+direct function calls. Manual practice, performance and structured pathways
+reuse the application and shared engines; adaptive learning is an optional
+consumer, not a dependency of either engine.
 
 ```mermaid
 flowchart TD
-    Manual["Manual practice / performance"]
-    Pathway["Structured learning pathways"]
-    subgraph Learning["Adaptive learning controller"]
-        State["Learning state and reusable mechanisms"]
-        Policy["Independently editable Rust policy"]
-        State -->|"Evidence and context"| Policy
+    User["Manual practice / performance"]
+    Path["Structured learning pathways"]
+    subgraph App["Rust application integration"]
+        Runtime["Practice session coordination"]
+        History["Saved canonical performance history"]
     end
-    subgraph Engines["Shared musical engines"]
-        Execution["Practice execution engine"]
-        Scoring["Scoring engine"]
+    subgraph Learn["Adaptive learning controller (target)"]
+        Session["Learning state and reusable mechanisms"]
+        Policy["Independent Rust learning policy"]
+        Session -->|"Evidence and context"| Policy
     end
-    Clock["Tone.Transport — authoritative musical clock"]
-    Input["MIDI / keyboard input"]
-    Manual -->|"Execution requests"| Execution
-    Pathway -->|"Execution requests"| Execution
-    Policy -->|"Execution requests"| Execution
-    Policy -->|"Practice-feedback requests"| Scoring
-    Execution -->|"Practice context"| State
-    Execution -->|"Expected musical sequence"| Scoring
-    Scoring -->|"Authoritative performance evidence"| State
-    Scoring -->|"Canonical results"| Manual
-    Scoring -->|"Canonical results"| Pathway
-    Clock --> Execution
-    Clock --> Scoring
-    Input --> Scoring
+    subgraph Core["Shared Rust musical capabilities"]
+        Execution["Practice execution engine (target extraction)"]
+        Score["Canonical scoring engine"]
+        Precision["Practice-only precision mechanisms"]
+    end
+    subgraph Browser["Browser integration"]
+        Input["MIDI / keyboard input integration"]
+        Audio["Tone.js audio and transport adapter"]
+        Clock["Tone.Transport: sole musical clock"]
+        Display["Notation / highway and live feedback"]
+        Clock --> Audio
+    end
+    User --> Runtime
+    Path -->|"Exercise selection"| Runtime
+    History -->|"Saved results"| Path
+    Runtime -->|"Settled attempt evidence + actual conditions"| Session
+    Policy -->|"Validated learning decisions via controller"| Runtime
+    Runtime -->|"Selection, repeats, tempo, click, count-in choice"| Execution
+    Execution -->|"Execution state and sequence"| Runtime
+    Runtime -->|"Expected events, timestamped hits, event-time advancement"| Score
+    Score -->|"Canonical results / settled evidence"| Runtime
+    Runtime -->|"Canonical saved performance records"| History
+    Runtime -->|"Practice tolerance and canonical hit evidence"| Precision
+    Precision -->|"Bounded practice-only feedback"| Runtime
+    Runtime -->|"Playback requests"| Audio
+    Audio -->|"Transport timing / completion events"| Runtime
+    Input -->|"Observed hits"| Runtime
+    Runtime -->|"Presentation state and feedback"| Display
 ```
 
-Arrows show conceptual requests and data flow, not source-code dependencies.
-The engines do not depend on the learning controller.
+The arrows represent conceptual requests and data flow through authoritative
+interfaces; they are not source dependencies. In particular, the learning
+policy requests practice-only tolerance changes through the application
+and precision ownership boundary, **not** changes to canonical scoring.
+Persistence is an application concern using the existing IndexedDB adapter.
 
-- **Scoring engine:** the single authoritative source of hit matching,
-  timing judgements, scores and performance evidence. Its rules are shared
-  across practice modes and learning pathways. Practice-only timing feedback
-  may be projected from canonical results, but must not silently change
-  canonical scores, stars or saved history.
-- **Practice execution engine:** owns reusable, independently configurable
-  mechanisms for bar selection, sequencing, repetition, tempo, metronome
-  subdivision and count-in behaviour. It applies explicit execution decisions
-  at musically safe boundaries and does not decide what the learner should
-  practise or when they have demonstrated competence.
-- **Adaptive learning controller and policy:** consumes authoritative
-  performance evidence and practice context, maintains learning state and
-  composes reusable learning mechanisms to decide what to practise next.
-  Keep the Rust learning policy independently editable and testable, separate
-  from its mechanisms, state and runtime integration. The controller requests
-  execution and practice-feedback changes through authoritative interfaces;
-  it does not implement scoring, musical scheduling or playback itself.
+- **Scoring engine:** authoritative hit matching, canonical timing
+  judgements, scores, performance ratings and settled evidence. It does not
+  determine learner mastery or progression.
+- **Practice execution engine:** independently configurable primitives for
+  supported bar selection, sequencing, repetition, tempo, metronome
+  subdivision and count-in. It owns platform-independent execution rules
+  and state transitions; the application and browser adapter retain actual
+  transport integration and audio scheduling. Count-in configuration is
+  independent of whether a particular transition uses a count-in.
+- **Adaptive learning controller and policy:** records comparable settled
+  attempts and their actual practice conditions, maintains learning state
+  and composes reusable learning mechanisms. Its independently editable Rust
+  policy returns explicit decisions for the application to validate and apply
+  through the appropriate interfaces. Playback completion alone is not
+  scoring settlement.
+- **Practice-only precision:** uses authoritative hit evidence, bounded
+  tolerance and context safety caps to project practice feedback. Preserve
+  canonical matching, scores, awards and history. During migration, only
+  one authority may control practice tolerance per session.
 
-The scoring and practice execution engines must remain independent of
-adaptive learning. Manual practice, performance mode, structured learning
-pathways and adaptive strategies should reuse their relevant capabilities
-rather than introduce parallel engines or competing authoritative state.
-Tone.Transport remains the sole musical clock; browser integration and
-rendering retain their established boundaries.
+**Implementation status and traceability**
 
-Protect these ownership and dependency boundaries as architectural decisions.
-Keep learning strategies and their parameters free to evolve through
-incremental implementation, practical feedback and evidence. Avoid
-speculative frameworks or duplicate controllers; preserve existing behaviour
-until a replacement is validated and safely integrated. Any deliberate
-departure from these architectural contracts should be explicitly justified
-and reviewed before adoption.
+| Responsibility | Existing code / planned change |
+| --- | --- |
+| Scoring | [Core domain](crates/core/src/lib.rs), including `IncrementalScorer` and canonical results; [#360](https://github.com/r0w4n/Rudiment/issues/360) extracts the scorer into its own module ([PR #387](https://github.com/r0w4n/Rudiment/pull/387)). |
+| Practice execution | [Application coordination](web/src/main.rs) and [browser bridge](web/js/bridge.js); shared core extraction and integration are defined by [#356](https://github.com/r0w4n/Rudiment/issues/356), [#358](https://github.com/r0w4n/Rudiment/issues/358) and [#359](https://github.com/r0w4n/Rudiment/issues/359). |
+| Precision | [Existing precision mechanisms](crates/core/src/precision.rs); the application uses `project_judgement` for practice feedback and the existing tracker can autonomously adjust tolerance. Explicit ownership/hold and later policy-controlled progression are required by [#362](https://github.com/r0w4n/Rudiment/issues/362) and [#365](https://github.com/r0w4n/Rudiment/issues/365). |
+| Adaptive learning | The existing [adaptive controller](crates/core/src/adaptive.rs) remains in use until safe cutover. [#357](https://github.com/r0w4n/Rudiment/issues/357) / [PR #386](https://github.com/r0w4n/Rudiment/pull/386) defines the new observation, state, mechanisms, policy and session contract; the prototype is not runtime integration. User-facing implementation proceeds through [#361](https://github.com/r0w4n/Rudiment/issues/361) to [#365](https://github.com/r0w4n/Rudiment/issues/365). |
+| Structured pathways | [Learning pathways](web/src/learning_paths.rs) select exercises and evaluate saved performance history using canonical ratings; they do not implement a second scorer or transport. |
+
+The agreed learning strategy is to observe ordinary practice, diagnose
+persistent difficulty from comparable attempts, offer targeted help, repeat
+a musically meaningful section under stable conditions, build confidence
+and competence, then reintegrate and reassess in the original context.
+Pattern/transition recognition and independent tempo, precision and
+metronome support progression are incremental policy capabilities, not
+responsibilities of the shared engines.
 
 See [AGENTS.md](AGENTS.md#core-engine-architecture-and-orchestration-boundaries)
-for the binding engine architecture and agent constraints, and [the adaptive controller design issue](https://github.com/r0w4n/Rudiment/issues/357)
-for the current design and migration work.
-
+for the binding ownership and dependency contracts. Keep learning strategies
+and parameters free to evolve through evidence and practical feedback.
 
 Useful documentation:
 
