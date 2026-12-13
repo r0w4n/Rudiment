@@ -1,0 +1,359 @@
+//! Composable adaptive learning controller.
+//!
+//! The controller separates four concerns:
+//!
+//! * [`observation`] - what the practice/scoring engines report, including the
+//!   actual conditions of an attempt.
+//! * [`state`] - recorded observations plus explicitly scoped conclusions
+//!   (mastery evidence), which can be invalidated.
+//! * [`mechanisms`] - reusable operations over evidence (familiarisation,
+//!   acceptance, sustained detection, practice areas, precision safety).
+//! * [`policy`] - the independently editable strategy that composes mechanisms
+//!   into an explicit [`policy::LearningDecision`].
+//!
+//! [`LearningSession`] is the runtime integration point: it records one
+//! completed attempt at a boundary, asks the policy for a decision, validates
+//! it and returns it. It never applies tempo, schedules a metronome, matches
+//! hits or scores. The existing practice execution and canonical scoring
+//! engines remain authoritative.
+//!
+//! This is a design/contract module: it does not replace
+//! [`crate::adaptive::AdaptiveController`] or
+//! [`crate::precision::PrecisionTracker`], and no production policy is wired
+//! into the application here.
+
+pub mod mechanisms;
+pub mod observation;
+pub mod policy;
+pub mod state;
+
+pub use mechanisms::{
+    Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PracticeArea,
+    PracticeAreaReason, PrecisionApplication, PrecisionAuthority, PrecisionBounds,
+    PrecisionCommand, PrecisionError, PrecisionMechanism, PrecisionMovementKind,
+    PrecisionOwnership, RepeatedPattern, Sustained, TransitionDiagnosis, conditions_changed,
+    diagnose_transition, repeated_pattern_groups,
+};
+pub use observation::{
+    AttemptObservation, BarObservation, BarPattern, BarRange, CanonicalAttemptResult,
+    CanonicalWindows, MetronomeSupport, ObservationReplay, PracticeConditions,
+};
+pub use policy::{
+    AdaptiveLearningPolicy, ConfigError, DecisionError, DecisionEvidence, DecisionExplanation,
+    DifficultyDimension, ExplanationCode, FixedRepeatPolicy, LearningDecision, LearningPolicy,
+    LearningPolicyConfig, MetronomePolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope,
+    PrecisionPolicyConfig, PrecisionRequest, TempoPolicyConfig, TempoRequest,
+};
+pub use state::{
+    AttemptRecord, BarFailureRecord, EvidenceSample, EvidenceSummary, EvidenceWindow,
+    InvalidationReason, LearningState, MasteryEvidence, RecordedAttempt,
+};
+
+/// Runtime integration of one policy with learning state and a single
+/// precision authority.
+#[derive(Debug, Clone)]
+pub struct LearningSession<P: LearningPolicy> {
+    config: LearningPolicyConfig,
+    state: LearningState,
+    policy: P,
+    precision: PrecisionOwnership,
+}
+
+impl<P: LearningPolicy> LearningSession<P> {
+    /// Build a session with validated configuration and the legacy precision
+    /// authority. Cutover to policy-owned tolerance is explicit.
+    pub fn new(policy: P, config: LearningPolicyConfig) -> Result<Self, ConfigError> {
+        let config = config.validated()?;
+        Ok(Self {
+            state: LearningState::new(config.evidence_capacity),
+            config,
+            policy,
+            precision: PrecisionOwnership::legacy(),
+        })
+    }
+
+    pub fn policy_id(&self) -> &'static str {
+        self.policy.id()
+    }
+
+    pub fn config(&self) -> &LearningPolicyConfig {
+        &self.config
+    }
+
+    pub fn state(&self) -> &LearningState {
+        &self.state
+    }
+
+    pub fn precision_authority(&self) -> PrecisionAuthority {
+        self.precision.authority()
+    }
+
+    /// One-way cutover to policy-owned precision. Returns true on the first
+    /// call, false afterwards; there is never a second owner.
+    pub fn cut_over_precision(&mut self) -> bool {
+        self.precision.cut_over_to_policy()
+    }
+
+    /// Consume one completed attempt at its boundary.
+    ///
+    /// The observation is recorded first (it is a fact), then the policy
+    /// decides, then the decision is validated against the configuration,
+    /// current conditions and the single precision authority. An accepted
+    /// mastery conclusion is recorded only for decisions that demonstrate it.
+    pub fn observe(
+        &mut self,
+        observation: &AttemptObservation,
+    ) -> Result<LearningDecision, DecisionError> {
+        self.state
+            .record(observation, self.config.familiarisation_attempts);
+        let decision = self.policy.decide(
+            &self.state,
+            observation,
+            &self.config,
+            self.precision.authority(),
+        );
+        decision.validate(
+            &self.config,
+            observation.conditions,
+            self.precision.authority(),
+        )?;
+        if matches!(
+            decision.explanation.code,
+            ExplanationCode::TempoAdvanced
+                | ExplanationCode::MasteryUnderConditions
+                | ExplanationCode::Complete
+        ) {
+            self.state.record_mastery(
+                observation.conditions,
+                observation.canonical.accuracy_pct(),
+                observation.attempt,
+            );
+        }
+        Ok(decision)
+    }
+
+    /// Explicitly invalidate conclusions without discarding observation history.
+    pub fn invalidate_mastery(&mut self, reason: InvalidationReason) {
+        self.state.invalidate_mastery(reason);
+    }
+
+    /// Full cold reset.
+    pub fn reset(&mut self) {
+        self.state.reset();
+        self.precision = PrecisionOwnership::legacy();
+    }
+}
+
+/// Error from a policy replay: invalid configuration or a rejected decision.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReplayError {
+    Config(ConfigError),
+    Decision(DecisionError),
+}
+
+impl From<ConfigError> for ReplayError {
+    fn from(error: ConfigError) -> Self {
+        Self::Config(error)
+    }
+}
+
+impl From<DecisionError> for ReplayError {
+    fn from(error: DecisionError) -> Self {
+        Self::Decision(error)
+    }
+}
+
+/// Convenience: replay a deterministic observation sequence through a policy,
+/// returning each decision. Used by design tests and offline analysis.
+pub fn replay_decisions<P: LearningPolicy>(
+    policy: P,
+    config: LearningPolicyConfig,
+    replay: &ObservationReplay,
+) -> Result<Vec<LearningDecision>, ReplayError> {
+    let mut session = LearningSession::new(policy, config)?;
+    replay
+        .iter()
+        .map(|observation| session.observe(observation).map_err(ReplayError::from))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::learning::observation::{
+        BarObservation, BarRange, CanonicalAttemptResult, MetronomeSupport, PracticeConditions,
+    };
+
+    fn config() -> LearningPolicyConfig {
+        LearningPolicyConfig::default()
+    }
+
+    fn observation(attempt: u64, perfect: usize) -> AttemptObservation {
+        let mut observation = AttemptObservation::new(
+            attempt,
+            "exercise",
+            BarRange::new(0, 0),
+            PracticeConditions::new(60.0, MetronomeSupport::Off, 60.0, 100.0),
+        );
+        observation.canonical = CanonicalAttemptResult {
+            expected: 4,
+            perfect,
+            ..CanonicalAttemptResult::default()
+        };
+        observation.bars = vec![BarObservation {
+            bar: 0,
+            expected: 4,
+            perfect,
+            good: 0,
+            early: 0,
+            late: 0,
+            missed: 4 - perfect,
+            extra: 0,
+            wrong_instrument: 0,
+            matched_errors_ms: vec![10.0; perfect],
+        }];
+        observation
+    }
+
+    #[test]
+    fn session_records_familiarisation_then_assesses() {
+        let mut session = LearningSession::new(FixedRepeatPolicy, config()).unwrap();
+        for attempt in 1..=4 {
+            let decision = session.observe(&observation(attempt, 4)).unwrap();
+            if attempt <= 2 {
+                // Three familiarisation attempts are observed silently; the
+                // decision after the third is already the assessed repeat.
+                assert_eq!(decision.intent, PracticeIntent::Familiarise);
+            } else {
+                assert_eq!(decision.intent, PracticeIntent::Repeat);
+            }
+        }
+        assert_eq!(session.state().evidence().samples().len(), 1);
+    }
+
+    struct PrecisionRequestingPolicy;
+
+    impl LearningPolicy for PrecisionRequestingPolicy {
+        fn id(&self) -> &'static str {
+            "precision-request"
+        }
+
+        fn decide(
+            &self,
+            state: &LearningState,
+            observation: &AttemptObservation,
+            config: &LearningPolicyConfig,
+            _precision_authority: PrecisionAuthority,
+        ) -> LearningDecision {
+            let _ = (state, config);
+            LearningDecision {
+                intent: PracticeIntent::Consolidate,
+                scope: PracticeScope::FullSelection,
+                tempo: TempoRequest::Hold,
+                metronome: MetronomeRequest::Hold,
+                precision: PrecisionRequest::SetToleranceMs(52.0),
+                explanation: DecisionExplanation {
+                    code: ExplanationCode::PrecisionAdjusted,
+                    summary: "request a tighter practice window".into(),
+                },
+                evidence: DecisionEvidence {
+                    assessed_attempts: 1,
+                    mean_accuracy_pct: Some(observation.canonical.accuracy_pct()),
+                    success_streak: 1,
+                    difficulty_streak: 0,
+                    familiarisation_remaining: 0,
+                    mastery_under_conditions: false,
+                },
+            }
+        }
+    }
+
+    #[test]
+    fn precision_requests_fail_until_explicit_cutover() {
+        let mut session = LearningSession::new(PrecisionRequestingPolicy, config()).unwrap();
+        assert_eq!(
+            session.observe(&observation(1, 4)),
+            Err(DecisionError::PrecisionNotAuthorised)
+        );
+        assert!(session.cut_over_precision());
+        assert!(!session.cut_over_precision());
+        let decision = session.observe(&observation(2, 4)).unwrap();
+        assert_eq!(decision.precision, PrecisionRequest::SetToleranceMs(52.0));
+    }
+
+    fn difficulty_observation(attempt: u64) -> AttemptObservation {
+        // Attributable timing evidence (all expected notes matched) with low
+        // accuracy, so sustained difficulty reaches the precision branch.
+        let mut observation = AttemptObservation::new(
+            attempt,
+            "exercise",
+            BarRange::new(0, 3),
+            PracticeConditions::new(60.0, MetronomeSupport::Click, 60.0, 100.0),
+        );
+        observation.canonical = CanonicalAttemptResult {
+            expected: 4,
+            early: 4,
+            ..CanonicalAttemptResult::default()
+        };
+        observation.bars = vec![BarObservation {
+            bar: 0,
+            expected: 4,
+            perfect: 0,
+            good: 0,
+            early: 4,
+            late: 0,
+            missed: 0,
+            extra: 0,
+            wrong_instrument: 0,
+            matched_errors_ms: vec![10.0; 4],
+        }];
+        observation
+    }
+
+    #[test]
+    fn legacy_precision_authority_does_not_fail_the_adaptive_policy_replay() {
+        let mut session = LearningSession::new(AdaptiveLearningPolicy, config()).unwrap();
+        assert_eq!(
+            session.precision_authority(),
+            PrecisionAuthority::LegacyAutonomous
+        );
+        let mut last = None;
+        for attempt in 1..=6 {
+            last = Some(
+                session
+                    .observe(&difficulty_observation(attempt))
+                    .expect("the default legacy authority must not reject the policy"),
+            );
+        }
+        let legacy = last.unwrap();
+        assert_eq!(legacy.explanation.code, ExplanationCode::TempoReduced);
+        assert_eq!(legacy.precision, PrecisionRequest::Hold);
+        assert_eq!(legacy.tempo, TempoRequest::Set(55.0));
+
+        // After explicit cutover the same evidence lets the policy own the
+        // precision decision instead of falling through to a tempo change.
+        assert!(session.cut_over_precision());
+        let policy = session
+            .observe(&difficulty_observation(7))
+            .expect("policy-owned precision request is authorised");
+        assert_eq!(policy.explanation.code, ExplanationCode::PrecisionAdjusted);
+        assert_eq!(policy.precision, PrecisionRequest::SetToleranceMs(68.0));
+        assert_eq!(policy.tempo, TempoRequest::Hold);
+    }
+
+    #[test]
+    fn advancing_decision_records_scoped_mastery() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let mut session = LearningSession::new(AdaptiveLearningPolicy, config).unwrap();
+        for attempt in 1..=3 {
+            session.observe(&observation(attempt, 4)).unwrap();
+        }
+        let conditions = PracticeConditions::new(60.0, MetronomeSupport::Off, 60.0, 100.0);
+        assert!(session.state().mastery_under(conditions).is_some());
+        session.invalidate_mastery(InvalidationReason::ExplicitReset);
+        assert!(session.state().mastery_under(conditions).is_none());
+    }
+}
