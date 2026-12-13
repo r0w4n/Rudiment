@@ -190,13 +190,18 @@ test('global settings no longer duplicates metronome controls', async ({ page })
   await expect(drawer.getByLabel('Metronome volume')).toHaveCount(0);
   await expect(page.locator('#metronome-popover').getByLabel('Count-in')).toBeAttached();
 
-  // MIDI drum configuration and latency calibration moved to their contextual
-  // surfaces instead of being deleted.
+  // MIDI drum configuration stays on its contextual surfaces, but latency
+  // calibration now belongs only to startup setup (issue 345): the metronome
+  // popover must not expose a calibration heading, disclosure or controls.
   await expect(drawer.getByRole('heading', { name: 'MIDI drums' })).toHaveCount(0);
   await expect(drawer.getByRole('heading', { name: 'Latency calibration' })).toHaveCount(0);
   await expect(drawer.getByRole('button', { name: 'Start guided calibration' })).toHaveCount(0);
   await expect(drawer.getByRole('button', { name: 'Open MIDI connection setup' })).toBeVisible();
-  await expect(page.locator('#metronome-popover details.metronome-latency')).toBeAttached();
+  const metronome = page.locator('#metronome-popover');
+  await expect(metronome.locator('details.metronome-latency')).toHaveCount(0);
+  await expect(metronome.getByRole('heading', { name: 'Latency calibration' })).toHaveCount(0);
+  await expect(metronome.getByRole('button', { name: 'Start guided calibration' })).toHaveCount(0);
+  await expect(metronome.getByLabel('Manual offset')).toHaveCount(0);
 
   // Diagnostics is a native disclosure, collapsed every time Settings opens,
   // and works from the keyboard with standard expanded/collapsed semantics.

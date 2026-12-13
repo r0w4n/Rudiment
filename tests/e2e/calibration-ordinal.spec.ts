@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { openLatencyCalibration } from './fixtures';
 
 // Issue #286: the ten audible measurement cues must display exactly 1/10
 // through 10/10 in order, driven by each audio-scheduled cue itself — never
@@ -110,15 +109,13 @@ test('all ten measured cues count 1/10 through 10/10 in order on onboarding', as
   await page.locator('.onboarding-calibration').getByRole('button', { name: 'Apply offset' }).click();
   await expect(page.locator('.onboarding-calibration .cal-value')).toHaveText(/\+[1-9]\d+ ms/);
 
-  // Entering the workspace keeps the applied offset; the metronome surface shows it.
+  // Entering the workspace keeps the applied offset; it is still persisted
+  // when the startup setup is shown again on reload (checked below).
   await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await expect(page.locator('main.app')).not.toHaveAttribute('inert', '');
-  await openLatencyCalibration(page);
-  await expect(page.locator('#metronome-popover .cal-value')).toHaveText(/\+[1-9]\d+ ms/);
-  await expect(page.locator('#metronome-popover')).not.toContainText(/first two|don't count/);
-  await expect(page.locator('#metronome-popover')).not.toContainText(/Practice \d\/\d/);
 
-  // The applied offset persists across a reload and shows on both surfaces.
+  // The applied offset persists across a reload and shows on the onboarding
+  // calibration surface, the only place calibration is exposed (issue 345).
   await page.reload();
   await expect(page.locator('#onboarding')).toBeVisible();
   await expect(page.locator('.onboarding-calibration .cal-value')).toHaveText(/\+[1-9]\d+ ms/, {
@@ -206,11 +203,13 @@ test('entering the workspace mid-attempt stops calibration cleanly without savin
   await expect(page.locator('#onboarding')).toBeHidden();
 
   // Leaving the active surface cancels the attempt: the session is idle and
-  // the saved offset is untouched.
-  await openLatencyCalibration(page);
-  await expect(page.locator('#metronome-popover .cal-value')).toHaveText('+0 ms');
-  await expect(page.locator('#metronome-popover').getByRole('button', { name: 'Start guided calibration' })).toBeVisible();
-  await expect(page.locator('#metronome-popover .cal-status')).toHaveCount(0);
+  // the saved offset is untouched. Reopening startup setup after a reload
+  // shows the calibration surface back at rest (issue 345).
+  await page.reload();
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await expect(page.locator('.onboarding-calibration .cal-value')).toHaveText('+0 ms');
+  await expect(page.locator('.onboarding-calibration').getByRole('button', { name: 'Start guided calibration' })).toBeVisible();
+  await expect(page.locator('.onboarding-calibration .cal-status')).toHaveCount(0);
 });
 
 test('a remembered kit arriving mid-attempt neither dismisses onboarding nor cancels calibration', async ({ page }) => {

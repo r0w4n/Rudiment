@@ -1,4 +1,4 @@
-import { test, expect, selectDisplayMode, setCountIn, setLatencyOffset} from './fixtures';
+import { test, onboardingTest, expect, selectDisplayMode, setCountIn, setLatencyOffset} from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -30,7 +30,10 @@ async function installMidiKit(page: Page) {
   });
 }
 
-test('buffered output and calibrated MIDI agree with the audible beat',async({page})=>{
+// Starts from a fresh profile so the startup MIDI setup's calibration surface
+// is available (issue 345); the other checks in this file start opted out so
+// onboarding does not cover the workspace.
+onboardingTest('buffered output and calibrated MIDI agree with the audible beat',async({page})=>{
   await installMidiKit(page);
   await page.addInitScript(()=>{
     // Model the hardware output independently of Rudiment's clock conversion.
@@ -56,9 +59,10 @@ test('buffered output and calibrated MIDI agree with the audible beat',async({pa
     };
   });
   await page.goto('/');
+  await setLatencyOffset(page, '150');
+  await page.getByRole('button',{name:'Enter practice workspace'}).click();
   await page.getByRole('button',{name:'Open settings'}).click();
   await setCountIn(page, '0');
-  await setLatencyOffset(page, '150');
   await page.getByRole('button',{name:'Close settings'}).first().click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect.poll(()=>page.evaluate(()=>Math.abs((window as any).__beatError))).toBeLessThan(.035);
