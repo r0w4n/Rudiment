@@ -1,0 +1,439 @@
+//! Learning observations: what the practice engines report, not what it means.
+//!
+//! These types are a read-only projection of evidence the canonical scoring
+//! engine already produced. They carry the actual conditions of an attempt
+//! (tempo, metronome support, practice-only tolerance, material safety cap) so
+//! that later conclusions about competence can never be detached from the
+//! circumstances under which they were demonstrated.
+
+use crate::{HitResult, Judgement, ScoringConfig};
+
+/// Inclusive range of source bars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BarRange {
+    pub start: usize,
+    pub end: usize,
+}
+
+impl BarRange {
+    /// Normalise so `start <= end`.
+    pub fn new(start: usize, end: usize) -> Self {
+        if start <= end {
+            Self { start, end }
+        } else {
+            Self {
+                start: end,
+                end: start,
+            }
+        }
+    }
+
+    pub fn len(self) -> usize {
+        self.end.saturating_sub(self.start) + 1
+    }
+
+    /// A normalised inclusive range always contains at least one bar.
+    pub fn is_empty(self) -> bool {
+        false
+    }
+
+    pub fn contains(self, bar: usize) -> bool {
+        (self.start..=self.end).contains(&bar)
+    }
+
+    pub fn overlaps(self, other: Self) -> bool {
+        self.start <= other.end && other.start <= self.end
+    }
+
+    pub fn merge(self, other: Self) -> Self {
+        Self {
+            start: self.start.min(other.start),
+            end: self.end.max(other.end),
+        }
+    }
+
+    /// Truncate to at most `max_bars`, keeping the beginning of the range.
+    pub fn capped(self, max_bars: usize) -> Self {
+        let max_bars = max_bars.max(1);
+        Self {
+            start: self.start,
+            end: self.end.min(self.start + max_bars - 1),
+        }
+    }
+
+    pub fn bars(self) -> impl Iterator<Item = usize> {
+        self.start..=self.end
+    }
+}
+
+/// Metronome support active during an attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MetronomeSupport {
+    Off,
+    /// One click per beat.
+    Click,
+    /// A click on each performed subdivision.
+    Subdivision,
+}
+
+impl MetronomeSupport {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Click => "click",
+            Self::Subdivision => "subdivided click",
+        }
+    }
+}
+
+/// Canonical scoring windows in effect for an attempt.
+///
+/// Copied from [`ScoringConfig`] so an observation records the fixed standard
+/// under which it was judged. Practice-only tolerance never changes these.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CanonicalWindows {
+    pub perfect_ms: f64,
+    pub good_ms: f64,
+    pub match_ms: f64,
+}
+
+impl Default for CanonicalWindows {
+    fn default() -> Self {
+        let config = ScoringConfig::default();
+        Self::from_config(config)
+    }
+}
+
+impl CanonicalWindows {
+    pub fn from_config(config: ScoringConfig) -> Self {
+        Self {
+            perfect_ms: config.perfect_ms,
+            good_ms: config.good_ms,
+            match_ms: config.match_ms,
+        }
+    }
+
+    pub fn classify(self, error_ms: f64) -> Judgement {
+        ScoringConfig {
+            perfect_ms: self.perfect_ms,
+            good_ms: self.good_ms,
+            match_ms: self.match_ms,
+            ..ScoringConfig::default()
+        }
+        .classify(error_ms)
+    }
+}
+
+/// Conditions under which an attempt was performed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PracticeConditions {
+    pub bpm: f64,
+    pub metronome: MetronomeSupport,
+    /// Practice-only feedback tolerance. Never the canonical match window.
+    pub practice_tolerance_ms: f64,
+    /// Safety cap for the material at this tempo, from
+    /// [`crate::precision::context_cap_ms`] or an equivalent mechanism.
+    pub context_cap_ms: f64,
+    pub canonical: CanonicalWindows,
+}
+
+impl PracticeConditions {
+    pub fn new(
+        bpm: f64,
+        metronome: MetronomeSupport,
+        practice_tolerance_ms: f64,
+        context_cap_ms: f64,
+    ) -> Self {
+        Self {
+            bpm,
+            metronome,
+            practice_tolerance_ms,
+            context_cap_ms,
+            canonical: CanonicalWindows::default(),
+        }
+    }
+
+    /// True when two attempts were performed under the same conditions, so
+    /// their timing/consistency evidence may be compared.
+    ///
+    /// Every difficulty dimension participates: tempo, metronome support,
+    /// practice-only tolerance and the material context cap. A different
+    /// canonical window is also incomparable because the standard changed.
+    /// Floating-point values use the same tolerances as the decision layer.
+    pub fn comparable_with(self, other: Self) -> bool {
+        const BPM_EPSILON: f64 = 1e-6;
+        const TOLERANCE_EPSILON_MS: f64 = 1e-9;
+        (self.bpm - other.bpm).abs() <= BPM_EPSILON
+            && self.metronome == other.metronome
+            && (self.practice_tolerance_ms - other.practice_tolerance_ms).abs()
+                <= TOLERANCE_EPSILON_MS
+            && (self.context_cap_ms - other.context_cap_ms).abs() <= TOLERANCE_EPSILON_MS
+            && self.canonical == other.canonical
+    }
+}
+
+/// Canonical per-attempt counts, as reported by the scoring engine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CanonicalAttemptResult {
+    pub expected: usize,
+    pub perfect: usize,
+    pub good: usize,
+    pub early: usize,
+    pub late: usize,
+    pub missed: usize,
+    pub extra: usize,
+    pub wrong_instrument: usize,
+}
+
+impl CanonicalAttemptResult {
+    pub fn matched(&self) -> usize {
+        self.perfect + self.good + self.early + self.late
+    }
+
+    /// Accuracy in percent using the canonical Perfect/Good definition.
+    pub fn accuracy_pct(&self) -> f64 {
+        if self.expected == 0 {
+            return 100.0;
+        }
+        100.0 * (self.perfect + self.good) as f64 / self.expected as f64
+    }
+
+    /// No extra or wrong-instrument hits: the attempt is attributable.
+    pub fn is_clean(&self) -> bool {
+        self.extra == 0 && self.wrong_instrument == 0
+    }
+
+    /// Count one canonical hit result.
+    pub fn record(&mut self, judgement: Judgement) {
+        match judgement {
+            Judgement::Perfect => self.perfect += 1,
+            Judgement::Good | Judgement::OnTime => self.good += 1,
+            Judgement::Early => self.early += 1,
+            Judgement::Late => self.late += 1,
+            Judgement::Missed => self.missed += 1,
+            Judgement::Extra => self.extra += 1,
+            Judgement::WrongInstrument => self.wrong_instrument += 1,
+        }
+    }
+
+    /// Build the canonical counts from the scorer's per-hit results.
+    pub fn from_results(expected: usize, results: &[HitResult]) -> Self {
+        let mut canonical = Self {
+            expected,
+            ..Self::default()
+        };
+        for result in results {
+            canonical.record(result.judgement);
+        }
+        canonical
+    }
+}
+
+/// Per-bar evidence for one attempt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarObservation {
+    pub bar: usize,
+    pub expected: usize,
+    pub perfect: usize,
+    pub good: usize,
+    pub early: usize,
+    pub late: usize,
+    pub missed: usize,
+    pub extra: usize,
+    pub wrong_instrument: usize,
+    /// Canonically matched, latency-corrected signed timing errors (ms).
+    pub matched_errors_ms: Vec<f64>,
+}
+
+impl BarObservation {
+    pub fn matched(&self) -> usize {
+        self.perfect + self.good + self.early + self.late
+    }
+
+    /// Required hits that genuinely failed (absent or wrong instrument).
+    pub fn failed_required(&self) -> usize {
+        self.missed + self.wrong_instrument
+    }
+
+    pub fn is_clean(&self) -> bool {
+        self.extra == 0 && self.wrong_instrument == 0
+    }
+
+    pub fn accuracy_pct(&self) -> f64 {
+        if self.expected == 0 {
+            return 100.0;
+        }
+        100.0 * (self.perfect + self.good) as f64 / self.expected as f64
+    }
+}
+
+/// Opaque expected-content key for conservative repeated-pattern equivalence.
+///
+/// Supplied by the integration layer from the expected musical content
+/// (instrument, onset subdivision, articulation); the learning layer never
+/// derives it from a performer's errors. Two bars are equivalent only when
+/// their keys are equal, and a bar without a key is never assumed equivalent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BarPattern {
+    pub bar: usize,
+    pub key: u64,
+}
+
+/// One completed attempt, complete enough to replay deterministically.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttemptObservation {
+    /// Monotonic attempt identifier inside a session.
+    pub attempt: u64,
+    /// Exercise identity; material changes invalidate mastery evidence.
+    pub exercise: String,
+    /// Bars actually performed, in score order.
+    pub scope: BarRange,
+    pub conditions: PracticeConditions,
+    pub canonical: CanonicalAttemptResult,
+    /// Per-bar evidence; may omit rest-only bars.
+    pub bars: Vec<BarObservation>,
+    /// Optional expected-content keys for conservative pattern equivalence.
+    pub patterns: Vec<BarPattern>,
+}
+
+impl AttemptObservation {
+    pub fn new(
+        attempt: u64,
+        exercise: impl Into<String>,
+        scope: BarRange,
+        conditions: PracticeConditions,
+    ) -> Self {
+        Self {
+            attempt,
+            exercise: exercise.into(),
+            scope,
+            conditions,
+            canonical: CanonicalAttemptResult::default(),
+            bars: Vec::new(),
+            patterns: Vec::new(),
+        }
+    }
+
+    /// Required-note failures across the performed bars.
+    pub fn failed_required(&self) -> usize {
+        self.bars.iter().map(BarObservation::failed_required).sum()
+    }
+}
+
+/// Deterministic sequence of observations used by design/replay tests.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ObservationReplay {
+    observations: Vec<AttemptObservation>,
+}
+
+impl ObservationReplay {
+    pub fn new(observations: Vec<AttemptObservation>) -> Self {
+        Self { observations }
+    }
+
+    pub fn push(&mut self, observation: AttemptObservation) {
+        self.observations.push(observation);
+    }
+
+    pub fn len(&self) -> usize {
+        self.observations.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.observations.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &AttemptObservation> {
+        self.observations.iter()
+    }
+
+    pub fn as_slice(&self) -> &[AttemptObservation] {
+        &self.observations
+    }
+}
+
+impl FromIterator<AttemptObservation> for ObservationReplay {
+    fn from_iter<T: IntoIterator<Item = AttemptObservation>>(iter: T) -> Self {
+        Self {
+            observations: iter.into_iter().collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bar_ranges_normalise_merge_and_cap() {
+        let range = BarRange::new(4, 1);
+        assert_eq!(range, BarRange { start: 1, end: 4 });
+        assert_eq!(range.len(), 4);
+        assert!(range.contains(2));
+        assert_eq!(range.capped(2), BarRange { start: 1, end: 2 });
+        assert_eq!(
+            range.merge(BarRange::new(7, 5)),
+            BarRange { start: 1, end: 7 }
+        );
+        assert!(range.overlaps(BarRange::new(4, 9)));
+        assert!(!range.overlaps(BarRange::new(5, 9)));
+    }
+
+    #[test]
+    fn canonical_counts_derive_accuracy_and_cleanliness() {
+        let mut canonical = CanonicalAttemptResult {
+            expected: 4,
+            ..CanonicalAttemptResult::default()
+        };
+        canonical.record(Judgement::Perfect);
+        canonical.record(Judgement::Good);
+        canonical.record(Judgement::Early);
+        canonical.record(Judgement::Missed);
+        assert_eq!(canonical.matched(), 3);
+        assert_eq!(canonical.accuracy_pct(), 50.0);
+        assert!(canonical.is_clean());
+        canonical.record(Judgement::WrongInstrument);
+        assert!(!canonical.is_clean());
+    }
+
+    #[test]
+    fn conditions_keep_canonical_windows_separate_from_practice_tolerance() {
+        let conditions = PracticeConditions::new(90.0, MetronomeSupport::Click, 45.0, 80.0);
+        assert_eq!(conditions.practice_tolerance_ms, 45.0);
+        assert_eq!(conditions.canonical.match_ms, 100.0);
+        assert_ne!(
+            conditions.practice_tolerance_ms,
+            conditions.canonical.match_ms
+        );
+    }
+
+    #[test]
+    fn comparability_requires_every_difficulty_dimension_to_match() {
+        let base = PracticeConditions::new(90.0, MetronomeSupport::Click, 45.0, 80.0);
+        assert!(base.comparable_with(base));
+        assert!(!base.comparable_with(PracticeConditions::new(
+            95.0,
+            MetronomeSupport::Click,
+            45.0,
+            80.0
+        )));
+        assert!(!base.comparable_with(PracticeConditions::new(
+            90.0,
+            MetronomeSupport::Off,
+            45.0,
+            80.0
+        )));
+        assert!(!base.comparable_with(PracticeConditions::new(
+            90.0,
+            MetronomeSupport::Click,
+            50.0,
+            80.0
+        )));
+        assert!(!base.comparable_with(PracticeConditions::new(
+            90.0,
+            MetronomeSupport::Click,
+            45.0,
+            70.0
+        )));
+    }
+}
