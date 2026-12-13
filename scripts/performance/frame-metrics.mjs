@@ -126,3 +126,81 @@ export function analyzeFrameSamples(samples,{refreshBand=DEFAULT_REFRESH_BAND}={
     flags:{missedFrameFault:clusters.length>0,positionFault:jumps>0||stallFrames>0},
   };
 }
+
+const signedSummary=values=>({
+  ...summary(values),
+  maxAbs:values.length?Math.max(...values.map(Math.abs)):null,
+  bias:values.length?values.reduce((total,value)=>total+value,0)/values.length:null,
+});
+
+// Presentation consistency under contention (issue 382, from #347 F6/§11 and
+// #348 §4.2). Sample shape:
+//   {t, intervalMs, beat, referenceBeat, transportBeat}
+// - beat: the production playhead's musical position.
+// - referenceBeat: the opt-in reference projection's position.
+// - transportBeat: an independent read of the authoritative transport, in the
+//   same display coordinate as `beat` (a looping display coordinate can be
+//   reconstructed from the continuous transport by the caller).
+// Correctness flags are computed only from those positions. Frame pacing is
+// summarised separately and never feeds a correctness flag, so a slow runner
+// cannot turn into a musical failure (or hide one).
+export function analyzePlayheadConsistency(samples,{loopBeats=null,toleranceBeats=.25,jitterBeats=.05,refreshMs=null,longFrameRatio=1.5}={}){
+  const list=Array.isArray(samples)?samples.filter(Boolean):[];
+  const intervals=list.map(sample=>sample?.intervalMs).filter(finite);
+  const measuredRefresh=finite(refreshMs)?refreshMs:estimateRefreshMs(intervals);
+  const pacing=measuredRefresh?intervals.map(value=>value/measuredRefresh):[];
+  const usable=list.filter(sample=>finite(sample?.beat)&&finite(sample?.transportBeat));
+  const productionErrors=[],referenceErrors=[];
+  let wraps=0,backwardSteps=0,maxBackwardBeats=0,previousBeat=null;
+  for(const sample of usable){
+    if(previousBeat!==null){
+      const drop=previousBeat-sample.beat;
+      // A loop wrap is a large, near-whole-loop backward step; any other
+      // backward step beyond the documented jitter clamp is a rewind.
+      const wrap=finite(loopBeats)&&drop>loopBeats*.75&&drop<loopBeats*1.25;
+      if(wrap)wraps++;
+      else if(drop>jitterBeats){backwardSteps++;maxBackwardBeats=Math.max(maxBackwardBeats,drop);}
+    }
+    previousBeat=sample.beat;
+    // Adjacent-frame wrap skew around a loop seam is not accumulating error;
+    // anything within half a loop is a genuine position comparison.
+    const production=sample.transportBeat-sample.beat;
+    if(!finite(loopBeats)||Math.abs(production)<=loopBeats/2)productionErrors.push(production);
+    if(finite(sample.referenceBeat)){
+      const reference=sample.transportBeat-sample.referenceBeat;
+      if(!finite(loopBeats)||Math.abs(reference)<=loopBeats/2)referenceErrors.push(reference);
+    }
+  }
+  const production=signedSummary(productionErrors),reference=signedSummary(referenceErrors);
+  // Recovery after a forced long task: the frame after a stall must return to
+  // the transport within the tolerance; three consecutive lagging samples mean
+  // the projection stayed behind instead of re-anchoring.
+  let longFrames=0,unrecovered=0;
+  if(measuredRefresh){
+    for(let index=0;index<list.length;index++){
+      const interval=list[index]?.intervalMs;
+      if(!finite(interval)||interval<=measuredRefresh*longFrameRatio)continue;
+      longFrames++;
+      const following=[];
+      for(let next=index+1;next<list.length&&following.length<3;next++){
+        const sample=list[next];
+        if(finite(sample?.beat)&&finite(sample?.transportBeat))following.push(sample.transportBeat-sample.beat);
+      }
+      if(following.length===3&&following.every(error=>Math.abs(error)>toleranceBeats))unrecovered++;
+    }
+  }
+  const productionFault=(production.maxAbs!==null&&production.maxAbs>toleranceBeats)||backwardSteps>0;
+  const referenceFault=reference.maxAbs!==null&&reference.maxAbs>toleranceBeats;
+  return {
+    samples:usable.length,
+    loopBeats,
+    toleranceBeats,
+    pacing:{refreshMs:measuredRefresh,...summary(pacing),unit:'interval / measured refresh'},
+    wraps,
+    monotonic:{backwardSteps,maxBackwardBeats,rewindFault:backwardSteps>0},
+    production:{...production,fault:productionFault},
+    reference:{...reference,fault:referenceFault},
+    recovery:{longFrames,unrecovered,fault:unrecovered>0},
+    flags:{projectionFault:productionFault,referenceFault,recoveryFault:unrecovered>0},
+  };
+}
