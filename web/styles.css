@@ -223,6 +223,7 @@
 .warm-up-offer button:first-of-type{border-color:var(--teal);background:var(--teal);color:#0c1512}
 .warm-up-offer button:disabled{opacity:.55;cursor:wait}
 @media(max-width:560px){.warm-up-offer{flex-wrap:wrap;gap:6px;text-align:center}.warm-up-offer span{width:100%}}
+@media(max-height:240px){.warm-up-offer{bottom:6px;min-height:0;gap:4px;padding:2px 4px}.warm-up-offer span{display:none}.warm-up-offer button{min-height:28px;padding:2px 8px}}
 @media(max-width:560px){.onboarding{padding:14px}.onboarding-card{padding:20px}.onboarding-card h1{font-size:24px}.onboarding-display-options{grid-template-columns:1fr}}
 @media(max-width:480px){.delete-confirm-backdrop{padding:12px}.delete-confirm-dialog{padding:20px}.delete-confirm-actions{display:grid;grid-template-columns:1fr 1fr}.delete-confirm-actions button{min-width:0}}
 .library-empty-state{grid-column:1/-1;min-height:220px;display:grid;place-content:center;gap:7px;text-align:center;color:#94a19a}
