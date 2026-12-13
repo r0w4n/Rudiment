@@ -8,6 +8,7 @@ use thiserror::Error;
 
 pub mod adaptive;
 pub mod dynamics;
+pub mod practice;
 pub mod precision;
 
 pub const SCORING_VERSION: &str = "v4";

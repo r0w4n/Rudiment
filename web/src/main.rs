@@ -8,6 +8,11 @@ use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
     AdaptiveSettings,
 };
+use rudiment_core::practice::{
+    BarSequence, Repetition, beats_per_bar, exercise_beats, expanded_sequence_hits,
+    expanded_sequence_tempo_map, expected_notes_per_bar, hits_in_bar, legacy_selected_bars,
+    repeat_bar_segment, retime_tempo_map, scaled_tempo_map, source_bar,
+};
 use rudiment_core::precision::{
     PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
 };
@@ -512,7 +517,6 @@ fn persist_favourites(value: Favourites, import_error: RwSignal<Option<String>>)
         }
     });
 }
-const CONTINUOUS_LOOP_CHUNK: u8 = 240;
 /// Usable metronome tempo range (#54): every integer BPM inside it must stay
 /// selectable, so sliders keep unit steps and snapping is applied to pointer
 /// input only.
@@ -2177,10 +2181,6 @@ struct LiveJudgement {
     confirmed: bool,
 }
 
-fn beats_per_bar(exercise: &Exercise) -> f64 {
-    exercise.meter_numerator as f64 * 4.0 / exercise.meter_denominator.max(1) as f64
-}
-
 fn format_practice_time(milliseconds: f64) -> String {
     let minutes = (milliseconds.max(0.0) / 60_000.0).floor() as u64;
     let hours = minutes / 60;
@@ -2458,199 +2458,8 @@ fn progress_chart_points(scores: &[f64]) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn exercise_beats(exercise: &Exercise) -> f64 {
-    let last = exercise.hits.iter().map(|hit| hit.beat).fold(0.0, f64::max);
-    let bar_beats = beats_per_bar(exercise);
-    ((last + 0.001) / bar_beats).ceil().max(1.0) * bar_beats
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct BarSequence {
-    bars: Vec<usize>,
-    bar_beats: f64,
-    origin: f64,
-    total_bars: usize,
-}
-
-impl BarSequence {
-    fn new(exercise: &Exercise, selected: &[usize]) -> Self {
-        let bar_beats = beats_per_bar(exercise);
-        let count = (exercise_beats(exercise) / bar_beats).ceil().max(1.0) as usize;
-        let mut bars = selected
-            .iter()
-            .copied()
-            .filter(|bar| *bar < count)
-            .collect::<Vec<_>>();
-        bars.sort_unstable();
-        bars.dedup();
-        if bars.is_empty() {
-            bars = (0..count).collect();
-        }
-        let origin = bars[0] as f64 * bar_beats;
-        Self {
-            bars,
-            bar_beats,
-            origin,
-            total_bars: count,
-        }
-    }
-
-    fn length(&self) -> f64 {
-        self.bars.len() as f64 * self.bar_beats
-    }
-
-    fn display_beat(&self, beat: f64) -> f64 {
-        let within = (beat - self.origin).rem_euclid(self.length());
-        let index = ((within / self.bar_beats).floor() as usize).min(self.bars.len() - 1);
-        self.bars[index] as f64 * self.bar_beats + within - index as f64 * self.bar_beats
-    }
-}
-
-fn expected_notes_per_bar(exercise: &Exercise) -> Vec<usize> {
-    let bar_beats = beats_per_bar(exercise);
-    let total_bars = (exercise_beats(exercise) / bar_beats).ceil().max(1.0) as usize;
-    let mut counts = vec![0usize; total_bars];
-    for hit in &exercise.hits {
-        if let Some(count) = counts.get_mut(source_bar(hit, bar_beats)) {
-            *count += 1;
-        }
-    }
-    counts
-}
-
-fn legacy_selected_bars(exercise: &Exercise, start: usize, end: usize) -> Vec<usize> {
-    let count = (exercise_beats(exercise) / beats_per_bar(exercise))
-        .ceil()
-        .max(1.0) as usize;
-    let start = start.min(count - 1);
-    let end = end.min(count - 1).max(start);
-    if start == 0 && end + 1 == count {
-        Vec::new()
-    } else {
-        (start..=end).collect()
-    }
-}
-
-fn expanded_tempo_map(exercise: &Exercise, loops: u8) -> Vec<TempoChange> {
-    let length = exercise_beats(exercise);
-    (0..loops)
-        .flat_map(|repetition| {
-            exercise
-                .tempo_map
-                .iter()
-                .filter(|change| change.beat < length)
-                .cloned()
-                .map(move |mut change| {
-                    change.beat += repetition as f64 * length;
-                    change.tick += (repetition as f64 * length * exercise.ticks_per_beat as f64)
-                        .round() as u64;
-                    change
-                })
-        })
-        .collect()
-}
-
-fn scaled_tempo_map(exercise: &Exercise, loops: u8, bpm: f64) -> Vec<TempoChange> {
-    let scale = bpm / exercise.tempo_bpm.max(1.0);
-    expanded_tempo_map(exercise, loops)
-        .into_iter()
-        .map(|mut change| {
-            change.bpm *= scale;
-            change
-        })
-        .collect()
-}
-
-fn expanded_sequence_tempo_map(
-    exercise: &Exercise,
-    sequence: &BarSequence,
-    loops: u8,
-) -> Vec<TempoChange> {
-    let mut result = Vec::new();
-    for repetition in 0..loops {
-        for (index, bar) in sequence.bars.iter().enumerate() {
-            let source_start = *bar as f64 * sequence.bar_beats;
-            let timeline_start = sequence.origin
-                + repetition as f64 * sequence.length()
-                + index as f64 * sequence.bar_beats;
-            let first_after = exercise
-                .tempo_map
-                .partition_point(|change| change.beat <= source_start + 0.000_001);
-            let start_bpm = first_after
-                .checked_sub(1)
-                .map(|index| exercise.tempo_map[index].bpm)
-                .unwrap_or(exercise.tempo_bpm);
-            let changes = std::iter::once((timeline_start, start_bpm)).chain(
-                exercise.tempo_map[first_after..]
-                    .iter()
-                    .take_while(|change| {
-                        change.beat < source_start + sequence.bar_beats - 0.000_001
-                    })
-                    .map(|change| (timeline_start + change.beat - source_start, change.bpm)),
-            );
-            for (beat, bpm) in changes {
-                if result
-                    .last()
-                    .is_none_or(|last: &TempoChange| (last.bpm - bpm).abs() > 0.000_001)
-                {
-                    result.push(TempoChange {
-                        tick: (beat * exercise.ticks_per_beat as f64).round() as u64,
-                        beat,
-                        bpm,
-                    });
-                }
-            }
-        }
-    }
-    result
-}
-
-fn retime_tempo_map(
-    existing: &[TempoChange],
-    exercise: &Exercise,
-    sequence: &BarSequence,
-    loops: u8,
-    beat: f64,
-    bpm: f64,
-) -> Vec<TempoChange> {
-    let source = expanded_sequence_tempo_map(exercise, sequence, loops);
-    let scale = bpm / exercise.tempo_bpm.max(1.0);
-    let source_current = source
-        .iter()
-        .take_while(|change| change.beat <= beat + 0.000_001)
-        .last()
-        .map(|change| change.bpm)
-        .unwrap_or(exercise.tempo_bpm);
-    let mut result = existing
-        .iter()
-        .filter(|change| change.beat < beat - 0.000_001)
-        .cloned()
-        .collect::<Vec<_>>();
-    result.push(TempoChange {
-        tick: (beat.max(0.0) * exercise.ticks_per_beat as f64).round() as u64,
-        beat: beat.max(0.0),
-        bpm: source_current * scale,
-    });
-    result.extend(
-        source
-            .into_iter()
-            .filter(|change| change.beat > beat + 0.000_001)
-            .map(|mut change| {
-                change.bpm *= scale;
-                change
-            }),
-    );
-    result
-}
-
 fn json_compatible<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-}
-
-fn source_bar(hit: &ExpectedHit, bar_beats: f64) -> usize {
-    ((hit.notation_beat + 0.000_001) / bar_beats)
-        .floor()
-        .max(0.0) as usize
 }
 
 #[derive(Serialize)]
@@ -2683,50 +2492,6 @@ fn presentation_exercise(exercise: &Exercise) -> PresentationExercise<'_> {
             })
             .collect(),
     }
-}
-
-fn expanded_sequence_hits(
-    exercise: &Exercise,
-    sequence: &BarSequence,
-    loops: u8,
-) -> Vec<ExpectedHit> {
-    let mut source_by_bar = vec![Vec::new(); sequence.bars.last().copied().unwrap_or(0) + 1];
-    for hit in &exercise.hits {
-        let bar = source_bar(hit, sequence.bar_beats);
-        if let Some(hits) = source_by_bar.get_mut(bar) {
-            hits.push(hit);
-        }
-    }
-    let mut result = Vec::new();
-    for repetition in 0..loops {
-        for (index, bar) in sequence.bars.iter().enumerate() {
-            let source_start = *bar as f64 * sequence.bar_beats;
-            let timeline_start = sequence.origin
-                + repetition as f64 * sequence.length()
-                + index as f64 * sequence.bar_beats;
-            for hit in &source_by_bar[*bar] {
-                let mut copy = (*hit).clone();
-                copy.id = format!("{}-loop{}", copy.id, repetition + 1);
-                copy.beat = timeline_start + hit.beat - source_start;
-                result.push(copy);
-            }
-        }
-    }
-    result.sort_by(|left, right| left.beat.total_cmp(&right.beat));
-    result
-}
-
-fn hits_in_bar(expected: &[ExpectedHit], start_beat: f64, end_beat: f64) -> Vec<ExpectedHit> {
-    expected
-        .iter()
-        .filter(|hit| hit.beat >= start_beat && hit.beat < end_beat)
-        .cloned()
-        .collect()
-}
-
-fn repeat_bar_segment(offset: f64, bar_beats: f64, total_beats: f64) -> (f64, f64) {
-    let start = (offset.max(0.0) / bar_beats).floor() * bar_beats;
-    (start, (start + bar_beats).min(total_beats))
 }
 
 #[cfg(test)]
@@ -2764,18 +2529,6 @@ fn resumable_origin(scorer_active: bool, run_start_ms: f64) -> Option<f64> {
 /// that lands far ahead of the first practice beat.
 fn count_in_hit_is_scorable(scorer_active: bool, timestamp_ms: f64, first_hit_ms: f64) -> bool {
     scorer_active && timestamp_ms >= first_hit_ms - DEFAULT_MATCH_MS
-}
-
-/// Combined loop progress/count readout. `iteration` is the zero-based
-/// visible loop index, so the first pass reads "1/1 LOOPS" and the final
-/// configured pass reads "N/N LOOPS". A configured value of 0 is the endless
-/// loop, whose total is shown as "∞" while the index keeps incrementing.
-fn loop_label(iteration: usize, configured_loops: u8) -> String {
-    if configured_loops == 0 {
-        format!("{}/\u{221e} LOOPS", iteration + 1)
-    } else {
-        format!("{}/{} LOOPS", iteration + 1, configured_loops)
-    }
 }
 
 fn session_start_ms_at_beat(
@@ -4305,7 +4058,8 @@ fn App() -> impl IntoView {
     // re-evaluates cheaply, but `visible_loop_index` only changes at launch
     // and at actual loop boundaries, so the label notifies the view once per
     // pass rather than on every bar transition or transport frame.
-    let displayed_loop = Memo::new(move |_| loop_label(visible_loop_index.get(), loops.get()));
+    let displayed_loop =
+        Memo::new(move |_| Repetition::from_setting(loops.get()).label(visible_loop_index.get()));
     let observed = RwSignal::new(Vec::<ObservedHit>::new());
     let accepted_observed = RwSignal::new(Vec::<ObservedHit>::new());
     let practice_origin_ms = RwSignal::new(0.0);
@@ -5010,11 +4764,7 @@ fn App() -> impl IntoView {
     // by a reactive per-frame effect or an additional transport subscription.
     let presentation_config = move || {
         let sequence = bar_sequence.get_untracked();
-        let repetitions = if loops.get_untracked() == 0 {
-            CONTINUOUS_LOOP_CHUNK
-        } else {
-            loops.get_untracked()
-        };
+        let repetitions = Repetition::from_setting(loops.get_untracked()).scheduled_iterations();
         let position = progress.get_untracked();
         let current_phase = phase.get_untracked();
         // Before a new run, show the same count-in position that Tone will
@@ -5391,11 +5141,8 @@ fn App() -> impl IntoView {
                 .take()
                 .unwrap_or_else(|| bar_sequence.get_untracked());
             let range_start = sequence.origin;
-            let configured_loops = if loops.get_untracked() == 0 {
-                CONTINUOUS_LOOP_CHUNK
-            } else {
-                loops.get_untracked()
-            };
+            let configured_loops =
+                Repetition::from_setting(loops.get_untracked()).scheduled_iterations();
             let total = range_start + sequence.length() * configured_loops as f64;
             let repeat_enabled = repeat_bar_until_good.get_untracked();
             let (segment_start, segment_end) = if repeat_enabled {
@@ -6469,11 +6216,7 @@ fn App() -> impl IntoView {
                 &runtime_tempo_map.get_untracked(),
                 &current_exercise,
                 &sequence,
-                if loops.get_untracked() == 0 {
-                    CONTINUOUS_LOOP_CHUNK
-                } else {
-                    loops.get_untracked()
-                },
+                Repetition::from_setting(loops.get_untracked()).scheduled_iterations(),
                 beat,
                 value,
             );
@@ -6566,11 +6309,8 @@ fn App() -> impl IntoView {
                     AppMode::Practice
                 },
             );
-            let configured_loops = if loops.get_untracked() == 0 {
-                CONTINUOUS_LOOP_CHUNK
-            } else {
-                loops.get_untracked()
-            };
+            let configured_loops =
+                Repetition::from_setting(loops.get_untracked()).scheduled_iterations();
             run_expected.set(Arc::new(expanded_sequence_hits(
                 &current_exercise,
                 &sequence,
@@ -10253,16 +9993,6 @@ mod tests {
                 .iter()
                 .any(|hit| hit.id == "early-grace-loop1" && hit.beat == 7.99)
         );
-    }
-
-    #[test]
-    fn loop_label_follows_the_bar_indicator_current_total_convention() {
-        assert_eq!(loop_label(0, 1), "1/1 LOOPS");
-        assert_eq!(loop_label(0, 4), "1/4 LOOPS");
-        assert_eq!(loop_label(1, 4), "2/4 LOOPS");
-        assert_eq!(loop_label(3, 4), "4/4 LOOPS");
-        assert_eq!(loop_label(0, 0), "1/∞ LOOPS");
-        assert_eq!(loop_label(2, 0), "3/∞ LOOPS");
     }
 
     #[test]
