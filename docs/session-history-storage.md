@@ -1,0 +1,61 @@
+# Session history storage (issue 380)
+
+## Why
+
+Every completed performance used to append one `SessionRecord` that carried
+both the raw observed hits and the full `SessionSummary` result list. History is
+append-only, so a long-running player accumulated megabytes of duplicated
+per-hit detail even though the statistics, recent-session, comparison and
+result views only read a handful of aggregates from it. Loading every record at
+startup materialised all of that detail in memory.
+
+## Layout
+
+History is now stored in two IndexedDB stores inside the existing `rudiment`
+database (schema version 3):
+
+| Store            | Key  | Contents                                                                                                                                               |
+| ---------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sessions`       | `id` | Compact record: identity, tempo, scoring metadata, the summary aggregates and `SessionAggregates`. `observed` is empty and `summary.results` is empty. |
+| `sessionDetails` | `id` | The per-hit detail: `observed` hits and the full `summary.results` list.                                                                               |
+
+`SessionAggregates` (`perfect`, `good`, `early`, `late`, `mastery`, `stars`) is
+computed once in Rust from the complete summary when the run finishes. Every
+view that previously derived those values from `summary.results` now reads the
+aggregates, falling back to the inline detail when an older record has none, so
+the rendered values are unchanged.
+
+Startup (`loadSessions`) reads only the compact store. Full detail is loaded on
+demand (`loadSessionDetail`) and joined back for **Export JSON**, which keeps its
+existing record shape.
+
+## Compatibility and retention
+
+- Existing records are preserved exactly as they are in IndexedDB. Records
+  written before this change still carry their detail inline; on load their
+  aggregates are derived once and the inline detail is dropped from the
+  in-memory copy only, so startup stays bounded while export still reads the
+  original embedded fields. No record or field is deleted.
+- New records keep their detail in `sessionDetails`, so it is still available
+  for export and future features.
+- Clearing history now clears both stores.
+- Retention/pruning of old sessions is deliberately **not** implemented here.
+  It remains an explicit product decision; this change only removes redundant
+  in-memory duplication.
+
+## Measured size
+
+The Rust test `compact_history_record_materially_shrinks_size_and_preserves_views`
+serialises a representative 200-note run (200 results plus 200 observed hits)
+with the same JSON encoding used for persistence:
+
+| Form                                 | Serialised size       |
+| ------------------------------------ | --------------------- |
+| Full record (before)                 | 80,821 B              |
+| Compact stored record (after)        | 555 B                 |
+| 1,000 compact sessions at startup    | 555,000 B (~0.53 MiB) |
+| 1,000 full sessions (for comparison) | ~80.8 MB              |
+
+That is a ~99.3% reduction for the representative run, and the startup working
+set for 1,000 stored sessions stays well under 4 MiB (asserted by the test)
+instead of growing with every hit of every historical run.
