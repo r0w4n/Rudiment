@@ -2247,6 +2247,51 @@ fn display_score(score: Option<f64>) -> String {
         .unwrap_or_else(|| "—".into())
 }
 
+/// Saved performances are comparable only at the same tempo: the interface
+/// exposes whole BPM values, so half a BPM is a safe equality margin for the
+/// stored floating-point tempo.
+fn same_tempo(left: f64, right: f64) -> bool {
+    (left - right).abs() < 0.5
+}
+
+/// Human-readable view of the timing diagnostics that the scoring engine
+/// already records for matched hits. `None` when no matched hit has a timing
+/// error (for example an empty or fully missed run), so nothing is invented.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TimingDiagnostic {
+    average_ms: f64,
+    consistency_ms: Option<f64>,
+}
+
+impl TimingDiagnostic {
+    fn average_label(self) -> String {
+        // Negative error means the hit was early; positive means late.
+        if self.average_ms < -0.5 {
+            format!("{:.0} ms early on average", self.average_ms.abs())
+        } else if self.average_ms > 0.5 {
+            format!("{:.0} ms late on average", self.average_ms)
+        } else {
+            "on time on average".into()
+        }
+    }
+
+    fn consistency_label(self) -> Option<String> {
+        self.consistency_ms
+            .filter(|value| value.is_finite())
+            .map(|value| format!("±{value:.0} ms spread"))
+    }
+}
+
+fn timing_diagnostic(summary: &SessionSummary) -> Option<TimingDiagnostic> {
+    let average_ms = summary
+        .signed_mean_error_ms
+        .filter(|value| value.is_finite())?;
+    Some(TimingDiagnostic {
+        average_ms,
+        consistency_ms: summary.timing_consistency_ms,
+    })
+}
+
 fn is_new_high_score(current: &SessionRecord, history: &[SessionRecord]) -> bool {
     let Some(score) = current.summary.score else {
         return false;
@@ -2257,15 +2302,16 @@ fn is_new_high_score(current: &SessionRecord, history: &[SessionRecord]) -> bool
             session.id != current.id
                 && exercise_hash_matches(&session.exercise_hash, &current.exercise_hash)
                 && session.scoring_version == current.scoring_version
+                && same_tempo(session.bpm, current.bpm)
         })
         .filter_map(|session| session.summary.score)
         .max_by(f64::total_cmp)
         .is_some_and(|previous_best| score > previous_best)
 }
 
-/// Best-ever persisted achievement for one exercise (issue 279): the highest
-/// eligible recorded gold stars, whether that star level was reached by a
-/// white mastery performance, and the personal-best high score. Weaker later
+/// Best persisted achievement for one exercise at one tempo (issue 279): the
+/// highest eligible recorded gold stars, whether that star level was reached by
+/// a white mastery performance, and the personal-best high score. Weaker later
 /// sessions never reduce it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct BestAchievement {
@@ -2275,12 +2321,14 @@ struct BestAchievement {
 }
 
 /// Selects the best-ever achievement for the exercise of `current` from the
-/// saved history. Eligibility mirrors the authoritative
+/// saved history at the same tempo. Eligibility mirrors the authoritative
 /// `learning_paths::best_gold_stars` selector — only scored performances under
 /// the current scoring version earn persistent stars — while identity follows
 /// the same canonical rules as the existing high-score logic (`same_exercise`),
 /// so personal imports and the legacy paradiddle alias stay scoped to their own
-/// exercise. Mastery stays a distinct flag: a white mastery performance is
+/// exercise. Stars and scores from another tempo are not comparable and are
+/// excluded from this result-view comparison; the saved history itself is
+/// untouched. Mastery stays a distinct flag: a white mastery performance is
 /// never flattened into a plain gold-star level, and a mastery at the best
 /// star level keeps the white display even when another session reached the
 /// same level without it.
@@ -2293,6 +2341,7 @@ fn best_achievement(current: &SessionRecord, history: &[SessionRecord]) -> BestA
     for session in history {
         if session.scoring_version != SCORING_VERSION
             || !same_exercise(session, current)
+            || !same_tempo(session.bpm, current.bpm)
             || session.summary.score.is_none()
         {
             continue;
@@ -8363,10 +8412,14 @@ fn App() -> impl IntoView {
                   <section class="summary-card score-summary-card summary-achievement">
                     <h3>"Session Score"</h3>
                     <div class="summary-score"><strong>{move || display_score(displayed_result.get().and_then(|session|session.summary.score))}</strong><span>"/ 100"</span></div>
+                    <div class="summary-run">
+                      <span class="summary-run-label">"This run"</span>
+                      <div class=move || displayed_result.get().map(|session| if is_white_mastery(&session.summary){"summary-run-stars mastery"}else{"summary-run-stars"}).unwrap_or("summary-run-stars") role="img" aria-label=move || displayed_result.get().map(|session|{if is_white_mastery(&session.summary){"This run: mastery, three white stars".into()}else{format!("This run: {} of 3 gold stars",performance_rating(&session.summary).stars)}}).unwrap_or_default()>{move || {let stars=displayed_result.get().map(|session|performance_rating(&session.summary).stars).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
+                    </div>
                     <div class="summary-best">
-                      <span class="summary-best-label">"Best achievement"</span>
+                      <span class="summary-best-label">{move || displayed_result.get().map(|session|format!("Best at {:.0} BPM",session.bpm)).unwrap_or_else(||"Best achievement".into())}</span>
                       <div class=move || if displayed_best.get().is_some_and(|best|best.mastery){"summary-stars mastery"}else{"summary-stars"} role="img" aria-label=move || displayed_best.get().map(|best|{if best.mastery{"Best achievement: mastery, three white stars".into()}else if best.stars>0{format!("Best achievement: {} of 3 gold stars",best.stars)}else{"Best achievement: none yet".to_string()}}).unwrap_or_default()>{move || {let stars=displayed_best.get().map(|best|best.stars).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
-                      <span class="summary-best-score">{move || displayed_best.get().map(|best|match best.score{Some(score)=>format!("Personal best · {:.0} / 100",score),None=>"No personal best yet".into()}).unwrap_or_default()}</span>
+                      <span class="summary-best-score">{move || displayed_best.get().map(|best|match best.score{Some(score)=>format!("Personal best at this tempo · {:.0} / 100",score),None=>"No saved result at this tempo".into()}).unwrap_or_default()}</span>
                     </div>
                     <strong class="summary-classification">{move || displayed_result.get().map(|session|achievement_copy(&session.summary).0).unwrap_or("")}</strong>
                     <p>{move || displayed_result.get().map(|session|achievement_copy(&session.summary).1).unwrap_or("")}</p>
@@ -8375,6 +8428,12 @@ fn App() -> impl IntoView {
                   <section class="summary-card breakdown-card">
                     <h3>"Hit Breakdown"</h3>
                     <div class="breakdown-list">{move || displayed_result.get().map(|session|{let (perfect,good,early,late)=timing_hit_counts(&session.summary);[("Perfect","perfect",perfect),("Good","good",good),("Early","early",early),("Late","late",late),("Missed","missed",session.summary.missed)].into_iter().map(|(label,class,count)|{let value=percentage(count,session.summary.expected);view!{<article class=format!("breakdown-row {class}")><span><i></i>{label}</span><strong>{format!("{count} / {}",session.summary.expected)}</strong><em><i style=format!("width:{value:.3}%")></i></em><b>{format!("{value:.0}%")}</b></article>}}).collect_view()}).unwrap_or_default()}</div>
+                    {move || displayed_result.get().and_then(|session|timing_diagnostic(&session.summary)).map(|diagnostic|view!{
+                      <div class="timing-diagnostics" role="group" aria-label="Timing diagnostics">
+                        <span><strong>"Average timing"</strong>{diagnostic.average_label()}</span>
+                        {diagnostic.consistency_label().map(|label|view!{<span><strong>"Consistency"</strong>{label}</span>})}
+                      </div>
+                    })}
                   </section>
                 </div>
                 <section class="summary-card progress-card">
@@ -10569,6 +10628,95 @@ mod tests {
         // Gold-only peaks never masquerade as mastery.
         let best = best_achievement(&weaker, &[gold_peak, weaker.clone()]);
         assert!(!best.mastery);
+    }
+
+    #[test]
+    fn best_achievement_and_high_score_compare_at_the_same_tempo() {
+        // Saved runs at another tempo are still retained in history, but they
+        // are not comparable achievements for this result view.
+        let mut current = gold_record("current", "same-file", 80.0);
+        current.bpm = 120.0;
+        let mut faster = gold_record("faster", "same-file", 99.0);
+        faster.bpm = 60.0;
+        let mut lower_same_tempo = gold_record("lower-same-tempo", "same-file", 70.0);
+        lower_same_tempo.bpm = 120.0;
+        let mut higher_same_tempo = gold_record("higher-same-tempo", "same-file", 90.0);
+        higher_same_tempo.bpm = 120.0;
+        let best = best_achievement(
+            &current,
+            &[
+                faster.clone(),
+                higher_same_tempo.clone(),
+                lower_same_tempo.clone(),
+                current.clone(),
+            ],
+        );
+        assert_eq!(best.score, Some(90.0));
+        // A faster-tempo 99 never suppresses this tempo's high score...
+        assert!(is_new_high_score(
+            &current,
+            &[faster, lower_same_tempo, current.clone()]
+        ));
+        // ...while a higher same-tempo result does.
+        assert!(!is_new_high_score(
+            &current,
+            &[higher_same_tempo, current.clone()]
+        ));
+    }
+
+    #[test]
+    fn timing_diagnostics_label_signed_error_and_consistency() {
+        let mut summary = session_record("timing", "same-file", SCORING_VERSION, 80.0).summary;
+        summary.signed_mean_error_ms = Some(-12.4);
+        summary.timing_consistency_ms = Some(8.2);
+        let diagnostic = timing_diagnostic(&summary).expect("matched timing exists");
+        assert_eq!(diagnostic.average_label(), "12 ms early on average");
+        assert_eq!(
+            diagnostic.consistency_label().as_deref(),
+            Some("±8 ms spread")
+        );
+
+        summary.signed_mean_error_ms = Some(4.6);
+        assert_eq!(
+            timing_diagnostic(&summary).unwrap().average_label(),
+            "5 ms late on average"
+        );
+
+        summary.signed_mean_error_ms = Some(0.2);
+        assert_eq!(
+            timing_diagnostic(&summary).unwrap().average_label(),
+            "on time on average"
+        );
+
+        summary.signed_mean_error_ms = Some(3.0);
+        summary.timing_consistency_ms = None;
+        let diagnostic = timing_diagnostic(&summary).unwrap();
+        assert_eq!(diagnostic.average_label(), "3 ms late on average");
+        assert_eq!(diagnostic.consistency_label(), None);
+
+        summary.signed_mean_error_ms = None;
+        assert_eq!(timing_diagnostic(&summary), None);
+    }
+
+    #[test]
+    fn older_history_without_consistency_still_compares_and_labels() {
+        // `timing_consistency_ms` was added after the original saved schema:
+        // older records deserialize with `None` and must keep counting toward
+        // best achievement without inventing a consistency measurement.
+        let current = gold_record("current", "same-file", 80.0);
+        let legacy = gold_record("legacy", "same-file", 96.0);
+        let mut value = serde_json::to_value(&legacy).unwrap();
+        value["summary"]
+            .as_object_mut()
+            .unwrap()
+            .remove("timing_consistency_ms");
+        let restored: SessionRecord = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.summary.timing_consistency_ms, None);
+        let diagnostic = timing_diagnostic(&restored.summary).expect("signed error is present");
+        assert_eq!(diagnostic.consistency_label(), None);
+        let best = best_achievement(&current, &[restored, current.clone()]);
+        assert_eq!(best.score, Some(96.0));
+        assert_eq!(best.stars, 3);
     }
 
     #[test]
