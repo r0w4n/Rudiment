@@ -1,4 +1,4 @@
-import { expandDiagnostics, expandLibraryFilters, FILTERS_TOGGLE_NAME, test, expect, setCountIn, openLatencyCalibration} from './fixtures';
+import { expandDiagnostics, expandLibraryFilters, FILTERS_TOGGLE_NAME, test, onboardingTest, expect, setCountIn, openLatencyCalibration} from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -1075,7 +1075,7 @@ test('practice time persists active playback but excludes pauses and settings', 
   await expect(page.locator('.practice-time-card strong')).toHaveText('0 minutes');
 });
 
-test('guided keyboard calibration flow: practice exclusion, extras, misses and apply',async({page})=>{
+onboardingTest('guided keyboard calibration flow: practice exclusion, extras, misses and apply',async({page})=>{
   await page.goto('/');
   await openLatencyCalibration(page);
   // Two practice cues and eight measured cues share an instant; the final
@@ -1103,10 +1103,11 @@ test('guided keyboard calibration flow: practice exclusion, extras, misses and a
   await expect(page.locator('.cal-result')).toContainText('From 8 of 10 measured beats · 2 missed · 0 rejected as outliers · 4 uncounted extra hits');
   await page.getByRole('button',{name:'Apply offset'}).click();
   await expect(page.locator('.cal-value')).toHaveText(/\+[1-9]\d+ ms/);
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await expect(page.getByRole('button',{name:/Start performance/})).toBeVisible();
 });
 
-test('inconsistent calibration runs cannot overwrite the previous offset',async({page})=>{
+onboardingTest('inconsistent calibration runs cannot overwrite the previous offset',async({page})=>{
   await page.goto('/');
   await openLatencyCalibration(page);
   await page.getByLabel('Manual offset').fill('-150');
