@@ -226,7 +226,7 @@ async function reachThreeStarResult(page: Page, completionTimeoutMs = 30_000) {
 
 test('a qualifying three-star result announces success and the actual next exercise, then auto-advances exactly once', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
   await installScoredHitHarness(page, true);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -273,7 +273,7 @@ test('a qualifying three-star result announces success and the actual next exerc
 
 test('pausing and cancelling clear the advancement announcement and nothing advances on its own', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
   await installScoredHitHarness(page, true);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -305,7 +305,7 @@ test('pausing and cancelling clear the advancement announcement and nothing adva
 
 test('manual Next exercise gives immediate transition feedback without delaying the action', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
   await installScoredHitHarness(page, true);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -334,7 +334,7 @@ test('manual Next exercise gives immediate transition feedback without delaying 
 
 test('a sub-three-star attempt and a dismissed modal never announce an advancement', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
   // No input at all: a clean 0-star performance.
   await installScoredHitHarness(page, false);
   await page.goto('/');
