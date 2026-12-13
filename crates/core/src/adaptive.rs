@@ -177,10 +177,6 @@ pub enum AdaptivePhase {
     Deceleration,
     /// Whole-piece retest at the current progression target.
     Reassessment,
-    /// Kept for integration compatibility; the training loop never completes
-    /// automatically — it continues until the user stops or the supported
-    /// maximum tempo is reached.
-    Completed,
     /// Periodic diagnostic full-piece attempt at the original session tempo
     /// (issue 241). A measurement against the captured baseline only: it
     /// never gates progression, and a poor result resumes the earned
@@ -198,7 +194,6 @@ impl AdaptivePhase {
             Self::Acceleration => "Acceleration",
             Self::Deceleration => "Deceleration",
             Self::Reassessment => "Reassessment",
-            Self::Completed => "Completed",
             Self::Diagnostic => "Progress check",
         }
     }
@@ -215,8 +210,6 @@ pub enum AdaptiveAction {
     ReduceTempo,
     /// Continue with the next bar in bar practice.
     AdvanceBar,
-    /// Return to whole-piece assessment after the guided bars were passed.
-    BeginAssessment,
     /// Begin or continue whole-piece consolidation repetitions.
     BeginConsolidation,
     /// Retest the whole piece at the current progression target.
@@ -235,7 +228,6 @@ impl AdaptiveAction {
             Self::Repeat => "Repeat",
             Self::ReduceTempo => "Slow down",
             Self::AdvanceBar => "Next bar",
-            Self::BeginAssessment => "Full-piece assessment",
             Self::BeginConsolidation => "Consolidation",
             Self::BeginReassessment => "Reassessment",
             Self::IncreaseTempo => "Speed up",
@@ -262,10 +254,7 @@ pub struct AdaptiveDecision {
     pub action: AdaptiveAction,
     pub bpm: f64,
     pub bars: Vec<usize>,
-    pub target_bpm: f64,
-    pub stars: u8,
     pub explanation: String,
-    pub completed: bool,
     /// Accuracy (0–100, Perfect/Good over expected notes) of the
     /// just-completed attempt, but only when the attempt covered the whole
     /// selection: guided single-bar attempts have no comparable full-piece
@@ -349,7 +338,6 @@ pub struct AdaptiveController {
     /// Consecutive failed attempts at the supported minimum tempo. Bounds
     /// the guided loop at the floor instead of repeating one bar forever.
     floor_failed_attempts: u32,
-    last_stars: u8,
     /// Whole-piece repetitions completed in the current consolidation.
     consolidation_reps: u32,
     /// Musical seconds accumulated by whole-piece consolidation repetitions.
@@ -445,7 +433,6 @@ impl AdaptiveController {
             guided_bars,
             failed_streak: 0,
             floor_failed_attempts: 0,
-            last_stars: 0,
             consolidation_reps: 0,
             consolidation_seconds: 0.0,
             challenge_steps: 0,
@@ -535,7 +522,6 @@ impl AdaptiveController {
         self.guided_bars = self.original_bars.clone();
         self.failed_streak = 0;
         self.floor_failed_attempts = 0;
-        self.last_stars = 0;
         self.bar_failures = vec![0; self.total_bars];
         self.last_attempt_accuracy = None;
         self.last_improvement = None;
@@ -562,8 +548,6 @@ impl AdaptiveController {
 
     /// Consume one completed attempt and return the next adaptive step.
     pub fn observe(&mut self, attempt: &AdaptiveAttempt) -> AdaptiveDecision {
-        let stars = crate::performance_rating(&attempt.summary).stars;
-        self.last_stars = stars;
         // Announcement inputs reset per attempt: a single-bar practice
         // attempt never reports a full-piece accuracy or an improvement
         // delta, so bar and full-piece figures are never conflated.
@@ -590,20 +574,6 @@ impl AdaptiveController {
                     self.on_full_piece(&performed, &attempt.summary)
                 }
             }
-            AdaptivePhase::Completed => AdaptiveDecision {
-                phase: self.phase,
-                action: AdaptiveAction::Repeat,
-                bpm: self.current_bpm,
-                bars: self.original_bars.clone(),
-                target_bpm: self.target_bpm,
-                stars,
-                explanation: "Adaptive training already ended; start a new session.".to_string(),
-                completed: true,
-                attempt_accuracy: None,
-                attempt_bpm: self.last_attempt_bpm,
-                improvement_points: None,
-                baseline_accuracy: None,
-            },
         }
     }
 
@@ -684,10 +654,7 @@ impl AdaptiveController {
             }
             // Defensive fallback for unexpected phase/performance
             // combinations: treat the attempt like a standard assessment.
-            AdaptivePhase::Inactive
-            | AdaptivePhase::BarPractice
-            | AdaptivePhase::Diagnostic
-            | AdaptivePhase::Completed => {
+            AdaptivePhase::Inactive | AdaptivePhase::BarPractice | AdaptivePhase::Diagnostic => {
                 self.on_standard_assessment(accuracy, previous, genuine_defects)
             }
         }
@@ -1775,10 +1742,7 @@ impl AdaptiveController {
             action,
             bpm,
             bars,
-            target_bpm: self.target_bpm,
-            stars: self.last_stars,
             explanation,
-            completed: false,
             attempt_accuracy: self.last_attempt_accuracy,
             attempt_bpm: self.last_attempt_bpm,
             improvement_points: self.last_improvement,
@@ -2145,7 +2109,6 @@ mod tests {
             decision.explanation,
             "100% accuracy — increasing to 90 BPM."
         );
-        assert!(!decision.completed);
     }
 
     /// Accuracy boundaries from the decision table at a 100 BPM session:
@@ -2649,10 +2612,6 @@ mod tests {
         let mut bpm = 80.0;
         loop {
             let decision = controller.observe(&clean_attempt(&[0, 1, 2, 3], bpm, &counts4(), 4.0));
-            assert!(
-                !decision.completed,
-                "training must not complete automatically"
-            );
             assert_eq!(decision.phase, AdaptivePhase::Assessment);
             bpm = decision.bpm;
             if bpm >= 110.0 {
@@ -2682,7 +2641,6 @@ mod tests {
             decision.explanation,
             "Maximum tempo reached — repeating full piece at 110 BPM."
         );
-        assert!(!decision.completed);
     }
 
     #[test]
@@ -2727,7 +2685,6 @@ mod tests {
         assert_eq!(decision.bpm, 52.0);
         let decision = controller.observe(&clean_attempt(&[0], 52.0, &[4], 4.0));
         assert_eq!(decision.bpm, 62.0);
-        assert!(!decision.completed);
     }
 
     #[test]
