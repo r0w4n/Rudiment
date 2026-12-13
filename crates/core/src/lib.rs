@@ -964,6 +964,29 @@ struct IncrementalObserved {
     confirmed_invalid: bool,
 }
 
+/// Per-instrument view of the unconfirmed expected notes, ordered by target.
+///
+/// Expected notes are confirmed in target order within one instrument (the
+/// global frontier always settles the earliest remaining target), so `cursor`
+/// is the first entry whose note is still unconfirmed. `indices` keeps every
+/// note, including confirmed ones, because the wrong-instrument classification
+/// deliberately considers the whole window, exactly as the previous full scan
+/// did.
+#[derive(Debug, Clone)]
+struct ExpectedInstrumentIndex {
+    instrument: Instrument,
+    indices: Vec<usize>,
+    cursor: usize,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Deterministic work counter for the expected-note scan in
+    /// `local_candidates`, so a regression back to a full scan fails a test
+    /// without relying on wall-clock timing.
+    static EXPECTED_SCAN_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Debug, Clone, Default)]
 struct LocalPlan {
     utility_points: i32,
@@ -996,6 +1019,7 @@ fn prefer_local_plan(candidate: &LocalPlan, current: &LocalPlan) -> bool {
 pub struct IncrementalScorer {
     expected: Vec<IncrementalExpected>,
     expected_order: Vec<usize>,
+    expected_by_instrument: Vec<ExpectedInstrumentIndex>,
     observed: Vec<IncrementalObserved>,
     expected_results: Vec<Option<HitResult>>,
     invalid_results: Vec<HitResult>,
@@ -1008,6 +1032,8 @@ pub struct IncrementalScorer {
     watermark_ms: f64,
     next_expected: usize,
     next_arrival: usize,
+    unsettled: usize,
+    dead_observed: usize,
     revision: u64,
     overloaded: bool,
 }
@@ -1040,9 +1066,10 @@ impl IncrementalScorer {
                 .then(left.cmp(right))
         });
         let expected_results = vec![None; expected.len()];
-        Self {
+        let mut scorer = Self {
             expected,
             expected_order,
+            expected_by_instrument: Vec::new(),
             observed: Vec::new(),
             expected_results,
             invalid_results: Vec::new(),
@@ -1055,9 +1082,115 @@ impl IncrementalScorer {
             watermark_ms: f64::NEG_INFINITY,
             next_expected: 0,
             next_arrival: 0,
+            unsettled: 0,
+            dead_observed: 0,
             revision: 0,
             overloaded: false,
+        };
+        scorer.rebuild_expected_index();
+        scorer.unsettled = scorer.expected.len();
+        scorer
+    }
+
+    /// Rebuild the per-instrument expected index after a target change.
+    ///
+    /// Only retiming moves targets, and it re-sorts the global order too, so a
+    /// full rebuild keeps both views consistent.
+    fn rebuild_expected_index(&mut self) {
+        self.expected_by_instrument.clear();
+        for index in 0..self.expected.len() {
+            let instrument = self.expected[index].hit.instrument;
+            let slot = match self
+                .expected_by_instrument
+                .iter()
+                .position(|slot| slot.instrument == instrument)
+            {
+                Some(slot) => slot,
+                None => {
+                    self.expected_by_instrument.push(ExpectedInstrumentIndex {
+                        instrument,
+                        indices: Vec::new(),
+                        cursor: 0,
+                    });
+                    self.expected_by_instrument.len() - 1
+                }
+            };
+            self.expected_by_instrument[slot].indices.push(index);
         }
+        for slot in 0..self.expected_by_instrument.len() {
+            let indices = &mut self.expected_by_instrument[slot].indices;
+            indices.sort_by(|left, right| {
+                self.expected[*left]
+                    .target_ms
+                    .total_cmp(&self.expected[*right].target_ms)
+                    .then(left.cmp(right))
+            });
+            let cursor = self.expected_by_instrument[slot]
+                .indices
+                .iter()
+                .position(|index| !self.expected[*index].confirmed)
+                .unwrap_or(self.expected_by_instrument[slot].indices.len());
+            self.expected_by_instrument[slot].cursor = cursor;
+        }
+    }
+
+    fn advance_expected_cursor(&mut self, instrument: Instrument) {
+        let Some(slot) = self
+            .expected_by_instrument
+            .iter_mut()
+            .find(|slot| slot.instrument == instrument)
+        else {
+            return;
+        };
+        while let Some(index) = slot.indices.get(slot.cursor) {
+            if !self.expected[*index].confirmed {
+                break;
+            }
+            slot.cursor += 1;
+        }
+    }
+
+    /// Whether some expected note of a *different* instrument lies within the
+    /// matching window of a hit at `calibrated_ms`.
+    fn window_holds_other_instrument(
+        &self,
+        calibrated_ms: f64,
+        instrument: Instrument,
+        only_unconfirmed: bool,
+    ) -> bool {
+        let match_ms = self.config.boundaries().2;
+        self.expected_by_instrument
+            .iter()
+            .filter(|slot| slot.instrument != instrument)
+            .any(|slot| {
+                let start = if only_unconfirmed { slot.cursor } else { 0 };
+                let indices = &slot.indices[start..];
+                let first = indices.partition_point(|index| {
+                    self.expected[*index].target_ms < calibrated_ms - match_ms
+                });
+                indices[first..]
+                    .iter()
+                    .take_while(|index| {
+                        self.expected[**index].target_ms <= calibrated_ms + match_ms
+                    })
+                    .any(|index| !only_unconfirmed || !self.expected[*index].confirmed)
+            })
+    }
+
+    /// Drop settled observed hits once they outnumber the live ones.
+    ///
+    /// Consumed hits and confirmed-invalid hits can never be read again: their
+    /// results live in the confirmed log. Compacting amortises to O(1) per hit
+    /// (the retain only runs when at least half the vector is dead) and keeps
+    /// every per-tick scan proportional to the live window instead of the
+    /// whole session.
+    fn compact_observed(&mut self) {
+        if self.dead_observed == 0 || self.dead_observed * 2 < self.observed.len() {
+            return;
+        }
+        self.observed
+            .retain(|item| !item.consumed && !item.confirmed_invalid);
+        self.dead_observed = 0;
     }
 
     pub fn origin_ms(&self) -> f64 {
@@ -1083,7 +1216,7 @@ impl IncrementalScorer {
     /// whose remaining notes have not been settled yet: it retains this
     /// ledger and only acts on its summary once this count reaches zero.
     pub fn unsettled_expected(&self) -> usize {
-        self.expected.iter().filter(|item| !item.confirmed).count()
+        self.unsettled
     }
 
     /// Whether an incoming hit at `calibrated_ms` can still be attributed to
@@ -1093,15 +1226,34 @@ impl IncrementalScorer {
     /// expected identity, so each hit is counted exactly once by the ledger
     /// that can actually match it.
     pub fn can_attribute(&self, calibrated_ms: f64, instrument: Instrument) -> bool {
-        let match_ms = self.config.boundaries().2;
         let instrument = instrument.matching_identity();
         calibrated_ms.is_finite()
             && calibrated_ms + 0.000_001 >= self.watermark_ms
-            && self.expected.iter().any(|item| {
-                !item.confirmed
-                    && item.hit.instrument == instrument
-                    && (calibrated_ms - item.target_ms).abs() <= match_ms + 0.000_001
+            && self.expected_reaches(calibrated_ms, instrument)
+    }
+
+    /// Whether an unconfirmed expected note of `instrument` has a matching
+    /// window covering `calibrated_ms`.
+    fn expected_reaches(&self, calibrated_ms: f64, instrument: Instrument) -> bool {
+        let match_ms = self.config.boundaries().2;
+        let Some(slot) = self
+            .expected_by_instrument
+            .iter()
+            .find(|slot| slot.instrument == instrument)
+        else {
+            return false;
+        };
+        let indices = &slot.indices[slot.cursor..];
+        let first = indices.partition_point(|index| {
+            self.expected[*index].target_ms < calibrated_ms - match_ms - 0.000_001
+        });
+        indices[first..]
+            .iter()
+            .take_while(|index| {
+                self.expected[**index].target_ms <= calibrated_ms + match_ms + 0.000_001
             })
+            .next()
+            .is_some()
     }
 
     pub fn observe(
@@ -1162,6 +1314,7 @@ impl IncrementalScorer {
             self.next_expected += 1;
         }
         self.finalize_invalid_hits(watermark_ms);
+        self.compact_observed();
         Ok(())
     }
 
@@ -1190,6 +1343,7 @@ impl IncrementalScorer {
             .iter()
             .position(|index| !self.expected[*index].confirmed)
             .unwrap_or(self.expected_order.len());
+        self.rebuild_expected_index();
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -1282,7 +1436,7 @@ impl IncrementalScorer {
         maximum_expected_ms: Option<f64>,
     ) -> (Vec<usize>, Vec<usize>) {
         let match_ms = self.config.boundaries().2;
-        let observed = self
+        let mut observed = self
             .observed
             .iter()
             .enumerate()
@@ -1294,29 +1448,6 @@ impl IncrementalScorer {
             })
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        let mut expected = self
-            .expected
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| !item.confirmed && item.hit.instrument == instrument)
-            .filter(|(_, item)| {
-                maximum_expected_ms.is_none_or(|maximum| item.target_ms <= maximum + 0.000_001)
-            })
-            .filter(|(_, item)| {
-                observed.iter().any(|observed_index| {
-                    (self.observed[*observed_index].calibrated_ms - item.target_ms).abs()
-                        <= match_ms
-                })
-            })
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>();
-        expected.sort_by(|left, right| {
-            self.expected[*left]
-                .target_ms
-                .total_cmp(&self.expected[*right].target_ms)
-                .then(left.cmp(right))
-        });
-        let mut observed = observed;
         observed.sort_by(|left, right| {
             self.observed[*left]
                 .calibrated_ms
@@ -1326,6 +1457,60 @@ impl IncrementalScorer {
                         .arrival
                         .cmp(&self.observed[*right].arrival),
                 )
+        });
+        // The observed candidates are sorted by calibrated time, so an
+        // expected note is within the matching window of one of them exactly
+        // when the sorted times contain a value in [target - match, target +
+        // match]. That replaces the former expected x observed nested scan.
+        let mut expected = Vec::new();
+        // Expected targets are sorted, so the scan stops at the last target
+        // that could still lie inside some observed candidate's window. This
+        // is exactly the filter the former full scan applied, but it makes
+        // provisional feedback (no explicit maximum) proportional to the live
+        // window instead of every future expected note.
+        let upper_ms = maximum_expected_ms.unwrap_or_else(|| {
+            observed
+                .last()
+                .map(|index| self.observed[*index].calibrated_ms + match_ms)
+                .unwrap_or(f64::NEG_INFINITY)
+        });
+        if let Some(slot) = self
+            .expected_by_instrument
+            .iter()
+            .find(|slot| slot.instrument == instrument)
+        {
+            for &index in &slot.indices[slot.cursor..] {
+                #[cfg(test)]
+                EXPECTED_SCAN_STEPS.with(|steps| steps.set(steps.get() + 1));
+                // A retime can interleave confirmed notes after the cursor
+                // (the cursor is the first unconfirmed, not a partition).
+                if self.expected[index].confirmed {
+                    continue;
+                }
+                let target_ms = self.expected[index].target_ms;
+                if target_ms > upper_ms + 0.000_001 {
+                    break;
+                }
+                let first = observed.partition_point(|observed_index| {
+                    self.observed[*observed_index].calibrated_ms < target_ms - match_ms
+                });
+                if observed[first..]
+                    .iter()
+                    .take_while(|observed_index| {
+                        self.observed[**observed_index].calibrated_ms <= target_ms + match_ms
+                    })
+                    .next()
+                    .is_some()
+                {
+                    expected.push(index);
+                }
+            }
+        }
+        expected.sort_by(|left, right| {
+            self.expected[*left]
+                .target_ms
+                .total_cmp(&self.expected[*right].target_ms)
+                .then(left.cmp(right))
         });
         (expected, observed)
     }
@@ -1361,6 +1546,7 @@ impl IncrementalScorer {
         let match_ms = self.config.boundaries().2;
         let result = if let Some(observed_index) = matched_observed {
             self.observed[observed_index].consumed = true;
+            self.dead_observed += 1;
             let observed = &self.observed[observed_index];
             let error = observed.calibrated_ms - expected.target_ms;
             let judgement = self.config.classify(error);
@@ -1397,6 +1583,8 @@ impl IncrementalScorer {
             }
         };
         self.expected[expected_index].confirmed = true;
+        self.unsettled = self.unsettled.saturating_sub(1);
+        self.advance_expected_cursor(instrument);
         self.confirmed_log.push(result.clone());
         self.expected_results[expected_index] = Some(result);
         self.revision = self.revision.wrapping_add(1);
@@ -1405,18 +1593,25 @@ impl IncrementalScorer {
 
     fn finalize_invalid_hits(&mut self, watermark_ms: f64) {
         let match_ms = self.config.boundaries().2;
-        for observed in &mut self.observed {
-            if observed.consumed
-                || observed.confirmed_invalid
-                || observed.calibrated_ms + 3.0 * match_ms + 0.000_001 >= watermark_ms
-            {
+        for index in 0..self.observed.len() {
+            let (calibrated_ms, instrument, skip) = {
+                let observed = &self.observed[index];
+                (
+                    observed.calibrated_ms,
+                    observed.hit.instrument,
+                    observed.consumed
+                        || observed.confirmed_invalid
+                        || observed.calibrated_ms + 3.0 * match_ms + 0.000_001 >= watermark_ms,
+                )
+            };
+            if skip {
                 continue;
             }
-            let wrong_instrument = self.expected.iter().any(|expected| {
-                expected.hit.instrument != observed.hit.instrument
-                    && (observed.calibrated_ms - expected.target_ms).abs() <= match_ms
-            });
+            let wrong_instrument =
+                self.window_holds_other_instrument(calibrated_ms, instrument, false);
+            let observed = &mut self.observed[index];
             observed.confirmed_invalid = true;
+            self.dead_observed += 1;
             let result = HitResult {
                 expected_id: None,
                 expected_beat: None,
@@ -1485,26 +1680,35 @@ impl IncrementalScorer {
             }
         }
         let match_ms = self.config.boundaries().2;
-        for (index, observed) in self.observed.iter().enumerate() {
-            if observed.consumed || observed.confirmed_invalid || projected_observed[index] {
+        for (index, projected) in projected_observed.iter().enumerate() {
+            if *projected {
                 continue;
             }
-            let wrong_instrument = self.expected.iter().any(|expected| {
-                !expected.confirmed
-                    && expected.hit.instrument != observed.hit.instrument
-                    && (observed.calibrated_ms - expected.target_ms).abs() <= match_ms
-            });
+            let (calibrated_ms, instrument, timestamp_ms, raw_note) = {
+                let observed = &self.observed[index];
+                if observed.consumed || observed.confirmed_invalid {
+                    continue;
+                }
+                (
+                    observed.calibrated_ms,
+                    observed.hit.instrument,
+                    observed.hit.timestamp_ms,
+                    observed.hit.raw_note,
+                )
+            };
+            let wrong_instrument =
+                self.window_holds_other_instrument(calibrated_ms, instrument, true);
             feedback.push(ScoringFeedback {
                 result: HitResult {
                     expected_id: None,
                     expected_beat: None,
                     expected_timestamp_ms: None,
-                    observed_ms: Some(observed.hit.timestamp_ms),
-                    actual_timestamp_ms: Some(observed.hit.timestamp_ms),
+                    observed_ms: Some(timestamp_ms),
+                    actual_timestamp_ms: Some(timestamp_ms),
                     error_ms: None,
                     window_ms: match_ms,
-                    instrument: observed.hit.instrument,
-                    midi_note: observed.hit.raw_note,
+                    instrument,
+                    midi_note: raw_note,
                     judgement: if wrong_instrument {
                         Judgement::WrongInstrument
                     } else {
@@ -4916,6 +5120,53 @@ mod tests {
         assert_eq!(summary.matched, 2);
         assert_eq!(summary.missed, 0);
         assert_eq!(summary.extras, 0);
+    }
+
+    #[test]
+    fn v4_per_hit_work_does_not_grow_with_the_expected_set() {
+        // Issue #348 F1: the scorer used to scan every expected and observed
+        // note per hit. The count is deterministic work, not wall time.
+        let feed = |expected_count: usize| {
+            let expected = dense_expected(expected_count, 125.0);
+            let mut scorer =
+                IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+            EXPECTED_SCAN_STEPS.with(|steps| steps.set(0));
+            for index in 0..500 {
+                let at = index as f64 * 125.0;
+                scorer.advance_event_time(at).unwrap();
+                scorer.observe(obs(at, Instrument::Snare), at).unwrap();
+                scorer.take_feedback_update().unwrap();
+            }
+            EXPECTED_SCAN_STEPS.with(std::cell::Cell::get)
+        };
+        let small = feed(500);
+        let large = feed(50_000);
+        assert!(
+            large <= small + 10_000,
+            "expected-note scan work grew with the expected set: {small} -> {large}"
+        );
+    }
+
+    #[test]
+    fn v4_settled_observed_hits_are_compacted() {
+        // Issue #348 F1: consumed and confirmed-invalid hits are dropped once
+        // they outnumber the live ones, so per-tick scans stay proportional to
+        // the live window rather than the whole session.
+        let expected = dense_expected(4, 250.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for index in 0..200 {
+            let at = index as f64 * 10.0;
+            scorer.advance_event_time(at).unwrap();
+            scorer.observe(obs(at, Instrument::Kick), at).unwrap();
+            scorer.take_feedback_update().unwrap();
+        }
+        scorer.advance_event_time(10_000.0).unwrap();
+        assert!(
+            scorer.observed.len() < 16,
+            "observed retained {} entries",
+            scorer.observed.len()
+        );
     }
 
     #[test]
