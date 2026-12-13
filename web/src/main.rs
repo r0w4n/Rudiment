@@ -1207,8 +1207,11 @@ extern "C" {
     fn trap_dialog_tab(event: &web_sys::KeyboardEvent, selector: &str);
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveSession)]
     fn save_session(value: JsValue) -> Promise;
-    #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessions)]
-    fn load_sessions() -> Promise;
+    // Issue 380 revision: startup pages through the sessions store so a legacy
+    // record's inline detail is materialised one page at a time, never all at
+    // once. `after` is the last key of the previous page (exclusive).
+    #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessionPage)]
+    fn load_session_page(after: Option<String>, limit: usize) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = clearHistory)]
     fn clear_history() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setPracticeActive)]
@@ -7643,21 +7646,51 @@ fn App() -> impl IntoView {
         });
     }
     spawn_local(async move {
-        if let Ok(value) = JsFuture::from(load_sessions()).await {
+        // Issue 380 revision: read the store in bounded pages. Each page is a
+        // small JS array; every record is deserialised, compacted and dropped
+        // before the next one, so legacy inline detail is never held for the
+        // whole store at once. The compact records are all that is retained.
+        const SESSION_PAGE_SIZE: usize = 20;
+        let mut items = Vec::new();
+        let mut total = 0usize;
+        let mut after: Option<String> = None;
+        loop {
+            let Ok(value) =
+                JsFuture::from(load_session_page(after.clone(), SESSION_PAGE_SIZE)).await
+            else {
+                break;
+            };
             let records = Array::from(&value);
-            let mut items = records
-                .iter()
-                .filter_map(|record| serde_wasm_bindgen::from_value::<SessionRecord>(record).ok())
-                .map(SessionRecord::into_compact)
-                .collect::<Vec<_>>();
-            incomplete_history.set(records.length() as usize - items.len());
-            items.sort_by(|left, right| {
-                left.ended_at
-                    .cmp(&right.ended_at)
-                    .then_with(|| left.id.cmp(&right.id))
+            let count = records.length() as usize;
+            if count == 0 {
+                break;
+            }
+            total += count;
+            for record in records.iter() {
+                if let Ok(parsed) = serde_wasm_bindgen::from_value::<SessionRecord>(record) {
+                    items.push(parsed.into_compact());
+                }
+            }
+            let last_id = records.iter().last().and_then(|record| {
+                js_sys::Reflect::get(&record, &JsValue::from_str("id"))
+                    .ok()
+                    .and_then(|id| id.as_string())
             });
-            history.set(items);
+            if count < SESSION_PAGE_SIZE {
+                break;
+            }
+            match last_id {
+                Some(id) => after = Some(id),
+                None => break,
+            }
         }
+        incomplete_history.set(total.saturating_sub(items.len()));
+        items.sort_by(|left, right| {
+            left.ended_at
+                .cmp(&right.ended_at)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        history.set(items);
     });
     spawn_local(async move {
         if let Ok(value) = JsFuture::from(load_profiles()).await {

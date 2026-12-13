@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { joinSessionRecord, splitSessionRecord } from '../../web/js/session-history.mjs';
+import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from '../../web/js/session-history.mjs';
 
 function record() {
   return {
@@ -40,6 +40,13 @@ test('joining restores the original record', () => {
 test('legacy sessions with inline detail and no side record still load', () => {
   const legacy = record();
   assert.deepEqual(joinSessionRecord(legacy, undefined), legacy);
+});
+
+test('the detail-size proxy counts inline hits and results only', () => {
+  const legacy = record();
+  assert.equal(estimateDetailBytes(legacy), 2 * 525 + 2 * 377);
+  const { session } = splitSessionRecord(legacy);
+  assert.equal(estimateDetailBytes(session), 0);
 });
 
 test('a detail record wins over stale inline fields', () => {

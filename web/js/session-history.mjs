@@ -2,6 +2,19 @@
 // can render, and the large per-hit detail that only export needs. Keeping the
 // split here makes it testable without a browser or IndexedDB.
 
+// Per-hit weights measured independently in issue 380's investigation. They
+// only feed a deterministic proxy for how much legacy per-hit detail is held in
+// memory at once; storage and scoring never read them.
+export const OBSERVED_HIT_BYTES = 525;
+export const RESULT_NOTE_BYTES = 377;
+
+/** Deterministic proxy for the per-hit detail still inlined in a record. */
+export function estimateDetailBytes(record) {
+  const observed = record?.observed?.length ?? 0;
+  const results = record?.summary?.results?.length ?? 0;
+  return observed * OBSERVED_HIT_BYTES + results * RESULT_NOTE_BYTES;
+}
+
 /** Split a full session record into its compact index and per-hit detail. */
 export function splitSessionRecord(record) {
   const { observed = [], summary = {}, ...metadata } = record;
