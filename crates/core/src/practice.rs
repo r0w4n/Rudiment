@@ -47,8 +47,9 @@
 //! continuation (no preparation) versus a restart with preparation, and
 //! [`SeamlessTransition`] validates a handoff to a changed scope or tempo at a
 //! musical boundary. `web/src/main.rs` supplies the pedagogical policy (when an
-//! adaptive attempt counts in) and the bridge still owns audio scheduling and
-//! transport integration; the remaining integration is #359.
+//! adaptive attempt counts in), revalidates a deferred handoff through
+//! [`SeamlessTransition`], and the bridge still owns audio scheduling and
+//! transport integration (see `docs/practice-execution-controls.md`).
 //!
 //! # Validation
 //!
@@ -407,10 +408,36 @@ pub fn expanded_tempo_map(exercise: &Exercise, loops: u8) -> Vec<TempoChange> {
 
 /// Whole-exercise tempo map scaled to `bpm`.
 pub fn scaled_tempo_map(exercise: &Exercise, loops: u8, bpm: f64) -> Vec<TempoChange> {
-    let scale = bpm / exercise.tempo_bpm.max(1.0);
-    expanded_tempo_map(exercise, loops)
+    scale_tempo_map(expanded_tempo_map(exercise, loops), exercise, bpm)
+}
+
+/// Bar-sequence tempo map scaled to `bpm`.
+///
+/// This is the sequence equivalent of [`scaled_tempo_map`]: the launch path
+/// uses it instead of rescaling tempo changes itself, so the single-bar,
+/// non-contiguous and whole-exercise selections all share one scaling rule.
+pub fn scaled_sequence_tempo_map(
+    exercise: &Exercise,
+    sequence: &BarSequence,
+    loops: u8,
+    bpm: f64,
+) -> Vec<TempoChange> {
+    scale_tempo_map(
+        expanded_sequence_tempo_map(exercise, sequence, loops),
+        exercise,
+        bpm,
+    )
+}
+
+/// Scale factor between an exercise's notated tempo and the practice tempo.
+fn tempo_scale(exercise: &Exercise, bpm: f64) -> f64 {
+    bpm / exercise.tempo_bpm.max(1.0)
+}
+
+fn scale_tempo_map(changes: Vec<TempoChange>, exercise: &Exercise, bpm: f64) -> Vec<TempoChange> {
+    changes
         .into_iter()
-        .map(mut_change_by(scale))
+        .map(mut_change_by(tempo_scale(exercise, bpm)))
         .collect()
 }
 
@@ -477,7 +504,7 @@ pub fn retime_tempo_map(
     bpm: f64,
 ) -> Vec<TempoChange> {
     let source = expanded_sequence_tempo_map(exercise, sequence, loops);
-    let scale = bpm / exercise.tempo_bpm.max(1.0);
+    let scale = tempo_scale(exercise, bpm);
     let source_current = source
         .iter()
         .take_while(|change| change.beat <= beat + 0.000_001)
@@ -1040,6 +1067,30 @@ mod tests {
             summary,
             vec![(4.0, 100.0), (5.0, 120.0), (8.0, 100.0), (9.0, 120.0)]
         );
+    }
+
+    #[test]
+    fn sequence_tempo_map_uses_the_same_scaling_rule_as_the_whole_exercise() {
+        let mut exercise = exercise(2);
+        exercise.tempo_bpm = 100.0;
+        exercise.tempo_map = vec![TempoChange {
+            tick: 0,
+            beat: 0.0,
+            bpm: 100.0,
+        }];
+        let sequence = BarSequence::new(&exercise, &[1]);
+        let scaled = scaled_sequence_tempo_map(&exercise, &sequence, 1, 50.0);
+        let expected = expanded_sequence_tempo_map(&exercise, &sequence, 1)
+            .into_iter()
+            .map(|mut change| {
+                change.bpm *= 0.5;
+                change
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(scaled, expected);
+        assert_eq!(scaled[0].bpm, 50.0);
+        assert_eq!(scaled[0].beat, 4.0);
+        assert_eq!(scaled_tempo_map(&exercise, 1, 50.0)[0].bpm, 50.0);
     }
 
     #[test]
