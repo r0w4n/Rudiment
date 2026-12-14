@@ -6,7 +6,7 @@
 //! decides what to practise next; that belongs to a policy.
 
 use super::observation::{
-    AttemptObservation, BarPattern, BarRange, CanonicalAttemptResult, PracticeConditions,
+    AttemptObservation, AttemptOutcome, BarPattern, CanonicalAttemptResult, PracticeConditions,
 };
 
 /// Maximum attempts retained for practice-area diagnosis. Older attempts are
@@ -29,13 +29,17 @@ pub struct BarFailureRecord {
 pub struct AttemptRecord {
     pub attempt: u64,
     pub exercise: String,
-    pub scope: BarRange,
+    pub content_hash: String,
+    pub selected_track: usize,
+    /// Exact performed bar sequence, in performance order.
+    pub performed_bars: Vec<usize>,
     pub conditions: PracticeConditions,
     pub canonical: CanonicalAttemptResult,
     pub familiarisation: bool,
     pub progression_eligible: bool,
     pub bar_failures: Vec<BarFailureRecord>,
     pub patterns: Vec<BarPattern>,
+    pub outcome: AttemptOutcome,
 }
 
 impl AttemptRecord {
@@ -271,16 +275,22 @@ impl LearningState {
         let record = AttemptRecord {
             attempt: observation.attempt,
             exercise: observation.exercise.clone(),
-            scope: observation.scope,
+            content_hash: observation.content_hash.clone(),
+            selected_track: observation.selected_track,
+            performed_bars: observation.performed_bars.clone(),
             conditions: observation.conditions,
             canonical: observation.canonical,
             familiarisation,
             progression_eligible: !familiarisation,
             bar_failures,
             patterns: observation.patterns.clone(),
+            outcome: observation.outcome,
         };
 
-        if !familiarisation && observation.canonical.expected > 0 {
+        if !familiarisation
+            && observation.outcome.is_settled()
+            && observation.canonical.expected > 0
+        {
             // An attempt with no required notes (a rest-only or empty
             // selection) carries no performance evidence. Its nominal 100%
             // accuracy must never count as success or acceptance evidence.
@@ -399,7 +409,7 @@ impl LearningState {
 mod tests {
     use super::*;
     use crate::learning::observation::{
-        BarObservation, BarRange, CanonicalAttemptResult, MetronomeSupport, PracticeConditions,
+        BarObservation, CanonicalAttemptResult, MetronomeSupport, PracticeConditions,
     };
 
     fn conditions(bpm: f64, tolerance: f64) -> PracticeConditions {
@@ -407,12 +417,8 @@ mod tests {
     }
 
     fn observation(attempt: u64, accuracy: usize, expected: usize) -> AttemptObservation {
-        let mut observation = AttemptObservation::new(
-            attempt,
-            "exercise",
-            BarRange::new(0, 0),
-            conditions(60.0, 60.0),
-        );
+        let mut observation =
+            AttemptObservation::new(attempt, "exercise", vec![0], conditions(60.0, 60.0));
         observation.canonical = CanonicalAttemptResult {
             expected,
             perfect: accuracy,
@@ -539,6 +545,23 @@ mod tests {
         assert_eq!(state.evidence().summary().attempts, 0);
         state.record(&observation(2, 4, 4), 0);
         assert_eq!(state.evidence().samples().len(), 1);
+    }
+
+    #[test]
+    fn aborted_attempts_do_not_enter_the_evidence_window() {
+        let mut state = LearningState::new(8);
+        let mut aborted = observation(1, 4, 4);
+        aborted.outcome = AttemptOutcome::Aborted;
+        state.record(&aborted, 0);
+        assert!(
+            state.evidence().is_empty(),
+            "an aborted run is not performance evidence"
+        );
+        assert_eq!(
+            state.attempts().len(),
+            1,
+            "feedback history is still retained"
+        );
     }
 
     #[test]
