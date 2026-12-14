@@ -21,22 +21,33 @@
 //! [`crate::adaptive::AdaptiveController`] or
 //! [`crate::precision::PrecisionTracker`], and no production policy is wired
 //! into the application here.
+//!
+//! [`diagnosis::DiagnosisPolicy`] is the observation/diagnosis slice: it reads
+//! settled comparable attempts and reports a persistent difficult section
+//! without changing any practice setting.
 
+pub mod diagnosis;
 pub mod mechanisms;
 pub mod observation;
 pub mod policy;
 pub mod state;
 
+pub use diagnosis::{
+    DiagnosisChoice, DiagnosisConfigError, DiagnosisEvidence, DiagnosisOutcome, DiagnosisPolicy,
+    DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, DiagnosisSuppression,
+    PracticeMode,
+};
 pub use mechanisms::{
-    Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PracticeArea,
-    PracticeAreaReason, PrecisionApplication, PrecisionAuthority, PrecisionBounds,
+    Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PersistentPracticeArea,
+    PracticeArea, PracticeAreaReason, PrecisionApplication, PrecisionAuthority, PrecisionBounds,
     PrecisionCommand, PrecisionError, PrecisionMechanism, PrecisionMovementKind,
     PrecisionOwnership, RepeatedPattern, Sustained, TransitionDiagnosis, conditions_changed,
-    diagnose_transition, repeated_pattern_groups,
+    diagnose_transition, identify_persistent_practice_areas, repeated_pattern_groups,
 };
 pub use observation::{
-    AttemptObservation, BarObservation, BarPattern, BarRange, CanonicalAttemptResult,
-    CanonicalWindows, MetronomeSupport, ObservationReplay, PracticeConditions,
+    AttemptObservation, AttemptOutcome, BarObservation, BarPattern, BarRange,
+    CanonicalAttemptResult, CanonicalWindows, MetronomeSupport, ObservationReplay,
+    PracticeConditions,
 };
 pub use policy::{
     AdaptiveLearningPolicy, ConfigError, DecisionError, DecisionEvidence, DecisionExplanation,
@@ -135,6 +146,21 @@ impl<P: LearningPolicy> LearningSession<P> {
     /// Explicitly invalidate conclusions without discarding observation history.
     pub fn invalidate_mastery(&mut self, reason: InvalidationReason) {
         self.state.invalidate_mastery(reason);
+    }
+
+    /// Observe the attempt boundary for persistent-difficulty diagnosis.
+    ///
+    /// The attempt must already have been consumed by [`Self::observe`]. This
+    /// only reads recorded evidence and returns a recommendation; it never
+    /// changes tempo, metronome support or precision, so the active learning
+    /// policy and the legacy adaptive controller stay authoritative.
+    pub fn diagnose(
+        &self,
+        diagnosis: &mut DiagnosisPolicy,
+        observation: &AttemptObservation,
+        mode: PracticeMode,
+    ) -> DiagnosisOutcome {
+        diagnosis.observe(&self.state, observation, mode)
     }
 
     /// Full cold reset.
@@ -355,5 +381,37 @@ mod tests {
         assert!(session.state().mastery_under(conditions).is_some());
         session.invalidate_mastery(InvalidationReason::ExplicitReset);
         assert!(session.state().mastery_under(conditions).is_none());
+    }
+
+    #[test]
+    fn session_diagnoses_without_changing_learning_state() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let mut session = LearningSession::new(AdaptiveLearningPolicy, config).unwrap();
+        let mut diagnosis = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
+        let mut last = None;
+        for attempt in 1..=4 {
+            let observation = observation(attempt, 0);
+            session.observe(&observation).unwrap();
+            last = Some(observation);
+        }
+        let observation = last.unwrap();
+        let attempts = session.state().attempts().len();
+        let outcome = session.diagnose(&mut diagnosis, &observation, PracticeMode::Practice);
+        let DiagnosisOutcome::Recommendation(recommendation) = outcome else {
+            panic!("expected a diagnosis, got {outcome:?}");
+        };
+        assert_eq!(recommendation.range, BarRange::new(0, 0));
+        assert_eq!(
+            session.state().attempts().len(),
+            attempts,
+            "diagnosis only reads recorded evidence"
+        );
+        assert_eq!(
+            session.diagnose(&mut diagnosis, &observation, PracticeMode::Performance),
+            DiagnosisOutcome::Suppressed(DiagnosisSuppression::PerformanceMode)
+        );
     }
 }

@@ -279,6 +279,24 @@ pub struct BarPattern {
     pub key: u64,
 }
 
+/// Whether a finished attempt is a fully settled practice result.
+///
+/// Aborted or invalid runs are kept as feedback history but must never be
+/// treated as performance evidence by a learning or diagnosis policy.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AttemptOutcome {
+    #[default]
+    Completed,
+    Aborted,
+    Invalid,
+}
+
+impl AttemptOutcome {
+    pub fn is_settled(self) -> bool {
+        matches!(self, Self::Completed)
+    }
+}
+
 /// One completed attempt, complete enough to replay deterministically.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttemptObservation {
@@ -294,6 +312,8 @@ pub struct AttemptObservation {
     pub bars: Vec<BarObservation>,
     /// Optional expected-content keys for conservative pattern equivalence.
     pub patterns: Vec<BarPattern>,
+    /// Whether this run is a fully settled result.
+    pub outcome: AttemptOutcome,
 }
 
 impl AttemptObservation {
@@ -311,6 +331,7 @@ impl AttemptObservation {
             canonical: CanonicalAttemptResult::default(),
             bars: Vec::new(),
             patterns: Vec::new(),
+            outcome: AttemptOutcome::Completed,
         }
     }
 

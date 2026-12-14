@@ -12,7 +12,7 @@ use crate::precision::{
 };
 
 use super::observation::{CanonicalAttemptResult, CanonicalWindows, PracticeConditions};
-use super::state::{EvidenceSummary, EvidenceWindow, LearningState};
+use super::state::{AttemptRecord, EvidenceSummary, EvidenceWindow, LearningState};
 
 const BPM_EPSILON: f64 = 1e-6;
 const TOLERANCE_EPSILON_MS: f64 = 1e-9;
@@ -386,6 +386,97 @@ pub fn identify_practice_areas(
     areas.sort_by(|a, b| {
         b.failed_required
             .cmp(&a.failed_required)
+            .then_with(|| a.range.start.cmp(&b.range.start))
+    });
+    areas
+}
+
+/// A contiguous section that failed in repeated comparable attempts.
+///
+/// Unlike [`PracticeArea`], persistence is measured by how many *attempts*
+/// contained a failure, so one very bad attempt cannot make a bar look
+/// persistent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PersistentPracticeArea {
+    pub range: super::observation::BarRange,
+    pub failing_attempts: u32,
+    pub failed_required: usize,
+    pub wrong_instrument: usize,
+    pub extra: usize,
+    pub reason: PracticeAreaReason,
+}
+
+/// Identify contiguous sections whose bars failed in at least
+/// `min_failing_attempts` separate comparable attempts.
+///
+/// Adjacent persistent bars merge into one musically meaningful range; distant
+/// bars stay separate. Ranges are capped and ordered by persistence first.
+pub fn identify_persistent_practice_areas(
+    attempts: &[AttemptRecord],
+    min_failing_attempts: u32,
+    max_bars: usize,
+) -> Vec<PersistentPracticeArea> {
+    use std::collections::BTreeMap;
+
+    let min_failing_attempts = min_failing_attempts.max(2) as usize;
+    let mut per_bar: BTreeMap<usize, (usize, usize, usize, usize)> = BTreeMap::new();
+    for attempt in attempts {
+        // One attempt contributes at most one failure count per bar.
+        let mut seen = std::collections::BTreeSet::new();
+        for failure in &attempt.bar_failures {
+            if !seen.insert(failure.bar) {
+                continue;
+            }
+            let entry = per_bar.entry(failure.bar).or_insert((0, 0, 0, 0));
+            entry.0 += 1;
+            entry.1 += failure.failed_required;
+            entry.2 += failure.wrong_instrument;
+            entry.3 += failure.extra;
+        }
+    }
+
+    let mut areas: Vec<PersistentPracticeArea> = Vec::new();
+    for (bar, (failing, failed, wrong, extra)) in per_bar {
+        if failing < min_failing_attempts {
+            continue;
+        }
+        let reason = if wrong > 0 {
+            PracticeAreaReason::WrongInstrument
+        } else if extra > 0 {
+            PracticeAreaReason::ExcessHits
+        } else {
+            PracticeAreaReason::RepeatedFailures
+        };
+        if let Some(last) = areas.last_mut()
+            && last.range.end + 1 == bar
+        {
+            last.range.end = bar;
+            last.failing_attempts = last.failing_attempts.max(failing as u32);
+            last.failed_required += failed;
+            last.wrong_instrument += wrong;
+            last.extra += extra;
+            if reason == PracticeAreaReason::WrongInstrument {
+                last.reason = reason;
+            }
+            continue;
+        }
+        areas.push(PersistentPracticeArea {
+            range: super::observation::BarRange::new(bar, bar),
+            failing_attempts: failing as u32,
+            failed_required: failed,
+            wrong_instrument: wrong,
+            extra,
+            reason,
+        });
+    }
+
+    for area in &mut areas {
+        area.range = area.range.capped(max_bars);
+    }
+    areas.sort_by(|a, b| {
+        b.failing_attempts
+            .cmp(&a.failing_attempts)
+            .then_with(|| b.failed_required.cmp(&a.failed_required))
             .then_with(|| a.range.start.cmp(&b.range.start))
     });
     areas

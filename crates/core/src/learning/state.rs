@@ -6,7 +6,8 @@
 //! decides what to practise next; that belongs to a policy.
 
 use super::observation::{
-    AttemptObservation, BarPattern, BarRange, CanonicalAttemptResult, PracticeConditions,
+    AttemptObservation, AttemptOutcome, BarPattern, BarRange, CanonicalAttemptResult,
+    PracticeConditions,
 };
 
 /// Maximum attempts retained for practice-area diagnosis. Older attempts are
@@ -36,6 +37,7 @@ pub struct AttemptRecord {
     pub progression_eligible: bool,
     pub bar_failures: Vec<BarFailureRecord>,
     pub patterns: Vec<BarPattern>,
+    pub outcome: AttemptOutcome,
 }
 
 impl AttemptRecord {
@@ -278,6 +280,7 @@ impl LearningState {
             progression_eligible: !familiarisation,
             bar_failures,
             patterns: observation.patterns.clone(),
+            outcome: observation.outcome,
         };
 
         if !familiarisation && observation.canonical.expected > 0 {
