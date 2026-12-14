@@ -1158,15 +1158,25 @@ pub struct PerformanceRating {
 /// Completion is deliberately attainable without absolute perfection, while
 /// gold mastery requires exceptional precision and a clean performance.
 pub fn performance_rating(summary: &SessionSummary) -> PerformanceRating {
-    let score = summary.score.unwrap_or(0.0);
-    let expected = summary.expected;
-    let invalid = summary.extras + summary.wrong_instrument;
     let perfect = summary
         .results
         .iter()
         .filter(|result| result.expected_id.is_some())
         .filter(|result| result.judgement == Judgement::Perfect)
         .count();
+    performance_rating_with_perfect(summary, perfect)
+}
+
+/// Like [`performance_rating`], for callers that fold per-hit detail into a
+/// running aggregate and therefore already know the expected-note Perfect
+/// count without retaining the results.
+pub fn performance_rating_with_perfect(
+    summary: &SessionSummary,
+    perfect: usize,
+) -> PerformanceRating {
+    let score = summary.score.unwrap_or(0.0);
+    let expected = summary.expected;
+    let invalid = summary.extras + summary.wrong_instrument;
     let ratio = |count: usize| {
         if expected == 0 {
             0.0
