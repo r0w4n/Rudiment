@@ -5,6 +5,7 @@ import { Renderer, Stave, StaveNote, GraceNote, GraceNoteGroup, Voice, Formatter
 import { createPresentationHost } from './presentation-host.mjs';
 import { createHighwaySvg } from './highway-svg.mjs';
 import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './session-history.mjs';
+import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-in-origin.mjs';
 
 const DB_NAME = 'rudiment';
 const DB_VERSION = 3;
@@ -1057,14 +1058,29 @@ const audio = {
     const transport=Tone.getTransport(),elapsed=elapsedTransportBeats(run,performance.now());
     const rawBeat=run.offset+elapsed-run.countBeats,exerciseBeat=Math.max(run.offset,rawBeat);
     const value=tempoAtBeat(exerciseBeat,run.tempoMap,run.sourceBpm)*run.tempoScale;
-    transport.bpm.setValueAtTime(value,Tone.now());
-    if(rawBeat<0){
-      run.runPerformance=performance.now()+(-rawBeat)*60000/value;
-      // The count-in origin was rewritten from the wall clock: a later
-      // cold-start reconciliation would rebase against a value that no longer
-      // describes the pinned audio target. Leave the run on this explicit
-      // tempo origin; the tempo/origin consistency is tracked separately.
-      run.originProvisional=false;
+    // The transport applies the new tempo one look-ahead into the future.
+    // Measure the remaining count on the transport's own axis at that
+    // effective time: the interval between the audible instant and the change
+    // still elapses at the old tempo, so projecting from performance.now()
+    // would place the first practice beat early by that interval's share of
+    // the tempo difference.
+    const changeTime=Tone.now();
+    // Pre-practice is the transport's progress, not the clamped exercise beat:
+    // a selection that starts after bar 0 keeps `rawBeat >= 0` throughout its
+    // count-in even though the first practice beat has not sounded yet.
+    const originAudioTime=countInOriginNeedsReprojection({elapsedBeats:elapsed,countBeats:run.countBeats,adopted:run.adopted})
+      ?countInOriginAudioTime({changeTime,transportBeatsAtChange:transport.getTicksAtTime(changeTime)/transport.PPQ,countBeats:run.countBeats,bpm:value})
+      : null;
+    transport.bpm.setValueAtTime(value,changeTime);
+    if(originAudioTime!==null){
+      // Project that beat through the output clock (the same correlation the
+      // transport advances on) instead of mixing a wall-clock read with
+      // musical seconds: `originAudioTime` stays the authoritative audio
+      // target, so a later origin reconciliation cannot rebase against a value
+      // that no longer describes it.
+      run.originAudioTime=originAudioTime;
+      run.runPerformance=this.perfAt(originAudioTime);
+      if(this.lastOutputSource==='correlated')run.originProvisional=false;
     }
     playheadDebug.setTempo(requested);
     return true;
@@ -2735,6 +2751,7 @@ async function readFile(file,callback,maxFileBytes){if(!file)return;const genera
 function chooseMidi(callback,maxFileBytes){midiFileCallback=callback;const input=document.createElement('input');input.type='file';input.accept='.mid,.midi,audio/midi';input.onchange=()=>readFile(input.files?.[0],callback,maxFileBytes);input.click();}
 async function loadBundled(url,callback,saveToLibrary=false,displayName='',builtinId=''){const generation=++midiLoadGeneration;try{const response=await fetch(url);if(!response.ok)throw new Error(`HTTP ${response.status}`);const bytes=await response.arrayBuffer();if(generation===midiLoadGeneration)callback(new Uint8Array(bytes),displayName||url.split('/').pop(),'',saveToLibrary,builtinId||'');}catch(error){if(generation===midiLoadGeneration)callback(new Uint8Array(),displayName||url,error?.message||'Could not load bundled exercise.');}}
 async function loadBundledFromLibrary(url,displayName='',builtinId=''){if(!midiFileCallback)return;return loadBundled(url,midiFileCallback,false,displayName,builtinId);}
+async function fetchBundledMidi(url){const response=await fetch(url);if(!response.ok)throw new Error(`HTTP ${response.status}`);return new Uint8Array(await response.arrayBuffer());}
 let dropController;
 let midiFileCallback;
 function bindDrop(callback,maxFileBytes){
@@ -2764,7 +2781,7 @@ window.rudiment={
   bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,savedLibraryFilters,saveLibraryFilters,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
   ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,originProvisional:audio.activeRun?.originProvisional??false,originSource:audio.activeRun?.originSource??null,originPerformanceMs:audio.activeRun?.runPerformance??null,originAudioTime:audio.activeRun?.originAudioTime??null,originCorrectionMs:audio.activeRun?.originCorrectionMs??0,originCorrectionResidualMs:audio.activeRun?.originCorrectionResidualMs??null,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat})),referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
   setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done,handoff)=>audio.start(options,frame,done,handoff),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:(now)=>audio.activeRun?audibleBeat(audio.activeRun,now):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),pauseAudio:()=>audio.stop(true),startCalibration:()=>audio.calibration(),stopCalibration:()=>audio.stopCalibration(),
-  renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
+  renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,fetchBundledMidi,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
   saveSession,loadSessions:()=>all('sessions'),loadSessionPage,sessionLoadStats:()=>({...sessionLoadStats}),loadSessionDetail,clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings,loadSettings,saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await queueSettingsWrite(async()=>{const db=await dbPromise,tx=db.transaction(['settings','profiles'],'readwrite');await tx.objectStore('settings').delete('app');await tx.objectStore('profiles').clear();await tx.done;});localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},
   saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>(async()=>{const db=await dbPromise;return db.get('imports',hash);})(),loadSavedImport,deleteImport:hash=>(async()=>{const db=await dbPromise;return db.delete('imports',hash);})(),saveLastImport,loadFavourites,saveFavourites,exportHistory
 };

@@ -40,12 +40,16 @@
 //! completion does not imply that scoring has settled, and callers must keep
 //! draining feedback after [`ExecutionCompletion::Complete`].
 //!
-//! Count-in, transition and metronome controls are intentionally out of scope
-//! here; they belong to the follow-on tempo/metronome/count-in work (#358),
-//! with the remaining transport integration in #359. The adaptive
-//! transition/deferred-launch machinery in `web/src/main.rs` therefore still
-//! owns its own scheduling; this module only supplies the completion
-//! semantics it consumes.
+//! Tempo, metronome subdivision and count-in controls are modelled here as
+//! typed, platform-independent values ([`Tempo`], [`Subdivision`],
+//! [`CountIn`]). Count-in *configuration* is independent from the explicit
+//! choice to use it for one execution: [`ExecutionStart`] expresses a seamless
+//! continuation (no preparation) versus a restart with preparation, and
+//! [`SeamlessTransition`] validates a handoff to a changed scope or tempo at a
+//! musical boundary. `web/src/main.rs` supplies the pedagogical policy (when an
+//! adaptive attempt counts in), revalidates a deferred handoff through
+//! [`SeamlessTransition`], and the bridge still owns audio scheduling and
+//! transport integration (see `docs/practice-execution-controls.md`).
 //!
 //! # Validation
 //!
@@ -53,11 +57,14 @@
 //! bars, contiguous and non-contiguous ordering, legacy range migration,
 //! fixed/continuous repetition boundaries, bounded transport chunking,
 //! completion-vs-settled-scoring decision gating, timeline position mapping,
-//! per-bar tempo rebasing, loop-tagged hit expansion and repeat segments.
-//! `web/src/main.rs` keeps production-path tests for score ordering, repeated
-//! bar feedback and seamless loop boundaries.
+//! per-bar tempo rebasing, loop-tagged hit expansion, repeat segments, the
+//! supported tempo/subdivision/count-in values and seamless transition
+//! boundaries. `web/src/main.rs` keeps production-path tests for score
+//! ordering, repeated bar feedback and seamless loop boundaries.
 
-use crate::{Exercise, ExpectedHit, TempoChange};
+use crate::{Articulation, Exercise, ExpectedHit, Instrument, TempoChange};
+use std::fmt;
+use std::sync::Arc;
 
 /// Beats in one bar of the exercise's meter.
 pub fn beats_per_bar(exercise: &Exercise) -> f64 {
@@ -264,6 +271,21 @@ impl BarSequence {
         let index = ((within / self.bar_beats).floor() as usize).min(self.bars.len() - 1);
         self.bars[index] as f64 * self.bar_beats + within - index as f64 * self.bar_beats
     }
+
+    /// Whether `beat` lies on this sequence's bar grid: a bar boundary inside a
+    /// pass or a repetition boundary.
+    ///
+    /// A seamless handoff may only adopt the running transport at such a
+    /// boundary; anywhere else would cut a bar in half and desynchronise the
+    /// notated grid from the audible clock.
+    pub fn is_musical_boundary(&self, beat: f64) -> bool {
+        let relative = beat - self.origin;
+        if relative < -BOUNDARY_EPSILON {
+            return false;
+        }
+        let bar_position = relative / self.bar_beats;
+        (bar_position - bar_position.round()).abs() * self.bar_beats < BOUNDARY_EPSILON
+    }
 }
 
 /// Fixed or continuous repetition.
@@ -388,10 +410,36 @@ pub fn expanded_tempo_map(exercise: &Exercise, loops: u8) -> Vec<TempoChange> {
 
 /// Whole-exercise tempo map scaled to `bpm`.
 pub fn scaled_tempo_map(exercise: &Exercise, loops: u8, bpm: f64) -> Vec<TempoChange> {
-    let scale = bpm / exercise.tempo_bpm.max(1.0);
-    expanded_tempo_map(exercise, loops)
+    scale_tempo_map(expanded_tempo_map(exercise, loops), exercise, bpm)
+}
+
+/// Bar-sequence tempo map scaled to `bpm`.
+///
+/// This is the sequence equivalent of [`scaled_tempo_map`]: the launch path
+/// uses it instead of rescaling tempo changes itself, so the single-bar,
+/// non-contiguous and whole-exercise selections all share one scaling rule.
+pub fn scaled_sequence_tempo_map(
+    exercise: &Exercise,
+    sequence: &BarSequence,
+    loops: u8,
+    bpm: f64,
+) -> Vec<TempoChange> {
+    scale_tempo_map(
+        expanded_sequence_tempo_map(exercise, sequence, loops),
+        exercise,
+        bpm,
+    )
+}
+
+/// Scale factor between an exercise's notated tempo and the practice tempo.
+fn tempo_scale(exercise: &Exercise, bpm: f64) -> f64 {
+    bpm / exercise.tempo_bpm.max(1.0)
+}
+
+fn scale_tempo_map(changes: Vec<TempoChange>, exercise: &Exercise, bpm: f64) -> Vec<TempoChange> {
+    changes
         .into_iter()
-        .map(mut_change_by(scale))
+        .map(mut_change_by(tempo_scale(exercise, bpm)))
         .collect()
 }
 
@@ -458,7 +506,7 @@ pub fn retime_tempo_map(
     bpm: f64,
 ) -> Vec<TempoChange> {
     let source = expanded_sequence_tempo_map(exercise, sequence, loops);
-    let scale = bpm / exercise.tempo_bpm.max(1.0);
+    let scale = tempo_scale(exercise, bpm);
     let source_current = source
         .iter()
         .take_while(|change| change.beat <= beat + 0.000_001)
@@ -484,13 +532,18 @@ pub fn retime_tempo_map(
     result
 }
 
-/// Expand a sequence's expected hits onto the contiguous timeline for
-/// `loops` passes, preserving per-bar onsets and tagging loop identity.
-pub fn expanded_sequence_hits(
+/// Walk a sequence's expanded hits in source order for `loops` passes.
+///
+/// The callback receives the source hit, its one-based loop tag and its
+/// timeline beat. Expansion itself is shared by the presentation representation
+/// ([`expanded_sequence_hits`]) and the compact scoring representation
+/// ([`expanded_sequence_scoring_hits`]) so both stay on one timeline.
+fn for_each_expanded_hit(
     exercise: &Exercise,
     sequence: &BarSequence,
     loops: u8,
-) -> Vec<ExpectedHit> {
+    mut emit: impl FnMut(&ExpectedHit, u32, f64),
+) {
     let mut source_by_bar = vec![Vec::new(); sequence.bars().last().copied().unwrap_or(0) + 1];
     for hit in &exercise.hits {
         let bar = source_bar(hit, sequence.bar_beats());
@@ -498,7 +551,6 @@ pub fn expanded_sequence_hits(
             hits.push(hit);
         }
     }
-    let mut result = Vec::new();
     for repetition in 0..loops {
         for (index, bar) in sequence.bars().iter().enumerate() {
             let source_start = *bar as f64 * sequence.bar_beats();
@@ -506,13 +558,208 @@ pub fn expanded_sequence_hits(
                 + repetition as f64 * sequence.length()
                 + index as f64 * sequence.bar_beats();
             for hit in &source_by_bar[*bar] {
-                let mut copy = (*hit).clone();
-                copy.id = format!("{}-loop{}", copy.id, repetition + 1);
-                copy.beat = timeline_start + hit.beat - source_start;
-                result.push(copy);
+                emit(
+                    hit,
+                    repetition as u32 + 1,
+                    timeline_start + hit.beat - source_start,
+                );
             }
         }
     }
+}
+
+/// Expand a sequence's expected hits onto the contiguous timeline for
+/// `loops` passes, preserving per-bar onsets and tagging loop identity.
+pub fn expanded_sequence_hits(
+    exercise: &Exercise,
+    sequence: &BarSequence,
+    loops: u8,
+) -> Vec<ExpectedHit> {
+    let mut result = Vec::new();
+    for_each_expanded_hit(exercise, sequence, loops, |hit, loop_tag, beat| {
+        let mut copy = hit.clone();
+        copy.id = format!("{}-loop{}", copy.id, loop_tag);
+        copy.beat = beat;
+        result.push(copy);
+    });
+    result.sort_by(|left, right| left.beat.total_cmp(&right.beat));
+    result
+}
+
+/// Compact identity of an expanded hit.
+///
+/// The source id is shared (`Arc<str>`) by every loop of the same note and the
+/// loop tag is stored as an integer, so a long continuous run does not allocate
+/// one formatted `String` per looped note. [`ExpectedId::presentation_id`]
+/// reproduces the exact historical `"{source}-loop{n}"` string only when a
+/// result or presentation value is produced.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ExpectedId {
+    source: Arc<str>,
+    loop_tag: u32,
+}
+
+impl ExpectedId {
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    pub fn loop_tag(&self) -> u32 {
+        self.loop_tag
+    }
+
+    fn matches_str(&self, other: &str) -> bool {
+        if self.loop_tag == 0 {
+            return &*self.source == other;
+        }
+        let Some(rest) = other.strip_prefix(self.source.as_ref()) else {
+            return false;
+        };
+        let Some(digits) = rest.strip_prefix("-loop") else {
+            return false;
+        };
+        !digits.is_empty()
+            && !digits.starts_with('0')
+            && digits
+                .parse::<u32>()
+                .is_ok_and(|value| value == self.loop_tag)
+    }
+
+    /// Tag this identity with a one-based loop number.
+    pub fn looped(&self, loop_tag: u32) -> Self {
+        if self.loop_tag == 0 {
+            Self {
+                source: Arc::clone(&self.source),
+                loop_tag,
+            }
+        } else {
+            // A nested expansion keeps the exact historical string even though
+            // it is not the normal path. It allocates only in that rare case.
+            Self {
+                source: Arc::from(self.to_string()),
+                loop_tag,
+            }
+        }
+    }
+
+    /// The exact id string used by presentation and results.
+    pub fn presentation_id(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl fmt::Display for ExpectedId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.loop_tag == 0 {
+            formatter.write_str(&self.source)
+        } else {
+            write!(formatter, "{}-loop{}", self.source, self.loop_tag)
+        }
+    }
+}
+
+impl fmt::Debug for ExpectedId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
+    }
+}
+
+impl From<&str> for ExpectedId {
+    fn from(value: &str) -> Self {
+        Self {
+            source: Arc::from(value),
+            loop_tag: 0,
+        }
+    }
+}
+
+impl From<String> for ExpectedId {
+    fn from(value: String) -> Self {
+        Self {
+            source: Arc::from(value),
+            loop_tag: 0,
+        }
+    }
+}
+
+impl From<&String> for ExpectedId {
+    fn from(value: &String) -> Self {
+        Self::from(value.as_str())
+    }
+}
+
+impl PartialEq<&str> for ExpectedId {
+    fn eq(&self, other: &&str) -> bool {
+        self.matches_str(other)
+    }
+}
+
+impl PartialEq<str> for ExpectedId {
+    fn eq(&self, other: &str) -> bool {
+        self.matches_str(other)
+    }
+}
+
+impl PartialEq<String> for ExpectedId {
+    fn eq(&self, other: &String) -> bool {
+        self.matches_str(other)
+    }
+}
+
+/// The subset of an [`ExpectedHit`] that scoring and the reference-note overlay
+/// actually consume, with a compact shared identity.
+///
+/// A continuous run materialises this instead of full [`ExpectedHit`] values:
+/// the large notation-only fields are dropped and loop ids cost no per-note
+/// heap allocation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScoringHit {
+    pub id: ExpectedId,
+    pub beat: f64,
+    pub instrument: Instrument,
+    pub articulation: Articulation,
+    pub velocity: u8,
+    pub note: u8,
+}
+
+impl From<&ExpectedHit> for ScoringHit {
+    fn from(hit: &ExpectedHit) -> Self {
+        Self {
+            id: ExpectedId::from(hit.id.as_str()),
+            beat: hit.beat,
+            instrument: hit.instrument,
+            articulation: hit.articulation,
+            velocity: hit.velocity,
+            note: hit.note,
+        }
+    }
+}
+
+/// Expand a sequence into the compact scoring representation.
+///
+/// This is the continuous-loop path: ids are `(shared source, loop tag)` pairs
+/// rather than formatted strings, and only scoring-relevant fields are kept.
+pub fn expanded_sequence_scoring_hits(
+    exercise: &Exercise,
+    sequence: &BarSequence,
+    loops: u8,
+) -> Vec<ScoringHit> {
+    let mut result = Vec::new();
+    // One shared source identity per source note, reused by every loop copy.
+    let mut source_ids = std::collections::HashMap::new();
+    for_each_expanded_hit(exercise, sequence, loops, |hit, loop_tag, beat| {
+        let source = source_ids
+            .entry(hit as *const ExpectedHit)
+            .or_insert_with(|| ExpectedId::from(hit.id.as_str()));
+        result.push(ScoringHit {
+            id: source.looped(loop_tag),
+            beat,
+            instrument: hit.instrument,
+            articulation: hit.articulation,
+            velocity: hit.velocity,
+            note: hit.note,
+        });
+    });
     result.sort_by(|left, right| left.beat.total_cmp(&right.beat));
     result
 }
@@ -526,10 +773,320 @@ pub fn hits_in_bar(expected: &[ExpectedHit], start_beat: f64, end_beat: f64) -> 
         .collect()
 }
 
+/// Compact scoring hits within `[start_beat, end_beat)`.
+pub fn scoring_hits_in_bar(
+    expected: &[ScoringHit],
+    start_beat: f64,
+    end_beat: f64,
+) -> Vec<ScoringHit> {
+    expected
+        .iter()
+        .filter(|hit| hit.beat >= start_beat && hit.beat < end_beat)
+        .cloned()
+        .collect()
+}
+
 /// Timeline segment for a repeat-until-good bar attempt containing `offset`.
 pub fn repeat_bar_segment(offset: f64, bar_beats: f64, total_beats: f64) -> (f64, f64) {
     let start = (offset.max(0.0) / bar_beats).floor() * bar_beats;
     (start, (start + bar_beats).min(total_beats))
+}
+
+/// Tolerance in beats for musical-boundary tests.
+const BOUNDARY_EPSILON: f64 = 0.000_001;
+
+// ---------------------------------------------------------------------------
+// Execution controls: tempo, subdivision and count-in
+// ---------------------------------------------------------------------------
+
+/// Supported metronome tempo range (#54).
+///
+/// This is the authoritative Rust definition. The JavaScript bridge clamps to
+/// the same bounds when it applies a live tempo because it schedules audio in
+/// the platform layer and cannot import this constant.
+pub const TEMPO_MIN_BPM: f64 = 30.0;
+pub const TEMPO_MAX_BPM: f64 = 250.0;
+
+/// A validated practice tempo.
+///
+/// Every path that changes tempo - typing a value, dragging the slider, the
+/// +/- step buttons, loading an exercise and an adaptive decision - funnels
+/// through the same range rule, so a relative adjustment can never escape the
+/// supported range that an absolute one respects.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct Tempo(f64);
+
+impl Tempo {
+    /// Strict constructor: rejects non-finite and out-of-range values.
+    pub fn new(bpm: f64) -> Option<Self> {
+        (bpm.is_finite() && (TEMPO_MIN_BPM..=TEMPO_MAX_BPM).contains(&bpm)).then_some(Self(bpm))
+    }
+
+    /// Clamp a requested tempo into the supported range.
+    ///
+    /// Non-finite input maps to the minimum supported tempo rather than
+    /// propagating NaN into the transport or the scorer.
+    pub fn clamped(bpm: f64) -> Self {
+        let bpm = if bpm.is_finite() { bpm } else { TEMPO_MIN_BPM };
+        Self(bpm.clamp(TEMPO_MIN_BPM, TEMPO_MAX_BPM))
+    }
+
+    pub fn bpm(self) -> f64 {
+        self.0
+    }
+
+    /// Relative tempo adjustment. It deliberately funnels through the same
+    /// clamp as an absolute request instead of maintaining a second rule.
+    pub fn adjusted(self, delta_bpm: f64) -> Self {
+        Self::clamped(self.0 + delta_bpm)
+    }
+
+    /// Scale by a factor (tempo-map rebasing), clamped identically.
+    pub fn scaled(self, factor: f64) -> Self {
+        Self::clamped(self.0 * factor)
+    }
+
+    pub fn is_at_min(self) -> bool {
+        self.0 <= TEMPO_MIN_BPM
+    }
+
+    pub fn is_at_max(self) -> bool {
+        self.0 >= TEMPO_MAX_BPM
+    }
+}
+
+/// Metronome subdivision.
+///
+/// `steps()` is the number of clicks per quarter-note beat; the bridge turns it
+/// into a Tone.js interval (`4n`, `8n`, `16n`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Subdivision {
+    #[default]
+    Quarter,
+    Eighth,
+    Sixteenth,
+}
+
+impl Subdivision {
+    pub const ALL: [Self; 3] = [Self::Quarter, Self::Eighth, Self::Sixteenth];
+
+    /// Strict constructor for a stored/requested step count.
+    pub fn new(steps: u8) -> Option<Self> {
+        match steps {
+            1 => Some(Self::Quarter),
+            2 => Some(Self::Eighth),
+            4 => Some(Self::Sixteenth),
+            _ => None,
+        }
+    }
+
+    /// Lenient migration of a stored value: unsupported values fall back to
+    /// quarter notes instead of producing an unschedulable interval.
+    pub fn from_stored(steps: u8) -> Self {
+        Self::new(steps).unwrap_or_default()
+    }
+
+    pub fn steps(self) -> u8 {
+        match self {
+            Self::Quarter => 1,
+            Self::Eighth => 2,
+            Self::Sixteenth => 4,
+        }
+    }
+
+    /// Tone.js interval string used by the browser bridge.
+    pub fn tone_interval(self) -> &'static str {
+        match self {
+            Self::Quarter => "4n",
+            Self::Eighth => "8n",
+            Self::Sixteenth => "16n",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Quarter => "Quarter notes",
+            Self::Eighth => "Eighth notes",
+            Self::Sixteenth => "Sixteenth notes",
+        }
+    }
+}
+
+/// Maximum supported count-in length in bars.
+pub const MAX_COUNT_IN_BARS: u8 = 2;
+
+/// Count-in configuration: how many preparation bars to play.
+///
+/// This is configuration only. Whether a particular execution or transition
+/// uses it is a separate choice expressed by [`ExecutionStart`]; a tempo or
+/// selection change never intrinsically requires a count-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CountIn {
+    #[default]
+    Off,
+    Bars(u8),
+}
+
+impl CountIn {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Bars(1), Self::Bars(2)];
+
+    /// Strict constructor for a stored/requested bar count.
+    pub fn new(bars: u8) -> Option<Self> {
+        if bars > MAX_COUNT_IN_BARS {
+            return None;
+        }
+        Some(if bars == 0 {
+            Self::Off
+        } else {
+            Self::Bars(bars)
+        })
+    }
+
+    /// Lenient migration of a stored count-in length: unsupported values are
+    /// capped at the longest supported count-in.
+    pub fn from_bars(bars: u8) -> Self {
+        Self::new(bars).unwrap_or(Self::Bars(MAX_COUNT_IN_BARS))
+    }
+
+    pub fn bars(self) -> u8 {
+        match self {
+            Self::Off => 0,
+            Self::Bars(bars) => bars,
+        }
+    }
+
+    pub fn is_off(self) -> bool {
+        self == Self::Off
+    }
+
+    /// Preparation beats in a meter whose bar is `bar_beats` long.
+    pub fn beats(self, bar_beats: f64) -> f64 {
+        f64::from(self.bars()) * bar_beats.max(0.0)
+    }
+}
+
+/// The explicit choice of preparation for one execution.
+///
+/// Count-in configuration and the decision to use it are independent. A
+/// seamless repetition or a transition at a musical boundary continues the
+/// running transport with no preparation; an explicit restart plays the
+/// configured count-in on a fresh clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecutionStart {
+    /// Continue the running transport at a musical boundary. Never schedules a
+    /// count-in: the bridge adopts the existing clock.
+    Seamless,
+    /// Start a fresh clock after `count_in` preparation bars.
+    Restart { count_in: CountIn },
+}
+
+impl ExecutionStart {
+    pub fn restart(count_in: CountIn) -> Self {
+        Self::Restart { count_in }
+    }
+
+    pub fn seamless() -> Self {
+        Self::Seamless
+    }
+
+    /// Resolve independent configuration and handoff intent into one start.
+    ///
+    /// A continuation always wins over preparation: adopting the running
+    /// transport cannot also schedule a count-in grid (the bridge ignores one
+    /// for an adopted run), so requesting both is normalised here instead of
+    /// silently dropping the count-in later.
+    pub fn resolve(count_in: CountIn, continue_transport: bool) -> Self {
+        if continue_transport {
+            Self::Seamless
+        } else {
+            Self::Restart { count_in }
+        }
+    }
+
+    pub fn count_in(self) -> CountIn {
+        match self {
+            Self::Seamless => CountIn::Off,
+            Self::Restart { count_in } => count_in,
+        }
+    }
+
+    pub fn continues_transport(self) -> bool {
+        self == Self::Seamless
+    }
+
+    /// Preparation beats before the first practice beat.
+    pub fn preparation_beats(self, bar_beats: f64) -> f64 {
+        self.count_in().beats(bar_beats)
+    }
+}
+
+/// Why a seamless transition cannot be executed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransitionError {
+    /// The boundary is not a whole-bar boundary of the running sequence.
+    NotAMusicalBoundary,
+    /// The boundary precedes the running sequence's origin.
+    BeforeOrigin,
+}
+
+/// A validated request to hand the running transport to a changed scope or
+/// tempo at a musical boundary without a count-in.
+///
+/// Supported boundaries are whole bars on the running sequence's timeline
+/// ([`BarSequence::is_musical_boundary`]): a bar boundary inside a pass or a
+/// repetition boundary. The target selection is normalised exactly like any
+/// other [`BarSequence`], and the tempo is already validated.
+///
+/// An invalid request is reported as a [`TransitionError`]; callers must fall
+/// back to an explicit [`ExecutionStart::Restart`] instead of adopting the
+/// running clock at an unsafe beat.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeamlessTransition {
+    boundary: f64,
+    target_bars: Vec<usize>,
+    tempo: Tempo,
+}
+
+impl SeamlessTransition {
+    pub fn new(
+        exercise: &Exercise,
+        running: &BarSequence,
+        boundary: f64,
+        target: &BarSelection,
+        tempo: Tempo,
+    ) -> Result<Self, TransitionError> {
+        if boundary < running.origin() - BOUNDARY_EPSILON {
+            return Err(TransitionError::BeforeOrigin);
+        }
+        if !running.is_musical_boundary(boundary) {
+            return Err(TransitionError::NotAMusicalBoundary);
+        }
+        Ok(Self {
+            boundary,
+            target_bars: target.resolved(exercise),
+            tempo,
+        })
+    }
+
+    /// Transport beat at which the successor is adopted.
+    pub fn boundary(&self) -> f64 {
+        self.boundary
+    }
+
+    /// Normalised target bars, in performance order.
+    pub fn target_bars(&self) -> &[usize] {
+        &self.target_bars
+    }
+
+    pub fn tempo(&self) -> Tempo {
+        self.tempo
+    }
+
+    /// The explicit start this transition executes: adopt the running clock
+    /// with no preparation.
+    pub fn execution_start(&self) -> ExecutionStart {
+        ExecutionStart::Seamless
+    }
 }
 
 #[cfg(test)]
@@ -702,6 +1259,34 @@ mod tests {
     }
 
     #[test]
+    fn scoring_expansion_round_trips_ids_and_shares_loop_identity() {
+        let exercise = exercise(4);
+        let sequence = BarSequence::new(&exercise, &[1, 2]);
+        let presentation = expanded_sequence_hits(&exercise, &sequence, 3);
+        let scoring = expanded_sequence_scoring_hits(&exercise, &sequence, 3);
+        assert_eq!(presentation.len(), scoring.len());
+        assert_eq!(
+            presentation
+                .iter()
+                .map(|hit| hit.id.clone())
+                .collect::<Vec<_>>(),
+            scoring
+                .iter()
+                .map(|hit| hit.id.presentation_id())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(scoring[0].id, "h1-loop1");
+        assert_eq!(scoring[3].id, "h2-loop2");
+        // Every loop of one source hit shares its source identity instead of
+        // allocating a fresh formatted string per looped note.
+        assert!(Arc::ptr_eq(&scoring[0].id.source, &scoring[2].id.source));
+        assert_eq!(
+            scoring.iter().map(|hit| hit.beat).collect::<Vec<_>>(),
+            presentation.iter().map(|hit| hit.beat).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
     fn per_bar_tempo_map_is_rebased_and_deduplicated() {
         let mut exercise = exercise(2);
         exercise.tempo_bpm = 100.0;
@@ -727,6 +1312,30 @@ mod tests {
     }
 
     #[test]
+    fn sequence_tempo_map_uses_the_same_scaling_rule_as_the_whole_exercise() {
+        let mut exercise = exercise(2);
+        exercise.tempo_bpm = 100.0;
+        exercise.tempo_map = vec![TempoChange {
+            tick: 0,
+            beat: 0.0,
+            bpm: 100.0,
+        }];
+        let sequence = BarSequence::new(&exercise, &[1]);
+        let scaled = scaled_sequence_tempo_map(&exercise, &sequence, 1, 50.0);
+        let expected = expanded_sequence_tempo_map(&exercise, &sequence, 1)
+            .into_iter()
+            .map(|mut change| {
+                change.bpm *= 0.5;
+                change
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(scaled, expected);
+        assert_eq!(scaled[0].bpm, 50.0);
+        assert_eq!(scaled[0].beat, 4.0);
+        assert_eq!(scaled_tempo_map(&exercise, 1, 50.0)[0].bpm, 50.0);
+    }
+
+    #[test]
     fn repeat_bar_segment_clamps_to_the_timeline() {
         assert_eq!(repeat_bar_segment(0.0, 4.0, 16.0), (0.0, 4.0));
         assert_eq!(repeat_bar_segment(5.0, 4.0, 16.0), (4.0, 8.0));
@@ -739,5 +1348,126 @@ mod tests {
         let selected = hits_in_bar(&hits, 0.0, 4.0);
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].id, "a");
+    }
+
+    #[test]
+    fn tempo_supported_range_and_relative_adjustment_share_one_rule() {
+        assert_eq!(Tempo::new(120.0), Some(Tempo::clamped(120.0)));
+        assert_eq!(
+            Tempo::new(TEMPO_MIN_BPM),
+            Some(Tempo::clamped(TEMPO_MIN_BPM))
+        );
+        assert_eq!(
+            Tempo::new(TEMPO_MAX_BPM),
+            Some(Tempo::clamped(TEMPO_MAX_BPM))
+        );
+        assert_eq!(Tempo::new(TEMPO_MIN_BPM - 1.0), None);
+        assert_eq!(Tempo::new(TEMPO_MAX_BPM + 1.0), None);
+        assert_eq!(Tempo::new(f64::NAN), None);
+        assert_eq!(Tempo::clamped(f64::NAN).bpm(), TEMPO_MIN_BPM);
+
+        let middle = Tempo::clamped(100.0);
+        assert_eq!(middle.adjusted(5.0), Tempo::clamped(105.0));
+        assert_eq!(
+            Tempo::clamped(TEMPO_MAX_BPM).adjusted(1.0).bpm(),
+            TEMPO_MAX_BPM
+        );
+        assert_eq!(
+            Tempo::clamped(TEMPO_MIN_BPM).adjusted(-1.0).bpm(),
+            TEMPO_MIN_BPM
+        );
+        assert!(Tempo::clamped(TEMPO_MAX_BPM).is_at_max());
+        assert!(Tempo::clamped(TEMPO_MIN_BPM).is_at_min());
+        assert!(!Tempo::clamped(120.0).is_at_max());
+    }
+
+    #[test]
+    fn subdivision_supports_only_the_scheduler_values() {
+        assert_eq!(Subdivision::ALL.map(Subdivision::steps), [1, 2, 4]);
+        assert_eq!(Subdivision::new(0), None);
+        assert_eq!(Subdivision::new(3), None);
+        assert_eq!(Subdivision::new(4), Some(Subdivision::Sixteenth));
+        assert_eq!(Subdivision::from_stored(3), Subdivision::Quarter);
+        assert_eq!(Subdivision::from_stored(2).tone_interval(), "8n");
+        assert_eq!(Subdivision::Sixteenth.label(), "Sixteenth notes");
+    }
+
+    #[test]
+    fn count_in_configuration_is_independent_from_its_use() {
+        assert_eq!(CountIn::from_bars(0), CountIn::Off);
+        assert_eq!(CountIn::from_bars(1), CountIn::Bars(1));
+        assert_eq!(CountIn::from_bars(9), CountIn::Bars(MAX_COUNT_IN_BARS));
+        assert_eq!(CountIn::new(3), None);
+        assert_eq!(CountIn::Bars(2).beats(4.0), 8.0);
+        assert_eq!(CountIn::Off.beats(4.0), 0.0);
+        assert!(CountIn::Off.is_off());
+        assert_eq!(CountIn::ALL.map(CountIn::bars), [0, 1, 2]);
+    }
+
+    #[test]
+    fn execution_start_normalises_preparation_and_continuation() {
+        let bar_beats = 4.0;
+        let restart = ExecutionStart::resolve(CountIn::Bars(1), false);
+        assert_eq!(
+            restart,
+            ExecutionStart::Restart {
+                count_in: CountIn::Bars(1)
+            }
+        );
+        assert_eq!(restart.preparation_beats(bar_beats), 4.0);
+        assert!(!restart.continues_transport());
+
+        // A continuation cannot also schedule preparation: the bridge adopts
+        // the running clock and ignores a count-in grid.
+        let seamless = ExecutionStart::resolve(CountIn::Bars(1), true);
+        assert_eq!(seamless, ExecutionStart::Seamless);
+        assert_eq!(seamless.count_in(), CountIn::Off);
+        assert_eq!(seamless.preparation_beats(bar_beats), 0.0);
+        assert!(seamless.continues_transport());
+
+        assert_eq!(
+            ExecutionStart::restart(CountIn::Off).preparation_beats(bar_beats),
+            0.0
+        );
+    }
+
+    #[test]
+    fn musical_boundaries_accept_bar_and_repetition_boundaries() {
+        let sequence = BarSequence::new(&exercise(4), &[1, 2]);
+        assert!(sequence.is_musical_boundary(4.0)); // origin
+        assert!(sequence.is_musical_boundary(8.0)); // bar boundary
+        assert!(sequence.is_musical_boundary(12.0)); // repetition boundary
+        assert!(!sequence.is_musical_boundary(5.0));
+        assert!(!sequence.is_musical_boundary(3.999));
+        assert!(!sequence.is_musical_boundary(0.0)); // before origin
+    }
+
+    #[test]
+    fn seamless_transition_validates_the_boundary_and_keeps_target_scope() {
+        let exercise = exercise(4);
+        let running = BarSequence::new(&exercise, &[1, 2]);
+        let tempo = Tempo::clamped(90.0);
+        let target = BarSelection::from_bars(&[3, 2, 2]);
+        let transition = SeamlessTransition::new(&exercise, &running, 8.0, &target, tempo)
+            .expect("8.0 is a bar boundary");
+        assert_eq!(transition.boundary(), 8.0);
+        assert_eq!(transition.target_bars(), &[2, 3]);
+        assert_eq!(transition.tempo(), tempo);
+        assert_eq!(transition.execution_start(), ExecutionStart::Seamless);
+        assert_eq!(
+            transition
+                .execution_start()
+                .preparation_beats(running.bar_beats()),
+            0.0
+        );
+
+        assert_eq!(
+            SeamlessTransition::new(&exercise, &running, 5.0, &target, tempo),
+            Err(TransitionError::NotAMusicalBoundary)
+        );
+        assert_eq!(
+            SeamlessTransition::new(&exercise, &running, 0.0, &target, tempo),
+            Err(TransitionError::BeforeOrigin)
+        );
     }
 }

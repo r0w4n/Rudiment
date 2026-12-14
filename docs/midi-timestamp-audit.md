@@ -16,15 +16,18 @@ the current branch before any change:
 | Wrapper message listener forwards `event.timestamp` | `web/js/bridge.js` `bindMidiInputs` (single `midimessage` listener) |
 | Wrapper stamp consumed by the practice pipeline | `web/src/main.rs` MIDI callback → `midi_hit(...)` → `ObservedHit::timestamp_ms` |
 | Missing-stamp fallback to `performance.now()` | `web/src/main.rs` MIDI callback (`event.timestamp.unwrap_or_else`) |
-| Late-delivery rejection at the scoring watermark | `crates/core/src/lib.rs` `IncrementalScorer::observe_with_arrival` (`LateDelivery`) |
+| Late-delivery quarantine at the scoring watermark | `crates/core/src/scoring.rs` `IncrementalScorer::observe_with_arrival` (`DeliveryOutcome::Quarantined`) |
 
 Scoring still consumes the wrapper stamp exactly as delivered, calibrated
 against the Tone.Transport-derived session clock, exactly as before this
-change. The rejection of events older than the confirmed watermark is
-unchanged and already has focused coverage
-(`v4_confirmed_miss_cannot_be_reopened_by_late_delivery`,
-`rejects_late_delivery_and_aborts_on_explicit_work_limit` in
-`crates/core`).
+change. The event-time boundary is unchanged
+(`T − E > G + max(C, 0) − C`), but a delivery behind the confirmed watermark is
+now quarantined instead of aborting the attempt (issue 376): it is not scored,
+no settled result is reopened, and the event time, watermark, instrument and
+receipt delay are recorded in the MIDI diagnostics surface. Focused coverage:
+`v4_delivery_contract_matrix_matches_the_documented_grace_and_calibration_bound`
+and `v4_late_delivery_is_quarantined_without_changing_confirmed_results` in
+`crates/core`.
 
 ## Wrapper identification (static evidence, not physical verification)
 

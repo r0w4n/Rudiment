@@ -24,6 +24,7 @@
 //! [`ScoringConfig`] that produced it; mastery and learning progression remain
 //! outside this module.
 
+use crate::practice::ScoringHit;
 use crate::{Articulation, ExpectedHit, Instrument, TempoChange, elapsed_ms_at_beat};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -179,19 +180,31 @@ pub enum IncrementalScoringError {
     #[error("scoring event time must be finite")]
     NonFiniteTime,
     #[error(
-        "MIDI event at {event_ms:.3} ms arrived behind the confirmed scoring frontier at {watermark_ms:.3} ms"
-    )]
-    LateDelivery { event_ms: f64, watermark_ms: f64 },
-    #[error(
         "local scoring workload exceeded its safe limit ({expected} expected × {observed} observed events)"
     )]
     Overloaded { expected: usize, observed: usize },
 }
 
+/// What happened to one delivered hit.
+///
+/// A hit behind the confirmed scoring frontier cannot be proven not to belong
+/// to an already-settled note, so it is quarantined instead of scored: no
+/// result is reopened, no new decision is created and the run continues. The
+/// recorded event time and watermark make the incident measurable in
+/// diagnostics. This is a delivery-policy outcome, not a scoring failure.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DeliveryOutcome {
+    /// The hit was accepted into the live scoring ledger.
+    Accepted,
+    /// The hit arrived behind the settled watermark and was dropped.
+    Quarantined { event_ms: f64, watermark_ms: f64 },
+}
+
 #[derive(Debug, Clone)]
 struct IncrementalExpected {
-    hit: ExpectedHit,
     target_ms: f64,
+    /// Matching identity for this note, normalized once like an observed hit.
+    instrument: Instrument,
     confirmed: bool,
 }
 
@@ -257,13 +270,23 @@ fn prefer_local_plan(candidate: &LocalPlan, current: &LocalPlan) -> bool {
 /// from creating an unbounded reassignment chain.
 #[derive(Debug, Clone)]
 pub struct IncrementalScorer {
+    /// The expanded expected notes, shared with the caller instead of copied.
+    hits: std::sync::Arc<[ScoringHit]>,
+    /// Per-note mutable scoring state, parallel to `hits`.
     expected: Vec<IncrementalExpected>,
     expected_order: Vec<usize>,
     expected_by_instrument: Vec<ExpectedInstrumentIndex>,
     observed: Vec<IncrementalObserved>,
-    expected_results: Vec<Option<HitResult>>,
+    /// The single confirmed-result store for expected notes. Boxed and
+    /// optional so a long infinite-loop run allocates only a pointer per note
+    /// until it settles, rather than a full `HitResult` slot for every future
+    /// note.
+    expected_results: Vec<Option<Box<HitResult>>>,
     invalid_results: Vec<HitResult>,
-    confirmed_log: Vec<HitResult>,
+    /// Compact confirmation order: an expected index, or
+    /// `expected.len() + invalid index`. It records ordering only; the results
+    /// themselves live in `expected_results` / `invalid_results`.
+    confirmed_order: Vec<usize>,
     feedback_cursor: usize,
     bpm: f64,
     origin_ms: f64,
@@ -272,6 +295,10 @@ pub struct IncrementalScorer {
     watermark_ms: f64,
     next_expected: usize,
     next_arrival: usize,
+    /// Delivery-policy count of hits dropped behind the watermark. Never a
+    /// scoring result: quarantined hits are not matched, missed or counted as
+    /// extras.
+    quarantined: usize,
     unsettled: usize,
     dead_observed: usize,
     revision: u64,
@@ -286,16 +313,34 @@ impl IncrementalScorer {
         config: ScoringConfig,
         tempo_map: &[TempoChange],
     ) -> Self {
-        let expected = expected
+        let compact = expected.iter().map(ScoringHit::from).collect::<Vec<_>>();
+        Self::from_shared(
+            std::sync::Arc::from(compact),
+            bpm,
+            origin_ms,
+            config,
+            tempo_map,
+        )
+    }
+
+    /// Build a scorer that shares an already-expanded compact expected
+    /// sequence.
+    ///
+    /// The caller keeps ownership of the notes (`Arc`), so a long run does not
+    /// duplicate every expected note and its identity.
+    pub fn from_shared(
+        hits: std::sync::Arc<[ScoringHit]>,
+        bpm: f64,
+        origin_ms: f64,
+        config: ScoringConfig,
+        tempo_map: &[TempoChange],
+    ) -> Self {
+        let expected = hits
             .iter()
-            .cloned()
-            .map(|mut hit| {
-                hit.instrument = hit.instrument.matching_identity();
-                IncrementalExpected {
-                    target_ms: origin_ms + elapsed_ms_at_beat(hit.beat, bpm, tempo_map),
-                    hit,
-                    confirmed: false,
-                }
+            .map(|hit| IncrementalExpected {
+                instrument: hit.instrument.matching_identity(),
+                target_ms: origin_ms + elapsed_ms_at_beat(hit.beat, bpm, tempo_map),
+                confirmed: false,
             })
             .collect::<Vec<_>>();
         let mut expected_order = (0..expected.len()).collect::<Vec<_>>();
@@ -305,15 +350,16 @@ impl IncrementalScorer {
                 .total_cmp(&expected[*right].target_ms)
                 .then(left.cmp(right))
         });
-        let expected_results = vec![None; expected.len()];
+        let expected_results = (0..expected.len()).map(|_| None).collect::<Vec<_>>();
         let mut scorer = Self {
+            hits,
             expected,
             expected_order,
             expected_by_instrument: Vec::new(),
             observed: Vec::new(),
             expected_results,
             invalid_results: Vec::new(),
-            confirmed_log: Vec::new(),
+            confirmed_order: Vec::new(),
             feedback_cursor: 0,
             bpm,
             origin_ms,
@@ -322,6 +368,7 @@ impl IncrementalScorer {
             watermark_ms: f64::NEG_INFINITY,
             next_expected: 0,
             next_arrival: 0,
+            quarantined: 0,
             unsettled: 0,
             dead_observed: 0,
             revision: 0,
@@ -339,7 +386,7 @@ impl IncrementalScorer {
     fn rebuild_expected_index(&mut self) {
         self.expected_by_instrument.clear();
         for index in 0..self.expected.len() {
-            let instrument = self.expected[index].hit.instrument;
+            let instrument = self.expected[index].instrument;
             let slot = match self
                 .expected_by_instrument
                 .iter()
@@ -449,6 +496,14 @@ impl IncrementalScorer {
         self.revision
     }
 
+    /// Number of delivered hits quarantined behind the confirmed frontier.
+    ///
+    /// Quarantined hits are excluded from every scoring result; the count is
+    /// diagnostic evidence that input was dropped without losing the attempt.
+    pub fn quarantined(&self) -> usize {
+        self.quarantined
+    }
+
     /// Number of expected notes whose decision frontier has not yet passed
     /// the settled watermark, so their results can still change.
     ///
@@ -500,7 +555,7 @@ impl IncrementalScorer {
         &mut self,
         hit: ObservedHit,
         calibrated_ms: f64,
-    ) -> Result<(), IncrementalScoringError> {
+    ) -> Result<DeliveryOutcome, IncrementalScoringError> {
         let arrival = self.next_arrival;
         self.next_arrival += 1;
         self.observe_with_arrival(hit, calibrated_ms, arrival)
@@ -511,13 +566,18 @@ impl IncrementalScorer {
         mut hit: ObservedHit,
         calibrated_ms: f64,
         arrival: usize,
-    ) -> Result<(), IncrementalScoringError> {
+    ) -> Result<DeliveryOutcome, IncrementalScoringError> {
         if !calibrated_ms.is_finite() {
             return Err(IncrementalScoringError::NonFiniteTime);
         }
         hit.instrument = hit.instrument.matching_identity();
         if calibrated_ms + 0.000_001 < self.watermark_ms {
-            return Err(IncrementalScoringError::LateDelivery {
+            // Quarantine policy (issue 376): a hit behind the settled frontier
+            // cannot be attributed without reopening settled results, so drop
+            // it, keep every result bit-identical and continue the run. The
+            // event time and watermark are returned for diagnostics.
+            self.quarantined = self.quarantined.saturating_add(1);
+            return Ok(DeliveryOutcome::Quarantined {
                 event_ms: calibrated_ms,
                 watermark_ms: self.watermark_ms,
             });
@@ -530,7 +590,7 @@ impl IncrementalScorer {
             confirmed_invalid: false,
         });
         self.revision = self.revision.wrapping_add(1);
-        Ok(())
+        Ok(DeliveryOutcome::Accepted)
     }
 
     pub fn advance_event_time(&mut self, watermark_ms: f64) -> Result<(), IncrementalScoringError> {
@@ -561,10 +621,10 @@ impl IncrementalScorer {
     pub fn retime(&mut self, bpm: f64, tempo_map: &[TempoChange]) {
         self.bpm = bpm;
         self.tempo_map = tempo_map.to_vec();
-        for expected in &mut self.expected {
-            if !expected.confirmed {
-                expected.target_ms = self.origin_ms
-                    + elapsed_ms_at_beat(expected.hit.beat, self.bpm, &self.tempo_map);
+        for index in 0..self.expected.len() {
+            if !self.expected[index].confirmed {
+                self.expected[index].target_ms = self.origin_ms
+                    + elapsed_ms_at_beat(self.hits[index].beat, self.bpm, &self.tempo_map);
             }
         }
         self.expected_order.sort_by(|left, right| {
@@ -646,7 +706,7 @@ impl IncrementalScorer {
                 let expected = &self.expected[expected_index];
                 let observed = &self.observed[observed_index];
                 let error = observed.calibrated_ms - expected.target_ms;
-                if expected.hit.instrument == observed.hit.instrument
+                if expected.instrument == observed.hit.instrument
                     && error.is_finite()
                     && error.abs() <= match_ms
                 {
@@ -655,7 +715,7 @@ impl IncrementalScorer {
                         + SCORING_INVALID_HIT_PENALTY.round() as i32;
                     matched.matches += 1;
                     matched.exact_notes +=
-                        usize::from(observed.hit.raw_note == Some(expected.hit.note));
+                        usize::from(observed.hit.raw_note == Some(self.hits[expected_index].note));
                     matched.total_error_ns += (error.abs() * 1_000_000.0).round() as i64;
                     matched.pairs.insert(0, (expected_index, observed_index));
                     if prefer_local_plan(&matched, &best) {
@@ -763,7 +823,7 @@ impl IncrementalScorer {
         if self.expected[expected_index].confirmed {
             return Ok(());
         }
-        let instrument = self.expected[expected_index].hit.instrument;
+        let instrument = self.expected[expected_index].instrument;
         let maximum_expected_ms =
             self.expected[expected_index].target_ms + 2.0 * self.config.boundaries().2;
         let (mut expected_indices, observed_indices) =
@@ -783,6 +843,7 @@ impl IncrementalScorer {
             .iter()
             .find_map(|(candidate, observed)| (*candidate == expected_index).then_some(*observed));
         let expected = &self.expected[expected_index];
+        let expected_hit = &self.hits[expected_index];
         let match_ms = self.config.boundaries().2;
         let result = if let Some(observed_index) = matched_observed {
             self.observed[observed_index].consumed = true;
@@ -791,15 +852,15 @@ impl IncrementalScorer {
             let error = observed.calibrated_ms - expected.target_ms;
             let judgement = self.config.classify(error);
             HitResult {
-                expected_id: Some(expected.hit.id.clone()),
-                expected_beat: Some(expected.hit.beat),
+                expected_id: Some(expected_hit.id.presentation_id()),
+                expected_beat: Some(expected_hit.beat),
                 expected_timestamp_ms: Some(expected.target_ms),
                 observed_ms: Some(observed.hit.timestamp_ms),
                 actual_timestamp_ms: Some(observed.hit.timestamp_ms),
                 error_ms: Some(error),
                 window_ms: match_ms,
-                instrument: expected.hit.instrument,
-                midi_note: Some(expected.hit.note),
+                instrument: expected.instrument,
+                midi_note: Some(expected_hit.note),
                 judgement,
                 excellent: judgement == Judgement::Perfect,
                 note_score: self.config.note_score(error),
@@ -807,15 +868,15 @@ impl IncrementalScorer {
             }
         } else {
             HitResult {
-                expected_id: Some(expected.hit.id.clone()),
-                expected_beat: Some(expected.hit.beat),
+                expected_id: Some(expected_hit.id.presentation_id()),
+                expected_beat: Some(expected_hit.beat),
                 expected_timestamp_ms: Some(expected.target_ms),
                 observed_ms: None,
                 actual_timestamp_ms: None,
                 error_ms: None,
                 window_ms: match_ms,
-                instrument: expected.hit.instrument,
-                midi_note: Some(expected.hit.note),
+                instrument: expected.instrument,
+                midi_note: Some(expected_hit.note),
                 judgement: Judgement::Missed,
                 excellent: false,
                 note_score: 0.0,
@@ -825,8 +886,8 @@ impl IncrementalScorer {
         self.expected[expected_index].confirmed = true;
         self.unsettled = self.unsettled.saturating_sub(1);
         self.advance_expected_cursor(instrument);
-        self.confirmed_log.push(result.clone());
-        self.expected_results[expected_index] = Some(result);
+        self.expected_results[expected_index] = Some(Box::new(result));
+        self.confirmed_order.push(expected_index);
         self.revision = self.revision.wrapping_add(1);
         Ok(())
     }
@@ -871,8 +932,9 @@ impl IncrementalScorer {
                 note_score: 0.0,
                 missed: false,
             };
-            self.confirmed_log.push(result.clone());
             self.invalid_results.push(result);
+            self.confirmed_order
+                .push(self.expected.len() + self.invalid_results.len() - 1);
             self.revision = self.revision.wrapping_add(1);
         }
     }
@@ -896,20 +958,21 @@ impl IncrementalScorer {
             for (expected_index, observed_index) in plan.pairs {
                 projected_observed[observed_index] = true;
                 let expected = &self.expected[expected_index];
+                let expected_hit = &self.hits[expected_index];
                 let observed = &self.observed[observed_index];
                 let error = observed.calibrated_ms - expected.target_ms;
                 let judgement = self.config.classify(error);
                 feedback.push(ScoringFeedback {
                     result: HitResult {
-                        expected_id: Some(expected.hit.id.clone()),
-                        expected_beat: Some(expected.hit.beat),
+                        expected_id: Some(expected_hit.id.presentation_id()),
+                        expected_beat: Some(expected_hit.beat),
                         expected_timestamp_ms: Some(expected.target_ms),
                         observed_ms: Some(observed.hit.timestamp_ms),
                         actual_timestamp_ms: Some(observed.hit.timestamp_ms),
                         error_ms: Some(error),
                         window_ms: self.config.boundaries().2,
-                        instrument: expected.hit.instrument,
-                        midi_note: Some(expected.hit.note),
+                        instrument: expected.instrument,
+                        midi_note: Some(expected_hit.note),
                         judgement,
                         excellent: judgement == Judgement::Perfect,
                         note_score: self.config.note_score(error),
@@ -980,7 +1043,7 @@ impl IncrementalScorer {
             .expected_results
             .iter()
             .flatten()
-            .cloned()
+            .map(|result| (**result).clone())
             .chain(self.invalid_results.iter().cloned())
             .map(|result| ScoringFeedback {
                 result,
@@ -997,15 +1060,23 @@ impl IncrementalScorer {
     pub fn take_feedback_update(
         &mut self,
     ) -> Result<Vec<ScoringFeedback>, IncrementalScoringError> {
-        let mut feedback = self.confirmed_log[self.feedback_cursor..]
-            .iter()
-            .cloned()
-            .map(|result| ScoringFeedback {
-                result,
-                confirmed: true,
-            })
-            .collect::<Vec<_>>();
-        self.feedback_cursor = self.confirmed_log.len();
+        let mut feedback = Vec::new();
+        for entry in &self.confirmed_order[self.feedback_cursor..] {
+            let result = if *entry < self.expected.len() {
+                self.expected_results[*entry].as_deref().cloned()
+            } else {
+                self.invalid_results
+                    .get(*entry - self.expected.len())
+                    .cloned()
+            };
+            if let Some(result) = result {
+                feedback.push(ScoringFeedback {
+                    result,
+                    confirmed: true,
+                });
+            }
+        }
+        self.feedback_cursor = self.confirmed_order.len();
         feedback.extend(self.provisional_feedback()?);
         Ok(feedback)
     }
@@ -1034,7 +1105,7 @@ impl IncrementalScorer {
             .expected_results
             .iter()
             .flatten()
-            .cloned()
+            .map(|result| (**result).clone())
             .chain(self.invalid_results.iter().cloned())
             .collect::<Vec<_>>();
         summary_from_results(self.expected.len(), results)
@@ -1116,15 +1187,25 @@ pub struct PerformanceRating {
 /// Completion is deliberately attainable without absolute perfection, while
 /// gold mastery requires exceptional precision and a clean performance.
 pub fn performance_rating(summary: &SessionSummary) -> PerformanceRating {
-    let score = summary.score.unwrap_or(0.0);
-    let expected = summary.expected;
-    let invalid = summary.extras + summary.wrong_instrument;
     let perfect = summary
         .results
         .iter()
         .filter(|result| result.expected_id.is_some())
         .filter(|result| result.judgement == Judgement::Perfect)
         .count();
+    performance_rating_with_perfect(summary, perfect)
+}
+
+/// Like [`performance_rating`], for callers that fold per-hit detail into a
+/// running aggregate and therefore already know the expected-note Perfect
+/// count without retaining the results.
+pub fn performance_rating_with_perfect(
+    summary: &SessionSummary,
+    perfect: usize,
+) -> PerformanceRating {
+    let score = summary.score.unwrap_or(0.0);
+    let expected = summary.expected;
+    let invalid = summary.extras + summary.wrong_instrument;
     let ratio = |count: usize| {
         if expected == 0 {
             0.0
@@ -2389,6 +2470,32 @@ mod tests {
     }
 
     #[test]
+    fn v4_confirmed_updates_are_emitted_once_from_the_single_result_store() {
+        let expected = dense_expected(2, 100.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in &expected {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(1_000.0).unwrap();
+        let first = scorer.take_feedback_update().unwrap();
+        assert_eq!(first.iter().filter(|item| item.confirmed).count(), 2);
+        assert_eq!(scorer.confirmed_order.len(), 2);
+        assert_eq!(
+            scorer
+                .expected_results
+                .iter()
+                .filter(|result| result.is_some())
+                .count(),
+            2
+        );
+        let second = scorer.take_feedback_update().unwrap();
+        assert!(second.iter().all(|item| !item.confirmed));
+    }
+
+    #[test]
     fn v4_miss_confirms_only_after_the_inclusive_late_boundary() {
         let expected = dense_expected(1, 100.0);
         let mut scorer =
@@ -2408,13 +2515,11 @@ mod tests {
         let mut scorer =
             IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
         scorer.advance_event_time(200.001).unwrap();
-        let error = scorer
+        let outcome = scorer
             .observe(obs(100.0, Instrument::Snare), 100.0)
-            .unwrap_err();
-        assert!(matches!(
-            error,
-            IncrementalScoringError::LateDelivery { .. }
-        ));
+            .unwrap();
+        assert!(matches!(outcome, DeliveryOutcome::Quarantined { .. }));
+        assert_eq!(scorer.quarantined(), 1);
         assert_eq!(scorer.summary().missed, 1);
     }
 
@@ -2454,18 +2559,20 @@ mod tests {
                 let event_ms = TARGET_MS - calibration;
                 let watermark = TARGET_MS + delay - calibration.max(0.0) - GRACE_MS;
                 scorer.advance_event_time(watermark).unwrap();
-                let result = scorer.observe(obs(event_ms, Instrument::Snare), event_ms);
                 let accepted = delay <= tolerated + 0.000_001;
+                let result = scorer.observe(obs(event_ms, Instrument::Snare), event_ms);
+                let outcome = result.expect("finite event time is never a scoring failure");
+                let scored = matches!(outcome, DeliveryOutcome::Accepted);
                 assert_eq!(
-                    result.is_ok(),
-                    accepted,
+                    scored, accepted,
                     "calibration {calibration} ms, receipt delay {delay} ms (tolerated {tolerated} ms)"
                 );
                 if !accepted {
-                    assert!(matches!(
-                        result,
-                        Err(IncrementalScoringError::LateDelivery { .. })
-                    ));
+                    // Issue 376 quarantine policy: a delivery behind the
+                    // frontier is dropped, not an attempt-ending error. The
+                    // accepted/quarantined boundary itself is unchanged.
+                    assert!(matches!(outcome, DeliveryOutcome::Quarantined { .. }));
+                    assert_eq!(scorer.quarantined(), 1);
                 }
                 // A delayed delivery never replaces a settled decision with a
                 // second one: the note is either matched exactly once or
@@ -2476,6 +2583,59 @@ mod tests {
                 assert_eq!(summary.extras, 0);
             }
         }
+    }
+
+    #[test]
+    fn v4_late_delivery_is_quarantined_without_changing_confirmed_results() {
+        // Issue 376 acceptance: an accurately stamped event delivered 150 ms
+        // behind the watermark is quarantined, never scored and never counted
+        // as a second decision for the still-open note. Confirmed results stay
+        // bit-identical to the same run without the late event, and the run
+        // completes instead of aborting.
+        let expected = dense_expected(2, 1_000.0);
+        let run = |late: bool| {
+            let mut scorer =
+                IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+            // 150 ms behind the second note's exact target; the first note's
+            // window is settled while the second note is still open.
+            scorer.advance_event_time(1_150.0).unwrap();
+            if late {
+                let outcome = scorer
+                    .observe(obs(1_000.0, Instrument::Snare), 1_000.0)
+                    .unwrap();
+                assert!(matches!(
+                    outcome,
+                    DeliveryOutcome::Quarantined { event_ms, watermark_ms }
+                        if event_ms == 1_000.0 && watermark_ms == 1_150.0
+                ));
+            }
+            let summary = scorer.finish().unwrap();
+            (summary, scorer.quarantined(), scorer.feedback().unwrap())
+        };
+        let (baseline, baseline_quarantined, baseline_results) = run(false);
+        let (with_late, late_quarantined, late_results) = run(true);
+        assert_eq!(baseline_quarantined, 0);
+        assert_eq!(late_quarantined, 1);
+        // Confirmed per-note results are bit-identical: the late delivery is
+        // not a second decision for any settled note.
+        assert_eq!(late_results, baseline_results);
+        assert_eq!(with_late, baseline);
+        assert_eq!(with_late.missed, 2);
+        assert_eq!(with_late.extras, 0);
+    }
+
+    #[test]
+    fn v4_unrecoverable_scoring_errors_still_stop_the_run() {
+        // Quarantine only covers late delivery: a non-finite event time is
+        // still a genuine error the attempt cannot continue through.
+        let expected = dense_expected(1, 1_000.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        assert_eq!(
+            scorer.observe(obs(f64::NAN, Instrument::Snare), f64::NAN),
+            Err(IncrementalScoringError::NonFiniteTime)
+        );
+        assert_eq!(scorer.quarantined(), 0);
     }
 
     #[test]
@@ -2537,9 +2697,12 @@ mod tests {
         scorer.advance_event_time(3_751.0).unwrap();
         assert!(!scorer.can_attribute(3_750.9, Instrument::Snare));
         assert!(matches!(
-            scorer.observe(obs(3_750.9, Instrument::Snare), 3_750.9),
-            Err(IncrementalScoringError::LateDelivery { .. })
+            scorer
+                .observe(obs(3_750.9, Instrument::Snare), 3_750.9)
+                .unwrap(),
+            DeliveryOutcome::Quarantined { .. }
         ));
+        assert_eq!(scorer.quarantined(), 1);
         // The unconfirmed note stays a single decision: missed at finish.
         let summary = scorer.finish().unwrap();
         assert_eq!(summary.matched, 15);
