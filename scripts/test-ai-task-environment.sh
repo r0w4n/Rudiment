@@ -56,6 +56,11 @@ grep -qF 'group: ai-ci-remediation-' "$router"
 ! grep -Eq 'auth_pr_for_commit|quiesce_checks|commits/\$\{sha\}/pulls|actions/workflows/\$\{AI_TASK_WORKFLOW\}|gh api|jq ' "$router"
 # The router never runs PR code, pushes branches, or merges.
 ! grep -Eq 'git push|gh pr merge|gh pr (review|checkout)' "$router"
+# Keep both task callers aligned. The router's separate evaluation job does
+# not implement repairs and receives no registration exception.
+for workflow in "$caller" "$router"; do
+  grep -Fxq "      qa_registration_paths: '[\"scripts/qa/browser.json\",\"scripts/qa/accessibility.json\",\"scripts/qa/unit.json\"]'" "$workflow"
+done
 # Green episode closure and the review wakeup stay wired to Central.
 grep -q 'remediation_event: checks-passed' "$router"
 grep -q 'needs.evaluate.outputs.green_pr' "$router"

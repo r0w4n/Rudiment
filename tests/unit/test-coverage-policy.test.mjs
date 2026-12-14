@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   accessibilitySuites,
   browserSuites,
@@ -67,4 +68,33 @@ test('temporary browser exclusions name an owning issue and a concrete reason', 
 test('every JavaScript unit test file is executed by qa:unit', () => {
   assert.equal(new Set(jsUnitTests).size, jsUnitTests.length, 'JavaScript unit test list contains duplicates');
   assert.deepEqual([...jsUnitTests].sort(), unitFiles, 'tests/unit discovery and the qa:unit manifest must match');
+});
+
+test('an appended registration reaches the browser gate without changing other gates', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'rudiment-registration-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const file of ['suites.mjs', 'accessibility.json', 'unit.json']) {
+    copyFileSync(path.join(root, 'scripts/qa', file), path.join(dir, file));
+  }
+  const loader = pathToFileURL(path.join(dir, 'suites.mjs'));
+  const candidate = [...browserSuites, 'tests/e2e/fixture/new-registration.spec.ts'];
+  const write = (manifest) => writeFileSync(path.join(dir, 'browser.json'), JSON.stringify(manifest));
+  write({ version: 1, tests: candidate });
+  const suites = await import(loader);
+  assert.deepEqual(suites.browserSuites, candidate);
+  assert.deepEqual(suites.accessibilitySuites, accessibilitySuites);
+  assert.deepEqual(suites.jsUnitTests, jsUnitTests);
+
+  for (const [index, invalid] of [
+    { version: 2, tests: candidate },
+    { version: 1, tests: candidate, skip: true },
+    { version: 1, tests: [] },
+    { version: 1, tests: [...candidate, candidate[0]] },
+    { version: 1, tests: [...candidate, '--list'] },
+    { version: 1, tests: [...candidate, 'tests/e2e/../outside.spec.ts'] },
+    { version: 1, tests: [...candidate, jsUnitTests[0]] },
+  ].entries()) {
+    write(invalid);
+    await assert.rejects(import(loader.href + '?invalid=' + index), /Invalid QA registration in browser.json/);
+  }
 });
