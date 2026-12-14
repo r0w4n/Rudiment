@@ -375,9 +375,10 @@ This section records the follow-up to F1/F5 after the runtime review found
   the five passing suites; PR CI remains the authoritative measurement on the
   hosted runner.
 
-`scripts/qa/suites.mjs` is now the single manifest for browser suites,
-accessibility suites, temporary exclusions and JavaScript unit files.
-`tests/unit/test-coverage-policy.test.mjs` reconciles that manifest with the
+`scripts/qa/suites.mjs` now loads separate browser, accessibility and JavaScript
+unit JSON manifests (see [QA.md](../QA.md#registering-tests)) and retains the
+temporary exclusion policy.
+`tests/unit/test-coverage-policy.test.mjs` reconciles these lists with the
 files actually collected from `tests/e2e/` and `tests/unit/`, so a future
 suite cannot silently miss CI and an exclusion cannot be added without an
 owning issue and a concrete reason. The explicit-list policy is retained

@@ -154,6 +154,8 @@ When modifying the controller/host or adding a renderer:
 
 For UI changes, consult `RUDIMENT_STYLE_GUIDE.md`; its screenshot-derived measurements and colours are approximate, so preserve intentional, accessible implementation tokens rather than replacing them solely to match estimates.
 
+When adding tests, append each exact path to the appropriate `tests` array in `scripts/qa/browser.json`, `scripts/qa/accessibility.json` or `scripts/qa/unit.json` in the same change. Preserve existing entries and order. Run `node --test tests/unit/test-coverage-policy.test.mjs` before handover. See `QA.md` for diagnostics and exclusions.
+
 After meaningful changes, run the relevant shared QA entry points before describing work as verified:
 
 - Rust-only code: `npm run qa:quick` and `npm run qa:unit`.
