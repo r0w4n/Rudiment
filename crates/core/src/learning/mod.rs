@@ -32,6 +32,7 @@ pub mod observation;
 pub mod patterns;
 pub mod policy;
 pub mod state;
+pub mod tempo;
 pub mod trial;
 
 pub use diagnosis::{
@@ -64,6 +65,10 @@ pub use policy::{
 pub use state::{
     AttemptRecord, BarFailureRecord, BarTimingRecord, EvidenceSample, EvidenceSummary,
     EvidenceWindow, InvalidationReason, LearningState, MasteryEvidence, RecordedAttempt,
+};
+pub use tempo::{
+    CountInChoice, TempoConfigError, TempoEvent, TempoPhase, TempoProgression,
+    TempoProgressionConfig, achievable_start_bpm,
 };
 pub use trial::{
     PrecisionHold, PrecisionHoldState, REASSESSMENT_IMPROVEMENT_PCT, ReassessmentVerdict,

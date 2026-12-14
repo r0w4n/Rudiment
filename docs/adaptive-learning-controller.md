@@ -198,6 +198,18 @@ metronome thresholds.
   failures or timing errors; one weak bar beside a clean one stays a
   within-pattern or persistent problem. A repeated pattern that fails in
   several of its occurrences outranks a single boundary coincidence.
+- **Tempo progression** (#364): `tempo::TempoProgression` is a monotonic plan
+  for one focused cycle. It keeps `target_bpm` (the original tempo, never
+  lowered) apart from `current_bpm`, starts no lower than
+  `target * start_fraction` and only when the baseline is clearly below
+  `slow_down_below_accuracy_pct` (adequate evidence keeps the target, because
+  isolation alone is assumed sufficient), aggregates only the contiguous run
+  at the current tempo, and advances one `step_bpm` after
+  `sustained_success_attempts` qualifying attempts. Poor attempts reset the run
+  without reducing tempo, so there is no oscillation; at the floor a bounded
+  number of attempts produces `RecoveryOffered`, after which the learner can
+  restart at the same tempo or exit. A tempo step reports
+  `CountInChoice::Configured` and is applied only at a settled boundary.
 - **Tempo-reduction count**: prevents repeatedly lowering tempo for the same
   difficulty.
 - **Precision**: validate/bound/apply a practice tolerance, hold across tempo
@@ -280,7 +292,7 @@ review.
 | #361 | Observation/diagnosis only; no support change; legacy adaptive controller stays authoritative; settled comparable evidence; contiguous musically meaningful range; dismissible recommendation | `AttemptObservation`, `LearningState`, `EvidenceWindow::comparable_tail`, `identify_practice_areas`, `diagnose_transition` | **Mostly confirmed.** Read-only observation, settled comparable evidence, contiguous ranges and no cutover are covered. **Open:** a dismissible recommendation has no type here, and "no support change" is a slice constraint (the adaptive policy can request support in later slices) that the #361 implementation must scope. |
 | #362 | First usable trial; explicit opt-in; exactly one owner of execution/tolerance decisions; fixed practice conditions with the precision hold; reintegration and honest reassessment; cancellation restores settings | `PrecisionMechanism`, `PrecisionOwnership`, `PrecisionAuthority`, `AttemptQuality`, `LearningSession` | **Partially confirmed.** Single precision owner, explicit one-way cutover, the tempo-change hold and the context cap are covered. **Open:** opt-in, cancellation restoring settings, and reintegration/reassessment are runtime flow not modelled here; the design assigns tempo/metronome *application* to the execution layer, so the exact "execution/tolerance" ownership boundary needs integration agreement. |
 | #363 | Conservative pattern equivalence and transition localisation, reusing the #362 cycle and policy; no new difficulty algorithm | `bar_patterns`, `aggregate_pattern_evidence`, `localise_practice_area`, `DiagnosisPolicy`, `TrialSession` | **Implemented.** Exact expected-content signatures come from the parsed exercise, evidence is aggregated per attempt with late deterioration, localisation distinguishes repeated-pattern from transition errors, and the existing diagnosis recommendation feeds the unchanged #362 trial (full-context reassessment and fixed-condition ownership are preserved). |
-| #364 | Stable tempo progression with the #362 hold; original target kept separate; advance only on sustained evidence; no repeated tempo reductions or oscillation | `detect_sustained`, `evaluate_acceptance`, `consecutive_tempo_reductions`, `PrecisionMechanism::apply` | **Partially confirmed.** Precision holds across tempo changes, advancement requires sustained accepted evidence, and consecutive reductions are bounded. **Open:** an "original target" is not an explicit field in `LearningState` or `LearningDecision`; oscillation is limited by the reduction counter but not proven by a full hysteresis model. |
+| #364 | Stable tempo progression with the #362 hold; original target kept separate; advance only on sustained evidence; no repeated tempo reductions or oscillation | `detect_sustained`, `evaluate_acceptance`, `consecutive_tempo_reductions`, `PrecisionMechanism::apply` | **Implemented.** `tempo::TempoProgression` keeps the original target separately from the current practice tempo, starts at a documented achievable tempo only when the baseline warrants it, aggregates only the run at the current tempo, advances one step after sustained success, and never lowers tempo after a poor attempt. At the floor it stops consuming attempts and offers restart or exit. `TrialSession` applies each step at a settled boundary with the configured count-in, keeps the precision hold and metronome fixed, and only reassesses the full context at the original target. |
 | #365 | Independent practice-only tolerance and metronome support; reuse the hold boundary and precision mechanisms; cutover review against the legacy controller | `PrecisionRequest`, `MetronomeRequest`, `PrecisionMechanism::project`, `LearningDecision` | **Partially confirmed.** Tolerance and metronome support are separate decision dimensions, practice projection stays separate from canonical scoring, and the hold boundary is shared. **Open:** the cutover review against the legacy controller is an owner/process gate that this design cannot complete; combined changes remain opt-in via `allow_combined_difficulty_change`. |
 
 The hard constraints confirmed from #357 and the supplied contracts remain:

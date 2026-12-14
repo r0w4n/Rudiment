@@ -10,10 +10,11 @@ use rudiment_core::adaptive::{
 };
 use rudiment_core::learning::{
     AttemptObservation, BarObservation, BarRange, CanonicalAttemptResult, CanonicalWindows,
-    DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
-    DiagnosisRecommendation, LearningState, MetronomeSupport, PracticeConditions, PracticeMode,
-    PrecisionHold, ReassessmentVerdict, TrialAcceptanceCriteria, TrialEvent, TrialRestoration,
-    TrialSession, TrialStage, bar_patterns, baseline_accuracy_pct,
+    CountInChoice, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig,
+    DiagnosisPreference, DiagnosisRecommendation, LearningState, MetronomeSupport,
+    PracticeConditions, PracticeMode, PrecisionHold, ReassessmentVerdict, TempoProgressionConfig,
+    TrialAcceptanceCriteria, TrialEvent, TrialRestoration, TrialSession, TrialStage, bar_patterns,
+    baseline_accuracy_pct,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
@@ -5752,6 +5753,8 @@ fn App() -> impl IntoView {
                     selected_bars.set(restoration.selection.clone());
                     loops.set(session.single_pass_loops());
                     repeat_bar_until_good.set(false);
+                    // Competence is only concluded at the original target.
+                    bpm.set(restoration.bpm);
                     let cap = observation.conditions.context_cap_ms;
                     trial_precision_hold.set(Some(restoration.tolerance_ms));
                     precision_tolerance.set(
@@ -5768,13 +5771,58 @@ fn App() -> impl IntoView {
                         ),
                     }));
                 }
+                TrialEvent::TempoAdvanced {
+                    from_bpm,
+                    to_bpm,
+                    count_in,
+                    target_reached,
+                } => {
+                    // Apply the tempo at this musical boundary. A changed tempo
+                    // is a new attempt, so the execution layer's configured
+                    // count-in governs it.
+                    bpm.set(to_bpm);
+                    if phase.get_untracked() == "paused" {
+                        selection_changed.set(true);
+                    }
+                    let count_in = match count_in {
+                        CountInChoice::Configured => "configured count-in",
+                        CountInChoice::Seamless => "seamless",
+                    };
+                    trial_prompt.set(Some(TrialPrompt::Practising {
+                        range,
+                        clean_streak: 0,
+                        required,
+                        note: format!(
+                            "Tempo advanced {from_bpm:.0} → {to_bpm:.0} BPM after sustained success ({count_in}).{}",
+                            if target_reached {
+                                " Original target reached: rebuild three clean repetitions to conclude competence."
+                            } else {
+                                " Conditions stay fixed."
+                            }
+                        ),
+                    }));
+                }
+                TrialEvent::RecoveryOffered { at_bpm, attempts } => {
+                    // Bounded recovery: the tempo never keeps dropping. The
+                    // existing prompt actions offer a restart at the same tempo
+                    // or an exit that restores the original settings.
+                    trial_prompt.set(Some(TrialPrompt::Practising {
+                        range,
+                        clean_streak: 0,
+                        required,
+                        note: format!(
+                            "{attempts} difficult attempts at the {at_bpm:.0} BPM floor. Practise again at the same tempo or exit; the tempo will not keep dropping."
+                        ),
+                    }));
+                }
                 TrialEvent::Reassessed(reassessment) => {
                     // The reassessment pass is over: give the learner back
-                    // their original loop, repeat and tolerance settings while
-                    // keeping the session available for an explicit retry.
+                    // their original loop, repeat, tempo and tolerance settings
+                    // while keeping the session available for an explicit retry.
                     let restored = session.restoration().clone();
                     loops.set(restored.loops);
                     repeat_bar_until_good.set(restored.repeat_until_good);
+                    bpm.set(restored.bpm);
                     precision_tolerance.set(restored.tolerance_ms);
                     trial_precision_hold.set(None);
                     trial_prompt.set(Some(TrialPrompt::Reassessed {
@@ -9629,23 +9677,29 @@ fn App() -> impl IntoView {
                         loops: original_loops,
                         repeat_until_good: repeat_bar_until_good.get_untracked(),
                         tolerance_ms: tolerance,
+                        bpm: current_bpm,
                       },
                       baseline,
                     )
-                    .map(|session| {
+                    .and_then(|session| {
                       session
                         .with_material(
                           current_exercise.id.clone(),
                           current_exercise.content_hash.clone(),
                         )
                         .with_original_context(original_context)
+                        .with_tempo_progression(TempoProgressionConfig::default())
                     }) {
                       let range = session.focus();
                       let required = session.acceptance().required_clean_attempts;
                       let effective = session.effective_tolerance(cap).tolerance_ms;
                       trial_precision_hold.set(Some(effective));
                       precision_tolerance.set(effective);
+                      // Start at the achievable tempo when evidence warranted
+                      // it; the original target stays in the session.
+                      let start_bpm = session.current_bpm();
                       *trial_session_view.get_value().borrow_mut() = Some(session);
+                      bpm.set(start_bpm);
                       selected_bars.set(range.bars().collect());
                       // Trial passes are single-pass and never use
                       // repeat-until-good: either would keep one attempt from
@@ -9660,7 +9714,7 @@ fn App() -> impl IntoView {
                         clean_streak: 0,
                         required,
                         note: format!(
-                          "Focused bars {}-{} started; conditions are held fixed for this trial.",
+                          "Focused bars {}-{} started at {start_bpm:.0} BPM; metronome and tolerance stay fixed while tempo rises only on sustained success.",
                           range.start + 1,
                           range.end + 1
                         ),
@@ -9766,7 +9820,7 @@ fn App() -> impl IntoView {
                         range,
                         clean_streak: 0,
                         required,
-                        note: "Another focused round; conditions stay fixed.".into(),
+                        note: "Another focused round; metronome and tolerance stay fixed and tempo rises only on sustained success.".into(),
                       }));
                       save();
                     }
@@ -9782,6 +9836,7 @@ fn App() -> impl IntoView {
                       loops.set(restored.loops);
                       repeat_bar_until_good.set(restored.repeat_until_good);
                       precision_tolerance.set(restored.tolerance_ms);
+                      bpm.set(restored.bpm);
                       if phase.get_untracked() == "paused" {
                         selection_changed.set(true);
                       }
@@ -14072,6 +14127,7 @@ mod tests {
                 loops: 2,
                 repeat_until_good: false,
                 tolerance_ms: 60.0,
+                bpm: 60.0,
             },
             baseline,
         )
