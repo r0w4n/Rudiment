@@ -2650,6 +2650,27 @@ fn progress_sessions(current: &SessionRecord, history: &[SessionRecord]) -> Vec<
     scores
 }
 
+/// Chart entries for one completed run.
+///
+/// A transient run (the warm-up) is deliberately never part of saved history,
+/// so its chart shows only that run's own score. Ignoring history here also
+/// means a previous warm-up can never carry into the next one.
+fn progress_entries(
+    current: &SessionRecord,
+    history: &[SessionRecord],
+    transient: bool,
+) -> Vec<(String, f64)> {
+    if transient {
+        current
+            .summary
+            .score
+            .map(|score| vec![(current.id.clone(), score)])
+            .unwrap_or_default()
+    } else {
+        progress_sessions(current, history)
+    }
+}
+
 fn progress_chart_points(scores: &[f64]) -> Vec<(f64, f64)> {
     const LEFT: f64 = 48.0;
     const RIGHT: f64 = 712.0;
@@ -9852,9 +9873,9 @@ fn App() -> impl IntoView {
                     })}
                   </section>
                 </div>
-                <section class=move || if warm_up_active.get() && historical_result.get().is_none(){"summary-card progress-card hidden"}else{"summary-card progress-card"}>
+                <section class="summary-card progress-card">
                   <h3>"Your Progress"</h3><p>"Session score over time"</p>
-                  {move || displayed_result.get().map(|session|{let entries=progress_sessions(&session,&history.get());let scores=entries.iter().map(|(_,score)|*score).collect::<Vec<_>>();let points=progress_chart_points(&scores);let selected=entries.iter().position(|(id,_)|id==&session.id);let line=points.iter().map(|(x,y)|format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ");let latest=selected.and_then(|index|points.get(index).copied().zip(scores.get(index).copied()));view!{
+                  {move || displayed_result.get().map(|session|{let transient=warm_up_active.get() && historical_result.get().is_none();let entries=progress_entries(&session,&history.get(),transient);let scores=entries.iter().map(|(_,score)|*score).collect::<Vec<_>>();let points=progress_chart_points(&scores);let selected=entries.iter().position(|(id,_)|id==&session.id);let line=points.iter().map(|(x,y)|format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ");let latest=selected.and_then(|index|points.get(index).copied().zip(scores.get(index).copied()));view!{
                     <svg class="progress-chart" viewBox="0 0 760 190" preserveAspectRatio="none" role="img" aria-label=format!("Scores for {} sessions through the selected session",scores.len())>
                       <title>{format!("{} scores for this exercise through the selected session",scores.len())}</title>
                       {[100_u8,75,50,25,0].into_iter().map(|value|{let y=146.0-132.0*value as f64/100.0;view!{<g class="progress-grid"><line x1="48" y1=y.to_string() x2="712" y2=y.to_string()/><text x="36" y=(y+4.0).to_string()>{value}</text></g>}}).collect_view()}
@@ -12670,6 +12691,23 @@ mod tests {
         assert_eq!(progress_sessions(&lone, &[]), vec![("lone".into(), 78.0)]);
         assert_eq!(progress_chart_points(&[78.0]).len(), 1);
         assert_eq!(progress_chart_points(&[60.0, 80.0]).len(), 2);
+
+        // The warm-up is transient: its chart carries only that run's score,
+        // never saved history, and each new run replaces the previous one.
+        let warm_up = session_record("warm-up-run", "warm-up-file", SCORING_VERSION, 64.0);
+        assert_eq!(
+            progress_entries(&warm_up, &history, true),
+            vec![("warm-up-run".into(), 64.0)]
+        );
+        let next_warm_up = session_record("warm-up-next", "warm-up-file", SCORING_VERSION, 81.0);
+        assert_eq!(
+            progress_entries(&next_warm_up, &[warm_up.clone()], true),
+            vec![("warm-up-next".into(), 81.0)]
+        );
+        let mut unscored = warm_up;
+        unscored.summary.score = None;
+        assert!(progress_entries(&unscored, &history, true).is_empty());
+        assert_eq!(progress_entries(&unscored, &[], false), vec![]);
         assert_eq!(
             progress_sessions(&history[2], &history)
                 .iter()
