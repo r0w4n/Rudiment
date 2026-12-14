@@ -9,9 +9,11 @@ use rudiment_core::adaptive::{
     AdaptiveSettings,
 };
 use rudiment_core::practice::{
-    BarSelection, BarSequence, ExecutionCompletion, Repetition, beats_per_bar, exercise_beats,
-    expanded_sequence_hits, expanded_sequence_tempo_map, expected_notes_per_bar, hits_in_bar,
-    legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_tempo_map, source_bar,
+    BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
+    Subdivision, TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, Tempo, beats_per_bar,
+    exercise_beats, expanded_sequence_hits, expanded_sequence_tempo_map, expected_notes_per_bar,
+    hits_in_bar, legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_tempo_map,
+    source_bar,
 };
 use rudiment_core::precision::{
     PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
@@ -49,7 +51,7 @@ type DoneCallback = Closure<dyn FnMut()>;
 type CallbackSlot<T> = Rc<RefCell<Option<T>>>;
 type LaunchRun = Rc<dyn Fn(f64, f64, bool, bool)>;
 type LaunchSlot = Rc<RefCell<Option<LaunchRun>>>;
-type StartRun = Rc<dyn Fn(u8, bool)>;
+type StartRun = Rc<dyn Fn(ExecutionStart)>;
 type StartSlot = CallbackSlot<StartRun>;
 /// Adaptive advance: consumes one completed attempt; the flag reports that a
 /// seamless placeholder successor is already running (issue 158 drain path).
@@ -81,8 +83,9 @@ type DrainSlot = Rc<RefCell<Option<DrainLedger>>>;
 /// Keep the decided tempo and scope with the launch so the displayed controls
 /// describe the audible filler until its boundary.
 struct PendingAdaptiveLaunch {
-    count_bars: u8,
-    bpm: f64,
+    /// Explicit preparation/continuation choice for the deferred attempt.
+    start: ExecutionStart,
+    bpm: Tempo,
     bars: Vec<usize>,
 }
 type PendingLaunchSlot = Rc<RefCell<Option<PendingAdaptiveLaunch>>>;
@@ -521,11 +524,10 @@ fn persist_favourites(value: Favourites, import_error: RwSignal<Option<String>>)
     });
 }
 const CONTINUOUS_LOOP_CHUNK: u8 = 240;
-/// Usable metronome tempo range (#54): every integer BPM inside it must stay
-/// selectable, so sliders keep unit steps and snapping is applied to pointer
-/// input only.
-const TEMPO_MIN: f64 = 30.0;
-const TEMPO_MAX: f64 = 250.0;
+// Usable metronome tempo range (#54) is defined once by the practice
+// execution controls (`TEMPO_MIN_BPM`/`TEMPO_MAX_BPM`, aliased above): every
+// integer BPM inside it must stay selectable, so sliders keep unit steps and
+// snapping is applied to pointer input only.
 /// Slider drags and taps snap to this grid; the -/+ buttons and typed values
 /// keep 1 BPM precision.
 const TEMPO_SLIDER_SNAP: f64 = 5.0;
@@ -536,7 +538,7 @@ const TEMPO_SLIDER_SNAP: f64 = 5.0;
 /// slider marker and the reset target always agree. Current practice or
 /// adaptive tempo changes never feed this value.
 fn default_tempo_of(exercise: &Exercise) -> f64 {
-    exercise.tempo_bpm.clamp(TEMPO_MIN, TEMPO_MAX).round()
+    Tempo::clamped(exercise.tempo_bpm).bpm().round()
 }
 
 const RESULT_DISMISS_GRACE_MS: f64 = 500.0;
@@ -3776,13 +3778,13 @@ fn TempoNumberInput(
             event.prevent_default();
             event.stop_propagation();
             let input=event_target::<web_sys::HtmlInputElement>(&event);
-            let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(TEMPO_MIN,TEMPO_MAX);
+            let value=Tempo::clamped(input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round()).bpm();
             tempo_enter(value);input.set_value(&bpm.get_untracked().round().to_string());save_enter();
           }
         }
         on:change=move |event|{
           let input=event_target::<web_sys::HtmlInputElement>(&event);
-          let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(TEMPO_MIN,TEMPO_MAX);
+          let value=Tempo::clamped(input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round()).bpm();
           tempo_commit(value);input.set_value(&bpm.get_untracked().round().to_string());save_commit();
         }
       />
@@ -3934,16 +3936,16 @@ fn TempoControl(
             </div>
             <div class="metronome-tempo-adjust">
               <button type="button" class="metronome-tempo-step" aria-label="Decrease tempo by 1 BPM" title="Decrease tempo by 1 BPM"
-                prop:disabled=move || { bpm.get().round() <= TEMPO_MIN }
-                on:click=move |_|{step_down(bpm.get_untracked()-1.0);save_down();}
+                prop:disabled=move || { Tempo::clamped(bpm.get()).is_at_min() }
+                on:click=move |_|{step_down(Tempo::clamped(bpm.get_untracked()).adjusted(-1.0).bpm());save_down();}
               >"−"</button>
               <div class="metronome-tempo-value">
                 <TempoNumberInput bpm=bpm change_tempo=change_tempo save=save bpm_display=number_display/>
                 <span>"BPM"</span>
               </div>
               <button type="button" class="metronome-tempo-step" aria-label="Increase tempo by 1 BPM" title="Increase tempo by 1 BPM"
-                prop:disabled=move || { bpm.get().round() >= TEMPO_MAX }
-                on:click=move |_|{step_up(bpm.get_untracked()+1.0);save_up();}
+                prop:disabled=move || { Tempo::clamped(bpm.get()).is_at_max() }
+                on:click=move |_|{step_up(Tempo::clamped(bpm.get_untracked()).adjusted(1.0).bpm());save_up();}
               >"+"</button>
             </div>
             <TempoSlider bpm=bpm change_tempo=slider_tempo save=slider_save bpm_display=bpm_display default_bpm=default_bpm snap=true/>
@@ -3986,8 +3988,8 @@ fn MetronomeSharedFields(
     let save_subdivision = save.clone();
     let save_timbre = save.clone();
     view! {
-      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(event_target_value(&event).parse().unwrap_or(1));save_count();}><option value="0">"Off"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
-      <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(event_target_value(&event).parse().unwrap_or(1));save_subdivision();}><option value="1">"Quarter notes"</option><option value="2">"Eighth notes"</option><option value="4">"Sixteenth notes"</option></select></label>
+      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_bars(event_target_value(&event).parse().unwrap_or(1)).bars());save_count();}><option value="0">"Off"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
+      <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(Subdivision::from_stored(event_target_value(&event).parse().unwrap_or(1)).steps());save_subdivision();}><option value="1">"Quarter notes"</option><option value="2">"Eighth notes"</option><option value="4">"Sixteenth notes"</option></select></label>
       <label class="metronome-timbre">"Click timbre"<div class="inline-select"><select prop:value=move || timbre.get() on:change=move |event|{timbre.set(event_target_value(&event));save_timbre();}><option value="woodblock">"Warm woodblock"</option><option value="crisp">"Crisp click"</option><option value="cowbell">"Cowbell"</option></select><button type="button" on:click=move |_|{
         error.set(None);
         let promise=preview_click(&timbre.get_untracked());
@@ -4876,7 +4878,8 @@ fn App() -> impl IntoView {
         // progress already equals the configured count-in start, so the
         // presented beat follows progress in every non-idle phase.
         let presentation_position = if current_phase == "idle" {
-            sequence.origin() - sequence.bar_beats() * f64::from(count_in.get_untracked())
+            sequence.origin()
+                - CountIn::from_bars(count_in.get_untracked()).beats(sequence.bar_beats())
         } else if position < 0.0 && current_phase != "count_in" && current_phase != "paused" {
             sequence.origin()
         } else {
@@ -5325,7 +5328,7 @@ fn App() -> impl IntoView {
             let scoring_tail_beats = (SCORING_TAIL_MS + latency_ms.get_untracked().max(0.0))
                 * final_effective_bpm
                 / 60_000.0;
-            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":adaptive_session_for_launch.get_untracked(),"subdivision":subdivision.get_untracked(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
+            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":adaptive_session_for_launch.get_untracked(),"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
             let initial_visible_loop = sequence.repetition_at(offset);
@@ -5889,11 +5892,11 @@ fn App() -> impl IntoView {
                 // unscored by design.
                 if let Some(pending) = pending_launch_for_handoff.borrow_mut().take() {
                     run_generation.set(generation + 1);
-                    bpm.set(pending.bpm);
+                    bpm.set(pending.bpm.bpm());
                     adaptive_bars.set(Some(pending.bars));
                     if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
                         spawn_local(async move {
-                            start(pending.count_bars, pending.count_bars == 0);
+                            start(pending.start);
                         });
                     }
                     return;
@@ -5911,13 +5914,14 @@ fn App() -> impl IntoView {
                         // let its done callback decide from complete results;
                         // an unscored seamless filler would appear as a
                         // spurious run before the required count-in.
-                        let full_piece_with_count_in = count_in.get_untracked() > 0
-                            && adaptive_controller_for_handoff
-                                .borrow()
-                                .as_ref()
-                                .is_some_and(|controller| {
-                                    controller.phase() != AdaptivePhase::BarPractice
-                                });
+                        let full_piece_with_count_in =
+                            !CountIn::from_bars(count_in.get_untracked()).is_off()
+                                && adaptive_controller_for_handoff
+                                    .borrow()
+                                    .as_ref()
+                                    .is_some_and(|controller| {
+                                        controller.phase() != AdaptivePhase::BarPractice
+                                    });
                         if full_piece_with_count_in {
                             return;
                         }
@@ -6178,7 +6182,10 @@ fn App() -> impl IntoView {
             if phase.get_untracked() == "paused" {
                 if selection_changed.get_untracked() {
                     if let Some(start) = start_holder.borrow().as_ref() {
-                        start(count_in.get_untracked(), false);
+                        start(ExecutionStart::resolve(
+                            CountIn::from_bars(count_in.get_untracked()),
+                            false,
+                        ));
                     }
                 } else {
                     let position = progress.get_untracked();
@@ -6330,11 +6337,13 @@ fn App() -> impl IntoView {
         if adaptive_session_active.get_untracked() {
             return;
         }
+        // Absolute edits, slider drags and the relative +/- steps all arrive
+        // here, so one typed clamp governs every tempo mechanism.
+        let value = Tempo::clamped(value);
         if adaptive_mode.get_untracked() {
-            adaptive_original_bpm.set(value.clamp(TEMPO_MIN, TEMPO_MAX));
+            adaptive_original_bpm.set(value.bpm());
         }
-        let value = value.clamp(TEMPO_MIN, TEMPO_MAX);
-        bpm.set(value);
+        bpm.set(value.bpm());
         if matches!(
             phase.get_untracked().as_str(),
             "running" | "count_in" | "paused"
@@ -6349,14 +6358,17 @@ fn App() -> impl IntoView {
                 Repetition::from_loops(loops.get_untracked())
                     .transport_loops(CONTINUOUS_LOOP_CHUNK),
                 beat,
-                value,
+                value.bpm(),
             );
             runtime_tempo_map.set(retimed.clone());
-            let scoring_bpm = retimed.first().map(|change| change.bpm).unwrap_or(value);
+            let scoring_bpm = retimed
+                .first()
+                .map(|change| change.bpm)
+                .unwrap_or(value.bpm());
             if let Some(scorer) = scoring_for_tempo.borrow_mut().as_mut() {
                 scorer.retime(scoring_bpm, &retimed);
             }
-            set_audio_tempo(value);
+            set_audio_tempo(value.bpm());
         }
     });
 
@@ -6370,7 +6382,7 @@ fn App() -> impl IntoView {
         let filler_slot_for_start = filler_sequence_slot.clone();
         let filler_active_for_start = placeholder_is_filler.clone();
         let clear_announcement_for_start = clear_path_announcement.clone();
-        Rc::new(move |count_bars, continue_transport| {
+        Rc::new(move |execution: ExecutionStart| {
             result_modal_open.set(false);
             selection_changed.set(false);
             // Issue 284: starting, restarting or retrying from the results
@@ -6420,7 +6432,7 @@ fn App() -> impl IntoView {
                     // count-in before the first attempt; without a configured
                     // count-in there is no splash and the status line carries
                     // the phase as before.
-                    if count_bars > 0 {
+                    if !execution.count_in().is_off() {
                         let status = adaptive_status.get_untracked();
                         adaptive_splash.set(status.as_ref().map(AdaptiveSplash::from_status));
                     }
@@ -6467,11 +6479,12 @@ fn App() -> impl IntoView {
             scroll_score_to_beat(start_beat);
             launch(
                 start_beat,
-                f64::from(count_bars) * beats_per_bar(&current_exercise),
+                execution.preparation_beats(beats_per_bar(&current_exercise)),
                 false,
-                // Only an automatic adaptive transition continues the running
-                // transport; user-initiated starts always launch a fresh clock.
-                continue_transport,
+                // Only a seamless automatic transition continues the running
+                // transport; a restart (including any count-in) launches a
+                // fresh clock.
+                execution.continues_transport(),
             );
         })
     };
@@ -6491,7 +6504,10 @@ fn App() -> impl IntoView {
         } else {
             InputSource::Demo
         });
-        start_for_restart(count_in.get_untracked(), false);
+        start_for_restart(ExecutionStart::resolve(
+            CountIn::from_bars(count_in.get_untracked()),
+            false,
+        ));
     });
 
     let adaptive_advance = {
@@ -6586,8 +6602,8 @@ fn App() -> impl IntoView {
                 // the still-running transport adopts the decided attempt
                 // exactly at the musical boundary.
                 *pending_launch_for_advance.borrow_mut() = Some(PendingAdaptiveLaunch {
-                    count_bars,
-                    bpm: decision.bpm,
+                    start: ExecutionStart::resolve(CountIn::from_bars(count_bars), count_bars == 0),
+                    bpm: Tempo::clamped(decision.bpm),
                     bars: decision.bars,
                 });
                 return;
@@ -6600,7 +6616,10 @@ fn App() -> impl IntoView {
                 // musical boundary (issue 127); full-sheet attempts (issue
                 // 131) restart with the configured count-in at the upcoming
                 // attempt's tempo.
-                start(count_bars, count_bars == 0);
+                start(ExecutionStart::resolve(
+                    CountIn::from_bars(count_bars),
+                    count_bars == 0,
+                ));
             });
         })
     };
@@ -6701,7 +6720,10 @@ fn App() -> impl IntoView {
             }
             if matches!(phase.get_untracked().as_str(), "idle" | "complete") {
                 input_mode.set(source);
-                start_for_hit(count_in.get_untracked(), false);
+                start_for_hit(ExecutionStart::resolve(
+                    CountIn::from_bars(count_in.get_untracked()),
+                    false,
+                ));
                 return;
             }
             let phase_now = phase.get_untracked();
@@ -6924,7 +6946,7 @@ fn App() -> impl IntoView {
                 Ok(parsed) => {
                     let parsed = canonical_library_exercise(parsed, &builtin_id);
                     if !restoring_import.get_untracked() {
-                        bpm.set(parsed.tempo_bpm.clamp(TEMPO_MIN, TEMPO_MAX).round());
+                        bpm.set(Tempo::clamped(parsed.tempo_bpm).bpm().round());
                     }
                     import_error.set(None);
                     imported_bytes.set(data.clone());
@@ -7495,13 +7517,13 @@ fn App() -> impl IntoView {
                     app_mode.set(v);
                 }
                 if let Some(v) = saved.bpm.filter(|v| v.is_finite()) {
-                    bpm.set(v.clamp(TEMPO_MIN, TEMPO_MAX).round());
+                    bpm.set(Tempo::clamped(v).bpm().round());
                 }
                 if let Some(v) = saved.count_in_bars {
-                    count_in.set(v);
+                    count_in.set(CountIn::from_bars(v).bars());
                 }
                 if let Some(v) = saved.subdivision {
-                    subdivision.set(v);
+                    subdivision.set(Subdivision::from_stored(v).steps());
                 }
                 if let Some(v) = saved.timbre {
                     timbre.set(v);
@@ -7919,7 +7941,10 @@ fn App() -> impl IntoView {
                         observed.set(vec![]);
                         presenter_for_keys.replace(vec![]);
                         result.set(None);
-                        key_start_new_run(count_in.get_untracked(), false);
+                        key_start_new_run(ExecutionStart::resolve(
+                            CountIn::from_bars(count_in.get_untracked()),
+                            false,
+                        ));
                     }
                     _ => {}
                 }
@@ -8357,14 +8382,14 @@ fn App() -> impl IntoView {
                   }
                 }}
                 </div>
-                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(count_in.get_untracked(),false);}}>"Perform again"</button></div></footer>
+                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_bars(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
                 </section>
               </div>
             </section>
             <section class="practice-controls">
               <div class="transport">
                 <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let restart=restart_run.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_bars(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
               // The adaptive status replaces the timing key while an adaptive
               // session owns the run, and the key returns when the session
@@ -9911,6 +9936,91 @@ mod tests {
                 .bpm,
             120.0
         );
+    }
+
+    #[test]
+    fn seamless_transition_to_a_changed_tempo_needs_no_preparation() {
+        use rudiment_core::practice::SeamlessTransition;
+        let exercise = paradiddle();
+        let running = BarSequence::new(&exercise, &[0, 1]);
+        let boundary = running.pass_end();
+        let target = BarSelection::from_bars(&[2]);
+        let transition =
+            SeamlessTransition::new(&exercise, &running, boundary, &target, Tempo::clamped(96.0))
+                .expect("the pass end is a musical boundary");
+        let start = transition.execution_start();
+        assert_eq!(start, ExecutionStart::Seamless);
+        assert_eq!(start.preparation_beats(running.bar_beats()), 0.0);
+        assert!(start.continues_transport());
+        // The successor's first note lands exactly on the handoff boundary and
+        // the outgoing attempt's last note stays before it, so the scorer
+        // handoff keeps consecutive downbeats gap-free.
+        let successor = BarSequence::from_selection(&exercise, &target);
+        let successor_hits = expanded_sequence_hits(&exercise, &successor, 1);
+        assert_eq!(
+            successor_hits.first().expect("target has notes").beat,
+            boundary
+        );
+        let last = expanded_sequence_hits(&exercise, &running, 1)
+            .last()
+            .cloned()
+            .expect("running has notes");
+        assert!(last.beat < boundary);
+        // The scorer handoff starts from the successor's own first note: every
+        // expected note is matched at the new tempo with no boundary misses.
+        let observed = successor_hits
+            .iter()
+            .map(|hit| observed_at(hit.beat * 60_000.0 / 96.0))
+            .collect::<Vec<_>>();
+        let summary = score_session_with_tempo_map(
+            &successor_hits,
+            &observed,
+            96.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        assert_eq!(summary.matched, successor_hits.len());
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        // A tempo change is not itself a reason to count in.
+        assert_eq!(transition.tempo(), Tempo::clamped(96.0));
+    }
+
+    #[test]
+    fn explicit_restart_keeps_the_configured_count_in_and_seamless_repeat_does_not() {
+        let bar_beats = beats_per_bar(&paradiddle());
+        let restart = ExecutionStart::resolve(CountIn::Bars(1), false);
+        assert_eq!(restart.preparation_beats(bar_beats), bar_beats);
+        assert!(!restart.continues_transport());
+        // An uninterrupted repetition of the same scope/tempo asks for the
+        // seamless handoff even though a count-in is configured.
+        let repeat = ExecutionStart::resolve(CountIn::Bars(1), true);
+        assert_eq!(repeat, ExecutionStart::Seamless);
+        assert_eq!(repeat.preparation_beats(bar_beats), 0.0);
+    }
+
+    #[test]
+    fn off_grid_seamless_request_is_rejected_so_the_caller_restarts() {
+        use rudiment_core::practice::{SeamlessTransition, TransitionError};
+        let exercise = paradiddle();
+        let running = BarSequence::new(&exercise, &[0, 1]);
+        assert_eq!(
+            SeamlessTransition::new(
+                &exercise,
+                &running,
+                running.pass_end() + 1.0,
+                &BarSelection::from_bars(&[2]),
+                Tempo::clamped(96.0),
+            ),
+            Err(TransitionError::NotAMusicalBoundary)
+        );
+        // Safe fallback: a fresh clock with no preparation rather than
+        // adopting the transport mid-bar.
+        let fallback = ExecutionStart::resolve(CountIn::Off, false);
+        assert_eq!(fallback.preparation_beats(running.bar_beats()), 0.0);
+        assert!(!fallback.continues_transport());
     }
 
     #[test]
