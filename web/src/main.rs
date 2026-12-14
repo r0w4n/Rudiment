@@ -31,16 +31,16 @@ use rudiment_core::precision::{
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, Exercise, ExpectedHit,
     IncrementalScorer, InputSource, Instrument, Judgement, MAX_MIDI_FILE_BYTES, MidiBinding,
-    ObservedHit, SCORING_VERSION, ScoringConfig, ScoringFeedback, SessionSummary, TempoChange,
-    beat_at_elapsed_ms, classify_midi, elapsed_ms_at_beat, paradiddle, parse_midi,
-    performance_rating, summary_from_results,
+    ObservedHit, SCORING_INVALID_HIT_PENALTY, SCORING_VERSION, ScoringConfig, ScoringFeedback,
+    SessionSummary, TempoChange, beat_at_elapsed_ms, classify_midi, elapsed_ms_at_beat, paradiddle,
+    parse_midi, performance_rating, performance_rating_with_perfect,
 };
 #[cfg(test)]
-use rudiment_core::{HitResult, score_session_with_tempo_map};
+use rudiment_core::{HitResult, score_session_with_tempo_map, summary_from_results};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashSet, VecDeque},
+    collections::{BTreeMap, HashSet, VecDeque},
     rc::Rc,
     sync::Arc,
     sync::OnceLock,
@@ -2473,17 +2473,31 @@ fn is_white_mastery(summary: &SessionSummary) -> bool {
         .iter()
         .filter(|result| result.expected_id.is_some())
         .collect::<Vec<_>>();
-    summary.expected > 0
-        && expected_results.len() == summary.expected
-        && summary.missed == 0
-        && summary.extras == 0
-        && summary.wrong_instrument == 0
-        && expected_results.iter().all(|result| {
+    is_white_mastery_from(
+        summary,
+        expected_results.len(),
+        expected_results.iter().all(|result| {
             matches!(
                 result.judgement,
                 Judgement::Perfect | Judgement::Good | Judgement::OnTime
             )
-        })
+        }),
+    )
+}
+
+/// The mastery predicate over already-folded counts, for callers that do not
+/// retain the per-hit results.
+fn is_white_mastery_from(
+    summary: &SessionSummary,
+    expected_results: usize,
+    all_expected_clean: bool,
+) -> bool {
+    summary.expected > 0
+        && expected_results == summary.expected
+        && summary.missed == 0
+        && summary.extras == 0
+        && summary.wrong_instrument == 0
+        && all_expected_clean
 }
 
 fn achievement_copy(session: &SessionRecord) -> (&'static str, &'static str) {
@@ -3097,6 +3111,178 @@ impl FeedbackPresenter {
     }
 }
 
+/// Running aggregate over the attempt summaries of one repeat-practice run.
+///
+/// Combining attempt summaries is a pure function, so each attempt is folded
+/// into this accumulator instead of being retained. Per-hit results are not
+/// kept: every view reads the aggregate fields (and the small counts derived
+/// from them), so a run's memory stays constant in the number of attempts.
+/// Diagnosis input is folded too: canonical counts plus one count record per
+/// performed bar, which is bounded by the selection rather than by attempts.
+#[derive(Debug, Clone, Default)]
+struct RepeatAttemptAggregate {
+    attempts: usize,
+    expected: usize,
+    matched: usize,
+    extras: usize,
+    wrong_instrument: usize,
+    score_sum: f64,
+    error_count: usize,
+    error_sum: f64,
+    error_abs_sum: f64,
+    error_square_sum: f64,
+    expected_results: usize,
+    expected_perfect: usize,
+    expected_unclean: bool,
+    perfect: usize,
+    good: usize,
+    early: usize,
+    late: usize,
+    /// Canonical judgement counts over every attempt. `expected` is filled
+    /// from the running total when an observation is built.
+    canonical: CanonicalAttemptResult,
+    /// Per-bar diagnosis counts keyed by source bar. The map is bounded by the
+    /// performed selection. `matched_errors_ms` is deliberately not retained:
+    /// it grows with attempts, `LearningState` stores only the counts, and the
+    /// precision tracker receives the live attempt's errors separately.
+    bars: BTreeMap<usize, BarObservation>,
+}
+
+impl RepeatAttemptAggregate {
+    fn is_empty(&self) -> bool {
+        self.attempts == 0
+    }
+
+    /// Folds one completed attempt into the running totals. The arithmetic
+    /// mirrors `summary_from_results` so the combined aggregate matches the
+    /// previous all-at-once combination.
+    fn push(&mut self, summary: &SessionSummary, bar_beats: f64, performed_bars: &[usize]) {
+        self.attempts += 1;
+        self.expected += summary.expected;
+        let bar_map = DiagnosisBarMap::new(bar_beats, performed_bars);
+        for result in &summary.results {
+            self.canonical.record(result.judgement);
+            if let Some(bar_map) = &bar_map
+                && let Some(bar) = result
+                    .expected_beat
+                    .and_then(|beat| bar_map.source_bar(beat))
+            {
+                let entry = self
+                    .bars
+                    .entry(bar)
+                    .or_insert_with(|| empty_bar_observation(bar));
+                record_bar_judgement(entry, result.judgement);
+            }
+            if result.judgement == Judgement::Extra {
+                self.extras += 1;
+            }
+            if result.judgement == Judgement::WrongInstrument {
+                self.wrong_instrument += 1;
+            }
+            if result.excellent || result.judgement == Judgement::Perfect {
+                self.perfect += 1;
+            }
+            if result.judgement == Judgement::Good
+                || (result.judgement == Judgement::OnTime && !result.excellent)
+            {
+                self.good += 1;
+            }
+            if result.judgement == Judgement::Early {
+                self.early += 1;
+            }
+            if result.judgement == Judgement::Late {
+                self.late += 1;
+            }
+            if result.expected_id.is_some() {
+                self.expected_results += 1;
+                if result.judgement == Judgement::Perfect {
+                    self.expected_perfect += 1;
+                }
+                if !matches!(
+                    result.judgement,
+                    Judgement::Perfect | Judgement::Good | Judgement::OnTime
+                ) {
+                    self.expected_unclean = true;
+                }
+            }
+            if let (Some(_), Some(error)) = (&result.expected_id, result.error_ms) {
+                self.matched += 1;
+                self.score_sum += result.note_score;
+                self.error_count += 1;
+                self.error_sum += error;
+                self.error_abs_sum += error.abs();
+                self.error_square_sum += error * error;
+            }
+        }
+    }
+
+    fn summary(&self) -> SessionSummary {
+        let matched = self.matched;
+        let missed = self.expected.saturating_sub(matched);
+        let invalid_penalty =
+            SCORING_INVALID_HIT_PENALTY * (self.extras + self.wrong_instrument) as f64;
+        let score = (self.expected > 0).then(|| {
+            (((self.score_sum - invalid_penalty) / self.expected as f64).clamp(0.0, 100.0) * 10.0)
+                .round()
+                / 10.0
+        });
+        let mean_abs_error_ms =
+            (self.error_count > 0).then(|| self.error_abs_sum / self.error_count as f64);
+        let signed_mean_error_ms =
+            (self.error_count > 0).then(|| self.error_sum / self.error_count as f64);
+        let timing_consistency_ms = signed_mean_error_ms.map(|mean| {
+            (self.error_square_sum / self.error_count as f64 - mean * mean)
+                .max(0.0)
+                .sqrt()
+        });
+        SessionSummary {
+            score,
+            matched,
+            expected: self.expected,
+            missed,
+            extras: self.extras,
+            wrong_instrument: self.wrong_instrument,
+            mean_abs_error_ms,
+            signed_mean_error_ms,
+            timing_consistency_ms,
+            scoring_version: SCORING_VERSION.into(),
+            results: Vec::new(),
+        }
+    }
+
+    fn aggregates(&self) -> SessionAggregates {
+        let summary = self.summary();
+        SessionAggregates {
+            perfect: self.perfect,
+            good: self.good,
+            early: self.early,
+            late: self.late,
+            mastery: is_white_mastery_from(&summary, self.expected_results, !self.expected_unclean),
+            stars: performance_rating_with_perfect(&summary, self.expected_perfect).stars,
+        }
+    }
+
+    /// The diagnosis observation for the whole repeat run, folded from the
+    /// per-attempt evidence exactly as the previous concatenated summary
+    /// produced it (minus the unread per-hit error lists).
+    fn observation(
+        &self,
+        attempt: u64,
+        exercise: &str,
+        performed_bars: &[usize],
+        conditions: PracticeConditions,
+    ) -> AttemptObservation {
+        let mut observation =
+            AttemptObservation::new(attempt, exercise, performed_bars.to_vec(), conditions);
+        let mut canonical = self.canonical;
+        canonical.expected = self.expected;
+        observation.canonical = canonical;
+        observation.bars = self.bars.values().cloned().collect();
+        observation
+    }
+}
+
+#[cfg(test)]
 fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary {
     let expected = summaries.iter().map(|summary| summary.expected).sum();
     let results = summaries
@@ -3117,64 +3303,94 @@ fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> MetronomeSup
     }
 }
 
-/// Group canonical hit results into per-bar observations for diagnosis.
+/// Maps timeline beats back to source bars for diagnosis.
 ///
 /// `expected_beat` is a timeline beat from the expanded sequence, not a source
 /// beat. The playback layer expands the selection onto a contiguous timeline
 /// starting at the first performed bar, so the timeline bar maps back through
 /// the performed sequence: `position = timeline_bar - first`, then
-/// `performed[position % performed.len()]` for loops. Extra hits carry no
-/// expected beat and stay in the attempt-level canonical counts.
+/// `performed[position % performed.len()]` for loops.
+struct DiagnosisBarMap<'a> {
+    bar_beats: f64,
+    performed_bars: &'a [usize],
+}
+
+impl<'a> DiagnosisBarMap<'a> {
+    fn new(bar_beats: f64, performed_bars: &'a [usize]) -> Option<Self> {
+        if !bar_beats.is_finite() || bar_beats <= 0.0 || performed_bars.is_empty() {
+            return None;
+        }
+        Some(Self {
+            bar_beats,
+            performed_bars,
+        })
+    }
+
+    fn source_bar(&self, beat: f64) -> Option<usize> {
+        if !beat.is_finite() {
+            return None;
+        }
+        let timeline_bar = (beat.max(0.0) / self.bar_beats).floor() as usize;
+        let first = *self.performed_bars.first()?;
+        let position = timeline_bar.checked_sub(first)?;
+        self.performed_bars
+            .get(position % self.performed_bars.len())
+            .copied()
+    }
+}
+
+fn empty_bar_observation(bar: usize) -> BarObservation {
+    BarObservation {
+        bar,
+        expected: 0,
+        perfect: 0,
+        good: 0,
+        early: 0,
+        late: 0,
+        missed: 0,
+        extra: 0,
+        wrong_instrument: 0,
+        matched_errors_ms: Vec::new(),
+    }
+}
+
+fn record_bar_judgement(entry: &mut BarObservation, judgement: Judgement) {
+    entry.expected += 1;
+    match judgement {
+        Judgement::Perfect => entry.perfect += 1,
+        Judgement::Good | Judgement::OnTime => entry.good += 1,
+        Judgement::Early => entry.early += 1,
+        Judgement::Late => entry.late += 1,
+        Judgement::Missed => entry.missed += 1,
+        Judgement::Extra => entry.extra += 1,
+        Judgement::WrongInstrument => entry.wrong_instrument += 1,
+    }
+}
+
+/// Group canonical hit results into per-bar observations for diagnosis.
+///
+/// Extra hits carry no expected beat and stay in the attempt-level canonical
+/// counts.
 fn diagnosis_bar_observations(
     results: &[rudiment_core::HitResult],
     bar_beats: f64,
     performed_bars: &[usize],
 ) -> Vec<BarObservation> {
-    use std::collections::BTreeMap;
-    if !bar_beats.is_finite() || bar_beats <= 0.0 {
-        return Vec::new();
-    }
-    let Some(first) = performed_bars.first().copied() else {
+    let Some(bar_map) = DiagnosisBarMap::new(bar_beats, performed_bars) else {
         return Vec::new();
     };
-    let performed_len = performed_bars.len();
     let mut bars: BTreeMap<usize, BarObservation> = BTreeMap::new();
     for result in results {
-        let Some(beat) = result.expected_beat else {
+        let Some(bar) = result
+            .expected_beat
+            .and_then(|beat| bar_map.source_bar(beat))
+        else {
             continue;
         };
-        if !beat.is_finite() {
-            continue;
-        }
-        let timeline_bar = (beat.max(0.0) / bar_beats).floor() as usize;
-        let Some(position) = timeline_bar.checked_sub(first) else {
-            continue;
-        };
-        let Some(bar) = performed_bars.get(position % performed_len).copied() else {
-            continue;
-        };
-        let entry = bars.entry(bar).or_insert_with(|| BarObservation {
-            bar,
-            expected: 0,
-            perfect: 0,
-            good: 0,
-            early: 0,
-            late: 0,
-            missed: 0,
-            extra: 0,
-            wrong_instrument: 0,
-            matched_errors_ms: Vec::new(),
-        });
-        entry.expected += 1;
-        match result.judgement {
-            Judgement::Perfect => entry.perfect += 1,
-            Judgement::Good | Judgement::OnTime => entry.good += 1,
-            Judgement::Early => entry.early += 1,
-            Judgement::Late => entry.late += 1,
-            Judgement::Missed => entry.missed += 1,
-            Judgement::Extra => entry.extra += 1,
-            Judgement::WrongInstrument => entry.wrong_instrument += 1,
-        }
+        let entry = bars
+            .entry(bar)
+            .or_insert_with(|| empty_bar_observation(bar));
+        record_bar_judgement(entry, result.judgement);
         if matches!(
             result.judgement,
             Judgement::Perfect
@@ -4389,7 +4605,7 @@ fn App() -> impl IntoView {
     let practice_origin_ms = RwSignal::new(0.0);
     let bar_attempt = RwSignal::new(1usize);
     let failed_repeat_attempts = RwSignal::new(Vec::<(usize, Vec<LiveJudgement>)>::new());
-    let repeat_attempt_summaries = RwSignal::new(Vec::<SessionSummary>::new());
+    let repeat_attempt_aggregate = RwSignal::new(RepeatAttemptAggregate::default());
     let live = RwSignal::new(Vec::<LiveJudgement>::new());
     // Keyed, revisioned presentation state over `live`: see FeedbackPresenter.
     let presenter = Rc::new(FeedbackPresenter::new(live));
@@ -5319,11 +5535,11 @@ fn App() -> impl IntoView {
             phase.set("complete".into());
             return;
         }
-        let attempts = repeat_attempt_summaries.get_untracked();
-        let summary = if attempts.is_empty() {
+        let attempt_aggregate = repeat_attempt_aggregate.get_untracked();
+        let (summary, combined_aggregates) = if attempt_aggregate.is_empty() {
             let mut scoring = scoring_for_finish.borrow_mut();
             match scoring.as_mut().map(IncrementalScorer::finish) {
-                Some(Ok(summary)) => summary,
+                Some(Ok(summary)) => (summary, None),
                 Some(Err(error)) => {
                     import_error.set(Some(format!("Scoring could not finish safely: {error}")));
                     phase.set("error".into());
@@ -5336,7 +5552,10 @@ fn App() -> impl IntoView {
                 }
             }
         } else {
-            combined_summaries(&attempts)
+            (
+                attempt_aggregate.summary(),
+                Some(attempt_aggregate.aggregates()),
+            )
         };
         // #361: observe the settled attempt boundary. This only produces a
         // dismissible prompt from recorded evidence; it never changes the run,
@@ -5373,14 +5592,21 @@ fn App() -> impl IntoView {
                 };
                 let attempt = diagnosis_attempt_for_finish.get() + 1;
                 diagnosis_attempt_for_finish.set(attempt);
-                let mut observation = diagnosis_observation(
-                    attempt,
-                    &current_exercise.id,
-                    bars,
-                    conditions,
-                    sequence.bar_beats(),
-                    &summary,
-                );
+                let mut observation = if attempt_aggregate.is_empty() {
+                    diagnosis_observation(
+                        attempt,
+                        &current_exercise.id,
+                        bars,
+                        conditions,
+                        sequence.bar_beats(),
+                        &summary,
+                    )
+                } else {
+                    // A repeat run folded its attempts incrementally; the
+                    // combined summary no longer carries per-hit results, so
+                    // the diagnosis input comes from the same fold.
+                    attempt_aggregate.observation(attempt, &current_exercise.id, bars, conditions)
+                };
                 observation.content_hash = current_exercise.content_hash.clone();
                 observation.selected_track = current_exercise.selected_track;
                 let mut state = diagnosis_state_for_finish.borrow_mut();
@@ -5410,7 +5636,7 @@ fn App() -> impl IntoView {
             latency_ms: latency_ms.get_untracked(),
             summary,
             observed: observed.get_untracked(),
-            aggregates: None,
+            aggregates: combined_aggregates,
             schema_version: 1,
             mode: app_mode.get_untracked(),
         }
@@ -6166,7 +6392,10 @@ fn App() -> impl IntoView {
                         }
                     }
                 };
-                repeat_attempt_summaries.update(|items| items.push(attempt_summary.clone()));
+                let sequence = bar_sequence.get_untracked();
+                repeat_attempt_aggregate.update(|aggregate| {
+                    aggregate.push(&attempt_summary, sequence.bar_beats(), sequence.bars())
+                });
                 let attempt_origin = run_start_ms.get_untracked();
                 if confirmed_attempt_is_good(&attempt_summary, repeat_tolerance.get_untracked()) {
                     let canonical_origin = practice_origin_ms.get_untracked();
@@ -6604,7 +6833,7 @@ fn App() -> impl IntoView {
         visible_loop_index.set(0);
         bar_attempt.set(1);
         failed_repeat_attempts.set(vec![]);
-        repeat_attempt_summaries.set(vec![]);
+        repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
         scoring_for_reset.borrow_mut().take();
         drain_for_reset.borrow_mut().take();
         pending_launch_for_reset.borrow_mut().take();
@@ -6642,7 +6871,7 @@ fn App() -> impl IntoView {
             visible_loop_index.set(0);
             bar_attempt.set(1);
             failed_repeat_attempts.set(vec![]);
-            repeat_attempt_summaries.set(vec![]);
+            repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
             scoring_for_navigation.borrow_mut().take();
             drain_for_navigation.borrow_mut().take();
             pending_launch_for_navigation.borrow_mut().take();
@@ -6834,7 +7063,7 @@ fn App() -> impl IntoView {
             paused_run_start_ms.set(None);
             bar_attempt.set(1);
             failed_repeat_attempts.set(vec![]);
-            repeat_attempt_summaries.set(vec![]);
+            repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
             scoring_for_start.borrow_mut().take();
             drain_for_start.borrow_mut().take();
             pending_launch_for_start.borrow_mut().take();
@@ -7294,7 +7523,7 @@ fn App() -> impl IntoView {
                 paused_run_start_ms.set(None);
                 bar_attempt.set(1);
                 failed_repeat_attempts.set(vec![]);
-                repeat_attempt_summaries.set(vec![]);
+                repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
                 scoring_for_file.borrow_mut().take();
                 presenter_for_file.replace(vec![]);
                 live_matched_expected.set(HashSet::new());
@@ -11916,6 +12145,118 @@ mod tests {
             format_practice_time(850.0 * 60_000.0),
             "14 hours 10 minutes"
         );
+    }
+
+    #[test]
+    fn repeat_attempt_aggregate_matches_combined_summaries() {
+        let expected = two_note_bar();
+        let score = |timestamps: &[f64]| {
+            score_session_with_tempo_map(
+                &expected,
+                &timestamps
+                    .iter()
+                    .copied()
+                    .map(observed_at)
+                    .collect::<Vec<_>>(),
+                60.0,
+                0.0,
+                0.0,
+                ScoringConfig::default(),
+                &[],
+            )
+        };
+        let attempts = vec![
+            score(&[0.0, 1_000.0]),
+            score(&[10.0]),
+            score(&[0.0, 1_040.0, 1_500.0]),
+        ];
+
+        let combined = combined_summaries(&attempts);
+        let mut aggregate = RepeatAttemptAggregate::default();
+        for attempt in &attempts {
+            aggregate.push(attempt, 4.0, &[0]);
+        }
+        let incremental = aggregate.summary();
+
+        assert_eq!(incremental.score, combined.score);
+        assert_eq!(incremental.matched, combined.matched);
+        assert_eq!(incremental.expected, combined.expected);
+        assert_eq!(incremental.missed, combined.missed);
+        assert_eq!(incremental.extras, combined.extras);
+        assert_eq!(incremental.wrong_instrument, combined.wrong_instrument);
+        assert_eq!(incremental.mean_abs_error_ms, combined.mean_abs_error_ms);
+        assert_eq!(
+            incremental.signed_mean_error_ms,
+            combined.signed_mean_error_ms
+        );
+        // The running aggregate derives the spread from accumulated sums, so
+        // it can differ from the concatenated two-pass result only by rounding.
+        assert!(
+            (incremental.timing_consistency_ms.unwrap() - combined.timing_consistency_ms.unwrap())
+                .abs()
+                < 1e-9
+        );
+        assert_eq!(incremental.scoring_version, combined.scoring_version);
+        // Per-hit detail is intentionally not retained.
+        assert!(incremental.results.is_empty());
+
+        assert_eq!(
+            aggregate.aggregates(),
+            SessionAggregates::from_summary(&combined)
+        );
+
+        // The finish-time diagnosis input must match what the concatenated
+        // summary produced. Downstream state keeps only the counts, so compare
+        // the recorded attempt rather than the intentionally unretained
+        // per-hit error lists.
+        let conditions =
+            PracticeConditions::new(60.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 80.0);
+        let expected_observation =
+            diagnosis_observation(1, "exercise", &[0], conditions, 4.0, &combined);
+        let actual_observation = aggregate.observation(1, "exercise", &[0], conditions);
+        assert_eq!(actual_observation.canonical, expected_observation.canonical);
+        assert_eq!(
+            actual_observation
+                .bars
+                .iter()
+                .map(|bar| (bar.bar, bar.expected, bar.perfect, bar.good, bar.missed))
+                .collect::<Vec<_>>(),
+            expected_observation
+                .bars
+                .iter()
+                .map(|bar| (bar.bar, bar.expected, bar.perfect, bar.good, bar.missed))
+                .collect::<Vec<_>>()
+        );
+        let mut expected_state = LearningState::new(16);
+        let mut actual_state = LearningState::new(16);
+        assert_eq!(
+            actual_state.record(&actual_observation, 0).record,
+            expected_state.record(&expected_observation, 0).record
+        );
+    }
+
+    #[test]
+    fn repeat_attempt_aggregate_retains_no_per_attempt_detail() {
+        let expected = two_note_bar();
+        let attempt = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(0.0), observed_at(1_000.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut aggregate = RepeatAttemptAggregate::default();
+        let baseline = std::mem::size_of_val(&aggregate);
+        for _ in 0..1_000 {
+            aggregate.push(&attempt, 4.0, &[0]);
+        }
+        assert_eq!(std::mem::size_of_val(&aggregate), baseline);
+        assert_eq!(aggregate.attempts, 1_000);
+        // The bar map is bounded by the performed selection, not attempts.
+        assert_eq!(aggregate.bars.len(), 1);
+        assert!(aggregate.summary().results.is_empty());
     }
 
     #[test]
