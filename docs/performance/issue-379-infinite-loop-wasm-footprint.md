@@ -48,6 +48,21 @@ The controls match the documented fixed cost (about 2.4 MB / 3.7 MB), so the
 infinite-loop delta is the expected-state allocation: about 27.1 MB for
 `medium` and 150.7 MB for `dense`.
 
+## Follow-up revision
+
+After the measurement above, the expected-state representation was compacted
+further: continuous runs now materialise a [`ScoringHit`](../../crates/core/src/practice.rs)
+with a shared source identity plus an integer loop tag (the presentation id is
+formatted only when a result is produced), only scoring-relevant fields, and a
+single confirmed-result store instead of a second `HitResult` log. The numbers
+in the table therefore describe an earlier head, not the current one.
+
+Re-measurement with the procedure above is still required before claiming the
+`medium ≤ 20 MB` / `dense ≤ 100 MB` targets; it was not run in this revision
+environment. The compact representation removes the per-loop heap id and the
+large notation-only fields per note, so a substantial further reduction is
+expected, but that expectation is not a measurement.
+
 ## Outcome
 
 The footprint is materially reduced (about 45–47%) against the documented

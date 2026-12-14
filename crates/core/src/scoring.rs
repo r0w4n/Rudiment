@@ -24,6 +24,7 @@
 //! [`ScoringConfig`] that produced it; mastery and learning progression remain
 //! outside this module.
 
+use crate::practice::ScoringHit;
 use crate::{Articulation, ExpectedHit, Instrument, TempoChange, elapsed_ms_at_beat};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -190,9 +191,9 @@ pub enum IncrementalScoringError {
 
 #[derive(Debug, Clone)]
 struct IncrementalExpected {
+    target_ms: f64,
     /// Matching identity for this note, normalized once like an observed hit.
     instrument: Instrument,
-    target_ms: f64,
     confirmed: bool,
 }
 
@@ -259,18 +260,22 @@ fn prefer_local_plan(candidate: &LocalPlan, current: &LocalPlan) -> bool {
 #[derive(Debug, Clone)]
 pub struct IncrementalScorer {
     /// The expanded expected notes, shared with the caller instead of copied.
-    hits: std::sync::Arc<[ExpectedHit]>,
+    hits: std::sync::Arc<[ScoringHit]>,
     /// Per-note mutable scoring state, parallel to `hits`.
     expected: Vec<IncrementalExpected>,
     expected_order: Vec<usize>,
     expected_by_instrument: Vec<ExpectedInstrumentIndex>,
     observed: Vec<IncrementalObserved>,
-    /// Confirmed results by expected index. Boxed and optional so a long
-    /// infinite-loop run allocates only a pointer per note until it settles,
-    /// rather than a full `HitResult` slot for every future note.
+    /// The single confirmed-result store for expected notes. Boxed and
+    /// optional so a long infinite-loop run allocates only a pointer per note
+    /// until it settles, rather than a full `HitResult` slot for every future
+    /// note.
     expected_results: Vec<Option<Box<HitResult>>>,
     invalid_results: Vec<HitResult>,
-    confirmed_log: Vec<HitResult>,
+    /// Compact confirmation order: an expected index, or
+    /// `expected.len() + invalid index`. It records ordering only; the results
+    /// themselves live in `expected_results` / `invalid_results`.
+    confirmed_order: Vec<usize>,
     feedback_cursor: usize,
     bpm: f64,
     origin_ms: f64,
@@ -293,8 +298,9 @@ impl IncrementalScorer {
         config: ScoringConfig,
         tempo_map: &[TempoChange],
     ) -> Self {
+        let compact = expected.iter().map(ScoringHit::from).collect::<Vec<_>>();
         Self::from_shared(
-            std::sync::Arc::from(expected),
+            std::sync::Arc::from(compact),
             bpm,
             origin_ms,
             config,
@@ -302,12 +308,13 @@ impl IncrementalScorer {
         )
     }
 
-    /// Build a scorer that shares an already-expanded expected sequence.
+    /// Build a scorer that shares an already-expanded compact expected
+    /// sequence.
     ///
     /// The caller keeps ownership of the notes (`Arc`), so a long run does not
-    /// duplicate every [`ExpectedHit`] and its heap-allocated id.
+    /// duplicate every expected note and its identity.
     pub fn from_shared(
-        hits: std::sync::Arc<[ExpectedHit]>,
+        hits: std::sync::Arc<[ScoringHit]>,
         bpm: f64,
         origin_ms: f64,
         config: ScoringConfig,
@@ -337,7 +344,7 @@ impl IncrementalScorer {
             observed: Vec::new(),
             expected_results,
             invalid_results: Vec::new(),
-            confirmed_log: Vec::new(),
+            confirmed_order: Vec::new(),
             feedback_cursor: 0,
             bpm,
             origin_ms,
@@ -816,7 +823,7 @@ impl IncrementalScorer {
             let error = observed.calibrated_ms - expected.target_ms;
             let judgement = self.config.classify(error);
             HitResult {
-                expected_id: Some(expected_hit.id.clone()),
+                expected_id: Some(expected_hit.id.presentation_id()),
                 expected_beat: Some(expected_hit.beat),
                 expected_timestamp_ms: Some(expected.target_ms),
                 observed_ms: Some(observed.hit.timestamp_ms),
@@ -832,7 +839,7 @@ impl IncrementalScorer {
             }
         } else {
             HitResult {
-                expected_id: Some(expected_hit.id.clone()),
+                expected_id: Some(expected_hit.id.presentation_id()),
                 expected_beat: Some(expected_hit.beat),
                 expected_timestamp_ms: Some(expected.target_ms),
                 observed_ms: None,
@@ -850,8 +857,8 @@ impl IncrementalScorer {
         self.expected[expected_index].confirmed = true;
         self.unsettled = self.unsettled.saturating_sub(1);
         self.advance_expected_cursor(instrument);
-        self.confirmed_log.push(result.clone());
         self.expected_results[expected_index] = Some(Box::new(result));
+        self.confirmed_order.push(expected_index);
         self.revision = self.revision.wrapping_add(1);
         Ok(())
     }
@@ -896,8 +903,9 @@ impl IncrementalScorer {
                 note_score: 0.0,
                 missed: false,
             };
-            self.confirmed_log.push(result.clone());
             self.invalid_results.push(result);
+            self.confirmed_order
+                .push(self.expected.len() + self.invalid_results.len() - 1);
             self.revision = self.revision.wrapping_add(1);
         }
     }
@@ -927,7 +935,7 @@ impl IncrementalScorer {
                 let judgement = self.config.classify(error);
                 feedback.push(ScoringFeedback {
                     result: HitResult {
-                        expected_id: Some(expected_hit.id.clone()),
+                        expected_id: Some(expected_hit.id.presentation_id()),
                         expected_beat: Some(expected_hit.beat),
                         expected_timestamp_ms: Some(expected.target_ms),
                         observed_ms: Some(observed.hit.timestamp_ms),
@@ -1023,15 +1031,23 @@ impl IncrementalScorer {
     pub fn take_feedback_update(
         &mut self,
     ) -> Result<Vec<ScoringFeedback>, IncrementalScoringError> {
-        let mut feedback = self.confirmed_log[self.feedback_cursor..]
-            .iter()
-            .cloned()
-            .map(|result| ScoringFeedback {
-                result,
-                confirmed: true,
-            })
-            .collect::<Vec<_>>();
-        self.feedback_cursor = self.confirmed_log.len();
+        let mut feedback = Vec::new();
+        for entry in &self.confirmed_order[self.feedback_cursor..] {
+            let result = if *entry < self.expected.len() {
+                self.expected_results[*entry].as_deref().cloned()
+            } else {
+                self.invalid_results
+                    .get(*entry - self.expected.len())
+                    .cloned()
+            };
+            if let Some(result) = result {
+                feedback.push(ScoringFeedback {
+                    result,
+                    confirmed: true,
+                });
+            }
+        }
+        self.feedback_cursor = self.confirmed_order.len();
         feedback.extend(self.provisional_feedback()?);
         Ok(feedback)
     }
@@ -2412,6 +2428,32 @@ mod tests {
                 .iter()
                 .all(|result| result.judgement == Judgement::Perfect)
         );
+    }
+
+    #[test]
+    fn v4_confirmed_updates_are_emitted_once_from_the_single_result_store() {
+        let expected = dense_expected(2, 100.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        for hit in &expected {
+            scorer
+                .observe(obs(hit.beat * 1000.0, Instrument::Snare), hit.beat * 1000.0)
+                .unwrap();
+        }
+        scorer.advance_event_time(1_000.0).unwrap();
+        let first = scorer.take_feedback_update().unwrap();
+        assert_eq!(first.iter().filter(|item| item.confirmed).count(), 2);
+        assert_eq!(scorer.confirmed_order.len(), 2);
+        assert_eq!(
+            scorer
+                .expected_results
+                .iter()
+                .filter(|result| result.is_some())
+                .count(),
+            2
+        );
+        let second = scorer.take_feedback_update().unwrap();
+        assert!(second.iter().all(|item| !item.confirmed));
     }
 
     #[test]

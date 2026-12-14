@@ -62,7 +62,9 @@
 //! boundaries. `web/src/main.rs` keeps production-path tests for score
 //! ordering, repeated bar feedback and seamless loop boundaries.
 
-use crate::{Exercise, ExpectedHit, TempoChange};
+use crate::{Articulation, Exercise, ExpectedHit, Instrument, TempoChange};
+use std::fmt;
+use std::sync::Arc;
 
 /// Beats in one bar of the exercise's meter.
 pub fn beats_per_bar(exercise: &Exercise) -> f64 {
@@ -530,13 +532,18 @@ pub fn retime_tempo_map(
     result
 }
 
-/// Expand a sequence's expected hits onto the contiguous timeline for
-/// `loops` passes, preserving per-bar onsets and tagging loop identity.
-pub fn expanded_sequence_hits(
+/// Walk a sequence's expanded hits in source order for `loops` passes.
+///
+/// The callback receives the source hit, its one-based loop tag and its
+/// timeline beat. Expansion itself is shared by the presentation representation
+/// ([`expanded_sequence_hits`]) and the compact scoring representation
+/// ([`expanded_sequence_scoring_hits`]) so both stay on one timeline.
+fn for_each_expanded_hit(
     exercise: &Exercise,
     sequence: &BarSequence,
     loops: u8,
-) -> Vec<ExpectedHit> {
+    mut emit: impl FnMut(&ExpectedHit, u32, f64),
+) {
     let mut source_by_bar = vec![Vec::new(); sequence.bars().last().copied().unwrap_or(0) + 1];
     for hit in &exercise.hits {
         let bar = source_bar(hit, sequence.bar_beats());
@@ -544,7 +551,6 @@ pub fn expanded_sequence_hits(
             hits.push(hit);
         }
     }
-    let mut result = Vec::new();
     for repetition in 0..loops {
         for (index, bar) in sequence.bars().iter().enumerate() {
             let source_start = *bar as f64 * sequence.bar_beats();
@@ -552,19 +558,227 @@ pub fn expanded_sequence_hits(
                 + repetition as f64 * sequence.length()
                 + index as f64 * sequence.bar_beats();
             for hit in &source_by_bar[*bar] {
-                let mut copy = (*hit).clone();
-                copy.id = format!("{}-loop{}", copy.id, repetition + 1);
-                copy.beat = timeline_start + hit.beat - source_start;
-                result.push(copy);
+                emit(
+                    hit,
+                    repetition as u32 + 1,
+                    timeline_start + hit.beat - source_start,
+                );
             }
         }
     }
+}
+
+/// Expand a sequence's expected hits onto the contiguous timeline for
+/// `loops` passes, preserving per-bar onsets and tagging loop identity.
+pub fn expanded_sequence_hits(
+    exercise: &Exercise,
+    sequence: &BarSequence,
+    loops: u8,
+) -> Vec<ExpectedHit> {
+    let mut result = Vec::new();
+    for_each_expanded_hit(exercise, sequence, loops, |hit, loop_tag, beat| {
+        let mut copy = hit.clone();
+        copy.id = format!("{}-loop{}", copy.id, loop_tag);
+        copy.beat = beat;
+        result.push(copy);
+    });
+    result.sort_by(|left, right| left.beat.total_cmp(&right.beat));
+    result
+}
+
+/// Compact identity of an expanded hit.
+///
+/// The source id is shared (`Arc<str>`) by every loop of the same note and the
+/// loop tag is stored as an integer, so a long continuous run does not allocate
+/// one formatted `String` per looped note. [`ExpectedId::presentation_id`]
+/// reproduces the exact historical `"{source}-loop{n}"` string only when a
+/// result or presentation value is produced.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ExpectedId {
+    source: Arc<str>,
+    loop_tag: u32,
+}
+
+impl ExpectedId {
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    pub fn loop_tag(&self) -> u32 {
+        self.loop_tag
+    }
+
+    fn matches_str(&self, other: &str) -> bool {
+        if self.loop_tag == 0 {
+            return &*self.source == other;
+        }
+        let Some(rest) = other.strip_prefix(self.source.as_ref()) else {
+            return false;
+        };
+        let Some(digits) = rest.strip_prefix("-loop") else {
+            return false;
+        };
+        !digits.is_empty()
+            && !digits.starts_with('0')
+            && digits
+                .parse::<u32>()
+                .is_ok_and(|value| value == self.loop_tag)
+    }
+
+    /// Tag this identity with a one-based loop number.
+    pub fn looped(&self, loop_tag: u32) -> Self {
+        if self.loop_tag == 0 {
+            Self {
+                source: Arc::clone(&self.source),
+                loop_tag,
+            }
+        } else {
+            // A nested expansion keeps the exact historical string even though
+            // it is not the normal path. It allocates only in that rare case.
+            Self {
+                source: Arc::from(self.to_string()),
+                loop_tag,
+            }
+        }
+    }
+
+    /// The exact id string used by presentation and results.
+    pub fn presentation_id(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl fmt::Display for ExpectedId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.loop_tag == 0 {
+            formatter.write_str(&self.source)
+        } else {
+            write!(formatter, "{}-loop{}", self.source, self.loop_tag)
+        }
+    }
+}
+
+impl fmt::Debug for ExpectedId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
+    }
+}
+
+impl From<&str> for ExpectedId {
+    fn from(value: &str) -> Self {
+        Self {
+            source: Arc::from(value),
+            loop_tag: 0,
+        }
+    }
+}
+
+impl From<String> for ExpectedId {
+    fn from(value: String) -> Self {
+        Self {
+            source: Arc::from(value),
+            loop_tag: 0,
+        }
+    }
+}
+
+impl From<&String> for ExpectedId {
+    fn from(value: &String) -> Self {
+        Self::from(value.as_str())
+    }
+}
+
+impl PartialEq<&str> for ExpectedId {
+    fn eq(&self, other: &&str) -> bool {
+        self.matches_str(other)
+    }
+}
+
+impl PartialEq<str> for ExpectedId {
+    fn eq(&self, other: &str) -> bool {
+        self.matches_str(other)
+    }
+}
+
+impl PartialEq<String> for ExpectedId {
+    fn eq(&self, other: &String) -> bool {
+        self.matches_str(other)
+    }
+}
+
+/// The subset of an [`ExpectedHit`] that scoring and the reference-note overlay
+/// actually consume, with a compact shared identity.
+///
+/// A continuous run materialises this instead of full [`ExpectedHit`] values:
+/// the large notation-only fields are dropped and loop ids cost no per-note
+/// heap allocation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScoringHit {
+    pub id: ExpectedId,
+    pub beat: f64,
+    pub instrument: Instrument,
+    pub articulation: Articulation,
+    pub velocity: u8,
+    pub note: u8,
+}
+
+impl From<&ExpectedHit> for ScoringHit {
+    fn from(hit: &ExpectedHit) -> Self {
+        Self {
+            id: ExpectedId::from(hit.id.as_str()),
+            beat: hit.beat,
+            instrument: hit.instrument,
+            articulation: hit.articulation,
+            velocity: hit.velocity,
+            note: hit.note,
+        }
+    }
+}
+
+/// Expand a sequence into the compact scoring representation.
+///
+/// This is the continuous-loop path: ids are `(shared source, loop tag)` pairs
+/// rather than formatted strings, and only scoring-relevant fields are kept.
+pub fn expanded_sequence_scoring_hits(
+    exercise: &Exercise,
+    sequence: &BarSequence,
+    loops: u8,
+) -> Vec<ScoringHit> {
+    let mut result = Vec::new();
+    // One shared source identity per source note, reused by every loop copy.
+    let mut source_ids = std::collections::HashMap::new();
+    for_each_expanded_hit(exercise, sequence, loops, |hit, loop_tag, beat| {
+        let source = source_ids
+            .entry(hit as *const ExpectedHit)
+            .or_insert_with(|| ExpectedId::from(hit.id.as_str()));
+        result.push(ScoringHit {
+            id: source.looped(loop_tag),
+            beat,
+            instrument: hit.instrument,
+            articulation: hit.articulation,
+            velocity: hit.velocity,
+            note: hit.note,
+        });
+    });
     result.sort_by(|left, right| left.beat.total_cmp(&right.beat));
     result
 }
 
 /// Expected hits within `[start_beat, end_beat)`.
 pub fn hits_in_bar(expected: &[ExpectedHit], start_beat: f64, end_beat: f64) -> Vec<ExpectedHit> {
+    expected
+        .iter()
+        .filter(|hit| hit.beat >= start_beat && hit.beat < end_beat)
+        .cloned()
+        .collect()
+}
+
+/// Compact scoring hits within `[start_beat, end_beat)`.
+pub fn scoring_hits_in_bar(
+    expected: &[ScoringHit],
+    start_beat: f64,
+    end_beat: f64,
+) -> Vec<ScoringHit> {
     expected
         .iter()
         .filter(|hit| hit.beat >= start_beat && hit.beat < end_beat)
@@ -1041,6 +1255,34 @@ mod tests {
         assert_eq!(
             hits.iter().map(|hit| hit.beat).collect::<Vec<_>>(),
             vec![0.0, 4.0]
+        );
+    }
+
+    #[test]
+    fn scoring_expansion_round_trips_ids_and_shares_loop_identity() {
+        let exercise = exercise(4);
+        let sequence = BarSequence::new(&exercise, &[1, 2]);
+        let presentation = expanded_sequence_hits(&exercise, &sequence, 3);
+        let scoring = expanded_sequence_scoring_hits(&exercise, &sequence, 3);
+        assert_eq!(presentation.len(), scoring.len());
+        assert_eq!(
+            presentation
+                .iter()
+                .map(|hit| hit.id.clone())
+                .collect::<Vec<_>>(),
+            scoring
+                .iter()
+                .map(|hit| hit.id.presentation_id())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(scoring[0].id, "h1-loop1");
+        assert_eq!(scoring[3].id, "h2-loop2");
+        // Every loop of one source hit shares its source identity instead of
+        // allocating a fresh formatted string per looped note.
+        assert!(Arc::ptr_eq(&scoring[0].id.source, &scoring[2].id.source));
+        assert_eq!(
+            scoring.iter().map(|hit| hit.beat).collect::<Vec<_>>(),
+            presentation.iter().map(|hit| hit.beat).collect::<Vec<_>>()
         );
     }
 
