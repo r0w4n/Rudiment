@@ -5,7 +5,7 @@ import { Renderer, Stave, StaveNote, GraceNote, GraceNoteGroup, Voice, Formatter
 import { createPresentationHost } from './presentation-host.mjs';
 import { createHighwaySvg } from './highway-svg.mjs';
 import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './session-history.mjs';
-import { countInOriginAudioTime } from './count-in-origin.mjs';
+import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-in-origin.mjs';
 
 const DB_NAME = 'rudiment';
 const DB_VERSION = 3;
@@ -1065,7 +1065,10 @@ const audio = {
     // would place the first practice beat early by that interval's share of
     // the tempo difference.
     const changeTime=Tone.now();
-    const originAudioTime=rawBeat<0
+    // Pre-practice is the transport's progress, not the clamped exercise beat:
+    // a selection that starts after bar 0 keeps `rawBeat >= 0` throughout its
+    // count-in even though the first practice beat has not sounded yet.
+    const originAudioTime=countInOriginNeedsReprojection({elapsedBeats:elapsed,countBeats:run.countBeats,adopted:run.adopted})
       ?countInOriginAudioTime({changeTime,transportBeatsAtChange:transport.getTicksAtTime(changeTime)/transport.PPQ,countBeats:run.countBeats,bpm:value})
       : null;
     transport.bpm.setValueAtTime(value,changeTime);

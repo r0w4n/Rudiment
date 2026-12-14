@@ -53,7 +53,10 @@ the scorer rather than being re-derived from the retimed map. Expected targets,
 the scoring watermark and the feedback mapping therefore stay on one clock.
 During a count-in tempo change the bridge projects the first practice beat
 through the output clock instead of mixing `performance.now()` with musical
-seconds.
+seconds. The pre-practice window is the transport's own progress
+(`elapsed < countBeats`), not the clamped exercise beat, so a selection that
+starts after bar 0 is re-projected too; an adopted continuation run is excluded
+because its boundary origin is already authoritative.
 
 ## Supported boundaries and invalid requests
 

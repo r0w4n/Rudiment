@@ -10165,6 +10165,89 @@ mod tests {
     }
 
     #[test]
+    fn count_in_tempo_change_rebases_an_offset_selection_to_the_transport_origin() {
+        // The selection starts at beat 8, so during the count-in the exercise
+        // beat stays clamped at the offset: pre-practice is `beat < offset`,
+        // never `beat < 0`. The bridge must re-project the first practice beat
+        // from transport progress for that launch too; otherwise Rust rebases
+        // from the stale transport origin and leaves the scorer target one
+        // remaining-count delta away from the audible beat.
+        let mut expected = vec![two_note_bar()[0].clone()];
+        expected[0].beat = 8.0;
+        expected[0].notation_beat = 8.0;
+        let original = [TempoChange {
+            tick: 0,
+            beat: 0.0,
+            bpm: 60.0,
+        }];
+        let retimed = [TempoChange {
+            tick: 0,
+            beat: 0.0,
+            bpm: 120.0,
+        }];
+        let beat_zero = 5_000.0;
+        let offset = 8.0;
+        let count_beats = 4.0;
+        let elapsed_count_beats = 2.0;
+        let old_bpm = 60.0;
+        let new_bpm = 120.0;
+        // The first practice beat as projected at launch, before the change.
+        let stale_first_beat = beat_zero + elapsed_ms_at_beat(offset, old_bpm, &original);
+        // Halfway through the count-in, the remaining two beats shrink from
+        // two seconds at 60 BPM to one at 120 BPM: the audible first beat moves
+        // 1000 ms earlier. This is the bridge's output-clock re-projection.
+        let remaining = count_beats - elapsed_count_beats;
+        let reprojected_first_beat =
+            stale_first_beat - remaining * 60_000.0 / old_bpm + remaining * 60_000.0 / new_bpm;
+        assert_eq!(reprojected_first_beat, stale_first_beat - 1_000.0);
+        let pre_practice_beat = offset + elapsed_count_beats - count_beats;
+        assert!(pre_practice_beat < offset);
+        let mut scorer = IncrementalScorer::new(
+            &expected,
+            old_bpm,
+            beat_zero,
+            ScoringConfig::default(),
+            &original,
+        );
+        scorer.retime(new_bpm, &retimed);
+        let session_start =
+            session_start_ms_at_beat(reprojected_first_beat, offset, new_bpm, &retimed);
+        assert_eq!(
+            count_in_origin_shift(true, Some(scorer.origin_ms()), session_start),
+            Some(session_start),
+            "count-in: the transport anchor must rebase the scorer for an offset selection"
+        );
+        scorer.rebase_origin(session_start);
+        assert_eq!(
+            frame_origin_ms(Some(scorer.origin_ms()), session_start, true),
+            session_start,
+            "count-in: run_start_ms, scorer and transport origin agree"
+        );
+        scorer
+            .observe(observed_at(reprojected_first_beat), reprojected_first_beat)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 1);
+        let residual = summary.results[0]
+            .error_ms
+            .expect("the count-in note scored");
+        assert!(
+            residual.abs() <= 5.0,
+            "count-in residual {residual} ms exceeds the pause/resume control plus 5 ms"
+        );
+        // Without the bridge re-projection the stale transport origin yields a
+        // target a full 1000 ms from the audible beat, well beyond the match
+        // window, so the scenario distinguishes the two paths.
+        let stale_session_start =
+            session_start_ms_at_beat(stale_first_beat, offset, new_bpm, &retimed);
+        let stale_target = stale_session_start + elapsed_ms_at_beat(offset, new_bpm, &retimed);
+        assert!(
+            (stale_target - reprojected_first_beat).abs() > DEFAULT_MATCH_MS,
+            "the stale transport origin must miss the audible beat"
+        );
+    }
+
+    #[test]
     fn tempo_change_then_resume_preserves_the_hit_origin_for_the_next_note() {
         // Evidence #347 §6.6: after a 60->120 tempo change and resume an
         // on-time hit read +13/+14 ms versus +1/+5 ms for pause/resume alone.

@@ -1,6 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { countInOriginAudioTime } from '../../web/js/count-in-origin.mjs';
+import {
+  countInOriginAudioTime,
+  countInOriginNeedsReprojection,
+} from '../../web/js/count-in-origin.mjs';
+
+test('a count-in tempo change reprojects for a selection starting after bar 0', () => {
+  // The selected bars start at beat 8, so during the count-in the exercise
+  // beat clamps to the offset and `rawBeat = offset + elapsed - countBeats`
+  // is never negative. The pre-practice gate must follow transport progress
+  // instead, or this supported launch never re-projects the first beat.
+  const offset = 8;
+  const countBeats = 4;
+  const elapsedBeats = 2;
+  assert.ok(offset + elapsedBeats - countBeats >= 0);
+  assert.equal(
+    countInOriginNeedsReprojection({ elapsedBeats, countBeats, adopted: false }),
+    true
+  );
+});
+
+test('count-in reprojection stops at the first practice beat and skips adopted runs', () => {
+  assert.equal(
+    countInOriginNeedsReprojection({ elapsedBeats: 3.999, countBeats: 4, adopted: false }),
+    true
+  );
+  assert.equal(
+    countInOriginNeedsReprojection({ elapsedBeats: 4, countBeats: 4, adopted: false }),
+    false
+  );
+  assert.equal(
+    countInOriginNeedsReprojection({ elapsedBeats: 5, countBeats: 4, adopted: false }),
+    false
+  );
+  // A continuation successor adopts a running transport; its boundary origin
+  // is authoritative and must not be re-projected as if a count-in were live.
+  assert.equal(
+    countInOriginNeedsReprojection({ elapsedBeats: 2, countBeats: 4, adopted: true }),
+    false
+  );
+  assert.equal(
+    countInOriginNeedsReprojection({ elapsedBeats: 0, countBeats: 0, adopted: false }),
+    false
+  );
+});
 
 test('the count-in origin is measured at the tempo change, not the audible instant', () => {
   // Halfway through a four-beat count-in at 60 BPM, doubling to 120. The
