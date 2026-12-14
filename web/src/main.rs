@@ -3584,9 +3584,16 @@ enum TrialBoundaryAction {
 
 fn trial_boundary_action(
     stage: Option<TrialStage>,
+    awaiting_choice: bool,
     placeholder_running: bool,
     placeholder_stage: Option<TrialStage>,
 ) -> TrialBoundaryAction {
+    // #364: a bounded recovery offer is a choice point, not another pass. Stop
+    // the transport and wait for the learner to restart at the same tempo or
+    // exit, so persistent difficulty cannot loop or oscillate.
+    if awaiting_choice {
+        return TrialBoundaryAction::Stop;
+    }
     match stage {
         Some(TrialStage::Focus | TrialStage::Reassess) => {
             if !placeholder_running {
@@ -3599,6 +3606,41 @@ fn trial_boundary_action(
         }
         _ => TrialBoundaryAction::Stop,
     }
+}
+
+/// #364: whether a settled focused-trial attempt may launch another pass
+/// automatically.
+///
+/// A bounded recovery offer waits for the learner's restart or exit, and an
+/// incomparable attempt is not evidence for continuing the cycle.
+fn trial_continues_after_attempt(
+    stage: Option<TrialStage>,
+    awaiting_choice: bool,
+    last_comparable: bool,
+) -> bool {
+    !awaiting_choice
+        && last_comparable
+        && matches!(stage, Some(TrialStage::Focus | TrialStage::Reassess))
+}
+
+/// #364: apply the settings a cancelled focused trial must restore.
+///
+/// A trial may have started below the original target tempo, so the original
+/// tempo is part of the restoration: leaving the slowed practice tempo behind
+/// would make the next adaptive session adopt it as its target.
+fn restore_trial_settings(
+    restored: TrialRestoration,
+    selected_bars: RwSignal<Vec<usize>>,
+    loops: RwSignal<u8>,
+    repeat_bar_until_good: RwSignal<bool>,
+    precision_tolerance: RwSignal<f64>,
+    bpm: RwSignal<f64>,
+) {
+    selected_bars.set(restored.selection);
+    loops.set(restored.loops);
+    repeat_bar_until_good.set(restored.repeat_until_good);
+    precision_tolerance.set(restored.tolerance_ms);
+    bpm.set(restored.bpm);
 }
 
 /// #362: the practice-only tolerance at an attempt boundary.
@@ -6791,6 +6833,7 @@ fn App() -> impl IntoView {
                     let next = trial_session_for_done.borrow().as_ref().map(|session| {
                         (
                             session.stage(),
+                            session.tempo().awaiting_choice(),
                             session
                                 .attempts()
                                 .last()
@@ -6798,7 +6841,8 @@ fn App() -> impl IntoView {
                         )
                     });
                     let mut continued = false;
-                    if let Some((TrialStage::Focus | TrialStage::Reassess, true)) = next
+                    if let Some((stage, awaiting_choice, comparable)) = next
+                        && trial_continues_after_attempt(Some(stage), awaiting_choice, comparable)
                         && let Some(start) = start_holder_for_done.borrow().as_ref().cloned()
                     {
                         let count_in = CountIn::from_bars(count_in.get_untracked());
@@ -7315,10 +7359,14 @@ fn App() -> impl IntoView {
             // and restores its original selection, loops and tolerance.
             if let Some(mut session) = trial_session_for_toggle.borrow_mut().take() {
                 let restored = session.cancel();
-                selected_bars.set(restored.selection);
-                loops.set(restored.loops);
-                repeat_bar_until_good.set(restored.repeat_until_good);
-                precision_tolerance.set(restored.tolerance_ms);
+                restore_trial_settings(
+                    restored,
+                    selected_bars,
+                    loops,
+                    repeat_bar_until_good,
+                    precision_tolerance,
+                    bpm,
+                );
             }
             trial_precision_hold.set(None);
             trial_prompt.set(None);
@@ -7514,10 +7562,14 @@ fn App() -> impl IntoView {
                 // the two can never hold ownership at the same time.
                 if let Some(mut session) = trial_session_for_start.borrow_mut().take() {
                     let restored = session.cancel();
-                    selected_bars.set(restored.selection);
-                    loops.set(restored.loops);
-                    repeat_bar_until_good.set(restored.repeat_until_good);
-                    precision_tolerance.set(restored.tolerance_ms);
+                    restore_trial_settings(
+                        restored,
+                        selected_bars,
+                        loops,
+                        repeat_bar_until_good,
+                        precision_tolerance,
+                        bpm,
+                    );
                     trial_precision_hold.set(None);
                     trial_prompt.set(None);
                 }
@@ -7680,12 +7732,21 @@ fn App() -> impl IntoView {
             observation.patterns = bar_patterns(&current_exercise, bars);
             diagnosis_state.borrow_mut().record(&observation, 0);
             observe(&observation);
+            let awaiting_choice = trial_session
+                .borrow()
+                .as_ref()
+                .is_some_and(|session| session.tempo().awaiting_choice());
             let stage = trial_session.borrow().as_ref().map(TrialSession::stage);
             let start_choice = ExecutionStart::resolve(
                 CountIn::from_bars(count_in.get_untracked()),
                 CountIn::from_bars(count_in.get_untracked()).is_off(),
             );
-            match trial_boundary_action(stage, placeholder_running, placeholder_stage.get()) {
+            match trial_boundary_action(
+                stage,
+                awaiting_choice,
+                placeholder_running,
+                placeholder_stage.get(),
+            ) {
                 TrialBoundaryAction::KeepPlaceholder => {}
                 TrialBoundaryAction::DeferLaunch => {
                     // The placeholder performs the stage we just left; adopt
@@ -7697,7 +7758,9 @@ fn App() -> impl IntoView {
                     spawn_local(async move { start(start_choice) });
                 }
                 TrialBoundaryAction::Stop => {
-                    if placeholder_running {
+                    // A recovery offer stops the transport even without a
+                    // placeholder; a finished trial stops a leftover one.
+                    if placeholder_running || awaiting_choice {
                         stop_audio();
                     }
                 }
@@ -14086,34 +14149,127 @@ mod tests {
         use TrialBoundaryAction::*;
         // No placeholder: launch the decided pass immediately.
         assert_eq!(
-            trial_boundary_action(Some(TrialStage::Focus), false, None),
+            trial_boundary_action(Some(TrialStage::Focus), false, false, None),
             Launch
         );
         assert_eq!(
-            trial_boundary_action(Some(TrialStage::Reassess), false, None),
+            trial_boundary_action(Some(TrialStage::Reassess), false, false, None),
             Launch
         );
         // The placeholder already performs the decided stage: keep it.
         assert_eq!(
-            trial_boundary_action(Some(TrialStage::Focus), true, Some(TrialStage::Focus)),
+            trial_boundary_action(
+                Some(TrialStage::Focus),
+                false,
+                true,
+                Some(TrialStage::Focus)
+            ),
             KeepPlaceholder
         );
         assert_eq!(
-            trial_boundary_action(Some(TrialStage::Reassess), true, Some(TrialStage::Reassess)),
+            trial_boundary_action(
+                Some(TrialStage::Reassess),
+                false,
+                true,
+                Some(TrialStage::Reassess)
+            ),
             KeepPlaceholder
         );
         // Competence changed the stage while a focused placeholder runs: defer
         // the reassessment launch to that placeholder's own boundary.
         assert_eq!(
-            trial_boundary_action(Some(TrialStage::Reassess), true, Some(TrialStage::Focus)),
+            trial_boundary_action(
+                Some(TrialStage::Reassess),
+                false,
+                true,
+                Some(TrialStage::Focus)
+            ),
             DeferLaunch
         );
         // The trial is finished: no further pass is launched.
         assert_eq!(
-            trial_boundary_action(Some(TrialStage::Finished), true, Some(TrialStage::Focus)),
+            trial_boundary_action(
+                Some(TrialStage::Finished),
+                false,
+                true,
+                Some(TrialStage::Focus)
+            ),
             Stop
         );
-        assert_eq!(trial_boundary_action(None, false, None), Stop);
+        assert_eq!(trial_boundary_action(None, false, false, None), Stop);
+    }
+
+    #[test]
+    fn recovery_offer_stops_the_trial_instead_of_continuing() {
+        use TrialBoundaryAction::*;
+        // #364: at the floor the learner must choose; never launch another
+        // pass, whether or not a seamless placeholder is running.
+        assert_eq!(
+            trial_boundary_action(Some(TrialStage::Focus), true, false, None),
+            Stop
+        );
+        assert_eq!(
+            trial_boundary_action(Some(TrialStage::Focus), true, true, Some(TrialStage::Focus)),
+            Stop
+        );
+        assert!(!trial_continues_after_attempt(
+            Some(TrialStage::Focus),
+            true,
+            true
+        ));
+        // Without a recovery offer a comparable focused attempt continues,
+        // and an incomparable one does not.
+        assert!(trial_continues_after_attempt(
+            Some(TrialStage::Focus),
+            false,
+            true
+        ));
+        assert!(trial_continues_after_attempt(
+            Some(TrialStage::Reassess),
+            false,
+            true
+        ));
+        assert!(!trial_continues_after_attempt(
+            Some(TrialStage::Focus),
+            false,
+            false
+        ));
+        assert!(!trial_continues_after_attempt(
+            Some(TrialStage::Finished),
+            false,
+            true
+        ));
+    }
+
+    #[test]
+    fn cancelling_a_focused_trial_restores_the_original_tempo() {
+        // #364: a trial may start below the target. Cancelling it from
+        // adaptive start/toggle must restore the original tempo, not leave the
+        // slowed practice tempo for the adaptive session to adopt.
+        let selected_bars = RwSignal::new(vec![2, 3]);
+        let loops = RwSignal::new(1u8);
+        let repeat = RwSignal::new(false);
+        let tolerance = RwSignal::new(40.0);
+        let bpm = RwSignal::new(45.0);
+        restore_trial_settings(
+            TrialRestoration {
+                selection: vec![0, 1, 2, 3],
+                loops: 2,
+                repeat_until_good: true,
+                tolerance_ms: 60.0,
+                bpm: 60.0,
+            },
+            selected_bars,
+            loops,
+            repeat,
+            tolerance,
+            bpm,
+        );
+        assert_eq!(bpm.get_untracked(), 60.0);
+        assert_eq!(selected_bars.get_untracked(), vec![0, 1, 2, 3]);
+        assert_eq!(loops.get_untracked(), 2);
+        assert!(repeat.get_untracked());
+        assert_eq!(tolerance.get_untracked(), 60.0);
     }
 
     #[test]

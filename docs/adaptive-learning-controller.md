@@ -208,8 +208,11 @@ metronome thresholds.
   `sustained_success_attempts` qualifying attempts. Poor attempts reset the run
   without reducing tempo, so there is no oscillation; at the floor a bounded
   number of attempts produces `RecoveryOffered`, after which the learner can
-  restart at the same tempo or exit. A tempo step reports
-  `CountInChoice::Configured` and is applied only at a settled boundary.
+  restart at the same tempo or exit. The cycle stops automatically at that
+  offer instead of launching another pass, and cancellation restores the
+  original target tempo along with the other pre-trial settings. A tempo step
+  reports `CountInChoice::Configured` and is applied only at a settled
+  boundary.
 - **Tempo-reduction count**: prevents repeatedly lowering tempo for the same
   difficulty.
 - **Precision**: validate/bound/apply a practice tolerance, hold across tempo
