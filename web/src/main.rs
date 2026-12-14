@@ -10,10 +10,10 @@ use rudiment_core::adaptive::{
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
-    Subdivision, TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, Tempo, beats_per_bar,
-    exercise_beats, expanded_sequence_hits, expanded_sequence_tempo_map, expected_notes_per_bar,
-    hits_in_bar, legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_tempo_map,
-    source_bar,
+    SeamlessTransition, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, Tempo,
+    beats_per_bar, exercise_beats, expanded_sequence_hits, expanded_sequence_tempo_map,
+    expected_notes_per_bar, hits_in_bar, legacy_selected_bars, repeat_bar_segment,
+    retime_tempo_map, scaled_sequence_tempo_map, scaled_tempo_map, source_bar, total_bars,
 };
 use rudiment_core::precision::{
     PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
@@ -2586,15 +2586,6 @@ fn presentation_exercise(exercise: &Exercise) -> PresentationExercise<'_> {
     }
 }
 
-#[cfg(test)]
-fn hits_for_bar_attempt(
-    expected: &[ExpectedHit],
-    start_beat: f64,
-    bar_beats: f64,
-) -> Vec<ExpectedHit> {
-    hits_in_bar(expected, start_beat, start_beat + bar_beats)
-}
-
 fn rebase_hits_for_resume(hits: &mut [ObservedHit], previous_start_ms: f64, next_start_ms: f64) {
     let shift = next_start_ms - previous_start_ms;
     for hit in hits {
@@ -2623,10 +2614,35 @@ fn count_in_hit_is_scorable(scorer_active: bool, timestamp_ms: f64, first_hit_ms
     scorer_active && timestamp_ms >= first_hit_ms - DEFAULT_MATCH_MS
 }
 
-/// Combined loop progress/count readout. `iteration` is the zero-based
-/// visible loop index, so the first pass reads "1/1 LOOPS" and the final
-/// configured pass reads "N/N LOOPS". A configured value of 0 is the endless
-/// loop, whose total is shown as "∞" while the index keeps incrementing.
+/// Resolve the start of a deferred adaptive attempt at its handoff boundary.
+///
+/// A seamless request is revalidated through the practice engine's
+/// [`SeamlessTransition`] against the sequence that just ran. Adopting the
+/// transport off the bar grid would desynchronise notation from the clock, so
+/// a rejected request falls back to a fresh clock with no preparation instead.
+/// A restart keeps its configured count-in unchanged.
+fn validated_handoff_start(
+    exercise: &Exercise,
+    running: &BarSequence,
+    boundary: f64,
+    target_bars: &[usize],
+    tempo: Tempo,
+    requested: ExecutionStart,
+) -> ExecutionStart {
+    if !requested.continues_transport() {
+        return requested;
+    }
+    SeamlessTransition::new(
+        exercise,
+        running,
+        boundary,
+        &BarSelection::Bars(target_bars.to_vec()),
+        tempo,
+    )
+    .map(|transition| transition.execution_start())
+    .unwrap_or_else(|_| ExecutionStart::restart(CountIn::Off))
+}
+
 fn session_start_ms_at_beat(
     start_ms: f64,
     offset: f64,
@@ -5294,17 +5310,12 @@ fn App() -> impl IntoView {
             let tempo_map =
                 expanded_sequence_tempo_map(&current_exercise, &sequence, configured_loops);
             if !immediate {
-                let scale = bpm.get_untracked() / current_exercise.tempo_bpm.max(1.0);
-                runtime_tempo_map.set(
-                    tempo_map
-                        .iter()
-                        .cloned()
-                        .map(|mut change| {
-                            change.bpm *= scale;
-                            change
-                        })
-                        .collect(),
-                );
+                runtime_tempo_map.set(scaled_sequence_tempo_map(
+                    &current_exercise,
+                    &sequence,
+                    configured_loops,
+                    bpm.get_untracked(),
+                ));
             }
             let tempo_events = tempo_map
                 .iter()
@@ -5893,10 +5904,18 @@ fn App() -> impl IntoView {
                 if let Some(pending) = pending_launch_for_handoff.borrow_mut().take() {
                     run_generation.set(generation + 1);
                     bpm.set(pending.bpm.bpm());
-                    adaptive_bars.set(Some(pending.bars));
+                    adaptive_bars.set(Some(pending.bars.clone()));
+                    let start_choice = validated_handoff_start(
+                        &exercise.get_untracked(),
+                        &drain_sequence_for_handoff,
+                        segment_end,
+                        &pending.bars,
+                        pending.bpm,
+                        pending.start,
+                    );
                     if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
                         spawn_local(async move {
-                            start(pending.start);
+                            start(start_choice);
                         });
                     }
                     return;
@@ -7033,9 +7052,7 @@ fn App() -> impl IntoView {
                         selected_bars.set(legacy_selected_bars(&parsed, start, end));
                         pending_legacy_selection.set(None);
                     } else {
-                        let count = (exercise_beats(&parsed) / beats_per_bar(&parsed))
-                            .ceil()
-                            .max(1.0) as usize;
+                        let count = total_bars(&parsed);
                         selected_bars.update(|bars| bars.retain(|bar| *bar < count));
                     }
                     exercise.set(parsed);
@@ -8236,7 +8253,7 @@ fn App() -> impl IntoView {
                   <button id="bar-selection-trigger" class="bar-selection-trigger" type="button" aria-labelledby="bar-selection-label bar-selection-current" aria-haspopup="dialog" aria-controls="bar-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Bars)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Bars){None}else{Some(ContextPopup::Bars)})><span id="bar-selection-label" class="sr-only">"Select bars"</span><span id="bar-selection-current">{move || {let sequence=bar_sequence.get();let total=sequence.total_bars();let current=displayed_bar.get();if repeat_bar_until_good.get(){format!("BAR {current} / {total} · TRY {}",bar_attempt.get())}else{format!("BAR {current} / {total}")}}}</span></button>
                   <div id="bar-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-popover"}else{"bar-selection-popover hidden"} role="dialog" aria-label="Bar selection">
                     <div class="bar-selection-popover-head"><strong>"Practise bars"</strong><button class="bar-selection-close" type="button" aria-label="Close bar selection" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Bars);}><X size=15/></button></div>
-                    <div class="bar-checkboxes" role="group" aria-label="Individual practice bars">{move || {let count=(exercise_beats(&exercise.get())/beats_per_bar(&exercise.get())).ceil().max(1.0) as usize;let toggle=toggle_bar.get_value();(0..count).map(|bar|{let toggle=toggle.clone();view!{<label><input type="checkbox" disabled=move || adaptive_session_active.get() aria-label=format!("Bar {}",bar+1) prop:checked=move || selected_bars.get().binary_search(&bar).is_ok() on:change=move |_|toggle(bar)/><span>{format!("Bar {}",bar+1)}</span></label>}}).collect_view()}}</div>
+                    <div class="bar-checkboxes" role="group" aria-label="Individual practice bars">{move || {let count=total_bars(&exercise.get());let toggle=toggle_bar.get_value();(0..count).map(|bar|{let toggle=toggle.clone();view!{<label><input type="checkbox" disabled=move || adaptive_session_active.get() aria-label=format!("Bar {}",bar+1) prop:checked=move || selected_bars.get().binary_search(&bar).is_ok() on:change=move |_|toggle(bar)/><span>{format!("Bar {}",bar+1)}</span></label>}}).collect_view()}}</div>
                     <button class="select-all-bars" type="button" on:click=move |_|{if phase.get_untracked()=="paused" && !selected_bars.get_untracked().is_empty(){selection_changed.set(true);}selected_bars.set(vec![]);save_selection_all();}>"All bars"</button>
                     <small>{move || {let bars=selected_bars.get();if bars.is_empty(){"All bars · Performance when played once".into()}else{format!("{} selected · Practice",bars.iter().map(|bar|format!("{}",bar+1)).collect::<Vec<_>>().join(", "))}}}</small>
                   </div>
@@ -10024,6 +10041,56 @@ mod tests {
     }
 
     #[test]
+    fn deferred_handoff_revalidates_seamless_starts_and_preserves_restarts() {
+        let exercise = paradiddle();
+        let running = BarSequence::new(&exercise, &[0, 1]);
+        let target = [2];
+        let tempo = Tempo::clamped(96.0);
+
+        // A seamless request on the running bar grid stays seamless.
+        assert_eq!(
+            validated_handoff_start(
+                &exercise,
+                &running,
+                running.pass_end(),
+                &target,
+                tempo,
+                ExecutionStart::Seamless,
+            ),
+            ExecutionStart::Seamless
+        );
+
+        // A restart keeps the configured count-in: the handoff boundary never
+        // silently converts preparation into a continuation.
+        let restart = ExecutionStart::restart(CountIn::Bars(1));
+        assert_eq!(
+            validated_handoff_start(
+                &exercise,
+                &running,
+                running.pass_end(),
+                &target,
+                tempo,
+                restart,
+            ),
+            restart
+        );
+
+        // Off the bar grid the transport must not be adopted mid-bar; the
+        // caller falls back to a fresh clock with no preparation.
+        assert_eq!(
+            validated_handoff_start(
+                &exercise,
+                &running,
+                running.pass_end() + 1.0,
+                &target,
+                tempo,
+                ExecutionStart::Seamless,
+            ),
+            ExecutionStart::restart(CountIn::Off)
+        );
+    }
+
+    #[test]
     fn bar_passes_only_when_every_note_is_perfect_or_good() {
         let expected = two_note_bar();
         let perfect_and_good = live_feedback(&expected, &[0.0, 1_025.0]);
@@ -10047,7 +10114,7 @@ mod tests {
     fn final_note_late_window_stays_with_its_bar_across_the_boundary() {
         let mut expected = two_note_bar();
         expected[1].beat = 3.9;
-        let attempt = hits_for_bar_attempt(&expected, 0.0, 4.0);
+        let attempt = hits_in_bar(&expected, 0.0, 4.0);
         let target = elapsed_ms_at_beat(3.9, 120.0, &[]);
         let mut matched = HashSet::new();
         let sequence = BarSequence::new(&paradiddle(), &[0]);
