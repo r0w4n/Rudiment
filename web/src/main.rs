@@ -3516,6 +3516,40 @@ fn diagnosis_prompt_key(recommendation: &DiagnosisRecommendation) -> String {
     )
 }
 
+/// #362: what a settled focused-trial attempt should do with the running
+/// seamless placeholder, if there is one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrialBoundaryAction {
+    /// The placeholder already performs the decided stage; keep it running.
+    KeepPlaceholder,
+    /// The placeholder performs the stage just left; adopt the decision at its
+    /// own musical boundary.
+    DeferLaunch,
+    /// No placeholder is running: launch the decided pass immediately.
+    Launch,
+    /// The trial consumption is over; stop a leftover placeholder.
+    Stop,
+}
+
+fn trial_boundary_action(
+    stage: Option<TrialStage>,
+    placeholder_running: bool,
+    placeholder_stage: Option<TrialStage>,
+) -> TrialBoundaryAction {
+    match stage {
+        Some(TrialStage::Focus | TrialStage::Reassess) => {
+            if !placeholder_running {
+                TrialBoundaryAction::Launch
+            } else if placeholder_stage == stage {
+                TrialBoundaryAction::KeepPlaceholder
+            } else {
+                TrialBoundaryAction::DeferLaunch
+            }
+        }
+        _ => TrialBoundaryAction::Stop,
+    }
+}
+
 /// #362: the practice-only tolerance at an attempt boundary.
 ///
 /// A focused trial owns it while held: an autonomous precision request is
@@ -4625,12 +4659,22 @@ fn App() -> impl IntoView {
     let trial_session = Rc::new(RefCell::new(None::<TrialSession>));
     let trial_prompt = RwSignal::new(None::<TrialPrompt>);
     let trial_precision_hold = RwSignal::new(None::<f64>);
+    // The trial stage the running seamless placeholder was launched for, so a
+    // drained attempt can tell whether that placeholder already is the next
+    // pass or must be superseded (competence returning to the full context).
+    let trial_placeholder_stage = Rc::new(Cell::new(None::<TrialStage>));
+    // A trial stage change decided during a drain is deferred to the running
+    // placeholder's own boundary, where the transport can adopt it exactly.
+    let trial_pending: Rc<RefCell<Option<ExecutionStart>>> = Rc::new(RefCell::new(None));
     // Local (non-Send) handles for the view closures, following the existing
     // `StoredValue::new_local` pattern for Rc state.
     let diagnosis_policy_view = StoredValue::new_local(diagnosis_policy.clone());
     let diagnosis_state_view = StoredValue::new_local(diagnosis_state.clone());
     let trial_session_view = StoredValue::new_local(trial_session.clone());
     let adaptive_advance_holder: AdvanceSlot = Rc::new(RefCell::new(None));
+    // The focused trial's own boundary consumer, kept separate from the
+    // adaptive one so only the active owner's decision can run.
+    let trial_advance_holder: AdvanceSlot = Rc::new(RefCell::new(None));
     // Retained previous attempt ledger across the adaptive handoff (issue
     // 158); empty whenever no attempt is draining across a boundary.
     let drain_slot: DrainSlot = Rc::new(RefCell::new(None));
@@ -5614,6 +5658,107 @@ fn App() -> impl IntoView {
     let diagnosis_policy_for_finish = diagnosis_policy.clone();
     let diagnosis_attempt_for_finish = diagnosis_attempt.clone();
     let trial_session_for_finish = trial_session.clone();
+    // #362: one place consumes a settled attempt for the focused trial. The
+    // ordinary done path and the pre-boundary handoff drain both use it, so a
+    // seamless trial continuation makes the same decision as a restarted one.
+    // It only updates trial state, its prompt and the settings the trial owns;
+    // it never changes tempo or metronome.
+    let trial_observe_boundary: Rc<dyn Fn(&AttemptObservation)> = {
+        let trial_session = trial_session.clone();
+        Rc::new(move |observation| {
+            let mut trial = trial_session.borrow_mut();
+            let Some(session) = trial.as_mut() else {
+                return;
+            };
+            let required = session.acceptance().required_clean_attempts;
+            let range = session.focus();
+            match session.observe(observation) {
+                TrialEvent::Familiarising { remaining } => {
+                    trial_prompt.set(Some(TrialPrompt::Practising {
+                        range,
+                        clean_streak: 0,
+                        required,
+                        note: format!(
+                            "Familiarising: {remaining} attempt(s) before the section is assessed."
+                        ),
+                    }));
+                }
+                TrialEvent::Practising {
+                    clean_streak,
+                    required,
+                    effective_tolerance_ms,
+                } => {
+                    trial_prompt.set(Some(TrialPrompt::Practising {
+                        range,
+                        clean_streak,
+                        required,
+                        note: format!(
+                            "Focused bars {}-{} · {clean_streak}/{required} clean repetitions · tolerance {effective_tolerance_ms:.0} ms held",
+                            range.start + 1,
+                            range.end + 1
+                        ),
+                    }));
+                }
+                TrialEvent::NotComparable {
+                    effective_tolerance_ms,
+                    requested_tolerance_ms,
+                } => {
+                    trial_prompt.set(Some(TrialPrompt::NotComparable {
+                        range,
+                        note: format!(
+                            "Conditions changed: effective tolerance {effective_tolerance_ms:.0} ms versus the held {requested_tolerance_ms:.0} ms. This attempt is not comparable, so the clean streak restarted."
+                        ),
+                    }));
+                }
+                TrialEvent::Competent {
+                    clean_attempts,
+                    mean_accuracy_pct,
+                    restoration,
+                } => {
+                    // Return to the original context before reassessment, but
+                    // keep the trial's precision ownership through the
+                    // reassessment pass: autonomous adjustments would change
+                    // the conditions being compared. The pass is also
+                    // single-pass: a continuous loop would never settle it.
+                    selected_bars.set(restoration.selection.clone());
+                    loops.set(session.single_pass_loops());
+                    repeat_bar_until_good.set(false);
+                    let cap = observation.conditions.context_cap_ms;
+                    trial_precision_hold.set(Some(restoration.tolerance_ms));
+                    precision_tolerance.set(
+                        resolve_practice_tolerance(Some(restoration.tolerance_ms), None, cap)
+                            .unwrap_or(restoration.tolerance_ms),
+                    );
+                    if phase.get_untracked() == "paused" {
+                        selection_changed.set(true);
+                    }
+                    trial_prompt.set(Some(TrialPrompt::Competent {
+                        range,
+                        note: format!(
+                            "{clean_attempts} clean repetitions at {mean_accuracy_pct:.0}% mean accuracy. Original selection restored: run the full exercise once to reassess."
+                        ),
+                    }));
+                }
+                TrialEvent::Reassessed(reassessment) => {
+                    // The reassessment pass is over: give the learner back
+                    // their original loop, repeat and tolerance settings while
+                    // keeping the session available for an explicit retry.
+                    let restored = session.restoration().clone();
+                    loops.set(restored.loops);
+                    repeat_bar_until_good.set(restored.repeat_until_good);
+                    precision_tolerance.set(restored.tolerance_ms);
+                    trial_precision_hold.set(None);
+                    trial_prompt.set(Some(TrialPrompt::Reassessed {
+                        range,
+                        verdict: reassessment.verdict,
+                        note: reassessment.explanation,
+                    }));
+                }
+                TrialEvent::Finished => {}
+            }
+        })
+    };
+    let trial_observe_for_finish = trial_observe_boundary.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         phase.set("finishing".into());
@@ -5714,108 +5859,7 @@ fn App() -> impl IntoView {
                 // It never decides from an unsettled result and never changes
                 // tempo or metronome: only the frozen practice tolerance and
                 // the selection it owns are involved.
-                {
-                    let mut trial = trial_session_for_finish.borrow_mut();
-                    if let Some(session) = trial.as_mut() {
-                        let required = session.acceptance().required_clean_attempts;
-                        let range = session.focus();
-                        match session.observe(&observation) {
-                            TrialEvent::Familiarising { remaining } => {
-                                trial_prompt.set(Some(TrialPrompt::Practising {
-                                    range,
-                                    clean_streak: 0,
-                                    required,
-                                    note: format!(
-                                        "Familiarising: {remaining} attempt(s) before the section is assessed."
-                                    ),
-                                }));
-                            }
-                            TrialEvent::Practising {
-                                clean_streak,
-                                required,
-                                effective_tolerance_ms,
-                            } => {
-                                trial_prompt.set(Some(TrialPrompt::Practising {
-                                    range,
-                                    clean_streak,
-                                    required,
-                                    note: format!(
-                                        "Focused bars {}-{} · {clean_streak}/{required} clean repetitions · tolerance {effective_tolerance_ms:.0} ms held",
-                                        range.start + 1,
-                                        range.end + 1
-                                    ),
-                                }));
-                            }
-                            TrialEvent::NotComparable {
-                                effective_tolerance_ms,
-                                requested_tolerance_ms,
-                            } => {
-                                trial_prompt.set(Some(TrialPrompt::NotComparable {
-                                    range,
-                                    note: format!(
-                                        "Conditions changed: effective tolerance {effective_tolerance_ms:.0} ms versus the held {requested_tolerance_ms:.0} ms. This attempt is not comparable, so the clean streak restarted."
-                                    ),
-                                }));
-                            }
-                            TrialEvent::Competent {
-                                clean_attempts,
-                                mean_accuracy_pct,
-                                restoration,
-                            } => {
-                                // Return to the original context before
-                                // reassessment, but keep the trial's precision
-                                // ownership through the reassessment pass:
-                                // autonomous adjustments would change the
-                                // conditions being compared. The pass is also
-                                // single-pass: a continuous loop would never
-                                // settle it.
-                                selected_bars.set(restoration.selection.clone());
-                                loops.set(session.single_pass_loops());
-                                repeat_bar_until_good.set(false);
-                                let cap = context_cap_ms(
-                                    &current_exercise.hits,
-                                    bpm.get_untracked(),
-                                    &current_exercise.tempo_map,
-                                );
-                                trial_precision_hold.set(Some(restoration.tolerance_ms));
-                                precision_tolerance.set(
-                                    resolve_practice_tolerance(
-                                        Some(restoration.tolerance_ms),
-                                        None,
-                                        cap,
-                                    )
-                                    .unwrap_or(restoration.tolerance_ms),
-                                );
-                                if phase.get_untracked() == "paused" {
-                                    selection_changed.set(true);
-                                }
-                                trial_prompt.set(Some(TrialPrompt::Competent {
-                                    range,
-                                    note: format!(
-                                        "{clean_attempts} clean repetitions at {mean_accuracy_pct:.0}% mean accuracy. Original selection restored: run the full exercise once to reassess."
-                                    ),
-                                }));
-                            }
-                            TrialEvent::Reassessed(reassessment) => {
-                                // The reassessment pass is over: give the
-                                // learner back their original loop, repeat and
-                                // tolerance settings while keeping the session
-                                // available for an explicit retry.
-                                let restored = session.restoration().clone();
-                                loops.set(restored.loops);
-                                repeat_bar_until_good.set(restored.repeat_until_good);
-                                precision_tolerance.set(restored.tolerance_ms);
-                                trial_precision_hold.set(None);
-                                trial_prompt.set(Some(TrialPrompt::Reassessed {
-                                    range,
-                                    verdict: reassessment.verdict,
-                                    note: reassessment.explanation,
-                                }));
-                            }
-                            TrialEvent::Finished => {}
-                        }
-                    }
-                }
+                trial_observe_for_finish(&observation);
                 if !trial_active {
                     let mut policy = diagnosis_policy_for_finish.borrow_mut();
                     let outcome = policy.observe(&state, &observation, PracticeMode::Practice);
@@ -5953,6 +5997,9 @@ fn App() -> impl IntoView {
     let trial_session_for_done = trial_session.clone();
     let start_holder_for_done = start_holder.clone();
     let adaptive_advance_holder_for_launch = adaptive_advance_holder.clone();
+    let trial_advance_holder_for_launch = trial_advance_holder.clone();
+    let trial_placeholder_stage_for_launch = trial_placeholder_stage.clone();
+    let trial_pending_for_launch = trial_pending.clone();
     let adaptive_session_for_launch = adaptive_session_active;
     let precision_for_launch = precision_tracker.clone();
     let precision_last_bpm_for_launch = precision_last_attempt_bpm.clone();
@@ -6095,6 +6142,8 @@ fn App() -> impl IntoView {
             let drain_for_frame = drain_slot_for_launch.clone();
             let pending_launch_for_frame = pending_launch_for_launch.clone();
             let advance_holder_for_drain = adaptive_advance_holder_for_launch.clone();
+            let trial_for_drain = trial_session_for_launch.clone();
+            let trial_advance_for_drain = trial_advance_holder_for_launch.clone();
             // One presenter clone per run: the frame and done closures own it
             // for the lifetime of the run.
             let presenter_frame = presenter_frame.clone();
@@ -6199,15 +6248,24 @@ fn App() -> impl IntoView {
                                 Ok(summary) => {
                                     let drained_ids = std::mem::take(&mut ledger.settled_event_ids);
                                     drop(ledger);
-                                    let advance =
-                                        advance_holder_for_drain.borrow().as_ref().cloned();
+                                    let trial_owns_drain =
+                                        trial_for_drain.borrow().as_ref().is_some_and(|session| {
+                                            session.stage() != TrialStage::Finished
+                                        }) && !adaptive_session_for_launch.get_untracked();
+                                    let advance = if trial_owns_drain {
+                                        trial_advance_for_drain.borrow().as_ref().cloned()
+                                    } else {
+                                        advance_holder_for_drain.borrow().as_ref().cloned()
+                                    };
                                     if let Some(advance) = advance {
                                         advance(summary, true);
                                     }
                                     // A completed session stops the transport; no
                                     // closure of this superseded run may finish or
                                     // re-decide it afterwards.
-                                    if !adaptive_session_for_launch.get_untracked() {
+                                    if !adaptive_session_for_launch.get_untracked()
+                                        && !trial_owns_drain
+                                    {
                                         run_generation.set(run_generation.get_untracked() + 1);
                                         return;
                                     }
@@ -6747,11 +6805,36 @@ fn App() -> impl IntoView {
             let filler_expected_for_handoff = filler_expected_for_handoff.clone();
             let filler_slot_for_handoff = filler_sequence_slot_for_launch.clone();
             let filler_active_for_handoff = filler_active_for_launch.clone();
+            let trial_for_handoff = trial_session_for_launch.clone();
+            let trial_advance_for_handoff = trial_advance_holder_for_launch.clone();
+            let trial_placeholder_for_handoff = trial_placeholder_stage_for_launch.clone();
+            let trial_pending_for_handoff = trial_pending_for_launch.clone();
             let handoff = Closure::wrap(Box::new(move || {
                 if run_generation.get_untracked() != generation {
                     return;
                 }
-                if !adaptive_session_active.get_untracked() {
+                let adaptive_active = adaptive_session_active.get_untracked();
+                let trial_stage = trial_for_handoff.borrow().as_ref().map(TrialSession::stage);
+                let trial_active = trial_stage.is_some_and(|stage| stage != TrialStage::Finished);
+                // A focused trial owns the boundary when no adaptive session
+                // does. It only continues here for a gapless pass (count-in
+                // off); a configured count-in is an explicit restart that the
+                // done path performs with its preparation beats.
+                let trial_handoff = trial_active && !adaptive_active;
+                if !adaptive_active && !trial_active {
+                    return;
+                }
+                if trial_handoff && !CountIn::from_bars(count_in.get_untracked()).is_off() {
+                    return;
+                }
+                // Only the focused stage hands off. A reassessment pass is the
+                // final context attempt: its ordinary done path records the
+                // performance result. The one exception is a stage change
+                // already decided by a drain, which must launch at this
+                // placeholder boundary.
+                let trial_pending_waiting = trial_pending_for_handoff.borrow().is_some();
+                if trial_handoff && trial_stage != Some(TrialStage::Focus) && !trial_pending_waiting
+                {
                     return;
                 }
                 // Deferred changed attempt (issue 158): a boundary drain whose
@@ -6760,7 +6843,9 @@ fn App() -> impl IntoView {
                 // transport adopts the decided attempt exactly at the musical
                 // boundary, and this placeholder run's filler bar ends
                 // unscored by design.
-                if let Some(pending) = pending_launch_for_handoff.borrow_mut().take() {
+                if adaptive_active
+                    && let Some(pending) = pending_launch_for_handoff.borrow_mut().take()
+                {
                     run_generation.set(generation + 1);
                     bpm.set(pending.bpm.bpm());
                     adaptive_bars.set(Some(pending.bars.clone()));
@@ -6772,6 +6857,20 @@ fn App() -> impl IntoView {
                         pending.bpm,
                         pending.start,
                     );
+                    if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
+                        spawn_local(async move {
+                            start(start_choice);
+                        });
+                    }
+                    return;
+                }
+                // A trial stage change decided by a drain is applied at the
+                // placeholder's own boundary, so the still-running transport
+                // adopts the reassessment exactly on the downbeat.
+                if trial_handoff
+                    && let Some(start_choice) = trial_pending_for_handoff.borrow_mut().take()
+                {
+                    run_generation.set(generation + 1);
                     if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
                         spawn_local(async move {
                             start(start_choice);
@@ -6831,8 +6930,11 @@ fn App() -> impl IntoView {
                             if ledger.scorer.unsettled_expected() == 0 {
                                 match ledger.scorer.finish() {
                                     Ok(summary) => {
-                                        let advance =
-                                            advance_holder_for_handoff.borrow().as_ref().cloned();
+                                        let advance = if trial_handoff {
+                                            trial_advance_for_handoff.borrow().as_ref().cloned()
+                                        } else {
+                                            advance_holder_for_handoff.borrow().as_ref().cloned()
+                                        };
                                         if let Some(advance) = advance {
                                             advance(summary, true);
                                         }
@@ -6859,7 +6961,11 @@ fn App() -> impl IntoView {
                             }
                             // A completed session stops the transport; no
                             // placeholder successor may be launched for it.
-                            if !adaptive_session_active.get_untracked() {
+                            let trial_still_active = trial_for_handoff
+                                .borrow()
+                                .as_ref()
+                                .is_some_and(|session| session.stage() != TrialStage::Finished);
+                            if !adaptive_active && !trial_still_active {
                                 run_generation.set(generation + 1);
                                 return;
                             }
@@ -6888,6 +6994,11 @@ fn App() -> impl IntoView {
                             run_expected.set(filler_expected_for_handoff.clone());
                         }
                         run_generation.set(generation + 1);
+                        trial_placeholder_for_handoff.set(if trial_handoff {
+                            trial_for_handoff.borrow().as_ref().map(TrialSession::stage)
+                        } else {
+                            None
+                        });
                         if let Some(launch) = launch_for_handoff.borrow().as_ref().cloned() {
                             launch(
                                 if assessment_phase {
@@ -6948,7 +7059,11 @@ fn App() -> impl IntoView {
                 // hits delivered after the handoff belong to the successor
                 // attempt by their own event identity.
                 run_generation.set(generation + 1);
-                let advance = advance_holder_for_handoff.borrow().as_ref().cloned();
+                let advance = if trial_handoff {
+                    trial_advance_for_handoff.borrow().as_ref().cloned()
+                } else {
+                    advance_holder_for_handoff.borrow().as_ref().cloned()
+                };
                 if let Some(advance) = advance {
                     advance(attempt_summary, false);
                 }
@@ -7274,6 +7389,7 @@ fn App() -> impl IntoView {
         let filler_active_for_start = placeholder_is_filler.clone();
         let clear_announcement_for_start = clear_path_announcement.clone();
         let trial_session_for_start = trial_session.clone();
+        let trial_pending_for_start = trial_pending.clone();
         Rc::new(move |execution: ExecutionStart| {
             // Any start path, including a drum hit, supersedes an entry offer
             // and an unfinished warm-up preparation.
@@ -7379,6 +7495,7 @@ fn App() -> impl IntoView {
             scoring_for_start.borrow_mut().take();
             drain_for_start.borrow_mut().take();
             pending_launch_for_start.borrow_mut().take();
+            trial_pending_for_start.borrow_mut().take();
             presenter_for_start.replace(vec![]);
             live_matched_expected.set(HashSet::new());
             result.set(None);
@@ -7398,6 +7515,94 @@ fn App() -> impl IntoView {
         })
     };
     *start_holder.borrow_mut() = Some(start_new_run.clone());
+    // #362: boundary consumer for the focused trial. A handoff whose results
+    // are complete calls it before the boundary; a retained ledger calls it
+    // from the successor's drain. It records exactly the observation the
+    // ordinary done path would, then starts the next focused pass or, on
+    // competence, hands the restored full context to the reassessment.
+    let trial_advance: AdaptiveAdvance = {
+        let trial_session = trial_session.clone();
+        let observe = trial_observe_boundary.clone();
+        let diagnosis_attempt = diagnosis_attempt.clone();
+        let diagnosis_state = diagnosis_state.clone();
+        let placeholder_stage = trial_placeholder_stage.clone();
+        let pending = trial_pending.clone();
+        let start = start_new_run.clone();
+        Rc::new(move |summary, placeholder_running| {
+            let current_exercise = exercise.get_untracked();
+            let sequence = bar_sequence.get_untracked();
+            let bars = sequence.bars();
+            if bars.is_empty() {
+                stop_audio();
+                return;
+            }
+            let current_bpm = bpm.get_untracked();
+            let cap = context_cap_ms(
+                &current_exercise.hits,
+                current_bpm,
+                &current_exercise.tempo_map,
+            );
+            // Re-apply the frozen practice tolerance (safety cap included)
+            // before recording the attempt, exactly as the done path does, so
+            // the observation describes the conditions actually used.
+            if let Some(held) = trial_precision_hold.get_untracked()
+                && let Some(effective) = resolve_practice_tolerance(Some(held), None, cap)
+            {
+                precision_tolerance.set(effective);
+            }
+            let conditions = PracticeConditions {
+                bpm: current_bpm,
+                metronome: diagnosis_metronome_support(
+                    metronome.get_untracked(),
+                    subdivision.get_untracked(),
+                ),
+                practice_tolerance_ms: precision_tolerance.get_untracked(),
+                context_cap_ms: cap,
+                canonical: CanonicalWindows {
+                    perfect_ms: excellent_ms.get_untracked(),
+                    good_ms: on_time_ms.get_untracked(),
+                    match_ms: DEFAULT_MATCH_MS,
+                },
+            };
+            let attempt = diagnosis_attempt.get() + 1;
+            diagnosis_attempt.set(attempt);
+            let mut observation = diagnosis_observation(
+                attempt,
+                &current_exercise.id,
+                bars,
+                conditions,
+                sequence.bar_beats(),
+                &summary,
+            );
+            observation.content_hash = current_exercise.content_hash.clone();
+            observation.selected_track = current_exercise.selected_track;
+            diagnosis_state.borrow_mut().record(&observation, 0);
+            observe(&observation);
+            let stage = trial_session.borrow().as_ref().map(TrialSession::stage);
+            let start_choice = ExecutionStart::resolve(
+                CountIn::from_bars(count_in.get_untracked()),
+                CountIn::from_bars(count_in.get_untracked()).is_off(),
+            );
+            match trial_boundary_action(stage, placeholder_running, placeholder_stage.get()) {
+                TrialBoundaryAction::KeepPlaceholder => {}
+                TrialBoundaryAction::DeferLaunch => {
+                    // The placeholder performs the stage we just left; adopt
+                    // the decided stage at its own boundary.
+                    *pending.borrow_mut() = Some(start_choice);
+                }
+                TrialBoundaryAction::Launch => {
+                    let start = start.clone();
+                    spawn_local(async move { start(start_choice) });
+                }
+                TrialBoundaryAction::Stop => {
+                    if placeholder_running {
+                        stop_audio();
+                    }
+                }
+            }
+        })
+    };
+    *trial_advance_holder.borrow_mut() = Some(trial_advance);
     // Local handle for the trial's start button: the view closure must stay
     // Send, so it cannot capture the Rc directly.
     let start_run_view = StoredValue::new_local(start_new_run.clone());
@@ -13698,6 +13903,41 @@ mod tests {
             recovered.settings.diagnosis_dismissed.as_deref(),
             Some("other")
         );
+    }
+
+    #[test]
+    fn trial_boundary_keeps_or_replaces_the_seamless_placeholder() {
+        use TrialBoundaryAction::*;
+        // No placeholder: launch the decided pass immediately.
+        assert_eq!(
+            trial_boundary_action(Some(TrialStage::Focus), false, None),
+            Launch
+        );
+        assert_eq!(
+            trial_boundary_action(Some(TrialStage::Reassess), false, None),
+            Launch
+        );
+        // The placeholder already performs the decided stage: keep it.
+        assert_eq!(
+            trial_boundary_action(Some(TrialStage::Focus), true, Some(TrialStage::Focus)),
+            KeepPlaceholder
+        );
+        assert_eq!(
+            trial_boundary_action(Some(TrialStage::Reassess), true, Some(TrialStage::Reassess)),
+            KeepPlaceholder
+        );
+        // Competence changed the stage while a focused placeholder runs: defer
+        // the reassessment launch to that placeholder's own boundary.
+        assert_eq!(
+            trial_boundary_action(Some(TrialStage::Reassess), true, Some(TrialStage::Focus)),
+            DeferLaunch
+        );
+        // The trial is finished: no further pass is launched.
+        assert_eq!(
+            trial_boundary_action(Some(TrialStage::Finished), true, Some(TrialStage::Focus)),
+            Stop
+        );
+        assert_eq!(trial_boundary_action(None, false, None), Stop);
     }
 
     #[test]

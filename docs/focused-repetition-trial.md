@@ -19,10 +19,12 @@ Tempo 60 BPM, metronome click, practice tolerance 60 ms.
    the clean streak: three consecutive comparable clean passes at >= 95% show
    competence. Misses, extra or wrong-instrument hits reset the streak; only
    attempts that actually performed the focused range count.
-4. At each settled boundary the next trial pass starts automatically through
-   the shared execution start. With count-in off this is an immediate restart;
-   with count-in on it is the configured explicit count-in. There is no manual
-   Start between repetitions.
+4. At each settled boundary the next trial pass starts automatically. With
+   count-in off the next pass is adopted by the still-running transport at the
+   musical boundary (the same pre-boundary handoff adaptive practice uses, with
+   the outgoing attempt's scoring ledger draining on the successor), so repeats
+   are gapless and no boundary-tail note is lost. With count-in on it is the
+   configured explicit count-in. There is no manual Start between repetitions.
 5. On competence the original selection, loops and tolerance are restored, the
    hold is released, and the full exercise is started again for reassessment.
 6. Reassessment only consumes a comparable attempt that performed the original
@@ -36,9 +38,12 @@ Tempo 60 BPM, metronome click, practice tolerance 60 ms.
 
 ## Remaining limitations
 
-- Repetitions restart through the shared execution start rather than a
-  transport-continuous seamless handoff; a configured count-in is an explicit
-  stop-and-count between passes, not a gapless transition.
+- With count-in off the transport is continuous; a configured count-in is an
+  explicit stop-and-count between passes, not a gapless transition.
+- After competence is detected from a drained attempt, the seamless placeholder
+  that already started the next focused pass plays one more focused pass before
+  the reassessment adopts its boundary. This is intentional (the decision
+  cannot rewrite a pass already scheduled) but costs one pass.
 - The trial is an opt-in prompt-driven cycle in ordinary practice, not a
   replacement adaptive mode. The existing adaptive controller remains
   authoritative for adaptive sessions.
