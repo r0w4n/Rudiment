@@ -42,6 +42,22 @@ they are the stored settings format. `web/src/main.rs` converts them at the
 boundary through the typed constructors; the core engine remains the
 authority for the rules, not for Leptos signal storage.
 
+## Scoring origin across tempo changes
+
+The run has exactly one origin: the performance time of timeline beat 0. It is
+pinned when the run's scorer is created and moves only on an explicit rebase -
+resuming a paused run, or the one-shot cold-start origin correction. A live
+tempo change retimes the expected-note map (`retime_tempo_map`,
+`IncrementalScorer::retime`) but keeps that origin, and `run_start_ms` follows
+the scorer rather than being re-derived from the retimed map. Expected targets,
+the scoring watermark and the feedback mapping therefore stay on one clock.
+During a count-in tempo change the bridge projects the first practice beat
+through the output clock instead of mixing `performance.now()` with musical
+seconds. The pre-practice window is the transport's own progress
+(`elapsed < countBeats`), not the clamped exercise beat, so a selection that
+starts after bar 0 is re-projected too; an adopted continuation run is excluded
+because its boundary origin is already authoritative.
+
 ## Supported boundaries and invalid requests
 
 A seamless handoff is only safe on the running sequence's bar grid:

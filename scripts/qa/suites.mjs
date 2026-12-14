@@ -91,5 +91,6 @@ export const jsUnitTests = [
   'tests/unit/tom2-derived-samples.test.mjs',
   'tests/unit/performance-compare.test.mjs',
   'tests/unit/session-history.test.mjs',
+  'tests/unit/count-in-origin.test.mjs',
   'tests/unit/test-coverage-policy.test.mjs',
 ];

@@ -2508,26 +2508,85 @@ test('past unplayed notes become missed while future notes stay neutral and the 
   expect(await page.locator('#notation').evaluate(element=>getComputedStyle(element).scrollbarWidth)).toBe('none');
   expect(await page.locator('#notation').evaluate(element=>getComputedStyle(element,'::-webkit-scrollbar').display)).toBe('none');
   await page.waitForTimeout(350);
-  const missed = await page.locator('.score-note[data-judgement="missed"]').count();
-  expect(missed).toBeGreaterThan(0);
-  expect(missed).toBeLessThan(32);
-  expect(await page.locator('.score-note:not([data-judgement])').count()).toBeGreaterThan(0);
+  // Tie the judged states to the playhead instead of only counting them: a
+  // missed note must be behind the playhead and a neutral note ahead of it, so
+  // a projection that froze or ran ahead cannot satisfy both.
+  const noteState=await page.evaluate(()=>{
+    const playheadBeat=Number(document.querySelector('#playhead')?.getAttribute('data-beat'));
+    return {playheadBeat,notes:Array.from(document.querySelectorAll<SVGElement>('.score-note')).map(note=>({beat:Number(note.dataset.beat),judgement:note.dataset.judgement??null}))};
+  });
+  const missedNotes=noteState.notes.filter(note=>note.judgement==='missed');
+  const pendingNotes=noteState.notes.filter(note=>note.judgement===null);
+  expect(missedNotes.length).toBeGreaterThan(0);
+  expect(missedNotes.length).toBeLessThan(noteState.notes.length);
+  expect(missedNotes.every(note=>note.beat<noteState.playheadBeat)).toBe(true);
+  expect(pendingNotes.some(note=>note.beat>noteState.playheadBeat)).toBe(true);
   expect(await page.locator('#notation').evaluate(element=>element.scrollLeft)).toBe(0);
-  const frameStats=await page.evaluate(()=>new Promise<{median:number,p95:number}>(resolve=>{const deltas:number[]=[];let previous=performance.now();const sample=(now:number)=>{deltas.push(now-previous);previous=now;if(deltas.length<40)requestAnimationFrame(sample);else{const sorted=[...deltas.slice(1)].sort((a,b)=>a-b);resolve({median:sorted[Math.floor(sorted.length*.5)],p95:sorted[Math.floor(sorted.length*.95)]});}};requestAnimationFrame(sample);}));
-  // Frame pacing is a load-sensitive budget, not part of the musical contract.
-  // Under parallel CI the page's cadence doubles to two display intervals
-  // (measured 33.3 ms median / 50 ms p95; see
-  // docs/timing-sensitive-browser-test-reliability.md), so judge it relative to
-  // the cadence this run achieves instead of a fixed 60 Hz assumption. A
-  // stalled main thread still fails: the median must stay under three display
-  // intervals and p95 under two measured cadences (or the strict 40 ms bound
-  // when the page is running at 60 Hz). The playhead monotonicity,
-  // interpolation and pause/resume assertions above remain the strict
-  // correctness contract.
-  expect(frameStats.median).toBeLessThan(50);expect(frameStats.p95).toBeLessThan(Math.max(40,frameStats.median*2));
-  await page.getByRole('button',{name:/Pause/}).click();const paused=await page.locator('#playhead').getAttribute('data-x');await page.waitForTimeout(120);expect(await page.locator('#playhead').getAttribute('data-x')).toBe(paused);
+  // Sample the diagnostic mirror over consecutive animation frames. These
+  // assertions describe the projected positions, not how quickly the runner
+  // services frames: the musical position always advances, x advances within a
+  // bar, and pixels-per-beat stays constant there, so a frozen, rewinding or
+  // snapped projection is rejected while a slow runner is not. Frame pacing
+  // itself is measured by the performance suite.
+  const motion=await page.evaluate(()=>new Promise<Array<{x:number,beat:number,bar:number}>>(resolve=>{
+    const samples:Array<{x:number,beat:number,bar:number}>=[];
+    const line=document.querySelector('#playhead');
+    const tick=()=>{
+      samples.push({x:Number(line?.getAttribute('data-x')),beat:Number(line?.getAttribute('data-beat')),bar:Number(line?.getAttribute('data-bar'))});
+      if(samples.length<16)requestAnimationFrame(tick);else resolve(samples);
+    };
+    requestAnimationFrame(tick);
+  }));
+  const projectionFault=(samples:typeof motion)=>{
+    // A loaded runner can service two sampling frames between playhead
+    // commits, repeating the position; that is pacing, not a projection
+    // fault. Drop consecutive repeats before judging the sequence itself.
+    const distinct=samples.filter((sample,index)=>index===0||sample.beat!==samples[index-1].beat||sample.x!==samples[index-1].x);
+    const steps=distinct.slice(1).map((sample,index)=>({beat:sample.beat-distinct[index].beat,x:sample.x-distinct[index].x,bar:distinct[index].bar,sameBar:sample.bar===distinct[index].bar}));
+    // The musical position always advances; x advances within a bar. A system
+    // row wrap legitimately restarts x at the left margin of the next row.
+    if(steps.length<3||steps.some(step=>!(step.beat>0))||steps.some(step=>step.sameBar&&!(step.x>0)))return true;
+    // Pixels-per-beat is a property of each bar's layout, so compare slopes
+    // within a bar. Bars can have different widths, and a sampling window that
+    // crosses a bar boundary must not look like a projection fault.
+    const slopesByBar=new Map<number,number[]>();
+    for(const step of steps)if(step.sameBar){const slopes=slopesByBar.get(step.bar)??[];slopes.push(step.x/step.beat);slopesByBar.set(step.bar,slopes);}
+    const groups=[...slopesByBar.values()].filter(slopes=>slopes.length>=2);
+    return groups.length===0||groups.some(slopes=>{const mean=slopes.reduce((sum,value)=>sum+value,0)/slopes.length;return !Number.isFinite(mean)||slopes.some(slope=>Math.abs(slope-mean)>mean*.05);});
+  };
+  expect(projectionFault(motion)).toBe(false);
+  // The same predicate rejects a projection whose x stops following the
+  // musical position, so the check above is discriminating rather than vacuous.
+  const midpoint=motion[Math.floor(motion.length/2)];
+  expect(projectionFault(motion.map((sample,index)=>index>=motion.length/2?{...sample,x:midpoint.x}:sample))).toBe(true);
+  await page.getByRole('button',{name:/Pause/}).click();
+  await expect(page.getByRole('button',{name:/Resume/})).toBeVisible();
+  const samplePlayhead=()=>page.evaluate(()=>new Promise<Array<{x:number,row:number,beat:number}>>(resolve=>{
+    const values:Array<{x:number,row:number,beat:number}>=[];
+    const line=document.querySelector('#playhead');
+    const tick=()=>{
+      values.push({x:Number(line?.getAttribute('data-x')),row:Number(line?.getAttribute('data-row')),beat:Number(line?.getAttribute('data-beat'))});
+      if(values.length<8)requestAnimationFrame(tick);else resolve(values);
+    };
+    requestAnimationFrame(tick);
+  }));
+  const pausedSamples=await samplePlayhead();
+  // While paused every sampled frame must report the same position.
+  expect(new Set(pausedSamples.map(sample=>JSON.stringify(sample))).size,JSON.stringify(pausedSamples)).toBe(1);
+  const paused=pausedSamples[0];
   await page.getByRole('button',{name:/Resume/}).click();
-  await expect.poll(()=>page.locator('#playhead').getAttribute('data-x')).not.toBe(paused);
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  const resumed=await samplePlayhead();
+  // x restarts at the left margin when the system row wraps, so judge x only
+  // within a row; the musical position spans rows and must keep advancing.
+  expect(resumed.slice(1).every((sample,index)=>sample.row!==resumed[index].row||sample.x>=resumed[index].x),JSON.stringify({paused,resumed})).toBe(true);
+  const resumedBeats=resumed.map(sample=>sample.beat);
+  // A loop restart is the only legitimate backward step; it is a whole-loop
+  // jump, not the fractional re-anchor a resume may do.
+  const loopRestart=resumedBeats.some((beat,index)=>index>0&&beat<resumedBeats[index-1]-1);
+  expect(resumedBeats.slice(1).every((beat,index)=>beat>=resumedBeats[index])||loopRestart,JSON.stringify({paused,resumed})).toBe(true);
+  expect(new Set(resumed.map(sample=>`${sample.row}:${sample.x}`)).size,JSON.stringify(resumed)).toBeGreaterThan(1);
+  if(!loopRestart)expect(resumedBeats.at(-1),JSON.stringify({paused,resumed})).toBeGreaterThan(paused.beat);
   await expect(page.locator('#playhead')).toHaveClass(/visible/);
 });
 
