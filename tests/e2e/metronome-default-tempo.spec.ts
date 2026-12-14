@@ -146,6 +146,57 @@ test('the default control restores the exact default and neighbours stay selecta
   await expect(defaultReset).toHaveText('Default: 60 BPM');
 });
 
+test('the default tempo control keeps its button appearance in both states', async ({ page }) => {
+  await page.goto('/');
+  const { slider, bpmInput, defaultReset } = await openMetronomePopover(page);
+
+  const readControl = () => defaultReset.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      tag: element.tagName,
+      borderStyle: style.borderStyle,
+      borderWidth: style.borderWidth,
+      background: style.backgroundColor,
+      decoration: style.textDecorationLine,
+      cursor: style.cursor,
+      height: element.getBoundingClientRect().height,
+    };
+  });
+
+  // At the default: still a real button, not a plain label.
+  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+  await expect(page.locator('#metronome-popover').getByRole('button', { name: /Default: 60 BPM/ })).toBeVisible();
+  const atDefault = await readControl();
+
+  // Away from the default: same element, same button chrome and height.
+  await setTempoViaInput(page, bpmInput, '90');
+  await expect(slider).toHaveValue('90');
+  await expect(defaultReset).toHaveText('Default: 60 BPM');
+  await expect(page.locator('#metronome-popover').getByRole('button', { name: /Default: 60 BPM/ })).toBeVisible();
+  const awayFromDefault = await readControl();
+
+  for (const control of [atDefault, awayFromDefault]) {
+    expect(control.tag).toBe('BUTTON');
+    expect(control.borderStyle).toBe('solid');
+    expect(control.borderWidth).not.toBe('0px');
+    expect(control.background).not.toBe('rgba(0, 0, 0, 0)');
+    expect(control.decoration).not.toContain('underline');
+    expect(control.cursor).toBe('pointer');
+  }
+  expect(Math.abs(awayFromDefault.height - atDefault.height), 'button height must not change with the state').toBeLessThan(0.5);
+
+  // Keyboard activation restores the default, and activating it again while
+  // already at the default is harmless.
+  await defaultReset.focus();
+  await page.keyboard.press('Enter');
+  await expect(slider).toHaveValue('60');
+  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+  await page.keyboard.press('Enter');
+  await expect(slider).toHaveValue('60');
+  await expect(bpmInput).toHaveValue('60');
+  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+});
+
 test('switching exercises updates the default marker and label, including imported MIDI', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/');
