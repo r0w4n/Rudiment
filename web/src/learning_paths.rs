@@ -313,7 +313,7 @@ pub fn same_exercise(left: &SessionRecord, right: &SessionRecord) -> bool {
 /// including the paradiddle legacy-hash alias. Catalogue matching therefore
 /// accepts either identity, deliberately more permissively than
 /// [`same_exercise`] compares two saved sessions.
-fn record_matches_builtin(session: &SessionRecord, entry: &BuiltinRudiment) -> bool {
+pub(crate) fn record_matches_builtin(session: &SessionRecord, entry: &BuiltinRudiment) -> bool {
     session.exercise_id == entry.id || exercise_hash_matches(&session.exercise_hash, &entry.sha256)
 }
 
