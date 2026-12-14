@@ -82,6 +82,9 @@ test('documentation mixed with application, test or unknown paths runs full QA',
     'package-lock.json',
     'playwright.config.ts',
     'scripts/qa/suites.mjs',
+    'scripts/qa/browser.json',
+    'scripts/qa/accessibility.json',
+    'scripts/qa/unit.json',
     'unknown/file.txt',
   ]) {
     assert.equal(classify([documentation, path]).skip, false, path);
