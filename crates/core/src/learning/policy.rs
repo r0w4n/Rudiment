@@ -889,7 +889,7 @@ mod tests {
         let mut observation = AttemptObservation::new(
             attempt,
             "exercise",
-            BarRange::new(0, 3),
+            vec![0, 1, 2, 3],
             conditions(bpm, metronome, 60.0),
         );
         observation.canonical = CanonicalAttemptResult {
