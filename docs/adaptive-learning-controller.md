@@ -213,6 +213,17 @@ metronome thresholds.
   original target tempo along with the other pre-trial settings. A tempo step
   reports `CountInChoice::Configured` and is applied only at a settled
   boundary.
+- **Support progression** (#365): `support::SupportProgression` treats the
+  practice-only tolerance and metronome support as independent dimensions. It
+  changes at most one per boundary: sustained difficulty adds metronome support
+  first and widens the window only for attributable timing evidence and never
+  beyond the material context cap; sustained clean success restores the
+  intended precision before removing extra metronome support (order
+  configurable), and reports `AtIntended` so tempo may resume. Familiarisation
+  and comparable repetitions stay stable, every change resets both runs (no
+  oscillation) and records the actual before/after conditions with an
+  explanation. `TrialSession::with_support` integrates it into the existing
+  focused cycle; cancellation and competence put the original support back.
 - **Tempo-reduction count**: prevents repeatedly lowering tempo for the same
   difficulty.
 - **Precision**: validate/bound/apply a practice tolerance, hold across tempo
@@ -296,7 +307,7 @@ review.
 | #362 | First usable trial; explicit opt-in; exactly one owner of execution/tolerance decisions; fixed practice conditions with the precision hold; reintegration and honest reassessment; cancellation restores settings | `PrecisionMechanism`, `PrecisionOwnership`, `PrecisionAuthority`, `AttemptQuality`, `LearningSession` | **Partially confirmed.** Single precision owner, explicit one-way cutover, the tempo-change hold and the context cap are covered. **Open:** opt-in, cancellation restoring settings, and reintegration/reassessment are runtime flow not modelled here; the design assigns tempo/metronome *application* to the execution layer, so the exact "execution/tolerance" ownership boundary needs integration agreement. |
 | #363 | Conservative pattern equivalence and transition localisation, reusing the #362 cycle and policy; no new difficulty algorithm | `bar_patterns`, `aggregate_pattern_evidence`, `localise_practice_area`, `DiagnosisPolicy`, `TrialSession` | **Implemented.** Exact expected-content signatures come from the parsed exercise, evidence is aggregated per attempt with late deterioration, localisation distinguishes repeated-pattern from transition errors, and the existing diagnosis recommendation feeds the unchanged #362 trial (full-context reassessment and fixed-condition ownership are preserved). |
 | #364 | Stable tempo progression with the #362 hold; original target kept separate; advance only on sustained evidence; no repeated tempo reductions or oscillation | `detect_sustained`, `evaluate_acceptance`, `consecutive_tempo_reductions`, `PrecisionMechanism::apply` | **Implemented.** `tempo::TempoProgression` keeps the original target separately from the current practice tempo, starts at a documented achievable tempo only when the baseline warrants it, aggregates only the run at the current tempo, advances one step after sustained success, and never lowers tempo after a poor attempt. At the floor it stops consuming attempts and offers restart or exit. `TrialSession` applies each step at a settled boundary with the configured count-in, keeps the precision hold and metronome fixed, and only reassesses the full context at the original target. |
-| #365 | Independent practice-only tolerance and metronome support; reuse the hold boundary and precision mechanisms; cutover review against the legacy controller | `PrecisionRequest`, `MetronomeRequest`, `PrecisionMechanism::project`, `LearningDecision` | **Partially confirmed.** Tolerance and metronome support are separate decision dimensions, practice projection stays separate from canonical scoring, and the hold boundary is shared. **Open:** the cutover review against the legacy controller is an owner/process gate that this design cannot complete; combined changes remain opt-in via `allow_combined_difficulty_change`. |
+| #365 | Independent practice-only tolerance and metronome support; reuse the hold boundary and precision mechanisms; cutover review against the legacy controller | `PrecisionRequest`, `MetronomeRequest`, `PrecisionMechanism::project`, `LearningDecision` | **Implemented for the focused cycle.** `support::SupportProgression` moves tolerance and metronome support one dimension at a time, gates tempo until support is back at the intended conditions, restores the original support on competence/cancel, and is integrated into `TrialSession` (`with_support`). The legacy `AdaptiveController`/`PrecisionTracker` remain authoritative outside the focused trial; retiring them is still an owner/process gate, not done here. |
 
 The hard constraints confirmed from #357 and the supplied contracts remain:
 

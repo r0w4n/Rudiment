@@ -19,9 +19,13 @@
 //! module. If a safety cap alters the frozen tolerance, comparability is
 //! invalidated instead of pretending the attempts are equal.
 
-use super::mechanisms::{PrecisionBounds, PrecisionMechanism};
-use super::observation::{AttemptObservation, BarRange, PracticeConditions};
+use super::mechanisms::{AttemptQuality, PrecisionBounds, PrecisionMechanism};
+use super::observation::{AttemptObservation, BarRange, MetronomeSupport, PracticeConditions};
 use super::state::LearningState;
+use super::support::{
+    SupportChange, SupportConditions, SupportConfigError, SupportEvent, SupportProgression,
+    SupportProgressionConfig,
+};
 use super::tempo::{
     CountInChoice, TempoConfigError, TempoEvent, TempoPhase, TempoProgression,
     TempoProgressionConfig,
@@ -86,6 +90,7 @@ pub enum TrialConfigError {
     ZeroRequiredAttempts,
     InvalidAccuracyThreshold,
     Tempo(TempoConfigError),
+    Support(SupportConfigError),
 }
 
 /// Everything the trial must restore when it ends.
@@ -100,6 +105,9 @@ pub struct TrialRestoration {
     pub tolerance_ms: f64,
     /// Original target tempo that was in effect before the trial.
     pub bpm: f64,
+    /// Metronome support that was in effect before the trial. Support changes
+    /// inside the trial are practice-only and are undone on exit.
+    pub metronome: MetronomeSupport,
 }
 
 /// Where the trial currently is.
@@ -232,6 +240,11 @@ pub enum TrialEvent {
     },
     /// The reassessment attempt was consumed.
     Reassessed(TrialReassessment),
+    /// Exactly one practice-support dimension changed at this boundary. The
+    /// caller applies it to the next attempt; canonical scoring is unchanged.
+    SupportChanged {
+        change: SupportChange,
+    },
     Finished,
 }
 
@@ -262,6 +275,13 @@ pub struct TrialSession {
     /// selection means "all bars"; the integration layer expands it to the
     /// actual bar list so reassessment can require the full context.
     original_context: Vec<usize>,
+    /// Optional practice-support progression (#365). When absent, metronome
+    /// and tolerance stay fixed exactly as before.
+    support: Option<SupportProgression>,
+    /// Metronome support in effect for the next focused attempt. Kept separate
+    /// from `conditions` (the original reference) so support changes are
+    /// comparable and restored cleanly.
+    current_metronome: MetronomeSupport,
 }
 
 impl TrialSession {
@@ -290,6 +310,8 @@ impl TrialSession {
             material_exercise: String::new(),
             material_content_hash: String::new(),
             original_context,
+            support: None,
+            current_metronome: conditions.metronome,
         })
     }
 
@@ -334,6 +356,38 @@ impl TrialSession {
 
     pub fn tempo(&self) -> TempoProgression {
         self.tempo
+    }
+
+    /// Enable the independent practice-support progression (#365).
+    ///
+    /// Tolerance and metronome support then move one dimension at a time on
+    /// sustained evidence, and the tempo plan waits until support is back at
+    /// the intended conditions. Without this call both stay fixed.
+    pub fn with_support(
+        mut self,
+        config: SupportProgressionConfig,
+    ) -> Result<Self, TrialConfigError> {
+        let intended = SupportConditions::new(
+            self.conditions.practice_tolerance_ms,
+            self.conditions.metronome,
+        );
+        // Start from the conditions actually in effect for this attempt; the
+        // separate restoration record keeps the true pre-trial metronome for
+        // exit even if the caller's effective conditions differ.
+        let original = SupportConditions::new(self.hold.requested_ms(), self.conditions.metronome);
+        let plan = SupportProgression::start(config, intended, original)
+            .map_err(TrialConfigError::Support)?;
+        self.support = Some(plan);
+        self.current_metronome = original.metronome;
+        Ok(self)
+    }
+
+    pub fn support(&self) -> Option<&SupportProgression> {
+        self.support.as_ref()
+    }
+
+    pub fn current_metronome(&self) -> MetronomeSupport {
+        self.current_metronome
     }
 
     pub fn current_bpm(&self) -> f64 {
@@ -459,33 +513,73 @@ impl TrialSession {
             self.clean_streak = 0;
         }
 
+        // #365: support moves one dimension at a time on sustained evidence.
+        // It is decided before tempo so an easier window or an extra click is
+        // never mistaken for competence at the intended conditions.
+        if let Some(support) = self.support.as_mut()
+            && let SupportEvent::Changed(change) = support.observe(
+                accuracy_pct,
+                clean,
+                AttemptQuality::from_canonical(observation.canonical),
+                observation.conditions.context_cap_ms,
+            )
+        {
+            self.hold = PrecisionHold::new(change.to.tolerance_ms);
+            self.current_metronome = change.to.metronome;
+            // A changed condition starts a fresh repetition run.
+            self.clean_streak = 0;
+            return TrialEvent::SupportChanged { change };
+        }
+        let support_ready = self
+            .support
+            .as_ref()
+            .is_none_or(|support| support.at_intended());
+
         // Deliberate tempo progression: only assessed comparable repetitions
         // feed the plan (familiarisation returned above). A tempo advance is a
         // new condition, so the repetition streak restarts; the tempo plan
-        // itself only aggregates the run at the new tempo.
-        match self
-            .tempo
-            .observe(observation.conditions.bpm, accuracy_pct, qualifies)
-        {
-            TempoEvent::Advanced {
-                from_bpm,
-                to_bpm,
-                count_in,
-                target_reached,
-            } => {
-                self.clean_streak = 0;
-                return TrialEvent::TempoAdvanced {
+        // itself only aggregates the run at the new tempo. While support is
+        // still elevated, a qualifying attempt must not advance tempo; a poor
+        // one may still reach the bounded recovery offer.
+        if support_ready || !qualifies {
+            match self
+                .tempo
+                .observe(observation.conditions.bpm, accuracy_pct, qualifies)
+            {
+                TempoEvent::Advanced {
                     from_bpm,
                     to_bpm,
                     count_in,
                     target_reached,
-                };
+                } => {
+                    self.clean_streak = 0;
+                    return TrialEvent::TempoAdvanced {
+                        from_bpm,
+                        to_bpm,
+                        count_in,
+                        target_reached,
+                    };
+                }
+                TempoEvent::RecoveryOffered { at_bpm, attempts } => {
+                    self.clean_streak = 0;
+                    return TrialEvent::RecoveryOffered { at_bpm, attempts };
+                }
+                TempoEvent::Holding { .. } | TempoEvent::Incomparable { .. } => {}
             }
-            TempoEvent::RecoveryOffered { at_bpm, attempts } => {
-                self.clean_streak = 0;
-                return TrialEvent::RecoveryOffered { at_bpm, attempts };
-            }
-            TempoEvent::Holding { .. } | TempoEvent::Incomparable { .. } => {}
+        }
+
+        // Extra support is useful practice but never target competence: while
+        // it is still elevated the trial keeps practising instead of
+        // concluding mastery under easier conditions.
+        if !support_ready {
+            return TrialEvent::Practising {
+                clean_streak: self.clean_streak,
+                required: self.config.required_clean_attempts,
+                effective_tolerance_ms: self
+                    .hold
+                    .effective(observation.conditions.context_cap_ms)
+                    .tolerance_ms,
+            };
         }
 
         if self.clean_streak >= self.config.required_clean_attempts {
@@ -499,6 +593,13 @@ impl TrialSession {
                 };
             }
             self.stage = TrialStage::Reassess;
+            // Competence was demonstrated at the intended conditions, so any
+            // extra support is put back before the reassessment pass.
+            if let Some(support) = self.support.as_mut() {
+                let restored = support.restore();
+                self.hold = PrecisionHold::new(restored.tolerance_ms);
+                self.current_metronome = restored.metronome;
+            }
             // Report only the final qualifying streak: earlier poor attempts
             // are not part of the evidence that demonstrated competence.
             let required = self.config.required_clean_attempts as usize;
@@ -546,6 +647,11 @@ impl TrialSession {
     pub fn cancel(&mut self) -> TrialRestoration {
         self.stage = TrialStage::Finished;
         self.tempo.restore();
+        if let Some(support) = self.support.as_mut() {
+            let restored = support.restore();
+            self.hold = PrecisionHold::new(restored.tolerance_ms);
+            self.current_metronome = restored.metronome;
+        }
         self.restoration.clone()
     }
 
@@ -619,8 +725,14 @@ impl TrialSession {
             }
             TrialStage::Finished => false,
         };
+        // Focus compares against the support currently in effect; reassessment
+        // must be at the original conditions that were restored on competence.
+        let expected_metronome = match self.stage {
+            TrialStage::Reassess => self.restoration.metronome,
+            _ => self.current_metronome,
+        };
         (conditions.bpm - expected_bpm).abs() <= BPM_EPSILON
-            && conditions.metronome == self.conditions.metronome
+            && conditions.metronome == expected_metronome
             && conditions.canonical == self.conditions.canonical
             && (conditions.practice_tolerance_ms - hold.tolerance_ms).abs() <= TOLERANCE_EPSILON_MS
             && cap_matches
@@ -712,6 +824,7 @@ mod tests {
     use crate::learning::observation::{
         BarObservation, CanonicalAttemptResult, CanonicalWindows, MetronomeSupport,
     };
+    use crate::learning::support::SupportDimension;
 
     fn conditions() -> PracticeConditions {
         PracticeConditions::new(60.0, MetronomeSupport::Click, 60.0, 100.0)
@@ -724,6 +837,7 @@ mod tests {
             repeat_until_good: false,
             tolerance_ms: 60.0,
             bpm: 60.0,
+            metronome: MetronomeSupport::Click,
         }
     }
 
@@ -1133,6 +1247,7 @@ mod tests {
                 repeat_until_good: true,
                 tolerance_ms: 60.0,
                 bpm: 60.0,
+                metronome: MetronomeSupport::Click,
             },
             Some(70.0),
         )
@@ -1151,6 +1266,7 @@ mod tests {
                 repeat_until_good: true,
                 tolerance_ms: 60.0,
                 bpm: 60.0,
+                metronome: MetronomeSupport::Click,
             }
         );
     }
@@ -1377,5 +1493,101 @@ mod tests {
         assert_eq!(session.stage(), TrialStage::Reassess);
         assert_eq!(session.current_bpm(), 60.0);
         assert!(seen.windows(2).all(|pair| pair[1] > pair[0]));
+    }
+
+    fn support_session() -> TrialSession {
+        session()
+            .with_support(SupportProgressionConfig {
+                sustained_difficulty_attempts: 1,
+                ..SupportProgressionConfig::default()
+            })
+            .unwrap()
+    }
+
+    fn observation_with_metronome(
+        attempt: u64,
+        metronome: MetronomeSupport,
+        accuracy: usize,
+        expected: usize,
+    ) -> AttemptObservation {
+        let mut observation = observation(attempt, accuracy, expected);
+        observation.conditions.metronome = metronome;
+        observation
+    }
+
+    #[test]
+    fn support_adds_one_dimension_on_sustained_difficulty() {
+        let mut session = support_session();
+        assert_eq!(
+            session.observe(&clean(1)),
+            TrialEvent::Familiarising { remaining: 0 }
+        );
+        let TrialEvent::SupportChanged { change } = session.observe(&observation(2, 2, 4)) else {
+            panic!("expected a support change");
+        };
+        assert_eq!(change.dimension, SupportDimension::Metronome);
+        assert_eq!(change.from.metronome, MetronomeSupport::Click);
+        assert_eq!(change.to.metronome, MetronomeSupport::Subdivision);
+        assert_eq!(
+            change.from.tolerance_ms, change.to.tolerance_ms,
+            "one dimension at a time"
+        );
+        assert_eq!(session.current_metronome(), MetronomeSupport::Subdivision);
+        assert!(!change.explanation.is_empty());
+    }
+
+    #[test]
+    fn elevated_support_holds_tempo_until_it_is_restored() {
+        let mut session = support_session();
+        session.observe(&clean(1));
+        let TrialEvent::SupportChanged { .. } = session.observe(&observation(2, 2, 4)) else {
+            panic!("expected a support change");
+        };
+        // A qualifying attempt at the elevated support must not advance tempo.
+        for attempt in 3..=6 {
+            let event = session.observe(&observation_with_metronome(
+                attempt,
+                MetronomeSupport::Subdivision,
+                4,
+                4,
+            ));
+            assert!(
+                !matches!(event, TrialEvent::TempoAdvanced { .. }),
+                "tempo advanced while support was elevated: {event:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cancellation_restores_the_original_support() {
+        let mut session = support_session();
+        session.observe(&clean(1));
+        session.observe(&observation(2, 2, 4));
+        assert_eq!(session.current_metronome(), MetronomeSupport::Subdivision);
+        let restored = session.cancel();
+        assert_eq!(restored.metronome, MetronomeSupport::Click);
+        assert_eq!(session.current_metronome(), MetronomeSupport::Click);
+        assert_eq!(session.hold().requested_ms(), 60.0);
+    }
+
+    #[test]
+    fn competence_restores_support_before_reassessment() {
+        let mut session = support_session();
+        session.observe(&clean(1));
+        session.observe(&observation(2, 2, 4));
+        let mut event = TrialEvent::Finished;
+        for attempt in 3..=20 {
+            let metronome = session.current_metronome();
+            event = session.observe(&observation_with_metronome(attempt, metronome, 4, 4));
+            if matches!(event, TrialEvent::Competent { .. }) {
+                break;
+            }
+        }
+        assert!(
+            matches!(event, TrialEvent::Competent { .. }),
+            "expected competence, got {event:?}"
+        );
+        assert_eq!(session.stage(), TrialStage::Reassess);
+        assert_eq!(session.current_metronome(), MetronomeSupport::Click);
     }
 }

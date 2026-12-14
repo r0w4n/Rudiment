@@ -12,9 +12,9 @@ use rudiment_core::learning::{
     AttemptObservation, BarObservation, BarRange, CanonicalAttemptResult, CanonicalWindows,
     CountInChoice, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig,
     DiagnosisPreference, DiagnosisRecommendation, LearningState, MetronomeSupport,
-    PracticeConditions, PracticeMode, PrecisionHold, ReassessmentVerdict, TempoProgressionConfig,
-    TrialAcceptanceCriteria, TrialEvent, TrialRestoration, TrialSession, TrialStage, bar_patterns,
-    baseline_accuracy_pct,
+    PracticeConditions, PracticeMode, PrecisionHold, ReassessmentVerdict, SupportProgressionConfig,
+    TempoProgressionConfig, TrialAcceptanceCriteria, TrialEvent, TrialRestoration, TrialSession,
+    TrialStage, bar_patterns, baseline_accuracy_pct,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
@@ -3628,6 +3628,7 @@ fn trial_continues_after_attempt(
 /// A trial may have started below the original target tempo, so the original
 /// tempo is part of the restoration: leaving the slowed practice tempo behind
 /// would make the next adaptive session adopt it as its target.
+#[allow(clippy::too_many_arguments)]
 fn restore_trial_settings(
     restored: TrialRestoration,
     selected_bars: RwSignal<Vec<usize>>,
@@ -3635,12 +3636,37 @@ fn restore_trial_settings(
     repeat_bar_until_good: RwSignal<bool>,
     precision_tolerance: RwSignal<f64>,
     bpm: RwSignal<f64>,
+    metronome: RwSignal<bool>,
+    subdivision: RwSignal<u8>,
 ) {
     selected_bars.set(restored.selection);
     loops.set(restored.loops);
     repeat_bar_until_good.set(restored.repeat_until_good);
     precision_tolerance.set(restored.tolerance_ms);
     bpm.set(restored.bpm);
+    apply_metronome_support(restored.metronome, metronome, subdivision);
+}
+
+/// #365: map a practice-support level onto the existing metronome controls.
+///
+/// This is presentation integration only: the click itself is still scheduled
+/// by the existing audio layer, and canonical scoring never sees it.
+fn apply_metronome_support(
+    support: MetronomeSupport,
+    metronome: RwSignal<bool>,
+    subdivision: RwSignal<u8>,
+) {
+    match support {
+        MetronomeSupport::Off => metronome.set(false),
+        MetronomeSupport::Click => {
+            metronome.set(true);
+            subdivision.set(1);
+        }
+        MetronomeSupport::Subdivision => {
+            metronome.set(true);
+            subdivision.set(2);
+        }
+    }
 }
 
 /// #362: the practice-only tolerance at an attempt boundary.
@@ -5887,11 +5913,34 @@ fn App() -> impl IntoView {
                     repeat_bar_until_good.set(restored.repeat_until_good);
                     bpm.set(restored.bpm);
                     precision_tolerance.set(restored.tolerance_ms);
+                    apply_metronome_support(restored.metronome, metronome, subdivision);
                     trial_precision_hold.set(None);
                     trial_prompt.set(Some(TrialPrompt::Reassessed {
                         range,
                         verdict: reassessment.verdict,
                         note: reassessment.explanation,
+                    }));
+                }
+                TrialEvent::SupportChanged { change } => {
+                    // #365: apply exactly one support dimension at this
+                    // boundary. The trial stays the single tolerance owner;
+                    // the metronome controls are presentation only and the
+                    // existing audio layer still schedules the click.
+                    let cap = observation.conditions.context_cap_ms;
+                    trial_precision_hold.set(Some(change.to.tolerance_ms));
+                    precision_tolerance.set(
+                        resolve_practice_tolerance(Some(change.to.tolerance_ms), None, cap)
+                            .unwrap_or(change.to.tolerance_ms),
+                    );
+                    apply_metronome_support(change.to.metronome, metronome, subdivision);
+                    if phase.get_untracked() == "paused" {
+                        selection_changed.set(true);
+                    }
+                    trial_prompt.set(Some(TrialPrompt::Practising {
+                        range,
+                        clean_streak: 0,
+                        required,
+                        note: change.explanation.clone(),
                     }));
                 }
                 TrialEvent::Finished => {}
@@ -7366,6 +7415,8 @@ fn App() -> impl IntoView {
                     repeat_bar_until_good,
                     precision_tolerance,
                     bpm,
+                    metronome,
+                    subdivision,
                 );
             }
             trial_precision_hold.set(None);
@@ -7569,6 +7620,8 @@ fn App() -> impl IntoView {
                         repeat_bar_until_good,
                         precision_tolerance,
                         bpm,
+                        metronome,
+                        subdivision,
                     );
                     trial_precision_hold.set(None);
                     trial_prompt.set(None);
@@ -9765,6 +9818,7 @@ fn App() -> impl IntoView {
                         repeat_until_good: repeat_bar_until_good.get_untracked(),
                         tolerance_ms: tolerance,
                         bpm: current_bpm,
+                        metronome: conditions.metronome,
                       },
                       baseline,
                     )
@@ -9776,6 +9830,9 @@ fn App() -> impl IntoView {
                         )
                         .with_original_context(original_context)
                         .with_tempo_progression(TempoProgressionConfig::default())
+                        .and_then(|session| {
+                          session.with_support(SupportProgressionConfig::default())
+                        })
                     }) {
                       let range = session.focus();
                       let required = session.acceptance().required_clean_attempts;
@@ -9924,6 +9981,7 @@ fn App() -> impl IntoView {
                       repeat_bar_until_good.set(restored.repeat_until_good);
                       precision_tolerance.set(restored.tolerance_ms);
                       bpm.set(restored.bpm);
+                      apply_metronome_support(restored.metronome, metronome, subdivision);
                       if phase.get_untracked() == "paused" {
                         selection_changed.set(true);
                       }
@@ -14257,6 +14315,8 @@ mod tests {
         let repeat = RwSignal::new(false);
         let tolerance = RwSignal::new(40.0);
         let bpm = RwSignal::new(45.0);
+        let metronome = RwSignal::new(false);
+        let subdivision = RwSignal::new(1u8);
         restore_trial_settings(
             TrialRestoration {
                 selection: vec![0, 1, 2, 3],
@@ -14264,14 +14324,18 @@ mod tests {
                 repeat_until_good: true,
                 tolerance_ms: 60.0,
                 bpm: 60.0,
+                metronome: MetronomeSupport::Click,
             },
             selected_bars,
             loops,
             repeat,
             tolerance,
             bpm,
+            metronome,
+            subdivision,
         );
         assert_eq!(bpm.get_untracked(), 60.0);
+        assert!(metronome.get_untracked());
         assert_eq!(selected_bars.get_untracked(), vec![0, 1, 2, 3]);
         assert_eq!(loops.get_untracked(), 2);
         assert!(repeat.get_untracked());
@@ -14328,6 +14392,7 @@ mod tests {
                 repeat_until_good: false,
                 tolerance_ms: 60.0,
                 bpm: 60.0,
+                metronome: MetronomeSupport::Click,
             },
             baseline,
         )
