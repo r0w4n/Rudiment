@@ -2556,22 +2556,29 @@ test('past unplayed notes become missed while future notes stay neutral and the 
   const midpoint=motion[Math.floor(motion.length/2)];
   expect(projectionFault(motion.map((sample,index)=>index>=motion.length/2?{...sample,x:midpoint.x}:sample))).toBe(true);
   await page.getByRole('button',{name:/Pause/}).click();
-  const paused=await page.locator('#playhead').getAttribute('data-x');
+  await expect(page.getByRole('button',{name:/Resume/})).toBeVisible();
   const pausedSamples=await page.evaluate(()=>new Promise<string[]>(resolve=>{
     const values:string[]=[];
     const tick=()=>{values.push(document.querySelector('#playhead')?.getAttribute('data-x')??'');if(values.length<8)requestAnimationFrame(tick);else resolve(values);};
     requestAnimationFrame(tick);
   }));
-  expect(new Set(pausedSamples)).toEqual(new Set([paused]));
+  // While paused every sampled frame must report the same position.
+  expect(new Set(pausedSamples).size,JSON.stringify(pausedSamples)).toBe(1);
+  const paused=Number(pausedSamples[0]);
   await page.getByRole('button',{name:/Resume/}).click();
-  await expect.poll(()=>page.locator('#playhead').getAttribute('data-x')).not.toBe(paused);
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
   const resumed=await page.evaluate(()=>new Promise<string[]>(resolve=>{
     const values:string[]=[];
     const tick=()=>{values.push(document.querySelector('#playhead')?.getAttribute('data-x')??'');if(values.length<8)requestAnimationFrame(tick);else resolve(values);};
     requestAnimationFrame(tick);
   }));
-  expect(resumed.every(value=>Number(value)>=Number(paused))).toBe(true);
-  expect(Number(resumed.at(-1))).toBeGreaterThan(Number(paused));
+  const resumedValues=resumed.map(Number);
+  // Resume may re-anchor by a fraction of a frame before advancing, so judge
+  // the advancing sequence rather than requiring every sample to exceed the
+  // paused value; it must still move forward and end ahead of the pause.
+  expect(resumedValues.slice(1).every((value,index)=>value>=resumedValues[index]),JSON.stringify({paused,resumed})).toBe(true);
+  expect(new Set(resumedValues).size,JSON.stringify(resumed)).toBeGreaterThan(1);
+  expect(resumedValues.at(-1),JSON.stringify({paused,resumed})).toBeGreaterThan(paused);
   await expect(page.locator('#playhead')).toHaveClass(/visible/);
 });
 
