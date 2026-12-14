@@ -1309,7 +1309,7 @@ extern "C" {
     #[wasm_bindgen(js_namespace = rudiment, js_name = selectProfile)]
     fn select_profile(id: &str) -> bool;
     #[wasm_bindgen(js_namespace = rudiment, js_name = switchUser)]
-    fn switch_user();
+    fn switch_user() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = enableMultiUser)]
     fn enable_multi_user(name: &str) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = addProfile)]
@@ -5312,6 +5312,10 @@ fn App() -> impl IntoView {
     // again" is checked; otherwise the dismissal is session-only.
     let onboarding_open = RwSignal::new(!saved_onboarding_skip());
     let onboarding_skip = RwSignal::new(saved_onboarding_skip());
+    // Issue 391: while the player picker is deciding startup, per-profile
+    // onboarding is deferred. Only shared MIDI readiness gates the picker, and
+    // this records a deliberate "continue without MIDI" for the launch.
+    let startup_setup_dismissed = RwSignal::new(false);
     // Issue 391: local player selection. The registry is loaded from the
     // bridge after first paint; the blocking picker opens only when several
     // players are active and none has been chosen for this launch.
@@ -5338,6 +5342,25 @@ fn App() -> impl IntoView {
     let midi_status = RwSignal::new("Checking for MIDI drums…".to_string());
     let midi_ports = RwSignal::new(Vec::<MidiPort>::new());
     let selected_midi = RwSignal::new(None::<String>);
+    // Issue 391: the startup order is MIDI setup (only when needed), then the
+    // player picker, then the selected player's own onboarding/workspace. While
+    // selection is pending the shared MIDI state decides whether setup is
+    // required; no single player's stored onboarding preference is consulted.
+    Effect::new(move |_| {
+        if !profile_picker_open.get() {
+            return;
+        }
+        let selected = selected_midi.get();
+        let midi_ready = selected.is_some()
+            && configured_midi_input_id().map_or(true, |configured| {
+                selected.as_deref() == Some(configured.as_str())
+            });
+        if midi_ready || startup_setup_dismissed.get() {
+            onboarding_open.set(false);
+        } else {
+            onboarding_open.set(true);
+        }
+    });
     // MIDI diagnostics publication state. The reactive list only publishes
     // while some diagnostics view actually observes (its settings drawer or
     // MIDI modal is open AND its "MIDI diagnostics" disclosure is expanded);
@@ -9643,6 +9666,9 @@ fn App() -> impl IntoView {
         if onboarding_skip.get_untracked() {
             save_onboarding_skip(true);
         }
+        // With the picker pending this only dismisses the shared MIDI setup
+        // for this launch; the player's own onboarding runs after selection.
+        startup_setup_dismissed.set(true);
         onboarding_open.set(false);
     });
     let enter_practice_action = enter_practice.clone();
@@ -10634,6 +10660,9 @@ fn App() -> impl IntoView {
                   }.into_any()
                 } else {
                   let active=registry.active_id.clone();
+                  // The last remaining player keeps the installation's data;
+                  // deleting it would leave no personal database at all.
+                  let can_delete=registry.profiles.len()>1;
                   view!{
                     <p class="help">"Each player has separate progress, settings and history. MIDI configuration is shared by everyone."</p>
                     <ul class="player-settings-list">
@@ -10646,7 +10675,7 @@ fn App() -> impl IntoView {
                             <span class="player-settings-name"><UserRound size=18/><strong>{name.clone()}</strong>{is_active.then(||view!{<small>"Playing now"</small>})}</span>
                             <span class="player-settings-actions">
                               <button aria-label=format!("Rename {name}") on:click=move |_|{profile_name.set(rename.name.clone());profile_prompt.set(Some(ProfilePrompt::Rename(rename.clone())));}>"Rename"</button>
-                              <button class="danger" aria-label=format!("Delete {name}") on:click=move |_|{profile_prompt.set(Some(ProfilePrompt::Delete(delete.clone())));}>"Delete"</button>
+                              <button class="danger" disabled=!can_delete aria-label=format!("Delete {name}") on:click=move |_|{profile_prompt.set(Some(ProfilePrompt::Delete(delete.clone())));}>"Delete"</button>
                             </span>
                           </li>
                         }
@@ -10654,7 +10683,7 @@ fn App() -> impl IntoView {
                     </ul>
                     <div class="button-row">
                       <button id="add-player" on:click=move |_|{profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Add));}>"Add player"</button>
-                      <button id="switch-user" on:click=move |_|switch_user()>"Switch user"</button>
+                      <button id="switch-user" on:click=move |_|{spawn_local(async move{let _=JsFuture::from(switch_user()).await;});}>"Switch user"</button>
                     </div>
                   }.into_any()
                 }

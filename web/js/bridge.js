@@ -88,7 +88,16 @@ if (profiles.multiUser) {
   if (list.length === 1) profiles.activeId = list[0].id;
   else if (!list.some(profile => profile.id === profiles.activeId)) profiles.activeId = null;
 }
-const personalLocalKey = name => profiles.multiUser && profiles.activeId ? `${PROFILE_DB_PREFIX}${profiles.activeId}:${name}` : name;
+// Before a player is chosen there is no active profile, so personal keys must
+// not fall back to the legacy single-user entries: those belong to whichever
+// player existed before multi-user mode and would leak one player's choices
+// into the shared startup screen. A dedicated pending namespace keeps the
+// pre-selection setup independent of every player.
+const personalLocalKey = name => {
+  if (!profiles.multiUser) return name;
+  if (profiles.activeId) return `${PROFILE_DB_PREFIX}${profiles.activeId}:${name}`;
+  return `${PROFILE_DB_PREFIX}pending:${name}`;
+};
 let profileDbPromise = null;
 const profileDb = id => openDB(`${PROFILE_DB_PREFIX}${id}`, DB_VERSION, { upgrade: upgradeStores });
 profiles.ready = (async () => {
@@ -2912,14 +2921,23 @@ async function loadProfileRegistry(){
   if(value?.multiUser&&list.length===1)activeId=list[0].id;
   return {multiUser:Boolean(value?.multiUser),profiles:list.map(({id,name})=>({id,name})),activeId:activeId||null,needsSelection:Boolean(value?.multiUser)&&list.length>1&&!activeId};
 }
+// Persist everything the outgoing player may still have queued before the page
+// is replaced. Practice time is checkpointed first, then any settings write is
+// allowed to settle, so switching never attributes the old session's data to
+// the incoming player.
+async function flushPersonalState(){
+  try{practiceTime.stop();}catch{/* optional */}
+  try{audio.stop();}catch{/* optional */}
+  try{await settingsWrites;}catch{/* the queued write reports its own failure */}
+  try{await practiceTime.writes;}catch{/* checkpoint errors surface on read */}
+}
 function selectProfile(id){
   const list=profiles.registry?.profiles||[];
   if(!list.some(profile=>profile.id===id))return false;
-  writeSessionProfile(id);
-  location.reload();
+  flushPersonalState().then(()=>{writeSessionProfile(id);location.reload();});
   return true;
 }
-function switchUser(){writeSessionProfile(null);location.reload();}
+async function switchUser(){await flushPersonalState();writeSessionProfile(null);location.reload();}
 async function copyStore(source,target,store){
   const values=await source.getAll(store);
   if(!values.length)return;
@@ -2934,7 +2952,8 @@ async function enableMultiUser(name){
   const db=await dbPromise;
   const id=newProfileId();
   const target=await profileDb(id);
-  for(const store of ['sessions','sessionDetails','imports'])await copyStore(db,target,store);
+  const migratedStores=['sessions','sessionDetails','imports'];
+  for(const store of migratedStores)await copyStore(db,target,store);
   const app=(await db.get('settings','app'))?.value||{};
   // The migration always starts from a single-user record, so split it
   // explicitly instead of relying on the mode-sensitive splitSettings.
@@ -2946,16 +2965,28 @@ async function enableMultiUser(name){
     if(saved)await target.put('settings',saved);
   }
   target.close();
-  await db.put('settings',{key:'app',value:globalSettings});
+  const value={version:1,multiUser:true,profiles:[{id,name}]};
+  // The copy above is committed, so the handover is completed in one atomic
+  // main-database transaction: install the registry, keep only shared MIDI
+  // settings and remove the personal originals. A failure leaves the
+  // single-user data untouched instead of duplicating it.
+  const tx=db.transaction([...migratedStores,'settings'],'readwrite');
+  for(const store of migratedStores)await tx.objectStore(store).clear();
+  await tx.objectStore('settings').put({key:'app',value:globalSettings});
+  for(const key of ['favourites','practiceTime'])await tx.objectStore('settings').delete(key);
+  await tx.objectStore('settings').put({key:PROFILE_REGISTRY_KEY,value});
+  await tx.done;
+  profiles.registry=value;profiles.multiUser=true;writeProfileMirror(value);
+  profiles.activeId=id;writeSessionProfile(id);
   try{
     for(const key of PERSONAL_LOCAL_KEYS){
-      const value=localStorage.getItem(key);
-      if(value!==null)localStorage.setItem(`${PROFILE_DB_PREFIX}${id}:${key}`,value);
+      const saved=localStorage.getItem(key);
+      if(saved!==null){
+        localStorage.setItem(`${PROFILE_DB_PREFIX}${id}:${key}`,saved);
+        localStorage.removeItem(key);
+      }
     }
   }catch{/* Storage is optional. */}
-  const value={version:1,multiUser:true,profiles:[{id,name}]};
-  await saveRegistry(value);
-  profiles.activeId=id;writeSessionProfile(id);
   return value;
 }
 async function addProfile(name){
@@ -2974,20 +3005,35 @@ async function renameProfile(id,name){
   await saveRegistry(value);
   return value;
 }
+function deleteProfileDatabase(name){
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.deleteDatabase(name);
+    request.onsuccess=()=>resolve();
+    request.onerror=()=>reject(request.error||new Error(`Could not delete ${name}.`));
+    // Another tab still holds the database open. Report it instead of
+    // pretending the player's data was removed.
+    request.onblocked=()=>reject(new Error('Close Rudiment in other tabs, then delete the player again.'));
+  });
+}
 async function deleteProfile(id){
   const current=await registry();
   if(!current?.multiUser)return null;
+  if(!current.profiles.some(profile=>profile.id===id))return current;
+  if(current.profiles.length<=1)throw new Error('The last player cannot be deleted.');
   const value={...current,profiles:current.profiles.filter(profile=>profile.id!==id)};
-  await saveRegistry(value);
-  if(profiles.activeId===id){
-    if(profileDbPromise){try{(await profileDbPromise).close();}catch{/* already closed */}}
-    writeSessionProfile(null);
+  const wasActive=profiles.activeId===id;
+  // Release this tab's connection first so the database can actually be
+  // removed, then wait for the real deletion result before updating the
+  // registry. A blocked or failed deletion leaves the player listed so it can
+  // be retried instead of hiding data that still exists.
+  if(wasActive&&profileDbPromise){
+    try{(await profileDbPromise).close();}catch{/* already closed */}
+    profileDbPromise=null;
   }
   try{for(const key of PERSONAL_LOCAL_KEYS)localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);}catch{/* Storage is optional. */}
-  await new Promise(resolve=>{
-    const request=indexedDB.deleteDatabase(`${PROFILE_DB_PREFIX}${id}`);
-    request.onsuccess=request.onerror=request.onblocked=()=>resolve();
-  });
+  await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`);
+  await saveRegistry(value);
+  if(wasActive){profiles.activeId=null;writeSessionProfile(null);}
   return value;
 }
 
