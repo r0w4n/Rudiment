@@ -8,6 +8,13 @@ use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
     AdaptiveSettings,
 };
+#[cfg(test)]
+use rudiment_core::learning::BarRange;
+use rudiment_core::learning::{
+    AttemptObservation, BarObservation, CanonicalAttemptResult, CanonicalWindows, DiagnosisChoice,
+    DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
+    DiagnosisRecommendation, LearningState, MetronomeSupport, PracticeConditions, PracticeMode,
+};
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
     ScoringHit, SeamlessTransition, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX,
@@ -1307,6 +1314,12 @@ struct Settings {
     /// `rudiment_core::precision`. Absent/invalid/legacy data falls back to
     /// the cold-start default.
     precision: Option<PrecisionState>,
+    /// Learner opt-out for adaptive observation/diagnosis (#361). Absent means
+    /// the proposed practice default (enabled).
+    diagnosis_enabled: Option<bool>,
+    /// Persisted dismissal key for unchanged diagnosis evidence (#361), so a
+    /// dismissed prompt does not return after a reload.
+    diagnosis_dismissed: Option<String>,
 }
 
 /// A stored settings record read field by field. `rejected` names the fields
@@ -1383,6 +1396,8 @@ fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSettings> {
     field!("learningPath", learning_path, String);
     field!("activePathway", active_pathway, String);
     field!("precision", precision, PrecisionState);
+    field!("diagnosisEnabled", diagnosis_enabled, bool);
+    field!("diagnosisDismissed", diagnosis_dismissed, String);
     Some(recovered)
 }
 
@@ -3088,6 +3103,135 @@ fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary {
     summary_from_results(expected, results)
 }
 
+/// Metronome support active for an attempt, in the diagnosis policy's terms.
+fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> MetronomeSupport {
+    if !metronome {
+        MetronomeSupport::Off
+    } else if subdivision > 1 {
+        MetronomeSupport::Subdivision
+    } else {
+        MetronomeSupport::Click
+    }
+}
+
+/// Group canonical hit results into per-bar observations for diagnosis.
+///
+/// `expected_beat` is a timeline beat from the expanded sequence, not a source
+/// beat. The playback layer expands the selection onto a contiguous timeline
+/// starting at the first performed bar, so the timeline bar maps back through
+/// the performed sequence: `position = timeline_bar - first`, then
+/// `performed[position % performed.len()]` for loops. Extra hits carry no
+/// expected beat and stay in the attempt-level canonical counts.
+fn diagnosis_bar_observations(
+    results: &[rudiment_core::HitResult],
+    bar_beats: f64,
+    performed_bars: &[usize],
+) -> Vec<BarObservation> {
+    use std::collections::BTreeMap;
+    if !bar_beats.is_finite() || bar_beats <= 0.0 {
+        return Vec::new();
+    }
+    let Some(first) = performed_bars.first().copied() else {
+        return Vec::new();
+    };
+    let performed_len = performed_bars.len();
+    let mut bars: BTreeMap<usize, BarObservation> = BTreeMap::new();
+    for result in results {
+        let Some(beat) = result.expected_beat else {
+            continue;
+        };
+        if !beat.is_finite() {
+            continue;
+        }
+        let timeline_bar = (beat.max(0.0) / bar_beats).floor() as usize;
+        let Some(position) = timeline_bar.checked_sub(first) else {
+            continue;
+        };
+        let Some(bar) = performed_bars.get(position % performed_len).copied() else {
+            continue;
+        };
+        let entry = bars.entry(bar).or_insert_with(|| BarObservation {
+            bar,
+            expected: 0,
+            perfect: 0,
+            good: 0,
+            early: 0,
+            late: 0,
+            missed: 0,
+            extra: 0,
+            wrong_instrument: 0,
+            matched_errors_ms: Vec::new(),
+        });
+        entry.expected += 1;
+        match result.judgement {
+            Judgement::Perfect => entry.perfect += 1,
+            Judgement::Good | Judgement::OnTime => entry.good += 1,
+            Judgement::Early => entry.early += 1,
+            Judgement::Late => entry.late += 1,
+            Judgement::Missed => entry.missed += 1,
+            Judgement::Extra => entry.extra += 1,
+            Judgement::WrongInstrument => entry.wrong_instrument += 1,
+        }
+        if matches!(
+            result.judgement,
+            Judgement::Perfect
+                | Judgement::Good
+                | Judgement::OnTime
+                | Judgement::Early
+                | Judgement::Late
+        ) && let Some(error) = result.error_ms
+        {
+            entry.matched_errors_ms.push(error);
+        }
+    }
+    bars.into_values().collect()
+}
+
+/// Build the read-only attempt observation the diagnosis policy consumes.
+fn diagnosis_observation(
+    attempt: u64,
+    exercise: &str,
+    performed_bars: &[usize],
+    conditions: PracticeConditions,
+    bar_beats: f64,
+    summary: &SessionSummary,
+) -> AttemptObservation {
+    let mut observation =
+        AttemptObservation::new(attempt, exercise, performed_bars.to_vec(), conditions);
+    observation.canonical =
+        CanonicalAttemptResult::from_results(summary.expected, &summary.results);
+    observation.bars = diagnosis_bar_observations(&summary.results, bar_beats, performed_bars);
+    observation
+}
+
+/// Stable identity of a surfaced recommendation for persisted dismissal.
+///
+/// It mirrors the policy's own prompt key: the same exercise, section,
+/// practice conditions and evidence digest never re-prompt after a dismissal,
+/// while changed or worsening evidence produces a new key.
+fn diagnosis_prompt_key(recommendation: &DiagnosisRecommendation) -> String {
+    let evidence = &recommendation.evidence;
+    let conditions = evidence.conditions;
+    let canonical = conditions.canonical;
+    format!(
+        "{}|{}|{}|{:.6}|{}|{:.9}|{:.9}|{:.6}|{:.6}|{:.6}|{}|{}|{}|{}",
+        evidence.exercise,
+        recommendation.range.start,
+        recommendation.range.end,
+        conditions.bpm,
+        conditions.metronome.label(),
+        conditions.practice_tolerance_ms,
+        conditions.context_cap_ms,
+        canonical.perfect_ms,
+        canonical.good_ms,
+        canonical.match_ms,
+        evidence.failing_attempts,
+        evidence.failed_required,
+        evidence.wrong_instrument,
+        evidence.extra,
+    )
+}
+
 fn confirmed_attempt_is_good(summary: &SessionSummary, tolerance: RepeatTolerance) -> bool {
     // A rest-only bar expects no notes, so it is a valid attempt that passes
     // exactly when the player stayed silent: every expected note (none) was
@@ -4159,6 +4303,23 @@ fn App() -> impl IntoView {
     // it holds (subject to the safety cap) and is reassessed once the next
     // attempt supplies comparable data at the same tempo.
     let precision_last_attempt_bpm = Rc::new(Cell::new(Option::<f64>::None));
+    // #361 observation/diagnosis: bounded evidence plus an independently
+    // editable policy. It only produces a dismissible prompt; it never changes
+    // tempo, metronome support, precision or the adaptive controller, which
+    // stays authoritative.
+    let diagnosis_state = Rc::new(RefCell::new(LearningState::new(32)));
+    let diagnosis_policy = Rc::new(RefCell::new(
+        DiagnosisPolicy::new(DiagnosisPolicyConfig::default())
+            .expect("the diagnosis policy defaults are valid"),
+    ));
+    let diagnosis_attempt = Rc::new(Cell::new(0u64));
+    let diagnosis_prompt = RwSignal::new(None::<DiagnosisRecommendation>);
+    // Persisted dismissal identity; unchanged evidence never re-prompts.
+    let diagnosis_dismissed_key = RwSignal::new(None::<String>);
+    // Local (non-Send) handles for the view closures, following the existing
+    // `StoredValue::new_local` pattern for Rc state.
+    let diagnosis_policy_view = StoredValue::new_local(diagnosis_policy.clone());
+    let diagnosis_state_view = StoredValue::new_local(diagnosis_state.clone());
     let adaptive_advance_holder: AdvanceSlot = Rc::new(RefCell::new(None));
     // Retained previous attempt ledger across the adaptive handoff (issue
     // 158); empty whenever no attempt is draining across a boundary.
@@ -5028,6 +5189,7 @@ fn App() -> impl IntoView {
     });
 
     let precision_for_snapshot = precision_tracker.clone();
+    let diagnosis_policy_for_snapshot = diagnosis_policy.clone();
     let snapshot_settings: Rc<dyn Fn() -> Settings> = Rc::new(move || Settings {
         mode: Some(app_mode.get()),
         bpm: Some(bpm.get()),
@@ -5058,6 +5220,10 @@ fn App() -> impl IntoView {
         learning_path: Some(selected_learning_path.get()),
         active_pathway: active_pathway.get(),
         precision: Some(precision_for_snapshot.borrow().state().clone()),
+        diagnosis_enabled: Some(
+            diagnosis_policy_for_snapshot.borrow().preference() == DiagnosisPreference::Enabled,
+        ),
+        diagnosis_dismissed: diagnosis_dismissed_key.get(),
     });
 
     let save_current_settings: Rc<dyn Fn()> = {
@@ -5121,6 +5287,9 @@ fn App() -> impl IntoView {
     let cancel_for_finish = cancel_path_advance.clone();
     let start_for_finish = start_path_advance.clone();
     let show_for_finish = show_path_announcement.clone();
+    let diagnosis_state_for_finish = diagnosis_state.clone();
+    let diagnosis_policy_for_finish = diagnosis_policy.clone();
+    let diagnosis_attempt_for_finish = diagnosis_attempt.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         phase.set("finishing".into());
@@ -5153,6 +5322,65 @@ fn App() -> impl IntoView {
         } else {
             combined_summaries(&attempts)
         };
+        // #361: observe the settled attempt boundary. This only produces a
+        // dismissible prompt from recorded evidence; it never changes the run,
+        // tempo, metronome, precision or the adaptive controller. It is dormant
+        // in performance mode and during the adaptive session.
+        let diagnosis_enabled =
+            diagnosis_policy_for_finish.borrow().preference() == DiagnosisPreference::Enabled;
+        if app_mode.get_untracked() == AppMode::Practice
+            && !adaptive_session_active.get_untracked()
+            && diagnosis_enabled
+        {
+            let sequence = bar_sequence.get_untracked();
+            let bars = sequence.bars();
+            if !bars.is_empty() {
+                let current_exercise = exercise.get_untracked();
+                let current_bpm = bpm.get_untracked();
+                let conditions = PracticeConditions {
+                    bpm: current_bpm,
+                    metronome: diagnosis_metronome_support(
+                        metronome.get_untracked(),
+                        subdivision.get_untracked(),
+                    ),
+                    practice_tolerance_ms: precision_tolerance.get_untracked(),
+                    context_cap_ms: context_cap_ms(
+                        &current_exercise.hits,
+                        current_bpm,
+                        &current_exercise.tempo_map,
+                    ),
+                    canonical: CanonicalWindows {
+                        perfect_ms: excellent_ms.get_untracked(),
+                        good_ms: on_time_ms.get_untracked(),
+                        match_ms: DEFAULT_MATCH_MS,
+                    },
+                };
+                let attempt = diagnosis_attempt_for_finish.get() + 1;
+                diagnosis_attempt_for_finish.set(attempt);
+                let mut observation = diagnosis_observation(
+                    attempt,
+                    &current_exercise.id,
+                    bars,
+                    conditions,
+                    sequence.bar_beats(),
+                    &summary,
+                );
+                observation.content_hash = current_exercise.content_hash.clone();
+                observation.selected_track = current_exercise.selected_track;
+                let mut state = diagnosis_state_for_finish.borrow_mut();
+                state.record(&observation, 0);
+                let mut policy = diagnosis_policy_for_finish.borrow_mut();
+                let outcome = policy.observe(&state, &observation, PracticeMode::Practice);
+                if let DiagnosisOutcome::Recommendation(recommendation) = outcome {
+                    let key = diagnosis_prompt_key(&recommendation);
+                    if diagnosis_dismissed_key.get_untracked().as_deref() == Some(key.as_str()) {
+                        policy.choose(DiagnosisChoice::Dismiss, &recommendation);
+                    } else {
+                        diagnosis_prompt.set(Some(recommendation));
+                    }
+                }
+            }
+        }
         let current = SessionRecord {
             id: format!("{}-{:.0}", exercise.get_untracked().id, Date::now()),
             ended_at: Date::new_0().to_iso_string().into(),
@@ -7720,6 +7948,19 @@ fn App() -> impl IntoView {
                     *tracker = PrecisionTracker::from_state(state);
                     precision_tolerance.set(tracker.tolerance_ms());
                 }
+                // #361: restore the learner's observation opt-out and the last
+                // dismissed evidence identity so unchanged evidence stays quiet.
+                if let Some(enabled) = saved.diagnosis_enabled {
+                    let mut policy = diagnosis_policy.borrow_mut();
+                    if enabled {
+                        policy.enable();
+                    } else {
+                        policy.disable();
+                    }
+                }
+                if let Some(key) = saved.diagnosis_dismissed {
+                    diagnosis_dismissed_key.set(Some(key));
+                }
                 if let Some(v) = saved.snare_note {
                     snare_note.set(v);
                 }
@@ -8151,6 +8392,7 @@ fn App() -> impl IntoView {
     let save_loops = StoredValue::new_local(save_current_settings.clone());
     let save_repeat_bar = save_current_settings.clone();
     let save_repeat_tolerance = save_current_settings.clone();
+    let save_diagnosis_view = StoredValue::new_local(save_current_settings.clone());
     let save_selection_all = save_current_settings.clone();
     let save_cal_reset = save_current_settings.clone();
     let save_cal_manual = save_current_settings.clone();
@@ -8336,6 +8578,57 @@ fn App() -> impl IntoView {
                   </aside>
                 }).into_any()
               }}
+              // #361: a lightweight, dismissible diagnosis at the settled
+              // attempt boundary. It never changes tempo, metronome or
+              // precision, never offers an automated cycle (that is part 2),
+              // and routes practice through the existing manual bar selection.
+              {move || diagnosis_prompt.get().map(|recommendation| {
+                let range = recommendation.range;
+                let explanation = recommendation.explanation.clone();
+                let practise = {
+                  let recommendation = recommendation.clone();
+                  let save = save_diagnosis_view.get_value();
+                  move |_| {
+                    selected_bars.set(recommendation.range.bars().collect());
+                    if phase.get_untracked() == "paused" {
+                      selection_changed.set(true);
+                    }
+                    diagnosis_prompt.set(None);
+                    save();
+                  }
+                };
+                let dismiss = {
+                  let recommendation = recommendation.clone();
+                  let policy = diagnosis_policy_view.get_value();
+                  let save = save_diagnosis_view.get_value();
+                  move |_| {
+                    policy.borrow_mut().choose(DiagnosisChoice::Dismiss, &recommendation);
+                    diagnosis_dismissed_key.set(Some(diagnosis_prompt_key(&recommendation)));
+                    diagnosis_prompt.set(None);
+                    save();
+                  }
+                };
+                let disable = {
+                  let policy = diagnosis_policy_view.get_value();
+                  let save = save_diagnosis_view.get_value();
+                  move |_| {
+                    policy.borrow_mut().disable();
+                    diagnosis_prompt.set(None);
+                    save();
+                  }
+                };
+                view!{
+                  <aside class="diagnosis-prompt" role="region" aria-label="Practice suggestion">
+                    <strong class="diagnosis-heading">"A section keeps tripping you up"</strong>
+                    <span class="diagnosis-explanation">{explanation}</span>
+                    <div class="diagnosis-actions">
+                      <button class="primary" on:click=practise>{format!("Practise bars {}-{}", range.start + 1, range.end + 1)}</button>
+                      <button on:click=dismiss>"Dismiss"</button>
+                      <button on:click=disable>"Don't show again"</button>
+                    </div>
+                  </aside>
+                }
+              })}
               <div class=move || if import_error.get().is_some()||settings_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().or_else(||settings_error.get()).unwrap_or_default()}</div>
               <div class="position-row">
                 <div class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-control open"}else{"bar-selection-control"}>
@@ -8960,7 +9253,7 @@ fn App() -> impl IntoView {
                            pending_reset_settings.set(false);
                            let promise=reset_local_setup();
                            app_mode.set(AppMode::Practice);
-                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
+                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
                            spawn_local(async move{if let Err(error)=JsFuture::from(promise).await{settings_error.set(Some(format!("Local setup could not be reset: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});
                          }>"Reset"</button>
                        </div>
@@ -12095,5 +12388,273 @@ mod tests {
         assert_eq!(recovered.recovered, 0);
         assert_eq!(recovered.settings.bpm, None);
         assert_eq!(recovered.rejected, vec!["bpm", "precision"]);
+    }
+
+    fn diagnosis_hit(beat: Option<f64>, judgement: Judgement, error: Option<f64>) -> HitResult {
+        HitResult {
+            expected_id: beat.map(|_| "expected".into()),
+            expected_beat: beat,
+            expected_timestamp_ms: None,
+            observed_ms: error.map(|error| 1_000.0 + error),
+            actual_timestamp_ms: None,
+            error_ms: error,
+            window_ms: 100.0,
+            instrument: Instrument::Snare,
+            midi_note: None,
+            judgement,
+            excellent: false,
+            note_score: 0.0,
+            missed: matches!(judgement, Judgement::Missed),
+        }
+    }
+
+    #[test]
+    fn diagnosis_groups_canonical_results_by_source_bar() {
+        let results = vec![
+            diagnosis_hit(Some(0.0), Judgement::Perfect, Some(5.0)),
+            diagnosis_hit(Some(5.0), Judgement::Missed, None),
+            diagnosis_hit(Some(4.0), Judgement::Good, Some(-3.0)),
+            // Extra hits carry no expected beat and stay attempt-level.
+            diagnosis_hit(None, Judgement::Extra, None),
+        ];
+        let bars = diagnosis_bar_observations(&results, 4.0, &[0, 1]);
+        assert_eq!(bars.len(), 2);
+        assert_eq!(bars[0].bar, 0);
+        assert_eq!(bars[0].expected, 1);
+        assert_eq!(bars[0].perfect, 1);
+        assert_eq!(bars[0].matched_errors_ms, vec![5.0]);
+        assert_eq!(bars[1].bar, 1);
+        assert_eq!(bars[1].expected, 2);
+        assert_eq!(bars[1].good, 1);
+        assert_eq!(bars[1].missed, 1);
+        assert_eq!(bars[1].matched_errors_ms, vec![-3.0]);
+
+        let summary = SessionSummary {
+            score: None,
+            matched: 2,
+            expected: 3,
+            missed: 1,
+            extras: 1,
+            wrong_instrument: 0,
+            mean_abs_error_ms: None,
+            signed_mean_error_ms: None,
+            timing_consistency_ms: None,
+            scoring_version: SCORING_VERSION.into(),
+            results,
+        };
+        let conditions = PracticeConditions::new(
+            60.0,
+            diagnosis_metronome_support(true, 1),
+            DEFAULT_GOOD_MS,
+            80.0,
+        );
+        let observation = diagnosis_observation(7, "exercise", &[0, 1], conditions, 4.0, &summary);
+        assert_eq!(observation.attempt, 7);
+        assert_eq!(observation.performed_bars, vec![0, 1]);
+        assert_eq!(observation.canonical.expected, 3);
+        assert_eq!(observation.canonical.perfect, 1);
+        assert_eq!(observation.canonical.good, 1);
+        assert_eq!(observation.canonical.missed, 1);
+        assert_eq!(observation.canonical.extra, 1);
+        assert_eq!(observation.bars.len(), 2);
+        assert_eq!(conditions.metronome, MetronomeSupport::Click);
+    }
+
+    fn diagnosis_summary_of(results: Vec<HitResult>) -> SessionSummary {
+        let missed = results
+            .iter()
+            .filter(|result| result.judgement == Judgement::Missed)
+            .count();
+        let matched = results
+            .iter()
+            .filter(|result| {
+                matches!(
+                    result.judgement,
+                    Judgement::Perfect
+                        | Judgement::Good
+                        | Judgement::OnTime
+                        | Judgement::Early
+                        | Judgement::Late
+                )
+            })
+            .count();
+        SessionSummary {
+            score: None,
+            matched,
+            expected: matched + missed,
+            missed,
+            extras: 0,
+            wrong_instrument: 0,
+            mean_abs_error_ms: None,
+            signed_mean_error_ms: None,
+            timing_consistency_ms: None,
+            scoring_version: SCORING_VERSION.into(),
+            results,
+        }
+    }
+
+    #[test]
+    fn diagnosis_maps_noncontiguous_timeline_beats_to_performed_bars() {
+        // Performed bars 1 and 3: timeline bar 1 is source 1, timeline bar 2
+        // is source 3 (not source 2).
+        let results = vec![
+            diagnosis_hit(Some(4.0), Judgement::Perfect, Some(2.0)),
+            diagnosis_hit(Some(8.0), Judgement::Missed, None),
+        ];
+        let bars = diagnosis_bar_observations(&results, 4.0, &[1, 3]);
+        assert_eq!(
+            bars.iter().map(|bar| bar.bar).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
+        assert_eq!(bars[0].perfect, 1);
+        assert_eq!(bars[1].missed, 1);
+    }
+
+    #[test]
+    fn looped_noncontiguous_diagnosis_practises_only_performed_weak_bars() {
+        // Two loops over bars [1, 3]: timeline bars 1..4 map to 1, 3, 1, 3.
+        let results = vec![
+            diagnosis_hit(Some(4.0), Judgement::Perfect, Some(2.0)),
+            diagnosis_hit(Some(8.0), Judgement::Missed, None),
+            diagnosis_hit(Some(12.0), Judgement::Perfect, Some(2.0)),
+            diagnosis_hit(Some(16.0), Judgement::Missed, None),
+        ];
+        let summary = diagnosis_summary_of(results);
+        let bars = diagnosis_bar_observations(&summary.results, 4.0, &[1, 3]);
+        assert_eq!(
+            bars.iter().map(|bar| bar.bar).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
+        assert_eq!(bars[0].perfect, 2);
+        assert_eq!(bars[1].missed, 2);
+
+        let mut state = LearningState::new(16);
+        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
+        let conditions =
+            PracticeConditions::new(60.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 80.0);
+        let mut recommendation = None;
+        for attempt in 1..=4u64 {
+            let observation =
+                diagnosis_observation(attempt, "exercise", &[1, 3], conditions, 4.0, &summary);
+            state.record(&observation, 0);
+            if let DiagnosisOutcome::Recommendation(found) =
+                policy.observe(&state, &observation, PracticeMode::Practice)
+            {
+                recommendation = Some(found);
+            }
+        }
+        let recommendation = recommendation.expect("expected a recommendation");
+        assert_eq!(recommendation.range, BarRange::new(3, 3));
+        let practise_selection: Vec<usize> = recommendation.range.bars().collect();
+        assert_eq!(practise_selection, vec![3]);
+    }
+
+    #[test]
+    fn diagnosis_metronome_support_tracks_enablement_and_subdivision() {
+        assert_eq!(diagnosis_metronome_support(false, 4), MetronomeSupport::Off);
+        assert_eq!(
+            diagnosis_metronome_support(true, 1),
+            MetronomeSupport::Click
+        );
+        assert_eq!(
+            diagnosis_metronome_support(true, 2),
+            MetronomeSupport::Subdivision
+        );
+    }
+
+    fn diagnosis_summary(fail_bar_one: bool) -> SessionSummary {
+        let results = (0..4)
+            .map(|bar| {
+                let beat = bar as f64 * 4.0;
+                if bar == 1 && fail_bar_one {
+                    diagnosis_hit(Some(beat), Judgement::Missed, None)
+                } else {
+                    diagnosis_hit(Some(beat), Judgement::Perfect, Some(2.0))
+                }
+            })
+            .collect::<Vec<_>>();
+        let missed = results
+            .iter()
+            .filter(|result| result.judgement == Judgement::Missed)
+            .count();
+        SessionSummary {
+            score: None,
+            matched: results.len() - missed,
+            expected: results.len(),
+            missed,
+            extras: 0,
+            wrong_instrument: 0,
+            mean_abs_error_ms: None,
+            signed_mean_error_ms: None,
+            timing_consistency_ms: None,
+            scoring_version: SCORING_VERSION.into(),
+            results,
+        }
+    }
+
+    #[test]
+    fn assembled_observations_drive_a_dismissible_recommendation() {
+        let mut state = LearningState::new(16);
+        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
+        let conditions =
+            PracticeConditions::new(60.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 80.0);
+        let mut last = None;
+        for attempt in 1..=4u64 {
+            // The first attempt is warm-up; the next three repeat the weak bar.
+            let summary = diagnosis_summary(attempt >= 2);
+            let observation = diagnosis_observation(
+                attempt,
+                "exercise",
+                &[0, 1, 2, 3],
+                conditions,
+                4.0,
+                &summary,
+            );
+            state.record(&observation, 0);
+            let outcome = policy.observe(&state, &observation, PracticeMode::Practice);
+            last = Some((observation, outcome));
+        }
+        let (observation, outcome) = last.unwrap();
+        let DiagnosisOutcome::Recommendation(recommendation) = outcome else {
+            panic!("expected a recommendation, got {outcome:?}");
+        };
+        assert!(recommendation.range.contains(1));
+        let key = diagnosis_prompt_key(&recommendation);
+        policy.choose(DiagnosisChoice::Dismiss, &recommendation);
+        // Unchanged evidence is suppressed after a dismissal.
+        assert_eq!(
+            policy.observe(&state, &observation, PracticeMode::Practice),
+            DiagnosisOutcome::Dismissed
+        );
+        assert_eq!(diagnosis_prompt_key(&recommendation), key);
+    }
+
+    #[test]
+    fn diagnosis_choice_persists_through_the_settings_store() {
+        let saved = Settings {
+            diagnosis_enabled: Some(false),
+            diagnosis_dismissed: Some("exercise|0|1|60".into()),
+            ..Settings::default()
+        };
+        let value = serde_json::to_value(&saved).unwrap();
+        assert_eq!(value["diagnosisEnabled"], false);
+        assert_eq!(value["diagnosisDismissed"], "exercise|0|1|60");
+        let restored: Settings = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.diagnosis_enabled, Some(false));
+        assert_eq!(
+            restored.diagnosis_dismissed.as_deref(),
+            Some("exercise|0|1|60")
+        );
+
+        let recovered = recover_settings(&serde_json::json!({
+            "diagnosisEnabled": true,
+            "diagnosisDismissed": "other"
+        }))
+        .expect("object record");
+        assert_eq!(recovered.settings.diagnosis_enabled, Some(true));
+        assert_eq!(
+            recovered.settings.diagnosis_dismissed.as_deref(),
+            Some("other")
+        );
     }
 }
