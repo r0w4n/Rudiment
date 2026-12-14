@@ -4341,6 +4341,7 @@ fn App() -> impl IntoView {
     let warm_up_request = RwSignal::new(0u64);
     let warm_up_loading = RwSignal::new(false);
     let warm_up_offer = RwSignal::new(true);
+    let warm_up_error = RwSignal::new(None::<String>);
     let warm_up_history_ready = RwSignal::new(false);
     let warm_up_favourites_ready = RwSignal::new(false);
     // Issue 279: the result modal shows the exercise's best-ever achievement
@@ -6551,6 +6552,11 @@ fn App() -> impl IntoView {
         let filler_active_for_start = placeholder_is_filler.clone();
         let clear_announcement_for_start = clear_path_announcement.clone();
         Rc::new(move |count_bars, continue_transport| {
+            // Any start path, including a drum hit, supersedes an entry offer
+            // and an unfinished warm-up preparation.
+            warm_up_request.update(|request| *request += 1);
+            warm_up_loading.set(false);
+            warm_up_offer.set(false);
             result_modal_open.set(false);
             selection_changed.set(false);
             // Issue 284: starting, restarting or retrying from the results
@@ -7242,6 +7248,7 @@ fn App() -> impl IntoView {
             {
                 return;
             }
+            warm_up_error.set(None);
             warm_up_loading.set(true);
             let request = warm_up_request.get_untracked() + 1;
             warm_up_request.set(request);
@@ -7294,6 +7301,7 @@ fn App() -> impl IntoView {
                 warm_up_loading.set(false);
                 match bytes {
                     Ok(bytes) => {
+                        warm_up_error.set(None);
                         pending_warm_up_load.set(true);
                         let function = callback.as_ref().as_ref().unchecked_ref::<Function>();
                         let _ = function.call5(
@@ -7308,7 +7316,9 @@ fn App() -> impl IntoView {
                         onboarding_open.set(false);
                     }
                     Err(problem) => {
-                        import_error.set(Some(format!("Warm-up could not load: {problem}")))
+                        let message = format!("Warm-up could not load: {problem}");
+                        warm_up_error.set(Some(message.clone()));
+                        import_error.set(Some(message));
                     }
                 }
             });
@@ -8381,6 +8391,9 @@ fn App() -> impl IntoView {
             <button id="onboarding-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_onboarding.get_value()()>{move || if warm_up_loading.get(){"Preparing warm-up…"}else{"Start personalised warm-up"}}</button>
             <button id="onboarding-enter" class="primary" on:click=move |_|enter_practice_action()>"Enter practice workspace"</button>
           </div>
+          <Show when=move || warm_up_error.get().is_some()>
+            <p class="onboarding-warm-up-error" role="alert">{move || warm_up_error.get().unwrap_or_default()}</p>
+          </Show>
         </div>
       </section>
       <main class="app" inert=move || onboarding_open.get()>
@@ -8623,7 +8636,7 @@ fn App() -> impl IntoView {
             <section class="practice-controls">
               <div class="transport">
                 <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let restart=restart_run.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{warm_up_request.update(|request|*request+=1);warm_up_loading.set(false);warm_up_offer.set(false);observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
               // The adaptive status replaces the timing key while an adaptive
               // session owns the run, and the key returns when the session

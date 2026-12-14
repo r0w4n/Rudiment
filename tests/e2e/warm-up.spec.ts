@@ -11,6 +11,20 @@ onboardingTest('a new player can generate one foundational warm-up from startup'
   expect(await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length)).toBe(0);
 });
 
+onboardingTest('a failed onboarding warm-up shows an error and still allows ordinary practice', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
+  await page.route('**/public/exercises/rudiments/*.mid', (route) =>
+    route.fulfill({ status: 503, body: 'Unavailable' }),
+  );
+  await page.locator('#onboarding-warm-up').click();
+  await expect(page.locator('#onboarding [role="alert"]')).toContainText('Warm-up could not load');
+  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
+  await page.locator('#onboarding-enter').click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
+});
+
 test('a returning player can skip the optional warm-up', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#workspace-warm-up')).toBeVisible();
@@ -27,9 +41,109 @@ test('starting normal practice dismisses the warm-up offer', async ({ page }) =>
   await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
 });
 
-test('finishing a warm-up shows feedback without saving an assessed attempt', async ({ page }) => {
+test('a MIDI drum-started run cancels an unfinished warm-up preparation', async ({ page }) => {
+  await page.addInitScript(() => {
+    const input = {
+      id: 'warm-up-kit',
+      name: 'Warm-up Kit',
+      manufacturer: 'Rudiment',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatch: (data: number[]) =>
+        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+    Object.assign(window, { __warmUpInput: input });
+  });
   await page.goto('/');
+  await page.waitForFunction(() => typeof (window as any).__warmUpInput?.onmidimessage === 'function');
   await expect(page.locator('#workspace-warm-up')).toBeEnabled();
+  let releaseFetch!: () => void;
+  let reportFetch!: () => void;
+  const heldFetch = new Promise<void>((resolve) => { releaseFetch = resolve; });
+  const fetchStarted = new Promise<void>((resolve) => { reportFetch = resolve; });
+  await page.route('**/public/exercises/rudiments/*.mid', async (route) => {
+    reportFetch();
+    await heldFetch;
+    await route.continue();
+  });
+  await page.locator('#workspace-warm-up').click();
+  await fetchStarted;
+  await expect(page.locator('#workspace-warm-up')).toHaveText('Preparing…');
+  await page.evaluate(() => (window as any).__warmUpInput.dispatch([0x99, 38, 100]));
+  await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  const finalSource = page.waitForResponse((response) => response.url().endsWith('/f04_singles_sixteenths.mid'));
+  releaseFetch();
+  await finalSource;
+  // Let the final fetch and its async assembly continuation settle before
+  // checking that the ordinary run was not replaced.
+  await page.waitForTimeout(250);
+  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+});
+
+test('finishing a warm-up preserves saved source achievement and pathway state', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await (window as any).rudiment.saveSession({
+      id: 'warm-up-source-achievement',
+      endedAt: '2026-01-01T00:00:00Z',
+      exerciseId: 'f01_singles_quarters',
+      exerciseTitle: 'Singles - quarters',
+      exerciseHash: '',
+      bpm: 72,
+      inputMode: 'demo',
+      scoringVersion: 'v4',
+      toleranceMs: 35,
+      latencyMs: 0,
+      summary: {
+        score: 99,
+        matched: 16,
+        expected: 16,
+        missed: 0,
+        extras: 0,
+        wrong_instrument: 0,
+        mean_abs_error_ms: null,
+        signed_mean_error_ms: null,
+        timing_consistency_ms: null,
+        scoring_version: 'v4',
+        results: [],
+      },
+      observed: [],
+      schemaVersion: 1,
+      mode: 'performance',
+    });
+  });
+  await page.reload();
+  await expect(page.locator('#workspace-warm-up')).toBeEnabled();
+  const paths = page.getByRole('dialog', { name: 'Learning paths' });
+  await page.locator('#learning-paths-trigger').click();
+  await paths.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  await page.keyboard.press('Escape');
+  await expect(paths).toBeHidden();
+  await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSettings())).activePathway).toBe('foundations');
+  const savedBefore = await page.evaluate(async () => (window as any).rudiment.loadSessions());
+  expect(savedBefore).toHaveLength(1);
   await page.locator('#workspace-warm-up').click();
   await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
   await page.locator('#visual-metronome').click();
@@ -40,5 +154,6 @@ test('finishing a warm-up shows feedback without saving an assessed attempt', as
   await expect(page.getByRole('dialog', { name: 'Session Complete' })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.warm-up-result-note')).toBeVisible();
   await expect(page.locator('.summary-best')).toBeHidden();
-  expect(await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length)).toBe(0);
+  expect(await page.evaluate(async () => (window as any).rudiment.loadSessions())).toEqual(savedBefore);
+  expect((await page.evaluate(() => (window as any).rudiment.loadSettings())).activePathway).toBe('foundations');
 });
