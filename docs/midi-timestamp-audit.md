@@ -16,18 +16,21 @@ the current branch before any change:
 | Wrapper message listener forwards `event.timestamp` | `web/js/bridge.js` `bindMidiInputs` (single `midimessage` listener) |
 | Wrapper stamp consumed by the practice pipeline | `web/src/main.rs` MIDI callback → `midi_hit(...)` → `ObservedHit::timestamp_ms` |
 | Missing-stamp fallback to `performance.now()` | `web/src/main.rs` MIDI callback (`event.timestamp.unwrap_or_else`) |
-| Late-delivery quarantine at the scoring watermark | `crates/core/src/scoring.rs` `IncrementalScorer::observe_with_arrival` (`DeliveryOutcome::Quarantined`) |
+| Late-delivery recovery or quarantine at the scoring watermark | `crates/core/src/scoring.rs` `IncrementalScorer::observe_with_arrival` (`DeliveryOutcome::Recovered` / `DeliveryOutcome::Quarantined`) |
 
 Scoring still consumes the wrapper stamp exactly as delivered, calibrated
 against the Tone.Transport-derived session clock, exactly as before this
 change. The event-time boundary is unchanged
 (`T − E > G + max(C, 0) − C`), but a delivery behind the confirmed watermark is
-now quarantined instead of aborting the attempt (issue 376): it is not scored,
-no settled result is reopened, and the event time, watermark, instrument and
-receipt delay are recorded in the MIDI diagnostics surface. Focused coverage:
-`v4_delivery_contract_matrix_matches_the_documented_grace_and_calibration_bound`
-and `v4_late_delivery_is_quarantined_without_changing_confirmed_results` in
-`crates/core`.
+now handled instead of aborting the attempt: it is recovered when an
+unconfirmed expected note of the correct instrument still reaches it (issue
+416), otherwise quarantined (issue 376). Either way no settled result is
+reopened, and the event time, watermark, instrument and receipt delay are
+recorded in the MIDI diagnostics surface. Focused coverage:
+`v4_delivery_contract_matrix_matches_the_documented_grace_and_calibration_bound`,
+`v4_late_attributable_delivery_is_recovered_and_scored_once` and
+`v4_late_non_attributable_delivery_is_quarantined_without_changing_confirmed_results`
+in `crates/core`.
 
 ## Wrapper identification (static evidence, not physical verification)
 
