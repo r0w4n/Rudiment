@@ -12701,7 +12701,7 @@ mod tests {
         );
         let next_warm_up = session_record("warm-up-next", "warm-up-file", SCORING_VERSION, 81.0);
         assert_eq!(
-            progress_entries(&next_warm_up, &[warm_up.clone()], true),
+            progress_entries(&next_warm_up, std::slice::from_ref(&warm_up), true),
             vec![("warm-up-next".into(), 81.0)]
         );
         let mut unscored = warm_up;
