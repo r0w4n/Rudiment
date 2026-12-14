@@ -791,6 +791,17 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .adaptive-splash-heading{font:800 15px var(--font-ui);letter-spacing:.02em;color:#7ff0da}
 .adaptive-splash-detail{font:500 12px/1.45 var(--font-ui);color:#aebbb5}
 @keyframes adaptive-splash-in{from{opacity:0}to{opacity:1}}
+/* #361: dismissible practice diagnosis. A quiet inline card, never a modal,
+   and it offers no automated cycle before that slice exists. */
+.diagnosis-prompt{display:grid;gap:8px;margin:8px 0;padding:12px 14px;border:1px solid #31423a;border-left:3px solid var(--teal);border-radius:12px;background:#17221e;color:#e6efea}
+.diagnosis-heading{font:800 13px var(--font-ui);letter-spacing:.02em;color:#7ff0da}
+.diagnosis-explanation{font:500 12px/1.45 var(--font-ui);color:#aebbb5}
+.diagnosis-actions{display:flex;flex-wrap:wrap;gap:8px}
+.diagnosis-actions button{min-height:34px;padding:0 12px;border:1px solid #3a4741;border-radius:9px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800}
+.diagnosis-actions button:hover{border-color:#53665d;background:#222d28}
+.diagnosis-actions button.primary{border-color:var(--teal);background:linear-gradient(180deg,#82dbc7,#62c4ae);color:#09241d}
+.diagnosis-actions button.primary:hover{background:linear-gradient(180deg,#93e4d1,#6fd0ba)}
+@media(max-width:700px){.diagnosis-prompt{margin:6px 0;padding:10px}.diagnosis-actions button{flex:1 1 auto}}
 
 .drawer-scroll a.wide-button{display:inline-block;box-sizing:border-box;min-height:36px;border:1px solid #39453f;color:#c2cbc6;background:#1b211e;border-radius:9px;padding:9px 10px;font-size:11px;text-decoration:none;text-align:center}.drawer-scroll a.wide-button:hover{background:#222b27;border-color:#56665e}
 .playhead-debug-hud{position:fixed;left:10px;bottom:10px;z-index:40;max-width:70vw;padding:6px 9px;border-radius:8px;background:#101513d9;color:#cfe3da;font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;pointer-events:none}.playhead-debug-hud:empty{display:none}

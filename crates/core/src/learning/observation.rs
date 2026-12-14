@@ -279,6 +279,24 @@ pub struct BarPattern {
     pub key: u64,
 }
 
+/// Whether a finished attempt is a fully settled practice result.
+///
+/// Aborted or invalid runs are kept as feedback history but must never be
+/// treated as performance evidence by a learning or diagnosis policy.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AttemptOutcome {
+    #[default]
+    Completed,
+    Aborted,
+    Invalid,
+}
+
+impl AttemptOutcome {
+    pub fn is_settled(self) -> bool {
+        matches!(self, Self::Completed)
+    }
+}
+
 /// One completed attempt, complete enough to replay deterministically.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttemptObservation {
@@ -286,31 +304,43 @@ pub struct AttemptObservation {
     pub attempt: u64,
     /// Exercise identity; material changes invalidate mastery evidence.
     pub exercise: String,
-    /// Bars actually performed, in score order.
-    pub scope: BarRange,
+    /// Stable hash of the exercise material content. A track or material
+    /// change can keep the same exercise id, so identity includes this.
+    pub content_hash: String,
+    /// Selected instrument track of the material.
+    pub selected_track: usize,
+    /// Bars actually performed, in performance order. This is the exact
+    /// sequence (it may be noncontiguous and is repeated by loops), never a
+    /// flattened first-to-last range.
+    pub performed_bars: Vec<usize>,
     pub conditions: PracticeConditions,
     pub canonical: CanonicalAttemptResult,
     /// Per-bar evidence; may omit rest-only bars.
     pub bars: Vec<BarObservation>,
     /// Optional expected-content keys for conservative pattern equivalence.
     pub patterns: Vec<BarPattern>,
+    /// Whether this run is a fully settled result.
+    pub outcome: AttemptOutcome,
 }
 
 impl AttemptObservation {
     pub fn new(
         attempt: u64,
         exercise: impl Into<String>,
-        scope: BarRange,
+        performed_bars: Vec<usize>,
         conditions: PracticeConditions,
     ) -> Self {
         Self {
             attempt,
             exercise: exercise.into(),
-            scope,
+            content_hash: String::new(),
+            selected_track: 0,
+            performed_bars,
             conditions,
             canonical: CanonicalAttemptResult::default(),
             bars: Vec::new(),
             patterns: Vec::new(),
+            outcome: AttemptOutcome::Completed,
         }
     }
 
