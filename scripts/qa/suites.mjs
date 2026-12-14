@@ -3,16 +3,36 @@ import { readFileSync } from 'node:fs';
 // Central validates append-only registration against Git objects. Validate the
 // data here too, before passing any file names to Playwright or node --test.
 function loadSuite(file, pattern) {
-  const manifest = JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
-  if (
-    manifest?.version !== 1 ||
-    Object.keys(manifest).length !== 2 ||
-    !Array.isArray(manifest.tests) ||
-    !manifest.tests.length ||
-    new Set(manifest.tests).size !== manifest.tests.length ||
-    !manifest.tests.every((entry) => typeof entry === 'string' && pattern.test(entry))
-  ) {
-    throw new Error('Invalid QA registration in ' + file);
+  const fail = (detail) => {
+    throw new Error(`Invalid QA registration in ${file}: ${detail}`);
+  };
+
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
+  } catch (error) {
+    fail(`unreadable manifest (${error.message})`);
+  }
+
+  if (manifest?.version !== 1) {
+    fail(`expected version 1, got ${JSON.stringify(manifest?.version)}`);
+  }
+  const keys = Object.keys(manifest);
+  if (keys.length !== 2 || !keys.includes('tests')) {
+    fail(`expected exactly "version" and "tests", got ${JSON.stringify(keys)}`);
+  }
+  if (!Array.isArray(manifest.tests) || !manifest.tests.length) {
+    fail('"tests" must be a non-empty array');
+  }
+  const registered = new Set();
+  for (const [index, entry] of manifest.tests.entries()) {
+    if (registered.has(entry)) {
+      fail(`tests[${index}] ${JSON.stringify(entry)} is a duplicate`);
+    }
+    if (typeof entry !== 'string' || !pattern.test(entry)) {
+      fail(`tests[${index}] ${JSON.stringify(entry)} is not a valid suite path`);
+    }
+    registered.add(entry);
   }
   return manifest.tests;
 }

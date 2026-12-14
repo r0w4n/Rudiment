@@ -57,10 +57,13 @@ grep -qF 'group: ai-ci-remediation-' "$router"
 # The router never runs PR code, pushes branches, or merges.
 ! grep -Eq 'git push|gh pr merge|gh pr (review|checkout)' "$router"
 # Keep both task callers aligned. The router's separate evaluation job does
-# not implement repairs and receives no registration exception.
-for workflow in "$caller" "$router"; do
-  grep -Fxq "      qa_registration_paths: '[\"scripts/qa/browser.json\",\"scripts/qa/accessibility.json\",\"scripts/qa/unit.json\"]'" "$workflow"
-done
+# not implement repairs and receives no registration exception, so check the
+# exact job block rather than the whole file.
+registration="      qa_registration_paths: '[\"scripts/qa/browser.json\",\"scripts/qa/accessibility.json\",\"scripts/qa/unit.json\"]'"
+ai_task_job="$(sed -n '/^  ai-task:$/,/^  [a-z][a-z_-]*:$/p' "$caller" | sed '$d')"
+grep -Fxq "$registration" <<<"$ai_task_job"
+close_green_job="$(sed -n '/^  close_green_episode:$/,/^  [a-z][a-z_-]*:$/p' "$router" | sed '$d')"
+grep -Fxq "$registration" <<<"$close_green_job"
 # Green episode closure and the review wakeup stay wired to Central.
 grep -q 'remediation_event: checks-passed' "$router"
 grep -q 'needs.evaluate.outputs.green_pr' "$router"

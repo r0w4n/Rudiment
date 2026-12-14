@@ -97,4 +97,16 @@ test('an appended registration reaches the browser gate without changing other g
     write(invalid);
     await assert.rejects(import(loader.href + '?invalid=' + index), /Invalid QA registration in browser.json/);
   }
+
+  // A malformed manifest and an offending entry both report the same named error.
+  writeFileSync(path.join(dir, 'browser.json'), '{ "version": 1, "tests": [');
+  await assert.rejects(
+    import(loader.href + '?invalid=malformed'),
+    /Invalid QA registration in browser\.json: unreadable manifest/,
+  );
+  write({ version: 1, tests: [...candidate, '--list'] });
+  await assert.rejects(
+    import(loader.href + '?invalid=named'),
+    /Invalid QA registration in browser\.json: tests\[\d+\] "--list" is not a valid suite path/,
+  );
 });
