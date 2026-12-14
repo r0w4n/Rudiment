@@ -28,6 +28,15 @@ const TOLERANCE_EPSILON_MS: f64 = 1e-9;
 /// Accuracy gain over the pre-trial baseline that counts as improvement.
 pub const REASSESSMENT_IMPROVEMENT_PCT: f64 = 5.0;
 
+/// Sorted, de-duplicated bars: loops repeat bars and selections arrive in
+/// source order, but comparability is about the set actually performed.
+fn normalised_bars(bars: &[usize]) -> Vec<usize> {
+    let mut bars = bars.to_vec();
+    bars.sort_unstable();
+    bars.dedup();
+    bars
+}
+
 /// Explicit, configurable acceptance criteria for one trial.
 ///
 /// The initial defaults are engineering hypotheses, not validated constants:
@@ -216,6 +225,16 @@ pub struct TrialSession {
     clean_streak: u32,
     baseline_accuracy_pct: Option<f64>,
     reassessment: Option<TrialReassessment>,
+    /// Exercise identity of the material the trial was started on. Empty in
+    /// unit tests that do not supply material identity.
+    material_exercise: String,
+    /// Content hash of that material; a track or content change invalidates
+    /// comparability even when the exercise id is unchanged.
+    material_content_hash: String,
+    /// The original selection normalised for comparison. An empty original
+    /// selection means "all bars"; the integration layer expands it to the
+    /// actual bar list so reassessment can require the full context.
+    original_context: Vec<usize>,
 }
 
 impl TrialSession {
@@ -227,6 +246,7 @@ impl TrialSession {
         restoration: TrialRestoration,
         baseline_accuracy_pct: Option<f64>,
     ) -> Result<Self, TrialConfigError> {
+        let original_context = normalised_bars(&restoration.selection);
         Ok(Self {
             config: config.validate()?,
             stage: TrialStage::Focus,
@@ -239,7 +259,33 @@ impl TrialSession {
             clean_streak: 0,
             baseline_accuracy_pct,
             reassessment: None,
+            material_exercise: String::new(),
+            material_content_hash: String::new(),
+            original_context,
         })
+    }
+
+    /// Attach the material identity so attempts on another exercise or a
+    /// changed content hash can never count towards this trial.
+    pub fn with_material(
+        mut self,
+        exercise: impl Into<String>,
+        content_hash: impl Into<String>,
+    ) -> Self {
+        self.material_exercise = exercise.into();
+        self.material_content_hash = content_hash.into();
+        self
+    }
+
+    /// Supply the normalised original context when the original selection was
+    /// empty ("all bars"). Reassessment and the baseline then compare against
+    /// the actual bars instead of the empty sentinel.
+    pub fn with_original_context(mut self, bars: Vec<usize>) -> Self {
+        let bars = normalised_bars(&bars);
+        if !bars.is_empty() {
+            self.original_context = bars;
+        }
+        self
     }
 
     pub fn stage(&self) -> TrialStage {
@@ -302,6 +348,18 @@ impl TrialSession {
         });
 
         if self.stage == TrialStage::Reassess {
+            // Only a comparable attempt that performed the original context
+            // under the original conditions can reassess the trial. A focused
+            // replay, a changed tempo/exercise or a zero-expected attempt is
+            // reported and the trial keeps waiting instead of producing a
+            // misleading verdict.
+            if !comparable {
+                self.clean_streak = 0;
+                return TrialEvent::NotComparable {
+                    effective_tolerance_ms: hold.tolerance_ms,
+                    requested_tolerance_ms: self.hold.requested_ms(),
+                };
+            }
             let reassessment = self.reassess(accuracy_pct, clean);
             self.reassessment = Some(reassessment.clone());
             self.stage = TrialStage::Finished;
@@ -386,6 +444,41 @@ impl TrialSession {
         if hold.capped {
             return false;
         }
+        // Material identity: another exercise or changed content is never
+        // evidence for this section. Empty values mean "not supplied" (unit
+        // tests), not "anything matches".
+        if !self.material_exercise.is_empty()
+            && !observation.exercise.is_empty()
+            && observation.exercise != self.material_exercise
+        {
+            return false;
+        }
+        if !self.material_content_hash.is_empty()
+            && !observation.content_hash.is_empty()
+            && observation.content_hash != self.material_content_hash
+        {
+            return false;
+        }
+        // The performed bars must be the bars this stage is about: the focused
+        // section while practising it, and the original context while
+        // reassessing. Loops may repeat bars, so compare the normalised set.
+        let performed = normalised_bars(&observation.performed_bars);
+        if performed.is_empty() {
+            return false;
+        }
+        let expected = match self.stage {
+            TrialStage::Focus => self.focus_selection(),
+            TrialStage::Reassess if !self.original_context.is_empty() => {
+                self.original_context.clone()
+            }
+            // No expanded context was supplied: the whole exercise is unknown,
+            // so any non-empty performance is the best available context.
+            TrialStage::Reassess => performed.clone(),
+            TrialStage::Finished => return false,
+        };
+        if performed != normalised_bars(&expected) {
+            return false;
+        }
         let conditions = observation.conditions;
         (conditions.bpm - self.conditions.bpm).abs() <= BPM_EPSILON
             && conditions.metronome == self.conditions.metronome
@@ -406,13 +499,21 @@ impl TrialSession {
                     accuracy_pct, baseline
                 ),
             ),
-            _ if clean && accuracy_pct >= threshold => (
-                ReassessmentVerdict::Improved,
-                format!(
-                    "Clean {:.0}% pass in the full context: the section no longer limits the exercise.",
-                    accuracy_pct
-                ),
-            ),
+            // A clean absolute pass is only an improvement when there is no
+            // baseline or it actually beats the baseline. With a 100% baseline
+            // a clean 96% attempt is comparable, not improved.
+            _ if clean
+                && accuracy_pct >= threshold
+                && baseline.is_none_or(|baseline| accuracy_pct > baseline) =>
+            {
+                (
+                    ReassessmentVerdict::Improved,
+                    format!(
+                        "Clean {:.0}% pass in the full context: the section no longer limits the exercise.",
+                        accuracy_pct
+                    ),
+                )
+            }
             Some(baseline) if accuracy_pct + REASSESSMENT_IMPROVEMENT_PCT >= baseline => (
                 ReassessmentVerdict::Comparable,
                 format!(
@@ -443,20 +544,19 @@ impl TrialSession {
 /// Mean accuracy of the latest settled attempts that performed exactly
 /// `selection`, used as the reassessment baseline.
 pub fn baseline_accuracy_pct(state: &LearningState, selection: &[usize]) -> Option<f64> {
-    let mut sorted = selection.to_vec();
-    sorted.sort_unstable();
-    sorted.dedup();
+    // An empty selection is the UI's "all bars": it has no performed-bar list
+    // to match, so any settled attempt is part of the whole-exercise baseline.
+    // The integration layer may pass the expanded context instead.
+    let sorted = normalised_bars(selection);
+    let whole_exercise = sorted.is_empty();
     let matching = state
         .attempts()
         .iter()
         .rev()
         .filter(|attempt| {
-            attempt.outcome.is_settled() && attempt.canonical.expected > 0 && {
-                let mut performed = attempt.performed_bars.clone();
-                performed.sort_unstable();
-                performed.dedup();
-                performed == sorted
-            }
+            attempt.outcome.is_settled()
+                && attempt.canonical.expected > 0
+                && (whole_exercise || normalised_bars(&attempt.performed_bars) == sorted)
         })
         .take(3)
         .map(|attempt| attempt.accuracy_pct())
@@ -523,6 +623,13 @@ mod tests {
 
     fn clean(attempt: u64) -> AttemptObservation {
         observation(attempt, 4, 4)
+    }
+
+    /// A reassessment attempt performs the whole original context.
+    fn full_observation(attempt: u64, accuracy: usize, expected: usize) -> AttemptObservation {
+        let mut observation = observation(attempt, accuracy, expected);
+        observation.performed_bars = vec![0, 1, 2, 3];
+        observation
     }
 
     #[test]
@@ -659,7 +766,7 @@ mod tests {
             session.observe(&clean(attempt));
         }
         assert_eq!(session.stage(), TrialStage::Reassess);
-        let event = session.observe(&observation(5, 3, 4));
+        let event = session.observe(&full_observation(5, 3, 4));
         let TrialEvent::Reassessed(reassessment) = event else {
             panic!("expected reassessment, got {event:?}");
         };
@@ -682,7 +789,7 @@ mod tests {
         for attempt in 1..=4 {
             session.observe(&clean(attempt));
         }
-        let event = session.observe(&observation(5, 2, 4));
+        let event = session.observe(&full_observation(5, 2, 4));
         let TrialEvent::Reassessed(reassessment) = event else {
             panic!("expected reassessment, got {event:?}");
         };
@@ -697,7 +804,7 @@ mod tests {
         for attempt in 1..=4 {
             session.observe(&clean(attempt));
         }
-        session.observe(&observation(5, 2, 4));
+        session.observe(&full_observation(5, 2, 4));
         assert_eq!(session.focus(), session.retry_focus());
         assert_eq!(session.stage(), TrialStage::Focus);
         assert_eq!(session.clean_streak(), 0);
@@ -720,6 +827,121 @@ mod tests {
         assert_eq!(baseline_accuracy_pct(&state, &[0, 1, 2, 3]), Some(75.0));
         assert_eq!(baseline_accuracy_pct(&state, &[2, 3]), Some(25.0));
         assert_eq!(baseline_accuracy_pct(&state, &[1]), None);
+    }
+
+    #[test]
+    fn attempts_on_other_bars_do_not_count_towards_the_focused_section() {
+        let mut session = session();
+        let mut elsewhere = clean(1);
+        elsewhere.performed_bars = vec![0, 1];
+        assert!(matches!(
+            session.observe(&elsewhere),
+            TrialEvent::NotComparable { .. }
+        ));
+        assert_eq!(session.clean_streak(), 0);
+        // The same attempt on the focused bars is the familiarisation attempt.
+        assert_eq!(
+            session.observe(&clean(2)),
+            TrialEvent::Familiarising { remaining: 0 }
+        );
+        // And a second elsewhere attempt still cannot start the streak.
+        let mut elsewhere = clean(3);
+        elsewhere.performed_bars = vec![4, 5];
+        session.observe(&elsewhere);
+        assert_eq!(session.clean_streak(), 0);
+    }
+
+    #[test]
+    fn a_changed_exercise_or_content_is_not_comparable() {
+        let mut session = session().with_material("exercise-a", "hash-a");
+        let mut other_exercise = clean(1);
+        other_exercise.exercise = "exercise-b".into();
+        assert!(matches!(
+            session.observe(&other_exercise),
+            TrialEvent::NotComparable { .. }
+        ));
+        let mut other_content = clean(2);
+        other_content.content_hash = "hash-b".into();
+        assert!(matches!(
+            session.observe(&other_content),
+            TrialEvent::NotComparable { .. }
+        ));
+        let mut same = clean(3);
+        same.exercise = "exercise-a".into();
+        same.content_hash = "hash-a".into();
+        assert_eq!(
+            session.observe(&same),
+            TrialEvent::Familiarising { remaining: 0 }
+        );
+    }
+
+    #[test]
+    fn reassessment_waits_for_a_comparable_full_context_attempt() {
+        let mut session = session().with_original_context(vec![0, 1, 2, 3]);
+        for attempt in 1..=4 {
+            session.observe(&clean(attempt));
+        }
+        assert_eq!(session.stage(), TrialStage::Reassess);
+        // A focused replay is reported but does not consume the reassessment.
+        assert!(matches!(
+            session.observe(&observation(5, 4, 4)),
+            TrialEvent::NotComparable { .. }
+        ));
+        assert_eq!(session.stage(), TrialStage::Reassess);
+        assert_eq!(session.reassessment(), None);
+        // A changed tempo in the full context is also not comparable.
+        let mut faster = full_observation(6, 4, 4);
+        faster.conditions.bpm = 90.0;
+        assert!(matches!(
+            session.observe(&faster),
+            TrialEvent::NotComparable { .. }
+        ));
+        assert_eq!(session.stage(), TrialStage::Reassess);
+        // Finally a comparable full-context attempt produces the verdict.
+        let event = session.observe(&full_observation(7, 3, 4));
+        assert!(matches!(event, TrialEvent::Reassessed(_)));
+        assert_eq!(session.stage(), TrialStage::Finished);
+    }
+
+    #[test]
+    fn an_empty_selection_baseline_uses_the_whole_exercise_history() {
+        let mut state = LearningState::new(8);
+        let mut full = observation(1, 3, 4);
+        full.performed_bars = vec![0, 1, 2, 3];
+        state.record(&full, 0);
+        let mut focused = observation(2, 1, 4);
+        focused.performed_bars = vec![2, 3];
+        state.record(&focused, 0);
+        // Empty means "all bars": the latest settled attempts are the baseline.
+        assert_eq!(baseline_accuracy_pct(&state, &[]), Some(50.0));
+    }
+
+    #[test]
+    fn a_clean_pass_below_a_perfect_baseline_is_not_called_improved() {
+        let mut session = TrialSession::start(
+            TrialAcceptanceCriteria::default(),
+            BarRange::new(2, 3),
+            conditions(),
+            restoration(),
+            Some(100.0),
+        )
+        .unwrap();
+        for attempt in 1..=4 {
+            session.observe(&clean(attempt));
+        }
+        // 96% clean is below a 100% baseline: comparable, not improved.
+        let mut almost = full_observation(5, 0, 0);
+        almost.canonical = CanonicalAttemptResult {
+            expected: 100,
+            perfect: 96,
+            ..CanonicalAttemptResult::default()
+        };
+        let event = session.observe(&almost);
+        let TrialEvent::Reassessed(reassessment) = event else {
+            panic!("expected reassessment, got {event:?}");
+        };
+        assert_eq!(reassessment.accuracy_pct, 96.0);
+        assert_eq!(reassessment.verdict, ReassessmentVerdict::Comparable);
     }
 
     #[test]

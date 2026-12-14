@@ -13,7 +13,7 @@ use rudiment_core::learning::{
     DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
     DiagnosisRecommendation, LearningState, MetronomeSupport, PracticeConditions, PracticeMode,
     PrecisionHold, ReassessmentVerdict, TrialAcceptanceCriteria, TrialEvent, TrialRestoration,
-    TrialSession, baseline_accuracy_pct,
+    TrialSession, TrialStage, baseline_accuracy_pct,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
@@ -3267,6 +3267,23 @@ fn diagnosis_prompt_key(recommendation: &DiagnosisRecommendation) -> String {
     )
 }
 
+/// #362: the practice-only tolerance at an attempt boundary.
+///
+/// A focused trial owns it while held: an autonomous precision request is
+/// ignored by [`PrecisionHold::request`] and only the material safety cap can
+/// lower the frozen value. Without a hold the caller keeps its own value.
+fn resolve_practice_tolerance(
+    held: Option<f64>,
+    autonomous_request: Option<f64>,
+    context_cap_ms: f64,
+) -> Option<f64> {
+    held.map(|held| {
+        let hold = PrecisionHold::new(held);
+        hold.request(autonomous_request)
+            .unwrap_or_else(|| hold.effective(context_cap_ms).tolerance_ms)
+    })
+}
+
 fn confirmed_attempt_is_good(summary: &SessionSummary, tolerance: RepeatTolerance) -> bool {
     // A rest-only bar expects no notes, so it is a valid attempt that passes
     // exactly when the player stayed silent: every expected note (none) was
@@ -5374,7 +5391,10 @@ fn App() -> impl IntoView {
         let diagnosis_enabled =
             diagnosis_policy_for_finish.borrow().preference() == DiagnosisPreference::Enabled;
         let trial_active = trial_session_for_finish.borrow().is_some();
-        if app_mode.get_untracked() == AppMode::Practice
+        // A focused trial also observes its reassessment attempt when the
+        // restored full selection makes the run a performance; the diagnosis
+        // prompt itself stays practice-only.
+        if (app_mode.get_untracked() == AppMode::Practice || trial_active)
             && !adaptive_session_active.get_untracked()
             && (diagnosis_enabled || trial_active)
         {
@@ -5614,6 +5634,11 @@ fn App() -> impl IntoView {
     // the transport handoff fires.
     let handoff_holder: CallbackSlot<DoneCallback> = Rc::new(RefCell::new(None));
     let launch_holder: LaunchSlot = Rc::new(RefCell::new(None));
+    // #362: the focused trial continues at the settled attempt boundary
+    // through the shared execution start. These handles are cloned into the
+    // launch/done closures so the originals stay available to the UI.
+    let trial_session_for_done = trial_session.clone();
+    let start_holder_for_done = start_holder.clone();
     let adaptive_advance_holder_for_launch = adaptive_advance_holder.clone();
     let adaptive_session_for_launch = adaptive_session_active;
     let precision_for_launch = precision_tracker.clone();
@@ -6129,6 +6154,8 @@ fn App() -> impl IntoView {
             ) as Box<dyn FnMut(f64, f64, f64, f64)>);
             let done_finish = finish_run.clone();
             let repeat_launch = launch_holder.clone();
+            let trial_session_for_done = trial_session_for_done.clone();
+            let start_holder_for_done = start_holder_for_done.clone();
             let scoring_for_done = scoring_for_launch.clone();
             let value = adaptive_advance_holder_for_launch.clone();
             let done = Closure::wrap(Box::new(move || {
@@ -6211,13 +6238,16 @@ fn App() -> impl IntoView {
                             .get()
                             .is_some_and(|previous| (previous - current_bpm).abs() > f64::EPSILON);
                         precision_last_bpm_for_done.set(Some(current_bpm));
-                        if let Some(held) = trial_precision_hold.get_untracked() {
+                        if let Some(effective) = resolve_practice_tolerance(
+                            trial_precision_hold.get_untracked(),
+                            None,
+                            cap,
+                        ) {
                             // #362: a focused trial owns the practice-only
                             // tolerance. The existing autonomous tracker is
                             // suppressed for this session; only the safety
                             // bounds and the material context cap apply.
-                            let effective = PrecisionHold::new(held).effective(cap);
-                            precision_tolerance.set(effective.tolerance_ms);
+                            precision_tolerance.set(effective);
                         } else {
                             let outcome =
                                 precision_for_done
@@ -6253,7 +6283,47 @@ fn App() -> impl IntoView {
                         }
                         return;
                     }
+                    // #362: while a focused trial holds the practice-only
+                    // tolerance, this ordinary-practice boundary re-applies
+                    // the frozen value (safety cap included) before the
+                    // settled attempt is observed, so the recorded conditions
+                    // are the conditions actually used.
+                    if let Some(held) = trial_precision_hold.get_untracked() {
+                        let current_exercise = exercise.get_untracked();
+                        let cap = context_cap_ms(
+                            &current_exercise.hits,
+                            bpm.get_untracked(),
+                            &current_exercise.tempo_map,
+                        );
+                        if let Some(effective) = resolve_practice_tolerance(Some(held), None, cap) {
+                            precision_tolerance.set(effective);
+                        }
+                    }
                     done_finish();
+                    // #362: continue the trial at the settled boundary instead
+                    // of waiting for a manual Start. Focus returns to the same
+                    // section and competence returns to the restored full
+                    // context; both use the shared execution start, so an
+                    // explicit count-in (or an immediate start when it is off)
+                    // is honoured and no extra transport is introduced.
+                    let next = trial_session_for_done.borrow().as_ref().map(|session| {
+                        (
+                            session.stage(),
+                            session
+                                .attempts()
+                                .last()
+                                .is_none_or(|attempt| attempt.comparable),
+                        )
+                    });
+                    if let Some((TrialStage::Focus | TrialStage::Reassess, true)) = next
+                        && let Some(start) = start_holder_for_done.borrow().as_ref().cloned()
+                    {
+                        let execution = ExecutionStart::resolve(
+                            CountIn::from_bars(count_in.get_untracked()),
+                            false,
+                        );
+                        spawn_local(async move { start(execution) });
+                    }
                     return;
                 }
                 let attempt_summary = {
@@ -6684,10 +6754,22 @@ fn App() -> impl IntoView {
     let adaptive_controller_for_toggle = adaptive_controller.clone();
     let drain_for_toggle = drain_slot.clone();
     let pending_launch_for_toggle = pending_launch.clone();
+    let trial_session_for_toggle = trial_session.clone();
     let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
         let enable = !adaptive_mode.get_untracked();
         adaptive_mode.set(enable);
         if enable {
+            // #362: only one controller may own execution or tolerance for a
+            // session. Starting an adaptive session cancels the focused trial
+            // and restores its original selection, loops and tolerance.
+            if let Some(mut session) = trial_session_for_toggle.borrow_mut().take() {
+                let restored = session.cancel();
+                selected_bars.set(restored.selection);
+                loops.set(restored.loops);
+                precision_tolerance.set(restored.tolerance_ms);
+            }
+            trial_precision_hold.set(None);
+            trial_prompt.set(None);
             return;
         }
         adaptive_session_active.set(false);
@@ -6855,6 +6937,7 @@ fn App() -> impl IntoView {
         let filler_slot_for_start = filler_sequence_slot.clone();
         let filler_active_for_start = placeholder_is_filler.clone();
         let clear_announcement_for_start = clear_path_announcement.clone();
+        let trial_session_for_start = trial_session.clone();
         Rc::new(move |execution: ExecutionStart| {
             result_modal_open.set(false);
             selection_changed.set(false);
@@ -6868,6 +6951,17 @@ fn App() -> impl IntoView {
             filler_slot_for_start.borrow_mut().take();
             filler_active_for_start.set(false);
             if adaptive_mode.get_untracked() {
+                // #362: an adaptive session owns execution and tolerance.
+                // Cancel any focused trial and restore its context first, so
+                // the two can never hold ownership at the same time.
+                if let Some(mut session) = trial_session_for_start.borrow_mut().take() {
+                    let restored = session.cancel();
+                    selected_bars.set(restored.selection);
+                    loops.set(restored.loops);
+                    precision_tolerance.set(restored.tolerance_ms);
+                    trial_precision_hold.set(None);
+                    trial_prompt.set(None);
+                }
                 let current_phase = adaptive_controller_for_start
                     .borrow()
                     .as_ref()
@@ -6962,6 +7056,9 @@ fn App() -> impl IntoView {
         })
     };
     *start_holder.borrow_mut() = Some(start_new_run.clone());
+    // Local handle for the trial's start button: the view closure must stay
+    // Send, so it cannot capture the Rc directly.
+    let start_run_view = StoredValue::new_local(start_new_run.clone());
 
     // Restart (issue 248): Reset preserves the tempo the user is practising
     // at, whether it was set manually or reached through adaptive training.
@@ -8731,6 +8828,11 @@ fn App() -> impl IntoView {
                     let tolerance = precision_tolerance.get_untracked();
                     let current_exercise = exercise.get_untracked();
                     let current_bpm = bpm.get_untracked();
+                    let cap = context_cap_ms(
+                      &current_exercise.hits,
+                      current_bpm,
+                      &current_exercise.tempo_map,
+                    );
                     let conditions = PracticeConditions {
                       bpm: current_bpm,
                       metronome: diagnosis_metronome_support(
@@ -8738,20 +8840,24 @@ fn App() -> impl IntoView {
                         subdivision.get_untracked(),
                       ),
                       practice_tolerance_ms: tolerance,
-                      context_cap_ms: context_cap_ms(
-                        &current_exercise.hits,
-                        current_bpm,
-                        &current_exercise.tempo_map,
-                      ),
+                      context_cap_ms: cap,
                       canonical: CanonicalWindows {
                         perfect_ms: excellent_ms.get_untracked(),
                         good_ms: on_time_ms.get_untracked(),
                         match_ms: DEFAULT_MATCH_MS,
                       },
                     };
+                    // An empty selection is "all bars"; expand it so the
+                    // baseline and reassessment compare against the actual
+                    // full context instead of the empty sentinel.
+                    let original_context = if original_selection.is_empty() {
+                      (0..total_bars(&current_exercise)).collect::<Vec<_>>()
+                    } else {
+                      original_selection.clone()
+                    };
                     let baseline = baseline_accuracy_pct(
                       &diagnosis_state_view.get_value().borrow(),
-                      &original_selection,
+                      &original_context,
                     );
                     if let Ok(session) = TrialSession::start(
                       TrialAcceptanceCriteria::default(),
@@ -8763,12 +8869,23 @@ fn App() -> impl IntoView {
                         tolerance_ms: tolerance,
                       },
                       baseline,
-                    ) {
+                    )
+                    .map(|session| {
+                      session
+                        .with_material(
+                          current_exercise.id.clone(),
+                          current_exercise.content_hash.clone(),
+                        )
+                        .with_original_context(original_context)
+                    }) {
                       let range = session.focus();
                       let required = session.acceptance().required_clean_attempts;
-                      trial_precision_hold.set(Some(tolerance));
+                      let effective = session.effective_tolerance(cap).tolerance_ms;
+                      trial_precision_hold.set(Some(effective));
+                      precision_tolerance.set(effective);
                       *trial_session_view.get_value().borrow_mut() = Some(session);
                       selected_bars.set(range.bars().collect());
+                      loops.set(1);
                       if phase.get_untracked() == "paused" {
                         selection_changed.set(true);
                       }
@@ -8784,6 +8901,16 @@ fn App() -> impl IntoView {
                       }));
                       diagnosis_prompt.set(None);
                       save();
+                      // Accepting the recommendation is the explicit opt-in:
+                      // start the first focused pass through the shared
+                      // execution start (honouring the configured count-in)
+                      // instead of requiring a second manual Start.
+                      if matches!(phase.get_untracked().as_str(), "idle" | "complete") {
+                        start_run_view.get_value()(ExecutionStart::resolve(
+                          CountIn::from_bars(count_in.get_untracked()),
+                          false,
+                        ));
+                      }
                     }
                   }
                 };
@@ -8901,14 +9028,14 @@ fn App() -> impl IntoView {
                   <button id="bar-selection-trigger" class="bar-selection-trigger" type="button" aria-labelledby="bar-selection-label bar-selection-current" aria-haspopup="dialog" aria-controls="bar-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Bars)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Bars){None}else{Some(ContextPopup::Bars)})><span id="bar-selection-label" class="sr-only">"Select bars"</span><span id="bar-selection-current">{move || {let sequence=bar_sequence.get();let total=sequence.total_bars();let current=displayed_bar.get();if repeat_bar_until_good.get(){format!("BAR {current} / {total} · TRY {}",bar_attempt.get())}else{format!("BAR {current} / {total}")}}}</span></button>
                   <div id="bar-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-popover"}else{"bar-selection-popover hidden"} role="dialog" aria-label="Bar selection">
                     <div class="bar-selection-popover-head"><strong>"Practise bars"</strong><button class="bar-selection-close" type="button" aria-label="Close bar selection" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Bars);}><X size=15/></button></div>
-                    <div class="bar-checkboxes" role="group" aria-label="Individual practice bars">{move || {let count=total_bars(&exercise.get());let toggle=toggle_bar.get_value();(0..count).map(|bar|{let toggle=toggle.clone();view!{<label><input type="checkbox" disabled=move || adaptive_session_active.get() aria-label=format!("Bar {}",bar+1) prop:checked=move || selected_bars.get().binary_search(&bar).is_ok() on:change=move |_|toggle(bar)/><span>{format!("Bar {}",bar+1)}</span></label>}}).collect_view()}}</div>
+                    <div class="bar-checkboxes" role="group" aria-label="Individual practice bars">{move || {let count=total_bars(&exercise.get());let toggle=toggle_bar.get_value();(0..count).map(|bar|{let toggle=toggle.clone();view!{<label><input type="checkbox" disabled=move || adaptive_session_active.get() || trial_prompt.get().is_some() aria-label=format!("Bar {}",bar+1) prop:checked=move || selected_bars.get().binary_search(&bar).is_ok() on:change=move |_|toggle(bar)/><span>{format!("Bar {}",bar+1)}</span></label>}}).collect_view()}}</div>
                     <button class="select-all-bars" type="button" on:click=move |_|{if phase.get_untracked()=="paused" && !selected_bars.get_untracked().is_empty(){selection_changed.set(true);}selected_bars.set(vec![]);save_selection_all();}>"All bars"</button>
                     <small>{move || {let bars=selected_bars.get();if bars.is_empty(){"All bars · Performance when played once".into()}else{format!("{} selected · Practice",bars.iter().map(|bar|format!("{}",bar+1)).collect::<Vec<_>>().join(", "))}}}</small>
                   </div>
                 </div>
                 <div class="timeline"><i style=move || {let sequence=bar_sequence.get();let fraction=(((timeline_beat.get().max(sequence.origin())-sequence.origin())/sequence.length()*100.0).rem_euclid(100.0).clamp(0.0,100.0))/100.0;format!("transform:scaleX({:.4})",fraction)}></i></div>
                 <div class=move || if context_popup.get()==Some(ContextPopup::Loops){"loop-control open"}else{"loop-control"}>
-                  <button id="loop-control-trigger" class="loop-control-trigger" type="button" disabled=move || adaptive_session_active.get() aria-haspopup="dialog" aria-controls="loop-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Loops)).to_string() aria-label=move || format!("Loops: {}", displayed_loop.get()) title="Choose how many times to play the selected bars" on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Loops){None}else{Some(ContextPopup::Loops)})>{move || displayed_loop.get()}</button>
+                  <button id="loop-control-trigger" class="loop-control-trigger" type="button" disabled=move || adaptive_session_active.get() || trial_prompt.get().is_some() aria-haspopup="dialog" aria-controls="loop-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Loops)).to_string() aria-label=move || format!("Loops: {}", displayed_loop.get()) title="Choose how many times to play the selected bars" on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Loops){None}else{Some(ContextPopup::Loops)})>{move || displayed_loop.get()}</button>
                   <div id="loop-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Loops){"bar-selection-popover loop-selection-popover"}else{"bar-selection-popover loop-selection-popover hidden"} role="dialog" aria-label="Loop count">
                     <div class="bar-selection-popover-head"><strong>"Loops"</strong><button class="bar-selection-close" type="button" aria-label="Close loop count selector" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Loops);}><X size=15/></button></div>
                     <div class="loop-selection-options" role="group" aria-label="Loop count choices">{move || {let save=save_loops.get_value();[(1u8,"1 LOOP"),(2,"2 LOOPS"),(3,"3 LOOPS"),(4,"4 LOOPS"),(5,"5 LOOPS"),(6,"6 LOOPS"),(0,"\u{221e} LOOPS")].into_iter().map(|(value,label)|{let save=save.clone();view!{<button class=move || if loops.get()==value{"loop-option selected"}else{"loop-option"} type="button" aria-pressed=move || (loops.get()==value).to_string() on:click=move |_|{if phase.get_untracked()=="paused" && value!=loops.get_untracked(){selection_changed.set(true);}loops.set(value);save();context_popup.set(None);focus_popup_trigger(ContextPopup::Loops);}>{label}</button>}}).collect_view()}}</div>
@@ -12922,6 +13049,26 @@ mod tests {
             recovered.settings.diagnosis_dismissed.as_deref(),
             Some("other")
         );
+    }
+
+    #[test]
+    fn trial_hold_wins_over_autonomous_precision_requests() {
+        // While held, an autonomous request (the adaptive tracker) can never
+        // change the practice tolerance; only the safety cap can lower it.
+        assert_eq!(
+            resolve_practice_tolerance(Some(60.0), Some(20.0), 100.0),
+            Some(60.0)
+        );
+        assert_eq!(
+            resolve_practice_tolerance(Some(60.0), Some(90.0), 100.0),
+            Some(60.0)
+        );
+        assert_eq!(
+            resolve_practice_tolerance(Some(60.0), None, 40.0),
+            Some(40.0)
+        );
+        // Without a hold the caller keeps its own autonomous value.
+        assert_eq!(resolve_practice_tolerance(None, Some(20.0), 100.0), None);
     }
 
     #[test]
