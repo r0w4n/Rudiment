@@ -29,6 +29,7 @@
 pub mod diagnosis;
 pub mod mechanisms;
 pub mod observation;
+pub mod patterns;
 pub mod policy;
 pub mod state;
 pub mod trial;
@@ -47,8 +48,12 @@ pub use mechanisms::{
 };
 pub use observation::{
     AttemptObservation, AttemptOutcome, BarObservation, BarPattern, BarRange,
-    CanonicalAttemptResult, CanonicalWindows, MetronomeSupport, ObservationReplay,
-    PracticeConditions,
+    CanonicalAttemptResult, CanonicalWindows, MetronomeSupport, MusicalPattern, ObservationReplay,
+    PatternNote, PatternSignature, PracticeConditions,
+};
+pub use patterns::{
+    AreaLocalisation, LocalisationKind, PatternEvidenceGroup, PatternOccurrence,
+    aggregate_pattern_evidence, bar_patterns, localise_practice_area, musical_pattern, pattern_map,
 };
 pub use policy::{
     AdaptiveLearningPolicy, ConfigError, DecisionError, DecisionEvidence, DecisionExplanation,
@@ -57,8 +62,8 @@ pub use policy::{
     PrecisionPolicyConfig, PrecisionRequest, TempoPolicyConfig, TempoRequest,
 };
 pub use state::{
-    AttemptRecord, BarFailureRecord, EvidenceSample, EvidenceSummary, EvidenceWindow,
-    InvalidationReason, LearningState, MasteryEvidence, RecordedAttempt,
+    AttemptRecord, BarFailureRecord, BarTimingRecord, EvidenceSample, EvidenceSummary,
+    EvidenceWindow, InvalidationReason, LearningState, MasteryEvidence, RecordedAttempt,
 };
 pub use trial::{
     PrecisionHold, PrecisionHoldState, REASSESSMENT_IMPROVEMENT_PCT, ReassessmentVerdict,
