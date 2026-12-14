@@ -29,11 +29,12 @@ use rudiment_core::precision::{
     PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
 };
 use rudiment_core::{
-    Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, Exercise, ExpectedHit,
-    IncrementalScorer, InputSource, Instrument, Judgement, MAX_MIDI_FILE_BYTES, MidiBinding,
-    ObservedHit, SCORING_INVALID_HIT_PENALTY, SCORING_VERSION, ScoringConfig, ScoringFeedback,
-    SessionSummary, TempoChange, beat_at_elapsed_ms, classify_midi, elapsed_ms_at_beat, paradiddle,
-    parse_midi, performance_rating, performance_rating_with_perfect,
+    Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, DeliveryOutcome, Exercise,
+    ExpectedHit, IncrementalScorer, InputSource, Instrument, Judgement, MAX_MIDI_FILE_BYTES,
+    MidiBinding, ObservedHit, SCORING_INVALID_HIT_PENALTY, SCORING_VERSION, ScoringConfig,
+    ScoringFeedback, SessionSummary, TempoChange, beat_at_elapsed_ms, classify_midi,
+    elapsed_ms_at_beat, paradiddle, parse_midi, performance_rating,
+    performance_rating_with_perfect,
 };
 #[cfg(test)]
 use rudiment_core::{HitResult, score_session_with_tempo_map, summary_from_results};
@@ -1949,6 +1950,15 @@ const DIAGNOSTICS_RING_LEN: usize = 12;
 /// while messages stream in, so a burst coalesces into few reactive sets.
 const DIAGNOSTICS_MIN_PUBLISH_INTERVAL_MS: f64 = 100.0;
 
+/// Delivery-policy quarantine recorded after scoring dropped a hit behind the
+/// confirmed frontier. Diagnostics only: nothing here changes scoring.
+#[derive(Clone, Copy)]
+struct QuarantineNote {
+    event_ms: f64,
+    watermark_ms: f64,
+    instrument: &'static str,
+}
+
 /// One raw MIDI message retained for the MIDI diagnostics list. The sample is
 /// stored structurally so a hidden diagnostics view can keep recent traffic in
 /// a bounded non-reactive ring without formatting strings, publishing
@@ -1967,6 +1977,10 @@ struct DiagnosticSample {
     note: u8,
     velocity: u8,
     raw: Vec<u8>,
+    /// Set when the scorer quarantined this event as late delivery (issue
+    /// 376): the event time, watermark and instrument make the incident
+    /// measurable without treating it as a scoring failure.
+    quarantine: Option<QuarantineNote>,
 }
 
 /// A wrapper timestamp at least this far from the receipt performance clock
@@ -2039,6 +2053,12 @@ impl DiagnosticSample {
                 line.push_str(" · ⚠ stamp-domain");
             }
         }
+        if let Some(note) = self.quarantine {
+            line.push_str(&format!(
+                " · ⚠ quarantined {} event {:.3} ms · watermark {:.3} ms",
+                note.instrument, note.event_ms, note.watermark_ms
+            ));
+        }
         line
     }
 }
@@ -2056,6 +2076,8 @@ struct StampAuditSummary {
     burst_runs: usize,
     largest_burst: usize,
     max_receipt_delay_ms: Option<f64>,
+    /// Hits quarantined as late delivery in the same recent window.
+    quarantined: usize,
 }
 
 impl StampAuditSummary {
@@ -2076,6 +2098,9 @@ impl StampAuditSummary {
             Some(delay) => format!(" · max Δreceipt {delay:+.3} ms"),
             None => " · max Δreceipt n/a".to_string(),
         });
+        if self.quarantined > 0 {
+            line.push_str(&format!(" · quarantined {}", self.quarantined));
+        }
         line
     }
 }
@@ -2146,7 +2171,11 @@ fn stamp_audit_summary(samples: &[DiagnosticSample]) -> StampAuditSummary {
     let mut non_finite = 0;
     let mut foreign = 0;
     let mut max_delay: Option<f64> = None;
+    let mut quarantined = 0;
     for sample in samples {
+        if sample.quarantine.is_some() {
+            quarantined += 1;
+        }
         match wrapper_stamp_domain(sample.timestamp, sample.receipt_ms) {
             StampDomain::Missing => missing += 1,
             StampDomain::NonFinite => non_finite += 1,
@@ -2167,6 +2196,7 @@ fn stamp_audit_summary(samples: &[DiagnosticSample]) -> StampAuditSummary {
         burst_runs,
         largest_burst,
         max_receipt_delay_ms: max_delay,
+        quarantined,
     }
 }
 
@@ -7227,6 +7257,9 @@ fn App() -> impl IntoView {
     let drain_for_hit = drain_slot.clone();
     let pending_launch_for_hit = pending_launch.clone();
     let presenter_hit = presenter.clone();
+    // The hit turn annotates the diagnostics row of a quarantined delivery
+    // (issue 376), so it needs its own handle to the shared bounded ring.
+    let hit_diagnostics_ring = Rc::clone(&diagnostics_ring);
     // Issue 181: a drum hit that dismisses the results modal also disarms the
     // pending automatic pathway advancement.
     let cancel_for_hit = cancel_path_advance.clone();
@@ -7352,6 +7385,7 @@ fn App() -> impl IntoView {
             // count-in/starting guard, so count-in hits still cannot score,
             // nothing is double-counted and no window is misrouted.
             let calibrated_ms = timestamp - latency_ms.get_untracked();
+            let mut quarantine = None;
             let drain_routed = {
                 let mut drain = drain_for_hit.borrow_mut();
                 match drain.as_mut() {
@@ -7364,10 +7398,19 @@ fn App() -> impl IntoView {
                         // origin would misplace the boundary hit's marker
                         // and iteration.
                         let origin_ms = ledger.origin_ms;
-                        let result = ledger
-                            .scorer
-                            .observe(event.clone(), calibrated_ms)
-                            .and_then(|_| ledger.scorer.take_feedback_update());
+                        let observed = ledger.scorer.observe(event.clone(), calibrated_ms);
+                        if let Ok(DeliveryOutcome::Quarantined {
+                            event_ms,
+                            watermark_ms,
+                        }) = &observed
+                        {
+                            quarantine = Some(QuarantineNote {
+                                event_ms: *event_ms,
+                                watermark_ms: *watermark_ms,
+                                instrument: instrument_key(instrument),
+                            });
+                        }
+                        let result = observed.and_then(|_| ledger.scorer.take_feedback_update());
                         Some((result, Some(origin_ms)))
                     }
                     _ => None,
@@ -7410,13 +7453,37 @@ fn App() -> impl IntoView {
                         return;
                     };
                     (
-                        scorer
-                            .observe(event.clone(), calibrated_ms)
-                            .and_then(|_| scorer.take_feedback_update()),
+                        {
+                            let observed = scorer.observe(event.clone(), calibrated_ms);
+                            if let Ok(DeliveryOutcome::Quarantined {
+                                event_ms,
+                                watermark_ms,
+                            }) = &observed
+                            {
+                                quarantine = Some(QuarantineNote {
+                                    event_ms: *event_ms,
+                                    watermark_ms: *watermark_ms,
+                                    instrument: instrument_key(instrument),
+                                });
+                            }
+                            observed.and_then(|_| scorer.take_feedback_update())
+                        },
                         None,
                     )
                 }
             };
+            if let Some(note) = quarantine {
+                // Issue 376: the attempt continues, but the dropped delivery
+                // stays visible with its event time, watermark, instrument and
+                // receipt delay on the diagnostics row already pushed above.
+                let mut ring = hit_diagnostics_ring.borrow_mut();
+                if let Some(sample) = ring.back_mut() {
+                    sample.quarantine = Some(note);
+                }
+                if diagnostics_observers.get_untracked() > 0 {
+                    publish_ring_snapshot(&diagnostics, &stamp_audit, &mut ring);
+                }
+            }
             match scoring_result {
                 (Ok(feedback), drain_origin_ms) => {
                     observed.update(|items| items.push(event));
@@ -7874,6 +7941,7 @@ fn App() -> impl IntoView {
                     note: event.note.unwrap_or(0),
                     velocity: event.velocity.unwrap_or(0),
                     raw: event.raw_bytes.clone(),
+                    quarantine: None,
                 },
             );
             if diagnostics_observers.get_untracked() > 0 {
@@ -12576,6 +12644,7 @@ mod tests {
             note: 38,
             velocity,
             raw: vec![0x99, 38, velocity],
+            quarantine: None,
         }
     }
 
@@ -12590,11 +12659,26 @@ mod tests {
             note: 4,
             velocity: 90,
             raw: vec![153, 38, 100],
+            quarantine: None,
         };
         assert_eq!(
             sample.line(),
             "1234.567 ms · cc ch10 · note 4 · velocity 90 · raw [153, 38, 100]"
         );
+    }
+
+    #[test]
+    fn diagnostic_sample_line_reports_quarantine_details() {
+        let sample = DiagnosticSample {
+            quarantine: Some(QuarantineNote {
+                event_ms: 1_000.0,
+                watermark_ms: 1_150.0,
+                instrument: "snare",
+            }),
+            ..diagnostic_sample(100)
+        };
+        let line = sample.line();
+        assert!(line.contains("⚠ quarantined snare event 1000.000 ms · watermark 1150.000 ms"));
     }
 
     #[test]
@@ -12609,6 +12693,7 @@ mod tests {
             note: 38,
             velocity: 0,
             raw: vec![137, 38, 0],
+            quarantine: None,
         };
         assert_eq!(
             sample.line(),
@@ -12679,6 +12764,7 @@ mod tests {
                 note: 38,
                 velocity: 90,
                 raw: vec![],
+                quarantine: None,
             },
             // Burst member: delivered within 1 ms of the previous receipt.
             DiagnosticSample {
@@ -12690,6 +12776,7 @@ mod tests {
                 note: 38,
                 velocity: 0,
                 raw: vec![],
+                quarantine: None,
             },
             // Burst member with a backwards wrapper stamp.
             DiagnosticSample {
@@ -12701,6 +12788,7 @@ mod tests {
                 note: 4,
                 velocity: 90,
                 raw: vec![],
+                quarantine: None,
             },
             // Separate delivery, foreign epoch-like domain.
             DiagnosticSample {
@@ -12712,6 +12800,7 @@ mod tests {
                 note: 7,
                 velocity: 90,
                 raw: vec![],
+                quarantine: None,
             },
             // Missing wrapper stamp.
             DiagnosticSample {
@@ -12723,6 +12812,7 @@ mod tests {
                 note: 9,
                 velocity: 90,
                 raw: vec![],
+                quarantine: None,
             },
         ];
         let summary = stamp_audit_summary(&samples);
@@ -12749,6 +12839,7 @@ mod tests {
                 burst_runs: 3,
                 largest_burst: 5,
                 max_receipt_delay_ms: Some(4.213),
+                quarantined: 0,
             }),
         );
         assert_eq!(
