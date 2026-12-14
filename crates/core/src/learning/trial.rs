@@ -22,6 +22,10 @@
 use super::mechanisms::{PrecisionBounds, PrecisionMechanism};
 use super::observation::{AttemptObservation, BarRange, PracticeConditions};
 use super::state::LearningState;
+use super::tempo::{
+    CountInChoice, TempoConfigError, TempoEvent, TempoPhase, TempoProgression,
+    TempoProgressionConfig,
+};
 
 const BPM_EPSILON: f64 = 1e-6;
 const TOLERANCE_EPSILON_MS: f64 = 1e-9;
@@ -81,6 +85,7 @@ impl TrialAcceptanceCriteria {
 pub enum TrialConfigError {
     ZeroRequiredAttempts,
     InvalidAccuracyThreshold,
+    Tempo(TempoConfigError),
 }
 
 /// Everything the trial must restore when it ends.
@@ -93,6 +98,8 @@ pub struct TrialRestoration {
     pub repeat_until_good: bool,
     /// Practice-only tolerance that was in effect before the trial.
     pub tolerance_ms: f64,
+    /// Original target tempo that was in effect before the trial.
+    pub bpm: f64,
 }
 
 /// Where the trial currently is.
@@ -208,6 +215,21 @@ pub enum TrialEvent {
         mean_accuracy_pct: f64,
         restoration: TrialRestoration,
     },
+    /// Sustained success advanced the focused tempo one step towards the
+    /// original target. The caller applies it at this musical boundary; a
+    /// changed tempo uses the configured count-in.
+    TempoAdvanced {
+        from_bpm: f64,
+        to_bpm: f64,
+        count_in: CountInChoice,
+        target_reached: bool,
+    },
+    /// Sustained difficulty at the floor: offer recovery, restart or exit
+    /// instead of oscillating or looping forever.
+    RecoveryOffered {
+        at_bpm: f64,
+        attempts: u32,
+    },
     /// The reassessment attempt was consumed.
     Reassessed(TrialReassessment),
     Finished,
@@ -222,6 +244,9 @@ pub struct TrialSession {
     conditions: PracticeConditions,
     hold: PrecisionHold,
     restoration: TrialRestoration,
+    /// Deliberate tempo progression. Defaults to a fixed plan so the earlier
+    /// fixed-condition trial is unchanged unless it is explicitly enabled.
+    tempo: TempoProgression,
     attempts: Vec<TrialAttempt>,
     familiarisation_completed: u32,
     clean_streak: u32,
@@ -256,6 +281,7 @@ impl TrialSession {
             conditions,
             hold: PrecisionHold::new(restoration.tolerance_ms),
             restoration,
+            tempo: TempoProgression::fixed(conditions.bpm),
             attempts: Vec::new(),
             familiarisation_completed: 0,
             clean_streak: 0,
@@ -288,6 +314,34 @@ impl TrialSession {
             self.original_context = bars;
         }
         self
+    }
+
+    /// Enable deliberate tempo progression for this trial.
+    ///
+    /// The starting tempo is derived from the pre-trial baseline by
+    /// [`TempoProgression::start`]; the original target is preserved
+    /// separately and reassessment still requires it. Metronome support and
+    /// the precision hold are untouched.
+    pub fn with_tempo_progression(
+        mut self,
+        config: TempoProgressionConfig,
+    ) -> Result<Self, TrialConfigError> {
+        self.tempo =
+            TempoProgression::start(config, self.conditions.bpm, self.baseline_accuracy_pct)
+                .map_err(TrialConfigError::Tempo)?;
+        Ok(self)
+    }
+
+    pub fn tempo(&self) -> TempoProgression {
+        self.tempo
+    }
+
+    pub fn current_bpm(&self) -> f64 {
+        self.tempo.current_bpm()
+    }
+
+    pub fn target_bpm(&self) -> f64 {
+        self.tempo.target_bpm()
     }
 
     pub fn stage(&self) -> TrialStage {
@@ -405,7 +459,45 @@ impl TrialSession {
             self.clean_streak = 0;
         }
 
+        // Deliberate tempo progression: only assessed comparable repetitions
+        // feed the plan (familiarisation returned above). A tempo advance is a
+        // new condition, so the repetition streak restarts; the tempo plan
+        // itself only aggregates the run at the new tempo.
+        match self
+            .tempo
+            .observe(observation.conditions.bpm, accuracy_pct, qualifies)
+        {
+            TempoEvent::Advanced {
+                from_bpm,
+                to_bpm,
+                count_in,
+                target_reached,
+            } => {
+                self.clean_streak = 0;
+                return TrialEvent::TempoAdvanced {
+                    from_bpm,
+                    to_bpm,
+                    count_in,
+                    target_reached,
+                };
+            }
+            TempoEvent::RecoveryOffered { at_bpm, attempts } => {
+                self.clean_streak = 0;
+                return TrialEvent::RecoveryOffered { at_bpm, attempts };
+            }
+            TempoEvent::Holding { .. } | TempoEvent::Incomparable { .. } => {}
+        }
+
         if self.clean_streak >= self.config.required_clean_attempts {
+            // Slower attempts are useful practice but never target competence:
+            // reassessment waits until the original tempo is reached.
+            if self.tempo.phase() != TempoPhase::AtTarget {
+                return TrialEvent::Practising {
+                    clean_streak: self.clean_streak,
+                    required: self.config.required_clean_attempts,
+                    effective_tolerance_ms: hold.tolerance_ms,
+                };
+            }
             self.stage = TrialStage::Reassess;
             // Report only the final qualifying streak: earlier poor attempts
             // are not part of the evidence that demonstrated competence.
@@ -444,12 +536,16 @@ impl TrialSession {
         self.clean_streak = 0;
         self.familiarisation_completed = 0;
         self.reassessment = None;
+        // A user-controlled restart keeps the current tempo (never
+        // oscillates) and clears a bounded recovery offer.
+        self.tempo.restart();
         self.focus
     }
 
     /// Cancel or end the trial, reporting exactly what to restore.
     pub fn cancel(&mut self) -> TrialRestoration {
         self.stage = TrialStage::Finished;
+        self.tempo.restore();
         self.restoration.clone()
     }
 
@@ -504,12 +600,30 @@ impl TrialSession {
             return false;
         }
         let conditions = observation.conditions;
-        (conditions.bpm - self.conditions.bpm).abs() <= BPM_EPSILON
+        // Focus evidence belongs to the current practice tempo; reassessment
+        // is only comparable at the original target tempo. Slower attempts can
+        // therefore never establish target competence.
+        let expected_bpm = match self.stage {
+            TrialStage::Focus => self.tempo.current_bpm(),
+            TrialStage::Reassess => self.tempo.target_bpm(),
+            TrialStage::Finished => return false,
+        };
+        let cap_matches = match self.stage {
+            // The context cap is derived from tempo and material, so it
+            // legitimately changes with a focused tempo step. The hold's
+            // effective (capped) tolerance still guards safety.
+            TrialStage::Focus => true,
+            TrialStage::Reassess => {
+                (conditions.context_cap_ms - self.conditions.context_cap_ms).abs()
+                    <= TOLERANCE_EPSILON_MS
+            }
+            TrialStage::Finished => false,
+        };
+        (conditions.bpm - expected_bpm).abs() <= BPM_EPSILON
             && conditions.metronome == self.conditions.metronome
             && conditions.canonical == self.conditions.canonical
             && (conditions.practice_tolerance_ms - hold.tolerance_ms).abs() <= TOLERANCE_EPSILON_MS
-            && (conditions.context_cap_ms - self.conditions.context_cap_ms).abs()
-                <= TOLERANCE_EPSILON_MS
+            && cap_matches
     }
 
     fn reassess(&self, accuracy_pct: f64, clean: bool) -> TrialReassessment {
@@ -609,6 +723,7 @@ mod tests {
             loops: 2,
             repeat_until_good: false,
             tolerance_ms: 60.0,
+            bpm: 60.0,
         }
     }
 
@@ -1017,6 +1132,7 @@ mod tests {
                 loops: 0,
                 repeat_until_good: true,
                 tolerance_ms: 60.0,
+                bpm: 60.0,
             },
             Some(70.0),
         )
@@ -1034,7 +1150,232 @@ mod tests {
                 loops: 0,
                 repeat_until_good: true,
                 tolerance_ms: 60.0,
+                bpm: 60.0,
             }
         );
+    }
+
+    fn observation_at(
+        attempt: u64,
+        bpm: f64,
+        accuracy: usize,
+        expected: usize,
+    ) -> AttemptObservation {
+        let mut observation = observation(attempt, accuracy, expected);
+        observation.conditions.bpm = bpm;
+        observation
+    }
+
+    fn clean_at(attempt: u64, bpm: f64) -> AttemptObservation {
+        observation_at(attempt, bpm, 4, 4)
+    }
+
+    /// A trial whose baseline (40%) warrants starting below the 60 BPM target:
+    /// 45 BPM floor, 5 BPM steps.
+    fn tempo_session() -> TrialSession {
+        TrialSession::start(
+            TrialAcceptanceCriteria::default(),
+            BarRange::new(2, 3),
+            conditions(),
+            restoration(),
+            Some(40.0),
+        )
+        .unwrap()
+        .with_tempo_progression(TempoProgressionConfig::default())
+        .unwrap()
+    }
+
+    /// Advance one tempo step after familiarisation: the three qualifying
+    /// repetitions at `bpm`.
+    fn advance_once(session: &mut TrialSession, attempt: &mut u64, bpm: f64) -> TrialEvent {
+        let mut event = TrialEvent::Finished;
+        for _ in 0..3 {
+            *attempt += 1;
+            event = session.observe(&clean_at(*attempt, bpm));
+        }
+        event
+    }
+
+    #[test]
+    fn tempo_progression_holds_then_advances_and_reassesses_only_at_target() {
+        let mut session = tempo_session();
+        assert_eq!(session.current_bpm(), 45.0);
+        assert_eq!(session.target_bpm(), 60.0);
+
+        // Familiarisation holds the starting tempo.
+        let mut attempt = 1;
+        assert_eq!(
+            session.observe(&clean_at(attempt, 45.0)),
+            TrialEvent::Familiarising { remaining: 0 }
+        );
+
+        // Sustained success advances one safe step with a configured count-in.
+        let event = advance_once(&mut session, &mut attempt, 45.0);
+        assert_eq!(
+            event,
+            TrialEvent::TempoAdvanced {
+                from_bpm: 45.0,
+                to_bpm: 50.0,
+                count_in: CountInChoice::Configured,
+                target_reached: false,
+            }
+        );
+        assert_eq!(session.current_bpm(), 50.0);
+        assert_eq!(
+            session.target_bpm(),
+            60.0,
+            "the target is preserved separately"
+        );
+
+        advance_once(&mut session, &mut attempt, 50.0);
+        let event = advance_once(&mut session, &mut attempt, 55.0);
+        assert_eq!(
+            event,
+            TrialEvent::TempoAdvanced {
+                from_bpm: 55.0,
+                to_bpm: 60.0,
+                count_in: CountInChoice::Configured,
+                target_reached: true,
+            }
+        );
+
+        // Competence is only concluded at the original target.
+        let mut competent = None;
+        for _ in 0..3 {
+            attempt += 1;
+            if let TrialEvent::Competent { restoration, .. } =
+                session.observe(&clean_at(attempt, 60.0))
+            {
+                competent = Some(restoration);
+            }
+        }
+        assert_eq!(competent.expect("target competence").bpm, 60.0);
+        assert_eq!(session.stage(), TrialStage::Reassess);
+
+        // A slower replay is honest practice but not target reassessment.
+        assert!(matches!(
+            session.observe(&{
+                let mut slower = full_observation(attempt + 1, 4, 4);
+                slower.conditions.bpm = 45.0;
+                slower
+            }),
+            TrialEvent::NotComparable { .. }
+        ));
+        assert_eq!(session.stage(), TrialStage::Reassess);
+        let event = session.observe(&full_observation(attempt + 2, 4, 4));
+        assert!(matches!(event, TrialEvent::Reassessed(_)));
+        assert_eq!(session.stage(), TrialStage::Finished);
+    }
+
+    #[test]
+    fn isolated_failure_resets_the_streak_without_lowering_tempo() {
+        let mut session = tempo_session();
+        let mut attempt = 1;
+        session.observe(&clean_at(attempt, 45.0));
+        for _ in 0..2 {
+            attempt += 1;
+            session.observe(&clean_at(attempt, 45.0));
+        }
+        attempt += 1;
+        let event = session.observe(&observation_at(attempt, 45.0, 2, 4));
+        assert!(matches!(
+            event,
+            TrialEvent::Practising {
+                clean_streak: 0,
+                ..
+            }
+        ));
+        assert_eq!(
+            session.current_bpm(),
+            45.0,
+            "one poor attempt does not slow down"
+        );
+        assert_eq!(session.tempo().success_streak(), 0);
+        // Two more clean attempts are not enough: a fresh sustained run starts.
+        for _ in 0..2 {
+            attempt += 1;
+            assert!(!matches!(
+                session.observe(&clean_at(attempt, 45.0)),
+                TrialEvent::TempoAdvanced { .. }
+            ));
+        }
+        assert_eq!(session.current_bpm(), 45.0);
+    }
+
+    #[test]
+    fn persistent_failure_offers_bounded_recovery_and_restart_keeps_tempo() {
+        let mut session = tempo_session();
+        let mut attempt = 1;
+        session.observe(&clean_at(attempt, 45.0));
+        let mut offered = None;
+        for _ in 0..TempoProgressionConfig::default().max_attempts_at_floor {
+            attempt += 1;
+            offered = Some(session.observe(&observation_at(attempt, 45.0, 2, 4)));
+        }
+        assert_eq!(
+            offered.unwrap(),
+            TrialEvent::RecoveryOffered {
+                at_bpm: 45.0,
+                attempts: 6,
+            }
+        );
+        assert!(session.tempo().awaiting_choice());
+        // The user restarts at the same tempo; the plan never oscillates down.
+        session.retry_focus();
+        assert_eq!(session.current_bpm(), 45.0);
+        assert!(!session.tempo().awaiting_choice());
+        // A restarted round familiarises once more before it is assessed.
+        attempt += 1;
+        assert_eq!(
+            session.observe(&clean_at(attempt, 45.0)),
+            TrialEvent::Familiarising { remaining: 0 }
+        );
+        let event = advance_once(&mut session, &mut attempt, 45.0);
+        assert!(matches!(event, TrialEvent::TempoAdvanced { .. }));
+    }
+
+    #[test]
+    fn metronome_and_tolerance_stay_fixed_through_tempo_progression() {
+        let mut session = tempo_session();
+        let mut attempt = 1;
+        session.observe(&clean_at(attempt, 45.0));
+        advance_once(&mut session, &mut attempt, 45.0);
+        assert_eq!(session.hold().requested_ms(), 60.0);
+        // A changed metronome state is a changed condition, not mixed evidence.
+        attempt += 1;
+        let mut changed = clean_at(attempt, 50.0);
+        changed.conditions.metronome = MetronomeSupport::Off;
+        assert!(matches!(
+            session.observe(&changed),
+            TrialEvent::NotComparable { .. }
+        ));
+        assert_eq!(session.current_bpm(), 50.0);
+    }
+
+    #[test]
+    fn user_trial_scenario_progresses_without_target_regression() {
+        let mut session = tempo_session();
+        let mut attempt = 1;
+        let mut seen = vec![session.current_bpm()];
+        session.observe(&clean_at(attempt, 45.0));
+        for _ in 0..40 {
+            attempt += 1;
+            // Alternate a success run with an occasional poor attempt.
+            let accuracy = if attempt % 5 == 0 { 2 } else { 4 };
+            let bpm = session.current_bpm();
+            if let TrialEvent::TempoAdvanced { to_bpm, .. } =
+                session.observe(&observation_at(attempt, bpm, accuracy, 4))
+            {
+                seen.push(to_bpm);
+            }
+            assert!(session.current_bpm() >= *seen.last().unwrap());
+            assert_eq!(session.target_bpm(), 60.0);
+            if session.stage() == TrialStage::Reassess {
+                break;
+            }
+        }
+        assert_eq!(session.stage(), TrialStage::Reassess);
+        assert_eq!(session.current_bpm(), 60.0);
+        assert!(seen.windows(2).all(|pair| pair[1] > pair[0]));
     }
 }
