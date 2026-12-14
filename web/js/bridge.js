@@ -1703,6 +1703,10 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   const scoreRowHeight=Math.max(minimumRowHeight,Math.min(compactLandscape?118:SCORE_ROW_HEIGHT,fittedRowHeight||SCORE_ROW_HEIGHT));
   const height=scoreTopMargin+lineCount*scoreRowHeight+scoreBottomMargin;
   renderer.resize(width,height);
+  // VexFlow 5.11 pins the notation container to a fixed inline pixel width during
+  // resize. Clear it so the container stays fluid and the ResizeObserver can
+  // re-engrave the score when the viewport changes; the SVG keeps its explicit size.
+  element.style.width='';
   const context=renderer.getContext(),systemBarCounts=[],systemWidths=[];
   const beamGroups=exercise.meter_numerator>=6&&exercise.meter_numerator%3===0
     ?[new Fraction(3,Math.max(1,exercise.meter_denominator))]

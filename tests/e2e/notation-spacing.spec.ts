@@ -216,3 +216,47 @@ test('sixteen semiquavers keep balanced spacing on one shared beat map', async (
     within(probes[4].x, (rows[1].heads[0] + rows[1].heads[1]) / 2, 3, 'playhead mid subdivision in bar 2');
   }
 });
+
+test('notation container stays fluid and the score reflows after viewport changes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const exercise = {
+    title: 'Responsive notation',
+    meter_numerator: 4,
+    meter_denominator: 4,
+    hits: [hit(0, 1), hit(1, 0.5), hit(1.5, 0.5, 'L'), hit(2, 1), hit(3, 1, 'L')],
+  };
+  await page.evaluate((definition) => {
+    (window as unknown as { rudiment: Rudiment }).rudiment.renderScore(definition);
+  }, exercise);
+  await page.waitForSelector('#notation svg .score-note');
+
+  const measureLayout = () => page.evaluate(() => {
+    const container = document.getElementById('notation')!;
+    const svg = container.querySelector('svg')!;
+    return {
+      inlineContainerWidth: container.style.width,
+      containerWidth: container.getBoundingClientRect().width,
+      svgWidth: svg.getBoundingClientRect().width,
+      svgAttributeWidth: svg.getAttribute('width'),
+    };
+  });
+
+  const narrow = await measureLayout();
+  // VexFlow's resize must not pin the container to a fixed inline width.
+  expect(narrow.inlineContainerWidth, 'notation container has no fixed inline width').toBe('');
+  // The explicit SVG dimensions remain intact.
+  expect(narrow.svgAttributeWidth, 'SVG keeps its explicit width').not.toBeNull();
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForFunction(
+    (previous) => document.querySelector('#notation svg')?.getBoundingClientRect().width !== previous,
+    narrow.svgWidth,
+    { timeout: 5000 },
+  );
+
+  const wide = await measureLayout();
+  expect(wide.inlineContainerWidth, 'notation container stays fluid after reflow').toBe('');
+  expect(wide.containerWidth, 'container follows the wider viewport').toBeGreaterThan(narrow.containerWidth);
+  expect(wide.svgWidth, 'SVG reflows to the wider viewport').toBeGreaterThan(narrow.svgWidth);
+});
