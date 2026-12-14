@@ -1,7 +1,5 @@
 //! Player-history selection for the single-exercise warm-up.
 
-use rudiment_core::performance_rating;
-
 use crate::{
     BuiltinRudiment, Difficulty, Favourites, SessionRecord, builtin_catalogue,
     learning_paths::{best_gold_stars, eligible_for_best, record_matches_builtin},
@@ -42,7 +40,7 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
             history.iter().any(|session| {
                 eligible_for_best(session)
                     && record_matches_builtin(session, entry)
-                    && performance_rating(&session.summary).stars >= 2
+                    && session.stars() >= 2
             })
         })
         .map(|entry| level(entry.difficulty))
@@ -113,9 +111,7 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
     let mut tempos = history
         .iter()
         .filter(|session| {
-            eligible_for_best(session)
-                && performance_rating(&session.summary).stars >= 2
-                && session.bpm.is_finite()
+            eligible_for_best(session) && session.stars() >= 2 && session.bpm.is_finite()
         })
         .map(|session| session.bpm.round().clamp(50.0, 90.0) as u32)
         .collect::<Vec<_>>();
@@ -156,6 +152,7 @@ mod tests {
                 results: vec![],
             },
             observed: vec![],
+            aggregates: None,
             schema_version: 1,
             mode: AppMode::Performance,
         }

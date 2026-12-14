@@ -1,0 +1,1180 @@
+//! Practice execution: platform-independent bar selection, sequencing and
+//! repetition primitives.
+//!
+//! # State ownership
+//!
+//! This module owns the authoritative, derived execution state for one
+//! practice run: which source bars form the selection ([`BarSelection`] /
+//! [`BarSequence`]), how many times the selection repeats ([`Repetition`]) and
+//! how that selection is expanded onto the transport timeline (expected hits
+//! and tempo map). The Leptos layer (`web/src/main.rs`) owns the user-facing
+//! signals (selected bars, loop count, repeat-until-good) and constructs these
+//! values from them. Tone.Transport remains the clock; this module performs no
+//! scheduling and has no browser dependency.
+//!
+//! # Interface and callers
+//!
+//! * [`BarSequence::new`] / [`BarSequence::from_selection`] normalise a
+//!   selection (sorted, deduplicated, in-range) and expose immutable
+//!   accessors. `web/src/main.rs` creates one per exercise/selection change.
+//! * [`expanded_sequence_hits`] and [`expanded_sequence_tempo_map`] produce the
+//!   contiguous timeline used by scoring, presentation and playback.
+//! * [`Repetition`] models fixed and continuous repetition; its
+//!   [`Repetition::completion`] distinguishes a musical end boundary from the
+//!   settled scoring result of an attempt. Repeat-until-success policy lives in
+//!   the application/adaptive layer, not here.
+//! * [`Repetition::transport_loops`] bounds the transport schedule for
+//!   continuous repetition, and [`ExecutionCompletion::decision_ready`] is
+//!   the single predicate for consuming an attempt: the musical boundary must
+//!   have passed *and* scoring must have settled. `web/src/main.rs` uses both
+//!   in its launch, loop-label, drain and done paths.
+//!
+//! # Timing and application semantics
+//!
+//! Selections keep their source order and may be non-contiguous. A pass over
+//! the selection lasts `bars.len() * bar_beats` beats starting at the first
+//! selected bar's source beat ([`BarSequence::origin`]). Repetition `n` starts
+//! at `origin + n * length`. Hits and tempo changes are rebased from their
+//! source bar onto that timeline, preserving onset order and per-bar tempo
+//! changes. A selection boundary is a musical boundary only: transport
+//! completion does not imply that scoring has settled, and callers must keep
+//! draining feedback after [`ExecutionCompletion::Complete`].
+//!
+//! Tempo, metronome subdivision and count-in controls are modelled here as
+//! typed, platform-independent values ([`Tempo`], [`Subdivision`],
+//! [`CountIn`]). Count-in *configuration* is independent from the explicit
+//! choice to use it for one execution: [`ExecutionStart`] expresses a seamless
+//! continuation (no preparation) versus a restart with preparation, and
+//! [`SeamlessTransition`] validates a handoff to a changed scope or tempo at a
+//! musical boundary. `web/src/main.rs` supplies the pedagogical policy (when an
+//! adaptive attempt counts in) and the bridge still owns audio scheduling and
+//! transport integration; the remaining integration is #359.
+//!
+//! # Validation
+//!
+//! The module's unit tests cover typed selections, invalid and out-of-range
+//! bars, contiguous and non-contiguous ordering, legacy range migration,
+//! fixed/continuous repetition boundaries, bounded transport chunking,
+//! completion-vs-settled-scoring decision gating, timeline position mapping,
+//! per-bar tempo rebasing, loop-tagged hit expansion, repeat segments, the
+//! supported tempo/subdivision/count-in values and seamless transition
+//! boundaries. `web/src/main.rs` keeps production-path tests for score
+//! ordering, repeated bar feedback and seamless loop boundaries.
+
+use crate::{Exercise, ExpectedHit, TempoChange};
+
+/// Beats in one bar of the exercise's meter.
+pub fn beats_per_bar(exercise: &Exercise) -> f64 {
+    exercise.meter_numerator as f64 * 4.0 / exercise.meter_denominator.max(1) as f64
+}
+
+/// Musical length of the exercise rounded up to a whole bar.
+pub fn exercise_beats(exercise: &Exercise) -> f64 {
+    let last = exercise.hits.iter().map(|hit| hit.beat).fold(0.0, f64::max);
+    let bar_beats = beats_per_bar(exercise);
+    ((last + 0.001) / bar_beats).ceil().max(1.0) * bar_beats
+}
+
+/// Number of whole bars in the exercise.
+pub fn total_bars(exercise: &Exercise) -> usize {
+    (exercise_beats(exercise) / beats_per_bar(exercise))
+        .ceil()
+        .max(1.0) as usize
+}
+
+/// Source bar containing a hit, based on its notated position.
+pub fn source_bar(hit: &ExpectedHit, bar_beats: f64) -> usize {
+    ((hit.notation_beat + 0.000_001) / bar_beats)
+        .floor()
+        .max(0.0) as usize
+}
+
+/// Expected notes per source bar.
+pub fn expected_notes_per_bar(exercise: &Exercise) -> Vec<usize> {
+    let bar_beats = beats_per_bar(exercise);
+    let mut counts = vec![0usize; total_bars(exercise)];
+    for hit in &exercise.hits {
+        if let Some(count) = counts.get_mut(source_bar(hit, bar_beats)) {
+            *count += 1;
+        }
+    }
+    counts
+}
+
+/// A typed bar selection.
+///
+/// `All` is the explicit whole-exercise sentinel used by the stored settings
+/// format (an empty bar list). `Bars` keeps the caller's requested indices;
+/// [`BarSequence`] normalises them against the exercise, so non-contiguous
+/// selections preserve their source order after sorting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BarSelection {
+    All,
+    Bars(Vec<usize>),
+}
+
+impl BarSelection {
+    /// Interpret the legacy empty-list-means-all representation.
+    pub fn from_bars(bars: &[usize]) -> Self {
+        if bars.is_empty() {
+            Self::All
+        } else {
+            Self::Bars(bars.to_vec())
+        }
+    }
+
+    pub fn is_all(&self) -> bool {
+        matches!(self, Self::All)
+    }
+
+    /// Explicit requested bars, or `None` for the whole exercise.
+    pub fn explicit_bars(&self) -> Option<&[usize]> {
+        match self {
+            Self::All => None,
+            Self::Bars(bars) => Some(bars),
+        }
+    }
+
+    /// Concrete in-range bars for an exercise, sorted and deduplicated.
+    pub fn resolved(&self, exercise: &Exercise) -> Vec<usize> {
+        let count = total_bars(exercise);
+        match self {
+            Self::All => (0..count).collect(),
+            Self::Bars(bars) => {
+                let mut bars = bars
+                    .iter()
+                    .copied()
+                    .filter(|bar| *bar < count)
+                    .collect::<Vec<_>>();
+                bars.sort_unstable();
+                bars.dedup();
+                if bars.is_empty() {
+                    (0..count).collect()
+                } else {
+                    bars
+                }
+            }
+        }
+    }
+}
+
+/// Migrate the stored legacy start/end range to a selection. A range covering
+/// the whole exercise maps to the `All` sentinel (an empty list).
+pub fn legacy_selected_bars(exercise: &Exercise, start: usize, end: usize) -> Vec<usize> {
+    let count = total_bars(exercise);
+    let start = start.min(count - 1);
+    let end = end.min(count - 1).max(start);
+    if start == 0 && end + 1 == count {
+        Vec::new()
+    } else {
+        (start..=end).collect()
+    }
+}
+
+/// A normalised, immutable selection sequence with enforced invariants:
+/// `bars` is non-empty, sorted, deduplicated and in range.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarSequence {
+    bars: Vec<usize>,
+    bar_beats: f64,
+    origin: f64,
+    total_bars: usize,
+}
+
+impl BarSequence {
+    /// Build from the legacy bar list (empty means the whole exercise).
+    pub fn new(exercise: &Exercise, selected: &[usize]) -> Self {
+        Self::from_selection(exercise, &BarSelection::from_bars(selected))
+    }
+
+    pub fn from_selection(exercise: &Exercise, selection: &BarSelection) -> Self {
+        let bar_beats = beats_per_bar(exercise);
+        let total_bars = total_bars(exercise);
+        let bars = selection.resolved(exercise);
+        let origin = bars[0] as f64 * bar_beats;
+        Self {
+            bars,
+            bar_beats,
+            origin,
+            total_bars,
+        }
+    }
+
+    /// Normalised source bars, in performance order.
+    pub fn bars(&self) -> &[usize] {
+        &self.bars
+    }
+
+    pub fn bar_beats(&self) -> f64 {
+        self.bar_beats
+    }
+
+    /// Source beat of the first selected bar.
+    pub fn origin(&self) -> f64 {
+        self.origin
+    }
+
+    pub fn total_bars(&self) -> usize {
+        self.total_bars
+    }
+
+    pub fn len(&self) -> usize {
+        self.bars.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.bars.is_empty()
+    }
+
+    /// Rebase the timeline origin for a seamless transport handoff.
+    ///
+    /// The source bars, bar length and total bar count are unchanged; only
+    /// the timeline origin moves. The playback layer uses this for the
+    /// one-bar filler sequence that starts at an already-advanced transport
+    /// boundary, so the filler's hits land after the previous attempt.
+    pub fn with_origin(mut self, origin: f64) -> Self {
+        self.origin = origin;
+        self
+    }
+
+    /// Timeline length of one pass, in beats.
+    pub fn length(&self) -> f64 {
+        self.bars.len() as f64 * self.bar_beats
+    }
+
+    /// Timeline beat at which one pass ends.
+    pub fn pass_end(&self) -> f64 {
+        self.origin + self.length()
+    }
+
+    /// Timeline beat at which a repetition ends, or `None` when continuous.
+    pub fn repetition_end(&self, repetition: Repetition) -> Option<f64> {
+        match repetition.completion() {
+            ExecutionCompletion::Complete { loops } => {
+                Some(self.origin + loops as f64 * self.length())
+            }
+            ExecutionCompletion::Continuous => None,
+        }
+    }
+
+    /// Zero-based repetition containing a timeline beat.
+    pub fn repetition_at(&self, beat: f64) -> usize {
+        ((beat - self.origin).max(0.0) / self.length()).floor() as usize
+    }
+
+    /// Map a timeline beat back onto the source notation timeline.
+    pub fn display_beat(&self, beat: f64) -> f64 {
+        let within = (beat - self.origin).rem_euclid(self.length());
+        let index = ((within / self.bar_beats).floor() as usize).min(self.bars.len() - 1);
+        self.bars[index] as f64 * self.bar_beats + within - index as f64 * self.bar_beats
+    }
+
+    /// Whether `beat` lies on this sequence's bar grid: a bar boundary inside a
+    /// pass or a repetition boundary.
+    ///
+    /// A seamless handoff may only adopt the running transport at such a
+    /// boundary; anywhere else would cut a bar in half and desynchronise the
+    /// notated grid from the audible clock.
+    pub fn is_musical_boundary(&self, beat: f64) -> bool {
+        let relative = beat - self.origin;
+        if relative < -BOUNDARY_EPSILON {
+            return false;
+        }
+        let bar_position = relative / self.bar_beats;
+        (bar_position - bar_position.round()).abs() * self.bar_beats < BOUNDARY_EPSILON
+    }
+}
+
+/// Fixed or continuous repetition.
+///
+/// `Fixed(n)` performs exactly `n` passes. `Continuous` has no musical end
+/// boundary and runs until the caller stops it. Repeat-until-success is a
+/// policy decision made after scoring settles; it is represented as
+/// `Continuous` at this boundary and must not be confused with a fixed count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Repetition {
+    Continuous,
+    Fixed(u8),
+}
+
+impl Repetition {
+    /// Interpret the stored loop count (0 means continuous).
+    pub fn from_loops(loops: u8) -> Self {
+        if loops == 0 {
+            Self::Continuous
+        } else {
+            Self::Fixed(loops)
+        }
+    }
+
+    /// Stored loop count (0 for continuous).
+    pub fn loops(self) -> u8 {
+        match self {
+            Self::Continuous => 0,
+            Self::Fixed(loops) => loops,
+        }
+    }
+
+    pub fn is_continuous(self) -> bool {
+        matches!(self, Self::Continuous)
+    }
+
+    /// The musical end signal. This is not a scoring result: consumers keep
+    /// draining feedback after a fixed repetition completes.
+    pub fn completion(self) -> ExecutionCompletion {
+        match self {
+            Self::Continuous => ExecutionCompletion::Continuous,
+            Self::Fixed(loops) => ExecutionCompletion::Complete { loops },
+        }
+    }
+
+    /// Transport passes to schedule for one bounded run. Continuous
+    /// repetition is scheduled in chunks of at most `chunk` passes, so the end
+    /// of a chunk is a transport boundary but not a musical completion.
+    pub fn transport_loops(self, chunk: u8) -> u8 {
+        match self {
+            Self::Continuous => chunk.max(1),
+            Self::Fixed(loops) => loops,
+        }
+    }
+
+    /// Whether `iteration` (zero-based) is the final configured pass.
+    pub fn is_last(self, iteration: usize) -> bool {
+        match self {
+            Self::Continuous => false,
+            Self::Fixed(loops) => iteration + 1 >= loops as usize,
+        }
+    }
+
+    /// Human-readable loop indicator.
+    pub fn label(self, iteration: usize) -> String {
+        loop_label(iteration, self.loops())
+    }
+}
+
+/// Musical completion of a repetition, distinct from the settled scoring
+/// result of an attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecutionCompletion {
+    /// The fixed repetition reached its final boundary.
+    Complete { loops: u8 },
+    /// Continuous repetition: only an explicit stop ends it.
+    Continuous,
+}
+
+impl ExecutionCompletion {
+    /// Whether the configured repetition has a musical end boundary.
+    pub fn is_complete(self) -> bool {
+        matches!(self, Self::Complete { .. })
+    }
+
+    /// Whether an attempt may be consumed for a decision. The musical
+    /// boundary and the settled scoring result are separate events: reaching
+    /// the boundary first must never decide from a partial summary.
+    pub fn decision_ready(self, scoring_settled: bool) -> bool {
+        self.is_complete() && scoring_settled
+    }
+}
+
+/// Loop indicator text: `1/4 LOOPS`, or `1/∞ LOOPS` for continuous.
+pub fn loop_label(iteration: usize, configured_loops: u8) -> String {
+    if configured_loops == 0 {
+        format!("{}/\u{221e} LOOPS", iteration + 1)
+    } else {
+        format!("{}/{} LOOPS", iteration + 1, configured_loops)
+    }
+}
+
+/// Tempo map for the whole exercise repeated `loops` times.
+pub fn expanded_tempo_map(exercise: &Exercise, loops: u8) -> Vec<TempoChange> {
+    let length = exercise_beats(exercise);
+    (0..loops)
+        .flat_map(|repetition| {
+            exercise
+                .tempo_map
+                .iter()
+                .filter(|change| change.beat < length)
+                .cloned()
+                .map(move |mut change| {
+                    change.beat += repetition as f64 * length;
+                    change.tick += (repetition as f64 * length * exercise.ticks_per_beat as f64)
+                        .round() as u64;
+                    change
+                })
+        })
+        .collect()
+}
+
+/// Whole-exercise tempo map scaled to `bpm`.
+pub fn scaled_tempo_map(exercise: &Exercise, loops: u8, bpm: f64) -> Vec<TempoChange> {
+    let scale = bpm / exercise.tempo_bpm.max(1.0);
+    expanded_tempo_map(exercise, loops)
+        .into_iter()
+        .map(mut_change_by(scale))
+        .collect()
+}
+
+fn mut_change_by(scale: f64) -> impl Fn(TempoChange) -> TempoChange {
+    move |mut change| {
+        change.bpm *= scale;
+        change
+    }
+}
+
+/// Tempo map for a bar sequence repeated `loops` times, rebased per bar.
+pub fn expanded_sequence_tempo_map(
+    exercise: &Exercise,
+    sequence: &BarSequence,
+    loops: u8,
+) -> Vec<TempoChange> {
+    let mut result = Vec::new();
+    for repetition in 0..loops {
+        for (index, bar) in sequence.bars().iter().enumerate() {
+            let source_start = *bar as f64 * sequence.bar_beats();
+            let timeline_start = sequence.origin()
+                + repetition as f64 * sequence.length()
+                + index as f64 * sequence.bar_beats();
+            let first_after = exercise
+                .tempo_map
+                .partition_point(|change| change.beat <= source_start + 0.000_001);
+            let start_bpm = first_after
+                .checked_sub(1)
+                .map(|index| exercise.tempo_map[index].bpm)
+                .unwrap_or(exercise.tempo_bpm);
+            let changes = std::iter::once((timeline_start, start_bpm)).chain(
+                exercise.tempo_map[first_after..]
+                    .iter()
+                    .take_while(|change| {
+                        change.beat < source_start + sequence.bar_beats() - 0.000_001
+                    })
+                    .map(|change| (timeline_start + change.beat - source_start, change.bpm)),
+            );
+            for (beat, bpm) in changes {
+                if result
+                    .last()
+                    .is_none_or(|last: &TempoChange| (last.bpm - bpm).abs() > 0.000_001)
+                {
+                    result.push(TempoChange {
+                        tick: (beat * exercise.ticks_per_beat as f64).round() as u64,
+                        beat,
+                        bpm,
+                    });
+                }
+            }
+        }
+    }
+    result
+}
+
+/// Apply a tempo change at `beat` while preserving the already-elapsed part of
+/// the sequence tempo map and rescaling the remainder.
+pub fn retime_tempo_map(
+    existing: &[TempoChange],
+    exercise: &Exercise,
+    sequence: &BarSequence,
+    loops: u8,
+    beat: f64,
+    bpm: f64,
+) -> Vec<TempoChange> {
+    let source = expanded_sequence_tempo_map(exercise, sequence, loops);
+    let scale = bpm / exercise.tempo_bpm.max(1.0);
+    let source_current = source
+        .iter()
+        .take_while(|change| change.beat <= beat + 0.000_001)
+        .last()
+        .map(|change| change.bpm)
+        .unwrap_or(exercise.tempo_bpm);
+    let mut result = existing
+        .iter()
+        .filter(|change| change.beat < beat - 0.000_001)
+        .cloned()
+        .collect::<Vec<_>>();
+    result.push(TempoChange {
+        tick: (beat.max(0.0) * exercise.ticks_per_beat as f64).round() as u64,
+        beat: beat.max(0.0),
+        bpm: source_current * scale,
+    });
+    result.extend(
+        source
+            .into_iter()
+            .filter(|change| change.beat > beat + 0.000_001)
+            .map(mut_change_by(scale)),
+    );
+    result
+}
+
+/// Expand a sequence's expected hits onto the contiguous timeline for
+/// `loops` passes, preserving per-bar onsets and tagging loop identity.
+pub fn expanded_sequence_hits(
+    exercise: &Exercise,
+    sequence: &BarSequence,
+    loops: u8,
+) -> Vec<ExpectedHit> {
+    let mut source_by_bar = vec![Vec::new(); sequence.bars().last().copied().unwrap_or(0) + 1];
+    for hit in &exercise.hits {
+        let bar = source_bar(hit, sequence.bar_beats());
+        if let Some(hits) = source_by_bar.get_mut(bar) {
+            hits.push(hit);
+        }
+    }
+    let mut result = Vec::new();
+    for repetition in 0..loops {
+        for (index, bar) in sequence.bars().iter().enumerate() {
+            let source_start = *bar as f64 * sequence.bar_beats();
+            let timeline_start = sequence.origin()
+                + repetition as f64 * sequence.length()
+                + index as f64 * sequence.bar_beats();
+            for hit in &source_by_bar[*bar] {
+                let mut copy = (*hit).clone();
+                copy.id = format!("{}-loop{}", copy.id, repetition + 1);
+                copy.beat = timeline_start + hit.beat - source_start;
+                result.push(copy);
+            }
+        }
+    }
+    result.sort_by(|left, right| left.beat.total_cmp(&right.beat));
+    result
+}
+
+/// Expected hits within `[start_beat, end_beat)`.
+pub fn hits_in_bar(expected: &[ExpectedHit], start_beat: f64, end_beat: f64) -> Vec<ExpectedHit> {
+    expected
+        .iter()
+        .filter(|hit| hit.beat >= start_beat && hit.beat < end_beat)
+        .cloned()
+        .collect()
+}
+
+/// Timeline segment for a repeat-until-good bar attempt containing `offset`.
+pub fn repeat_bar_segment(offset: f64, bar_beats: f64, total_beats: f64) -> (f64, f64) {
+    let start = (offset.max(0.0) / bar_beats).floor() * bar_beats;
+    (start, (start + bar_beats).min(total_beats))
+}
+
+/// Tolerance in beats for musical-boundary tests.
+const BOUNDARY_EPSILON: f64 = 0.000_001;
+
+// ---------------------------------------------------------------------------
+// Execution controls: tempo, subdivision and count-in
+// ---------------------------------------------------------------------------
+
+/// Supported metronome tempo range (#54).
+///
+/// This is the authoritative Rust definition. The JavaScript bridge clamps to
+/// the same bounds when it applies a live tempo because it schedules audio in
+/// the platform layer and cannot import this constant.
+pub const TEMPO_MIN_BPM: f64 = 30.0;
+pub const TEMPO_MAX_BPM: f64 = 250.0;
+
+/// A validated practice tempo.
+///
+/// Every path that changes tempo - typing a value, dragging the slider, the
+/// +/- step buttons, loading an exercise and an adaptive decision - funnels
+/// through the same range rule, so a relative adjustment can never escape the
+/// supported range that an absolute one respects.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct Tempo(f64);
+
+impl Tempo {
+    /// Strict constructor: rejects non-finite and out-of-range values.
+    pub fn new(bpm: f64) -> Option<Self> {
+        (bpm.is_finite() && (TEMPO_MIN_BPM..=TEMPO_MAX_BPM).contains(&bpm)).then_some(Self(bpm))
+    }
+
+    /// Clamp a requested tempo into the supported range.
+    ///
+    /// Non-finite input maps to the minimum supported tempo rather than
+    /// propagating NaN into the transport or the scorer.
+    pub fn clamped(bpm: f64) -> Self {
+        let bpm = if bpm.is_finite() { bpm } else { TEMPO_MIN_BPM };
+        Self(bpm.clamp(TEMPO_MIN_BPM, TEMPO_MAX_BPM))
+    }
+
+    pub fn bpm(self) -> f64 {
+        self.0
+    }
+
+    /// Relative tempo adjustment. It deliberately funnels through the same
+    /// clamp as an absolute request instead of maintaining a second rule.
+    pub fn adjusted(self, delta_bpm: f64) -> Self {
+        Self::clamped(self.0 + delta_bpm)
+    }
+
+    /// Scale by a factor (tempo-map rebasing), clamped identically.
+    pub fn scaled(self, factor: f64) -> Self {
+        Self::clamped(self.0 * factor)
+    }
+
+    pub fn is_at_min(self) -> bool {
+        self.0 <= TEMPO_MIN_BPM
+    }
+
+    pub fn is_at_max(self) -> bool {
+        self.0 >= TEMPO_MAX_BPM
+    }
+}
+
+/// Metronome subdivision.
+///
+/// `steps()` is the number of clicks per quarter-note beat; the bridge turns it
+/// into a Tone.js interval (`4n`, `8n`, `16n`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Subdivision {
+    #[default]
+    Quarter,
+    Eighth,
+    Sixteenth,
+}
+
+impl Subdivision {
+    pub const ALL: [Self; 3] = [Self::Quarter, Self::Eighth, Self::Sixteenth];
+
+    /// Strict constructor for a stored/requested step count.
+    pub fn new(steps: u8) -> Option<Self> {
+        match steps {
+            1 => Some(Self::Quarter),
+            2 => Some(Self::Eighth),
+            4 => Some(Self::Sixteenth),
+            _ => None,
+        }
+    }
+
+    /// Lenient migration of a stored value: unsupported values fall back to
+    /// quarter notes instead of producing an unschedulable interval.
+    pub fn from_stored(steps: u8) -> Self {
+        Self::new(steps).unwrap_or_default()
+    }
+
+    pub fn steps(self) -> u8 {
+        match self {
+            Self::Quarter => 1,
+            Self::Eighth => 2,
+            Self::Sixteenth => 4,
+        }
+    }
+
+    /// Tone.js interval string used by the browser bridge.
+    pub fn tone_interval(self) -> &'static str {
+        match self {
+            Self::Quarter => "4n",
+            Self::Eighth => "8n",
+            Self::Sixteenth => "16n",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Quarter => "Quarter notes",
+            Self::Eighth => "Eighth notes",
+            Self::Sixteenth => "Sixteenth notes",
+        }
+    }
+}
+
+/// Maximum supported count-in length in bars.
+pub const MAX_COUNT_IN_BARS: u8 = 2;
+
+/// Count-in configuration: how many preparation bars to play.
+///
+/// This is configuration only. Whether a particular execution or transition
+/// uses it is a separate choice expressed by [`ExecutionStart`]; a tempo or
+/// selection change never intrinsically requires a count-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CountIn {
+    #[default]
+    Off,
+    Bars(u8),
+}
+
+impl CountIn {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Bars(1), Self::Bars(2)];
+
+    /// Strict constructor for a stored/requested bar count.
+    pub fn new(bars: u8) -> Option<Self> {
+        if bars > MAX_COUNT_IN_BARS {
+            return None;
+        }
+        Some(if bars == 0 {
+            Self::Off
+        } else {
+            Self::Bars(bars)
+        })
+    }
+
+    /// Lenient migration of a stored count-in length: unsupported values are
+    /// capped at the longest supported count-in.
+    pub fn from_bars(bars: u8) -> Self {
+        Self::new(bars).unwrap_or(Self::Bars(MAX_COUNT_IN_BARS))
+    }
+
+    pub fn bars(self) -> u8 {
+        match self {
+            Self::Off => 0,
+            Self::Bars(bars) => bars,
+        }
+    }
+
+    pub fn is_off(self) -> bool {
+        self == Self::Off
+    }
+
+    /// Preparation beats in a meter whose bar is `bar_beats` long.
+    pub fn beats(self, bar_beats: f64) -> f64 {
+        f64::from(self.bars()) * bar_beats.max(0.0)
+    }
+}
+
+/// The explicit choice of preparation for one execution.
+///
+/// Count-in configuration and the decision to use it are independent. A
+/// seamless repetition or a transition at a musical boundary continues the
+/// running transport with no preparation; an explicit restart plays the
+/// configured count-in on a fresh clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecutionStart {
+    /// Continue the running transport at a musical boundary. Never schedules a
+    /// count-in: the bridge adopts the existing clock.
+    Seamless,
+    /// Start a fresh clock after `count_in` preparation bars.
+    Restart { count_in: CountIn },
+}
+
+impl ExecutionStart {
+    pub fn restart(count_in: CountIn) -> Self {
+        Self::Restart { count_in }
+    }
+
+    pub fn seamless() -> Self {
+        Self::Seamless
+    }
+
+    /// Resolve independent configuration and handoff intent into one start.
+    ///
+    /// A continuation always wins over preparation: adopting the running
+    /// transport cannot also schedule a count-in grid (the bridge ignores one
+    /// for an adopted run), so requesting both is normalised here instead of
+    /// silently dropping the count-in later.
+    pub fn resolve(count_in: CountIn, continue_transport: bool) -> Self {
+        if continue_transport {
+            Self::Seamless
+        } else {
+            Self::Restart { count_in }
+        }
+    }
+
+    pub fn count_in(self) -> CountIn {
+        match self {
+            Self::Seamless => CountIn::Off,
+            Self::Restart { count_in } => count_in,
+        }
+    }
+
+    pub fn continues_transport(self) -> bool {
+        self == Self::Seamless
+    }
+
+    /// Preparation beats before the first practice beat.
+    pub fn preparation_beats(self, bar_beats: f64) -> f64 {
+        self.count_in().beats(bar_beats)
+    }
+}
+
+/// Why a seamless transition cannot be executed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransitionError {
+    /// The boundary is not a whole-bar boundary of the running sequence.
+    NotAMusicalBoundary,
+    /// The boundary precedes the running sequence's origin.
+    BeforeOrigin,
+}
+
+/// A validated request to hand the running transport to a changed scope or
+/// tempo at a musical boundary without a count-in.
+///
+/// Supported boundaries are whole bars on the running sequence's timeline
+/// ([`BarSequence::is_musical_boundary`]): a bar boundary inside a pass or a
+/// repetition boundary. The target selection is normalised exactly like any
+/// other [`BarSequence`], and the tempo is already validated.
+///
+/// An invalid request is reported as a [`TransitionError`]; callers must fall
+/// back to an explicit [`ExecutionStart::Restart`] instead of adopting the
+/// running clock at an unsafe beat.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeamlessTransition {
+    boundary: f64,
+    target_bars: Vec<usize>,
+    tempo: Tempo,
+}
+
+impl SeamlessTransition {
+    pub fn new(
+        exercise: &Exercise,
+        running: &BarSequence,
+        boundary: f64,
+        target: &BarSelection,
+        tempo: Tempo,
+    ) -> Result<Self, TransitionError> {
+        if boundary < running.origin() - BOUNDARY_EPSILON {
+            return Err(TransitionError::BeforeOrigin);
+        }
+        if !running.is_musical_boundary(boundary) {
+            return Err(TransitionError::NotAMusicalBoundary);
+        }
+        Ok(Self {
+            boundary,
+            target_bars: target.resolved(exercise),
+            tempo,
+        })
+    }
+
+    /// Transport beat at which the successor is adopted.
+    pub fn boundary(&self) -> f64 {
+        self.boundary
+    }
+
+    /// Normalised target bars, in performance order.
+    pub fn target_bars(&self) -> &[usize] {
+        &self.target_bars
+    }
+
+    pub fn tempo(&self) -> Tempo {
+        self.tempo
+    }
+
+    /// The explicit start this transition executes: adopt the running clock
+    /// with no preparation.
+    pub fn execution_start(&self) -> ExecutionStart {
+        ExecutionStart::Seamless
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Articulation, Hand, Instrument};
+
+    fn hit(id: &str, beat: f64) -> ExpectedHit {
+        ExpectedHit {
+            id: id.into(),
+            tick: (beat * 480.0) as u64,
+            beat,
+            notation_beat: beat,
+            raw_duration_ticks: None,
+            notation_duration_beats: 0.25,
+            instrument: Instrument::Snare,
+            articulation: Articulation::Unspecified,
+            velocity: 100,
+            accent: false,
+            grace: false,
+            hand: Hand::R,
+            channel: 9,
+            note: 38,
+        }
+    }
+
+    fn exercise(bars: usize) -> Exercise {
+        let hits = (0..bars)
+            .map(|bar| hit(&format!("h{bar}"), bar as f64 * 4.0))
+            .collect();
+        Exercise {
+            id: "test".into(),
+            title: "Test".into(),
+            content_hash: "hash".into(),
+            schema_version: 1,
+            ticks_per_beat: 480,
+            tempo_bpm: 60.0,
+            tempo_map: Vec::new(),
+            meter_numerator: 4,
+            meter_denominator: 4,
+            hits,
+            track_names: vec![],
+            playable_tracks: vec![],
+            selected_track: 0,
+            warnings: vec![],
+        }
+    }
+
+    #[test]
+    fn selection_all_is_the_empty_legacy_list() {
+        assert_eq!(BarSelection::from_bars(&[]), BarSelection::All);
+        assert!(BarSelection::from_bars(&[]).is_all());
+        assert_eq!(
+            BarSelection::from_bars(&[2, 0]).explicit_bars(),
+            Some(&[2, 0][..])
+        );
+        assert_eq!(
+            BarSelection::from_bars(&[2, 0]).resolved(&exercise(4)),
+            vec![0, 2]
+        );
+    }
+
+    #[test]
+    fn sequence_normalises_unsorted_duplicate_and_out_of_range_bars() {
+        let sequence = BarSequence::new(&exercise(4), &[3, 1, 1, 9]);
+        assert_eq!(sequence.bars(), &[1, 3]);
+        assert_eq!(sequence.total_bars(), 4);
+        assert_eq!(sequence.origin(), 4.0);
+        assert_eq!(sequence.length(), 8.0);
+        assert_eq!(sequence.pass_end(), 12.0);
+    }
+
+    #[test]
+    fn invalid_selection_falls_back_to_the_whole_exercise() {
+        let sequence = BarSequence::new(&exercise(3), &[7, 9]);
+        assert_eq!(sequence.bars(), &[0, 1, 2]);
+        assert_eq!(sequence.origin(), 0.0);
+    }
+
+    #[test]
+    fn legacy_range_migrates_the_whole_piece_to_all() {
+        let exercise = exercise(4);
+        assert_eq!(
+            legacy_selected_bars(&exercise, 0, usize::MAX),
+            Vec::<usize>::new()
+        );
+        assert_eq!(legacy_selected_bars(&exercise, 1, 2), vec![1, 2]);
+        assert_eq!(legacy_selected_bars(&exercise, 9, 9), vec![3]);
+    }
+
+    #[test]
+    fn fixed_and_continuous_repetition_have_distinct_boundaries() {
+        let sequence = BarSequence::new(&exercise(4), &[1, 2]);
+        let fixed = Repetition::Fixed(2);
+        assert_eq!(
+            fixed.completion(),
+            ExecutionCompletion::Complete { loops: 2 }
+        );
+        assert_eq!(sequence.repetition_end(fixed), Some(4.0 + 16.0));
+        assert!(fixed.is_last(1));
+        assert!(!fixed.is_last(0));
+        assert_eq!(fixed.label(0), "1/2 LOOPS");
+
+        let continuous = Repetition::from_loops(0);
+        assert!(continuous.is_continuous());
+        assert_eq!(continuous.completion(), ExecutionCompletion::Continuous);
+        assert_eq!(sequence.repetition_end(continuous), None);
+        assert!(!continuous.is_last(99));
+        assert_eq!(continuous.label(2), "3/\u{221e} LOOPS");
+    }
+
+    #[test]
+    fn continuous_transport_chunks_are_bounded_but_never_complete() {
+        let continuous = Repetition::from_loops(0);
+        assert_eq!(continuous.transport_loops(240), 240);
+        // A zero chunk would schedule nothing; one pass is the safe minimum.
+        assert_eq!(continuous.transport_loops(0), 1);
+        assert!(!continuous.completion().is_complete());
+
+        let fixed = Repetition::from_loops(3);
+        assert_eq!(fixed.transport_loops(240), 3);
+        assert!(fixed.completion().is_complete());
+    }
+
+    #[test]
+    fn repetition_lifecycle_waits_for_settled_scoring_before_deciding() {
+        let repetition = Repetition::Fixed(2);
+        let mut completion = None;
+        for iteration in 0..2 {
+            assert_eq!(repetition.is_last(iteration), iteration == 1);
+            if repetition.is_last(iteration) {
+                completion = Some(repetition.completion());
+            }
+        }
+        let completion = completion.expect("final pass reports completion");
+        // Musical completion alone is not a decision: the boundary can pass
+        // while the scoring tail is still draining.
+        assert!(!completion.decision_ready(false));
+        assert!(completion.decision_ready(true));
+        assert!(!ExecutionCompletion::Continuous.decision_ready(true));
+    }
+
+    #[test]
+    fn repetition_position_maps_timeline_beats() {
+        let sequence = BarSequence::new(&exercise(4), &[1, 2]);
+        assert_eq!(sequence.repetition_at(4.0), 0);
+        assert_eq!(sequence.repetition_at(11.9), 0);
+        assert_eq!(sequence.repetition_at(12.0), 1);
+        assert_eq!(sequence.display_beat(4.0), 4.0);
+        assert_eq!(sequence.display_beat(8.0), 8.0);
+        assert_eq!(sequence.display_beat(12.0), 4.0);
+    }
+
+    #[test]
+    fn contiguous_and_noncontiguous_hits_are_rebased_in_order() {
+        let exercise = exercise(4);
+        let contiguous = BarSequence::new(&exercise, &[1, 2]);
+        let hits = expanded_sequence_hits(&exercise, &contiguous, 2);
+        let beats: Vec<f64> = hits.iter().map(|hit| hit.beat).collect();
+        assert_eq!(beats, vec![4.0, 8.0, 12.0, 16.0]);
+        assert_eq!(hits[0].id, "h1-loop1");
+        assert_eq!(hits[3].id, "h2-loop2");
+
+        let noncontiguous = BarSequence::new(&exercise, &[3, 0]);
+        let hits = expanded_sequence_hits(&exercise, &noncontiguous, 1);
+        assert_eq!(
+            hits.iter().map(|hit| hit.beat).collect::<Vec<_>>(),
+            vec![0.0, 4.0]
+        );
+    }
+
+    #[test]
+    fn per_bar_tempo_map_is_rebased_and_deduplicated() {
+        let mut exercise = exercise(2);
+        exercise.tempo_bpm = 100.0;
+        exercise.tempo_map = vec![
+            TempoChange {
+                tick: 0,
+                beat: 0.0,
+                bpm: 100.0,
+            },
+            TempoChange {
+                tick: 2400,
+                beat: 5.0,
+                bpm: 120.0,
+            },
+        ];
+        let sequence = BarSequence::new(&exercise, &[1]);
+        let map = expanded_sequence_tempo_map(&exercise, &sequence, 2);
+        let summary: Vec<(f64, f64)> = map.iter().map(|change| (change.beat, change.bpm)).collect();
+        assert_eq!(
+            summary,
+            vec![(4.0, 100.0), (5.0, 120.0), (8.0, 100.0), (9.0, 120.0)]
+        );
+    }
+
+    #[test]
+    fn repeat_bar_segment_clamps_to_the_timeline() {
+        assert_eq!(repeat_bar_segment(0.0, 4.0, 16.0), (0.0, 4.0));
+        assert_eq!(repeat_bar_segment(5.0, 4.0, 16.0), (4.0, 8.0));
+        assert_eq!(repeat_bar_segment(17.0, 4.0, 16.0), (16.0, 16.0));
+    }
+
+    #[test]
+    fn hits_in_bar_is_half_open() {
+        let hits = vec![hit("a", 0.0), hit("b", 4.0), hit("c", 5.0)];
+        let selected = hits_in_bar(&hits, 0.0, 4.0);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].id, "a");
+    }
+
+    #[test]
+    fn tempo_supported_range_and_relative_adjustment_share_one_rule() {
+        assert_eq!(Tempo::new(120.0), Some(Tempo::clamped(120.0)));
+        assert_eq!(
+            Tempo::new(TEMPO_MIN_BPM),
+            Some(Tempo::clamped(TEMPO_MIN_BPM))
+        );
+        assert_eq!(
+            Tempo::new(TEMPO_MAX_BPM),
+            Some(Tempo::clamped(TEMPO_MAX_BPM))
+        );
+        assert_eq!(Tempo::new(TEMPO_MIN_BPM - 1.0), None);
+        assert_eq!(Tempo::new(TEMPO_MAX_BPM + 1.0), None);
+        assert_eq!(Tempo::new(f64::NAN), None);
+        assert_eq!(Tempo::clamped(f64::NAN).bpm(), TEMPO_MIN_BPM);
+
+        let middle = Tempo::clamped(100.0);
+        assert_eq!(middle.adjusted(5.0), Tempo::clamped(105.0));
+        assert_eq!(
+            Tempo::clamped(TEMPO_MAX_BPM).adjusted(1.0).bpm(),
+            TEMPO_MAX_BPM
+        );
+        assert_eq!(
+            Tempo::clamped(TEMPO_MIN_BPM).adjusted(-1.0).bpm(),
+            TEMPO_MIN_BPM
+        );
+        assert!(Tempo::clamped(TEMPO_MAX_BPM).is_at_max());
+        assert!(Tempo::clamped(TEMPO_MIN_BPM).is_at_min());
+        assert!(!Tempo::clamped(120.0).is_at_max());
+    }
+
+    #[test]
+    fn subdivision_supports_only_the_scheduler_values() {
+        assert_eq!(Subdivision::ALL.map(Subdivision::steps), [1, 2, 4]);
+        assert_eq!(Subdivision::new(0), None);
+        assert_eq!(Subdivision::new(3), None);
+        assert_eq!(Subdivision::new(4), Some(Subdivision::Sixteenth));
+        assert_eq!(Subdivision::from_stored(3), Subdivision::Quarter);
+        assert_eq!(Subdivision::from_stored(2).tone_interval(), "8n");
+        assert_eq!(Subdivision::Sixteenth.label(), "Sixteenth notes");
+    }
+
+    #[test]
+    fn count_in_configuration_is_independent_from_its_use() {
+        assert_eq!(CountIn::from_bars(0), CountIn::Off);
+        assert_eq!(CountIn::from_bars(1), CountIn::Bars(1));
+        assert_eq!(CountIn::from_bars(9), CountIn::Bars(MAX_COUNT_IN_BARS));
+        assert_eq!(CountIn::new(3), None);
+        assert_eq!(CountIn::Bars(2).beats(4.0), 8.0);
+        assert_eq!(CountIn::Off.beats(4.0), 0.0);
+        assert!(CountIn::Off.is_off());
+        assert_eq!(CountIn::ALL.map(CountIn::bars), [0, 1, 2]);
+    }
+
+    #[test]
+    fn execution_start_normalises_preparation_and_continuation() {
+        let bar_beats = 4.0;
+        let restart = ExecutionStart::resolve(CountIn::Bars(1), false);
+        assert_eq!(
+            restart,
+            ExecutionStart::Restart {
+                count_in: CountIn::Bars(1)
+            }
+        );
+        assert_eq!(restart.preparation_beats(bar_beats), 4.0);
+        assert!(!restart.continues_transport());
+
+        // A continuation cannot also schedule preparation: the bridge adopts
+        // the running clock and ignores a count-in grid.
+        let seamless = ExecutionStart::resolve(CountIn::Bars(1), true);
+        assert_eq!(seamless, ExecutionStart::Seamless);
+        assert_eq!(seamless.count_in(), CountIn::Off);
+        assert_eq!(seamless.preparation_beats(bar_beats), 0.0);
+        assert!(seamless.continues_transport());
+
+        assert_eq!(
+            ExecutionStart::restart(CountIn::Off).preparation_beats(bar_beats),
+            0.0
+        );
+    }
+
+    #[test]
+    fn musical_boundaries_accept_bar_and_repetition_boundaries() {
+        let sequence = BarSequence::new(&exercise(4), &[1, 2]);
+        assert!(sequence.is_musical_boundary(4.0)); // origin
+        assert!(sequence.is_musical_boundary(8.0)); // bar boundary
+        assert!(sequence.is_musical_boundary(12.0)); // repetition boundary
+        assert!(!sequence.is_musical_boundary(5.0));
+        assert!(!sequence.is_musical_boundary(3.999));
+        assert!(!sequence.is_musical_boundary(0.0)); // before origin
+    }
+
+    #[test]
+    fn seamless_transition_validates_the_boundary_and_keeps_target_scope() {
+        let exercise = exercise(4);
+        let running = BarSequence::new(&exercise, &[1, 2]);
+        let tempo = Tempo::clamped(90.0);
+        let target = BarSelection::from_bars(&[3, 2, 2]);
+        let transition = SeamlessTransition::new(&exercise, &running, 8.0, &target, tempo)
+            .expect("8.0 is a bar boundary");
+        assert_eq!(transition.boundary(), 8.0);
+        assert_eq!(transition.target_bars(), &[2, 3]);
+        assert_eq!(transition.tempo(), tempo);
+        assert_eq!(transition.execution_start(), ExecutionStart::Seamless);
+        assert_eq!(
+            transition
+                .execution_start()
+                .preparation_beats(running.bar_beats()),
+            0.0
+        );
+
+        assert_eq!(
+            SeamlessTransition::new(&exercise, &running, 5.0, &target, tempo),
+            Err(TransitionError::NotAMusicalBoundary)
+        );
+        assert_eq!(
+            SeamlessTransition::new(&exercise, &running, 0.0, &target, tempo),
+            Err(TransitionError::BeforeOrigin)
+        );
+    }
+}

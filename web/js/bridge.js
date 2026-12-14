@@ -4,9 +4,10 @@ import { openDB } from 'idb';
 import { Renderer, Stave, StaveNote, GraceNote, GraceNoteGroup, Voice, Formatter, Beam, Annotation, AnnotationVerticalJustify, Articulation, BarlineType, Dot, Fraction, Tuplet, Metrics, VexFlow } from 'vexflow';
 import { createPresentationHost } from './presentation-host.mjs';
 import { createHighwaySvg } from './highway-svg.mjs';
+import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './session-history.mjs';
 
 const DB_NAME = 'rudiment';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STICKING_PLACEMENT = AnnotationVerticalJustify.BOTTOM;
 const SYSTEM_MARK_BASELINE_CLEARANCE = 24;
 const bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
@@ -39,6 +40,10 @@ if(diagnostics.referenceOverlay)document.documentElement.dataset.playheadDebug='
 const dbPromise = openDB(DB_NAME, DB_VERSION, {
   upgrade(db) {
     if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
+    // Per-hit detail (observed hits and the full result list) is large and is
+    // not needed to render history. It lives beside the compact session record
+    // so startup loads only the index; export rejoins it and nothing is lost.
+    if (!db.objectStoreNames.contains('sessionDetails')) db.createObjectStore('sessionDetails', { keyPath: 'id' });
     if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
     if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
     if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
@@ -81,6 +86,57 @@ async function loadFavourites(){const db=await dbPromise,tx=db.transaction('sett
 async function saveFavourites(value){return writeSettings(store=>store.put({key:'favourites',value}));}
 const put = async (store, value) => (await dbPromise).put(store, value);
 const all = async store => (await dbPromise).getAll(store);
+// Session history is stored in two parts: the compact record used by every
+// view, and the per-hit detail used by export. Splitting on write keeps a
+// reload from materialising every observed hit and result in memory; it never
+// discards them, and legacy records that still carry the detail inline keep
+// working because export falls back to their embedded fields.
+const sessionStores = ['sessions', 'sessionDetails'];
+async function saveSession(record) {
+  const { session, detail } = splitSessionRecord(record);
+  const db = await dbPromise, tx = db.transaction(sessionStores, 'readwrite');
+  await tx.objectStore('sessions').put(session);
+  await tx.objectStore('sessionDetails').put(detail);
+  await tx.done;
+}
+async function loadSessionDetail(id) {
+  const db = await dbPromise;
+  return db.get('sessionDetails', id);
+}
+// Startup reads sessions in key-ordered pages instead of getAll, so a legacy
+// record that still carries its per-hit detail inline is deserialised one page
+// at a time and never all at once. The stats are a deterministic proxy (the
+// documented per-hit weights) for how much inline detail was held at peak; they
+// are diagnostics only and never affect what is stored.
+const sessionLoadStats = { pages: 0, records: 0, peakRecords: 0, detailBytes: 0, peakDetailBytes: 0, finished: false };
+async function loadSessionPage(afterId, limit) {
+  const db = await dbPromise, tx = db.transaction('sessions', 'readonly');
+  const range = afterId == null ? undefined : IDBKeyRange.lowerBound(afterId, true);
+  const page = [];
+  let cursor = await tx.store.openCursor(range);
+  while (cursor && page.length < limit) {
+    page.push(cursor.value);
+    cursor = await cursor.continue();
+  }
+  await tx.done;
+  const detailBytes = page.reduce((sum, record) => sum + estimateDetailBytes(record), 0);
+  sessionLoadStats.pages += 1;
+  sessionLoadStats.records += page.length;
+  sessionLoadStats.peakRecords = Math.max(sessionLoadStats.peakRecords, page.length);
+  sessionLoadStats.detailBytes += detailBytes;
+  sessionLoadStats.peakDetailBytes = Math.max(sessionLoadStats.peakDetailBytes, detailBytes);
+  if (page.length < limit) sessionLoadStats.finished = true;
+  return page;
+}
+async function exportHistory() {
+  const db = await dbPromise, tx = db.transaction(sessionStores, 'readonly');
+  const sessions = await tx.objectStore('sessions').getAll();
+  const details = await tx.objectStore('sessionDetails').getAll();
+  await tx.done;
+  const byId = new Map(details.map(detail => [detail.id, detail]));
+  const records = sessions.map(session => joinSessionRecord(session, byId.get(session.id)));
+  downloadJson(JSON.stringify(records, null, 2), 'rudiment-history.json');
+}
 // Practice duration is wall-clock time only while the musical transport is
 // playing. Checkpoints are persisted independently of completed performances,
 // so an interrupted run still contributes without re-counting on resume.
@@ -109,7 +165,7 @@ const practiceTime={
   start(){if(this.since!==null)return;this.since=performance.now();this.timer=setInterval(()=>this.checkpoint(),30000);},
   stop(){if(this.since===null)return;this.checkpoint();this.since=null;clearInterval(this.timer);this.timer=null;},
   async read(){if(this.since!==null)this.checkpoint();await this.writes;if(this.error)throw this.error;return Number((await (await dbPromise).get('settings','practiceTime'))?.value)||0;},
-  async clearHistory(){this.stop();await this.writes;if(this.error)throw this.error;const db=await dbPromise,tx=db.transaction(['sessions','settings'],'readwrite');await tx.objectStore('sessions').clear();await tx.objectStore('settings').delete('practiceTime');await tx.done;}
+  async clearHistory(){this.stop();await this.writes;if(this.error)throw this.error;const db=await dbPromise,tx=db.transaction(['sessions','sessionDetails','settings'],'readwrite');await tx.objectStore('sessions').clear();await tx.objectStore('sessionDetails').clear();await tx.objectStore('settings').delete('practiceTime');await tx.done;}
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')practiceTime.stop();});
 window.addEventListener('pagehide',()=>practiceTime.stop());
@@ -2710,6 +2766,6 @@ window.rudiment={
   ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,originProvisional:audio.activeRun?.originProvisional??false,originSource:audio.activeRun?.originSource??null,originPerformanceMs:audio.activeRun?.runPerformance??null,originAudioTime:audio.activeRun?.originAudioTime??null,originCorrectionMs:audio.activeRun?.originCorrectionMs??0,originCorrectionResidualMs:audio.activeRun?.originCorrectionResidualMs??null,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat})),referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
   setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done,handoff)=>audio.start(options,frame,done,handoff),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:(now)=>audio.activeRun?audibleBeat(audio.activeRun,now):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),pauseAudio:()=>audio.stop(true),startCalibration:()=>audio.calibration(),stopCalibration:()=>audio.stopCalibration(),
   renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,fetchBundledMidi,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
-  saveSession:record=>put('sessions',record),loadSessions:()=>all('sessions'),clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings,loadSettings,saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await queueSettingsWrite(async()=>{const db=await dbPromise,tx=db.transaction(['settings','profiles'],'readwrite');await tx.objectStore('settings').delete('app');await tx.objectStore('profiles').clear();await tx.done;});localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},
-  saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>(async()=>{const db=await dbPromise;return db.get('imports',hash);})(),loadSavedImport,deleteImport:hash=>(async()=>{const db=await dbPromise;return db.delete('imports',hash);})(),saveLastImport,loadFavourites,saveFavourites,exportHistory:async()=>downloadJson(JSON.stringify(await all('sessions'),null,2),'rudiment-history.json')
+  saveSession,loadSessions:()=>all('sessions'),loadSessionPage,sessionLoadStats:()=>({...sessionLoadStats}),loadSessionDetail,clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings,loadSettings,saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await queueSettingsWrite(async()=>{const db=await dbPromise,tx=db.transaction(['settings','profiles'],'readwrite');await tx.objectStore('settings').delete('app');await tx.objectStore('profiles').clear();await tx.done;});localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},
+  saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>(async()=>{const db=await dbPromise;return db.get('imports',hash);})(),loadSavedImport,deleteImport:hash=>(async()=>{const db=await dbPromise;return db.delete('imports',hash);})(),saveLastImport,loadFavourites,saveFavourites,exportHistory
 };

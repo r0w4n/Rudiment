@@ -8,6 +8,13 @@ use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
     AdaptiveSettings,
 };
+use rudiment_core::practice::{
+    BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
+    Subdivision, TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, Tempo, beats_per_bar,
+    exercise_beats, expanded_sequence_hits, expanded_sequence_tempo_map, expected_notes_per_bar,
+    hits_in_bar, legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_tempo_map,
+    source_bar,
+};
 use rudiment_core::precision::{
     PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
 };
@@ -45,7 +52,7 @@ type DoneCallback = Closure<dyn FnMut()>;
 type CallbackSlot<T> = Rc<RefCell<Option<T>>>;
 type LaunchRun = Rc<dyn Fn(f64, f64, bool, bool)>;
 type LaunchSlot = Rc<RefCell<Option<LaunchRun>>>;
-type StartRun = Rc<dyn Fn(u8, bool)>;
+type StartRun = Rc<dyn Fn(ExecutionStart)>;
 type StartSlot = CallbackSlot<StartRun>;
 /// Adaptive advance: consumes one completed attempt; the flag reports that a
 /// seamless placeholder successor is already running (issue 158 drain path).
@@ -60,6 +67,9 @@ struct DrainLedger {
     origin_ms: f64,
     sequence: Arc<BarSequence>,
     last_revision: Cell<u64>,
+    /// Musical completion of the attempt that owns this ledger. Scoring may
+    /// settle after this boundary; the decision waits for both.
+    completion: ExecutionCompletion,
     /// Event ids of the judgements this ledger merged into the running
     /// successor's projection while it drained (issue 278 A). They are the
     /// outgoing attempt's settled tail feedback; once its summary is
@@ -74,8 +84,9 @@ type DrainSlot = Rc<RefCell<Option<DrainLedger>>>;
 /// Keep the decided tempo and scope with the launch so the displayed controls
 /// describe the audible filler until its boundary.
 struct PendingAdaptiveLaunch {
-    count_bars: u8,
-    bpm: f64,
+    /// Explicit preparation/continuation choice for the deferred attempt.
+    start: ExecutionStart,
+    bpm: Tempo,
     bars: Vec<usize>,
 }
 type PendingLaunchSlot = Rc<RefCell<Option<PendingAdaptiveLaunch>>>;
@@ -514,11 +525,10 @@ fn persist_favourites(value: Favourites, import_error: RwSignal<Option<String>>)
     });
 }
 const CONTINUOUS_LOOP_CHUNK: u8 = 240;
-/// Usable metronome tempo range (#54): every integer BPM inside it must stay
-/// selectable, so sliders keep unit steps and snapping is applied to pointer
-/// input only.
-const TEMPO_MIN: f64 = 30.0;
-const TEMPO_MAX: f64 = 250.0;
+// Usable metronome tempo range (#54) is defined once by the practice
+// execution controls (`TEMPO_MIN_BPM`/`TEMPO_MAX_BPM`, aliased above): every
+// integer BPM inside it must stay selectable, so sliders keep unit steps and
+// snapping is applied to pointer input only.
 /// Slider drags and taps snap to this grid; the -/+ buttons and typed values
 /// keep 1 BPM precision.
 const TEMPO_SLIDER_SNAP: f64 = 5.0;
@@ -529,7 +539,7 @@ const TEMPO_SLIDER_SNAP: f64 = 5.0;
 /// slider marker and the reset target always agree. Current practice or
 /// adaptive tempo changes never feed this value.
 fn default_tempo_of(exercise: &Exercise) -> f64 {
-    exercise.tempo_bpm.clamp(TEMPO_MIN, TEMPO_MAX).round()
+    Tempo::clamped(exercise.tempo_bpm).bpm().round()
 }
 
 const RESULT_DISMISS_GRACE_MS: f64 = 500.0;
@@ -1210,8 +1220,11 @@ extern "C" {
     fn trap_dialog_tab(event: &web_sys::KeyboardEvent, selector: &str);
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveSession)]
     fn save_session(value: JsValue) -> Promise;
-    #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessions)]
-    fn load_sessions() -> Promise;
+    // Issue 380 revision: startup pages through the sessions store so a legacy
+    // record's inline detail is materialised one page at a time, never all at
+    // once. `after` is the last key of the previous page (exclusive).
+    #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessionPage)]
+    fn load_session_page(after: Option<String>, limit: usize) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = clearHistory)]
     fn clear_history() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setPracticeActive)]
@@ -1746,6 +1759,38 @@ fn articulation_key(articulation: Articulation) -> &'static str {
     }
 }
 
+/// Small, view-facing aggregates derived from a session's per-hit detail.
+///
+/// The statistics, recent-session and result views need only these values, so
+/// they can be persisted next to the summary while the (much larger) observed
+/// hits and full result list live in a separate IndexedDB store and are loaded
+/// lazily for export. `None` on an older record means the aggregates are
+/// derived from the inline detail when it is first read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionAggregates {
+    perfect: usize,
+    good: usize,
+    early: usize,
+    late: usize,
+    mastery: bool,
+    stars: u8,
+}
+
+impl SessionAggregates {
+    fn from_summary(summary: &SessionSummary) -> Self {
+        let (perfect, good, early, late) = timing_hit_counts(summary);
+        Self {
+            perfect,
+            good,
+            early,
+            late,
+            mastery: is_white_mastery(summary),
+            stars: performance_rating(summary).stars,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SessionRecord {
@@ -1764,9 +1809,60 @@ struct SessionRecord {
     #[serde(default)]
     observed: Vec<ObservedHit>,
     #[serde(default)]
+    aggregates: Option<SessionAggregates>,
+    #[serde(default)]
     schema_version: u8,
     #[serde(default)]
     mode: AppMode,
+}
+
+impl SessionRecord {
+    /// View-facing aggregates, derived from the full summary when this record
+    /// predates their persistence or still carries its per-hit detail.
+    fn aggregates(&self) -> SessionAggregates {
+        self.aggregates
+            .unwrap_or_else(|| SessionAggregates::from_summary(&self.summary))
+    }
+
+    fn timing_counts(&self) -> (usize, usize, usize, usize) {
+        let aggregates = self.aggregates();
+        (
+            aggregates.perfect,
+            aggregates.good,
+            aggregates.early,
+            aggregates.late,
+        )
+    }
+
+    fn stars(&self) -> u8 {
+        self.aggregates().stars
+    }
+
+    fn mastery(&self) -> bool {
+        self.aggregates().mastery
+    }
+
+    /// Freezes the aggregates before the per-hit detail is split out for
+    /// storage, so a reloaded record renders exactly like the live one.
+    fn with_aggregates(mut self) -> Self {
+        if self.aggregates.is_none() {
+            self.aggregates = Some(SessionAggregates::from_summary(&self.summary));
+        }
+        self
+    }
+
+    /// Keeps only what the history views read. Used when loading: a record
+    /// written before detail was split out still has its results and observed
+    /// hits inline in IndexedDB (so export is unaffected), but there is no
+    /// reason to hold them in memory once the aggregates are known.
+    fn into_compact(mut self) -> Self {
+        if self.aggregates.is_none() {
+            self.aggregates = Some(SessionAggregates::from_summary(&self.summary));
+        }
+        self.observed = Vec::new();
+        self.summary.results = Vec::new();
+        self
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -2180,10 +2276,6 @@ struct LiveJudgement {
     confirmed: bool,
 }
 
-fn beats_per_bar(exercise: &Exercise) -> f64 {
-    exercise.meter_numerator as f64 * 4.0 / exercise.meter_denominator.max(1) as f64
-}
-
 fn format_practice_time(milliseconds: f64) -> String {
     let minutes = (milliseconds.max(0.0) / 60_000.0).floor() as u64;
     let hours = minutes / 60;
@@ -2339,12 +2431,12 @@ fn best_achievement(current: &SessionRecord, history: &[SessionRecord]) -> BestA
         {
             continue;
         }
-        let stars = performance_rating(&session.summary).stars;
+        let stars = session.stars();
         if stars > best.stars {
             best.stars = stars;
-            best.mastery = is_white_mastery(&session.summary);
+            best.mastery = session.mastery();
         } else if stars == best.stars {
-            best.mastery = best.mastery || is_white_mastery(&session.summary);
+            best.mastery = best.mastery || session.mastery();
         }
         if session
             .summary
@@ -2376,11 +2468,11 @@ fn is_white_mastery(summary: &SessionSummary) -> bool {
         })
 }
 
-fn achievement_copy(summary: &SessionSummary) -> (&'static str, &'static str) {
-    if is_white_mastery(summary) {
+fn achievement_copy(session: &SessionRecord) -> (&'static str, &'static str) {
+    if session.mastery() {
         ("Mastered!", "Every expected note landed cleanly.")
     } else {
-        match performance_rating(summary).stars {
+        match session.stars() {
             3 => (
                 "Exercise complete!",
                 "Strong work — keep refining the details.",
@@ -2461,199 +2553,8 @@ fn progress_chart_points(scores: &[f64]) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn exercise_beats(exercise: &Exercise) -> f64 {
-    let last = exercise.hits.iter().map(|hit| hit.beat).fold(0.0, f64::max);
-    let bar_beats = beats_per_bar(exercise);
-    ((last + 0.001) / bar_beats).ceil().max(1.0) * bar_beats
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct BarSequence {
-    bars: Vec<usize>,
-    bar_beats: f64,
-    origin: f64,
-    total_bars: usize,
-}
-
-impl BarSequence {
-    fn new(exercise: &Exercise, selected: &[usize]) -> Self {
-        let bar_beats = beats_per_bar(exercise);
-        let count = (exercise_beats(exercise) / bar_beats).ceil().max(1.0) as usize;
-        let mut bars = selected
-            .iter()
-            .copied()
-            .filter(|bar| *bar < count)
-            .collect::<Vec<_>>();
-        bars.sort_unstable();
-        bars.dedup();
-        if bars.is_empty() {
-            bars = (0..count).collect();
-        }
-        let origin = bars[0] as f64 * bar_beats;
-        Self {
-            bars,
-            bar_beats,
-            origin,
-            total_bars: count,
-        }
-    }
-
-    fn length(&self) -> f64 {
-        self.bars.len() as f64 * self.bar_beats
-    }
-
-    fn display_beat(&self, beat: f64) -> f64 {
-        let within = (beat - self.origin).rem_euclid(self.length());
-        let index = ((within / self.bar_beats).floor() as usize).min(self.bars.len() - 1);
-        self.bars[index] as f64 * self.bar_beats + within - index as f64 * self.bar_beats
-    }
-}
-
-fn expected_notes_per_bar(exercise: &Exercise) -> Vec<usize> {
-    let bar_beats = beats_per_bar(exercise);
-    let total_bars = (exercise_beats(exercise) / bar_beats).ceil().max(1.0) as usize;
-    let mut counts = vec![0usize; total_bars];
-    for hit in &exercise.hits {
-        if let Some(count) = counts.get_mut(source_bar(hit, bar_beats)) {
-            *count += 1;
-        }
-    }
-    counts
-}
-
-fn legacy_selected_bars(exercise: &Exercise, start: usize, end: usize) -> Vec<usize> {
-    let count = (exercise_beats(exercise) / beats_per_bar(exercise))
-        .ceil()
-        .max(1.0) as usize;
-    let start = start.min(count - 1);
-    let end = end.min(count - 1).max(start);
-    if start == 0 && end + 1 == count {
-        Vec::new()
-    } else {
-        (start..=end).collect()
-    }
-}
-
-fn expanded_tempo_map(exercise: &Exercise, loops: u8) -> Vec<TempoChange> {
-    let length = exercise_beats(exercise);
-    (0..loops)
-        .flat_map(|repetition| {
-            exercise
-                .tempo_map
-                .iter()
-                .filter(|change| change.beat < length)
-                .cloned()
-                .map(move |mut change| {
-                    change.beat += repetition as f64 * length;
-                    change.tick += (repetition as f64 * length * exercise.ticks_per_beat as f64)
-                        .round() as u64;
-                    change
-                })
-        })
-        .collect()
-}
-
-fn scaled_tempo_map(exercise: &Exercise, loops: u8, bpm: f64) -> Vec<TempoChange> {
-    let scale = bpm / exercise.tempo_bpm.max(1.0);
-    expanded_tempo_map(exercise, loops)
-        .into_iter()
-        .map(|mut change| {
-            change.bpm *= scale;
-            change
-        })
-        .collect()
-}
-
-fn expanded_sequence_tempo_map(
-    exercise: &Exercise,
-    sequence: &BarSequence,
-    loops: u8,
-) -> Vec<TempoChange> {
-    let mut result = Vec::new();
-    for repetition in 0..loops {
-        for (index, bar) in sequence.bars.iter().enumerate() {
-            let source_start = *bar as f64 * sequence.bar_beats;
-            let timeline_start = sequence.origin
-                + repetition as f64 * sequence.length()
-                + index as f64 * sequence.bar_beats;
-            let first_after = exercise
-                .tempo_map
-                .partition_point(|change| change.beat <= source_start + 0.000_001);
-            let start_bpm = first_after
-                .checked_sub(1)
-                .map(|index| exercise.tempo_map[index].bpm)
-                .unwrap_or(exercise.tempo_bpm);
-            let changes = std::iter::once((timeline_start, start_bpm)).chain(
-                exercise.tempo_map[first_after..]
-                    .iter()
-                    .take_while(|change| {
-                        change.beat < source_start + sequence.bar_beats - 0.000_001
-                    })
-                    .map(|change| (timeline_start + change.beat - source_start, change.bpm)),
-            );
-            for (beat, bpm) in changes {
-                if result
-                    .last()
-                    .is_none_or(|last: &TempoChange| (last.bpm - bpm).abs() > 0.000_001)
-                {
-                    result.push(TempoChange {
-                        tick: (beat * exercise.ticks_per_beat as f64).round() as u64,
-                        beat,
-                        bpm,
-                    });
-                }
-            }
-        }
-    }
-    result
-}
-
-fn retime_tempo_map(
-    existing: &[TempoChange],
-    exercise: &Exercise,
-    sequence: &BarSequence,
-    loops: u8,
-    beat: f64,
-    bpm: f64,
-) -> Vec<TempoChange> {
-    let source = expanded_sequence_tempo_map(exercise, sequence, loops);
-    let scale = bpm / exercise.tempo_bpm.max(1.0);
-    let source_current = source
-        .iter()
-        .take_while(|change| change.beat <= beat + 0.000_001)
-        .last()
-        .map(|change| change.bpm)
-        .unwrap_or(exercise.tempo_bpm);
-    let mut result = existing
-        .iter()
-        .filter(|change| change.beat < beat - 0.000_001)
-        .cloned()
-        .collect::<Vec<_>>();
-    result.push(TempoChange {
-        tick: (beat.max(0.0) * exercise.ticks_per_beat as f64).round() as u64,
-        beat: beat.max(0.0),
-        bpm: source_current * scale,
-    });
-    result.extend(
-        source
-            .into_iter()
-            .filter(|change| change.beat > beat + 0.000_001)
-            .map(|mut change| {
-                change.bpm *= scale;
-                change
-            }),
-    );
-    result
-}
-
 fn json_compatible<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-}
-
-fn source_bar(hit: &ExpectedHit, bar_beats: f64) -> usize {
-    ((hit.notation_beat + 0.000_001) / bar_beats)
-        .floor()
-        .max(0.0) as usize
 }
 
 #[derive(Serialize)]
@@ -2686,50 +2587,6 @@ fn presentation_exercise(exercise: &Exercise) -> PresentationExercise<'_> {
             })
             .collect(),
     }
-}
-
-fn expanded_sequence_hits(
-    exercise: &Exercise,
-    sequence: &BarSequence,
-    loops: u8,
-) -> Vec<ExpectedHit> {
-    let mut source_by_bar = vec![Vec::new(); sequence.bars.last().copied().unwrap_or(0) + 1];
-    for hit in &exercise.hits {
-        let bar = source_bar(hit, sequence.bar_beats);
-        if let Some(hits) = source_by_bar.get_mut(bar) {
-            hits.push(hit);
-        }
-    }
-    let mut result = Vec::new();
-    for repetition in 0..loops {
-        for (index, bar) in sequence.bars.iter().enumerate() {
-            let source_start = *bar as f64 * sequence.bar_beats;
-            let timeline_start = sequence.origin
-                + repetition as f64 * sequence.length()
-                + index as f64 * sequence.bar_beats;
-            for hit in &source_by_bar[*bar] {
-                let mut copy = (*hit).clone();
-                copy.id = format!("{}-loop{}", copy.id, repetition + 1);
-                copy.beat = timeline_start + hit.beat - source_start;
-                result.push(copy);
-            }
-        }
-    }
-    result.sort_by(|left, right| left.beat.total_cmp(&right.beat));
-    result
-}
-
-fn hits_in_bar(expected: &[ExpectedHit], start_beat: f64, end_beat: f64) -> Vec<ExpectedHit> {
-    expected
-        .iter()
-        .filter(|hit| hit.beat >= start_beat && hit.beat < end_beat)
-        .cloned()
-        .collect()
-}
-
-fn repeat_bar_segment(offset: f64, bar_beats: f64, total_beats: f64) -> (f64, f64) {
-    let start = (offset.max(0.0) / bar_beats).floor() * bar_beats;
-    (start, (start + bar_beats).min(total_beats))
 }
 
 #[cfg(test)]
@@ -2773,14 +2630,6 @@ fn count_in_hit_is_scorable(scorer_active: bool, timestamp_ms: f64, first_hit_ms
 /// visible loop index, so the first pass reads "1/1 LOOPS" and the final
 /// configured pass reads "N/N LOOPS". A configured value of 0 is the endless
 /// loop, whose total is shown as "∞" while the index keeps incrementing.
-fn loop_label(iteration: usize, configured_loops: u8) -> String {
-    if configured_loops == 0 {
-        format!("{}/\u{221e} LOOPS", iteration + 1)
-    } else {
-        format!("{}/{} LOOPS", iteration + 1, configured_loops)
-    }
-}
-
 fn session_start_ms_at_beat(
     start_ms: f64,
     offset: f64,
@@ -2918,12 +2767,13 @@ fn live_feedback_from_scoring(
                     .and_then(|value| value.checked_sub(1))
                     .or_else(|| {
                         actual_timeline_beat.map(|beat| {
-                            ((beat - sequence.origin).max(0.0) / sequence.length()).floor() as usize
+                            ((beat - sequence.origin()).max(0.0) / sequence.length()).floor()
+                                as usize
                         })
                     }),
                 expected_beat: result.expected_beat.map(|beat| sequence.display_beat(beat)),
                 actual_beat: actual_timeline_beat
-                    .map(|beat| sequence.display_beat(beat.max(sequence.origin))),
+                    .map(|beat| sequence.display_beat(beat.max(sequence.origin()))),
                 instrument: result.instrument,
                 judgement: result.judgement,
                 error_ms: result.error_ms.unwrap_or(0.0),
@@ -3291,7 +3141,7 @@ fn live_judgement_for_hit(
         actual_beat: Some(
             context
                 .sequence
-                .display_beat(actual_beat.max(context.sequence.origin)),
+                .display_beat(actual_beat.max(context.sequence.origin())),
         ),
         instrument: observed.instrument,
         judgement: if wrong_instrument {
@@ -3931,13 +3781,13 @@ fn TempoNumberInput(
             event.prevent_default();
             event.stop_propagation();
             let input=event_target::<web_sys::HtmlInputElement>(&event);
-            let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(TEMPO_MIN,TEMPO_MAX);
+            let value=Tempo::clamped(input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round()).bpm();
             tempo_enter(value);input.set_value(&bpm.get_untracked().round().to_string());save_enter();
           }
         }
         on:change=move |event|{
           let input=event_target::<web_sys::HtmlInputElement>(&event);
-          let value=input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round().clamp(TEMPO_MIN,TEMPO_MAX);
+          let value=Tempo::clamped(input.value().parse::<f64>().ok().filter(|value|value.is_finite()).unwrap_or_else(||bpm.get_untracked()).round()).bpm();
           tempo_commit(value);input.set_value(&bpm.get_untracked().round().to_string());save_commit();
         }
       />
@@ -4089,16 +3939,16 @@ fn TempoControl(
             </div>
             <div class="metronome-tempo-adjust">
               <button type="button" class="metronome-tempo-step" aria-label="Decrease tempo by 1 BPM" title="Decrease tempo by 1 BPM"
-                prop:disabled=move || { bpm.get().round() <= TEMPO_MIN }
-                on:click=move |_|{step_down(bpm.get_untracked()-1.0);save_down();}
+                prop:disabled=move || { Tempo::clamped(bpm.get()).is_at_min() }
+                on:click=move |_|{step_down(Tempo::clamped(bpm.get_untracked()).adjusted(-1.0).bpm());save_down();}
               >"−"</button>
               <div class="metronome-tempo-value">
                 <TempoNumberInput bpm=bpm change_tempo=change_tempo save=save bpm_display=number_display/>
                 <span>"BPM"</span>
               </div>
               <button type="button" class="metronome-tempo-step" aria-label="Increase tempo by 1 BPM" title="Increase tempo by 1 BPM"
-                prop:disabled=move || { bpm.get().round() >= TEMPO_MAX }
-                on:click=move |_|{step_up(bpm.get_untracked()+1.0);save_up();}
+                prop:disabled=move || { Tempo::clamped(bpm.get()).is_at_max() }
+                on:click=move |_|{step_up(Tempo::clamped(bpm.get_untracked()).adjusted(1.0).bpm());save_up();}
               >"+"</button>
             </div>
             <TempoSlider bpm=bpm change_tempo=slider_tempo save=slider_save bpm_display=bpm_display default_bpm=default_bpm snap=true/>
@@ -4141,8 +3991,8 @@ fn MetronomeSharedFields(
     let save_subdivision = save.clone();
     let save_timbre = save.clone();
     view! {
-      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(event_target_value(&event).parse().unwrap_or(1));save_count();}><option value="0">"Off"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
-      <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(event_target_value(&event).parse().unwrap_or(1));save_subdivision();}><option value="1">"Quarter notes"</option><option value="2">"Eighth notes"</option><option value="4">"Sixteenth notes"</option></select></label>
+      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_bars(event_target_value(&event).parse().unwrap_or(1)).bars());save_count();}><option value="0">"Off"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
+      <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(Subdivision::from_stored(event_target_value(&event).parse().unwrap_or(1)).steps());save_subdivision();}><option value="1">"Quarter notes"</option><option value="2">"Eighth notes"</option><option value="4">"Sixteenth notes"</option></select></label>
       <label class="metronome-timbre">"Click timbre"<div class="inline-select"><select prop:value=move || timbre.get() on:change=move |event|{timbre.set(event_target_value(&event));save_timbre();}><option value="woodblock">"Warm woodblock"</option><option value="crisp">"Crisp click"</option><option value="cowbell">"Cowbell"</option></select><button type="button" on:click=move |_|{
         error.set(None);
         let promise=preview_click(&timbre.get_untracked());
@@ -4275,7 +4125,10 @@ fn App() -> impl IntoView {
     let start_holder: StartSlot = Rc::new(RefCell::new(None));
     let bar_sequence = Memo::new(move |_| {
         let bars = adaptive_bars.get().unwrap_or_else(|| selected_bars.get());
-        Arc::new(BarSequence::new(&exercise.get(), &bars))
+        Arc::new(BarSequence::from_selection(
+            &exercise.get(),
+            &BarSelection::from_bars(&bars),
+        ))
     });
     let selection_changed = RwSignal::new(false);
     let context_popup = RwSignal::new(None::<ContextPopup>);
@@ -4290,7 +4143,8 @@ fn App() -> impl IntoView {
     let displayed_bar = Memo::new(move |_| {
         let sequence = bar_sequence.get();
         let beat: f64 = progress.get();
-        (sequence.display_beat(beat.max(sequence.origin)) / sequence.bar_beats).floor() as usize + 1
+        (sequence.display_beat(beat.max(sequence.origin())) / sequence.bar_beats()).floor() as usize
+            + 1
     });
     let timeline_beat = RwSignal::new(-1.0);
     let run_start_ms = RwSignal::new(0.0);
@@ -4308,7 +4162,8 @@ fn App() -> impl IntoView {
     // re-evaluates cheaply, but `visible_loop_index` only changes at launch
     // and at actual loop boundaries, so the label notifies the view once per
     // pass rather than on every bar transition or transport frame.
-    let displayed_loop = Memo::new(move |_| loop_label(visible_loop_index.get(), loops.get()));
+    let displayed_loop =
+        Memo::new(move |_| Repetition::from_loops(loops.get()).label(visible_loop_index.get()));
     let observed = RwSignal::new(Vec::<ObservedHit>::new());
     let accepted_observed = RwSignal::new(Vec::<ObservedHit>::new());
     let practice_origin_ms = RwSignal::new(0.0);
@@ -5026,11 +4881,8 @@ fn App() -> impl IntoView {
     // by a reactive per-frame effect or an additional transport subscription.
     let presentation_config = move || {
         let sequence = bar_sequence.get_untracked();
-        let repetitions = if loops.get_untracked() == 0 {
-            CONTINUOUS_LOOP_CHUNK
-        } else {
-            loops.get_untracked()
-        };
+        let repetition = Repetition::from_loops(loops.get_untracked());
+        let repetitions = repetition.transport_loops(CONTINUOUS_LOOP_CHUNK);
         let position = progress.get_untracked();
         let current_phase = phase.get_untracked();
         // Before a new run, show the same count-in position that Tone will
@@ -5042,15 +4894,16 @@ fn App() -> impl IntoView {
         // progress already equals the configured count-in start, so the
         // presented beat follows progress in every non-idle phase.
         let presentation_position = if current_phase == "idle" {
-            sequence.origin - sequence.bar_beats * f64::from(count_in.get_untracked())
+            sequence.origin()
+                - CountIn::from_bars(count_in.get_untracked()).beats(sequence.bar_beats())
         } else if position < 0.0 && current_phase != "count_in" && current_phase != "paused" {
-            sequence.origin
+            sequence.origin()
         } else {
             position
         };
         serde_json::json!({
-            "bars": sequence.bars,
-            "endBeat": sequence.origin + sequence.length() * f64::from(repetitions),
+            "bars": sequence.bars(),
+            "endBeat": sequence.origin() + sequence.length() * f64::from(repetitions),
             "position": presentation_position,
             "phase": current_phase,
             "tempoBpm": bpm.get_untracked(),
@@ -5270,9 +5123,11 @@ fn App() -> impl IntoView {
             latency_ms: latency_ms.get_untracked(),
             summary,
             observed: observed.get_untracked(),
+            aggregates: None,
             schema_version: 1,
             mode: app_mode.get_untracked(),
-        };
+        }
+        .with_aggregates();
         if warm_up_active.get_untracked() {
             comparison.set(None);
             result.set(Some(current));
@@ -5311,7 +5166,7 @@ fn App() -> impl IntoView {
         history.update(|items| items.push(current.clone()));
         // Issue 181: the fresh three-star check must read the just-finished
         // record before it is moved into the result signal.
-        let fresh_stars = performance_rating(&current.summary).stars;
+        let fresh_stars = current.stars();
         result.set(Some(current));
         phase.set("complete".into());
         if auto_show_statistics.get_untracked() {
@@ -5417,12 +5272,9 @@ fn App() -> impl IntoView {
                 .borrow_mut()
                 .take()
                 .unwrap_or_else(|| bar_sequence.get_untracked());
-            let range_start = sequence.origin;
-            let configured_loops = if loops.get_untracked() == 0 {
-                CONTINUOUS_LOOP_CHUNK
-            } else {
-                loops.get_untracked()
-            };
+            let range_start = sequence.origin();
+            let repetition = Repetition::from_loops(loops.get_untracked());
+            let configured_loops = repetition.transport_loops(CONTINUOUS_LOOP_CHUNK);
             let total = range_start + sequence.length() * configured_loops as f64;
             let repeat_enabled = repeat_bar_until_good.get_untracked();
             let (segment_start, segment_end) = if repeat_enabled {
@@ -5433,11 +5285,11 @@ fn App() -> impl IntoView {
             // Repeat the first source bar on the transport timeline directly
             // after this attempt. The filler occupies exactly one bar from
             // the old boundary, even when the assessment covered many bars.
-            let mut filler_sequence = BarSequence::new(
+            let filler_sequence = BarSequence::new(
                 &current_exercise,
                 &[(range_start / bar_beats).floor() as usize],
             );
-            filler_sequence.origin = segment_end;
+            let filler_sequence = filler_sequence.with_origin(segment_end);
             let filler_sequence_for_handoff = Arc::new(filler_sequence);
             let filler_expected_for_handoff = Arc::new(expanded_sequence_hits(
                 &current_exercise,
@@ -5503,12 +5355,10 @@ fn App() -> impl IntoView {
             let scoring_tail_beats = (SCORING_TAIL_MS + latency_ms.get_untracked().max(0.0))
                 * final_effective_bpm
                 / 60_000.0;
-            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars,"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":adaptive_session_for_launch.get_untracked(),"subdivision":subdivision.get_untracked(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
+            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":adaptive_session_for_launch.get_untracked(),"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
-            let range_length = sequence.length();
-            let initial_visible_loop =
-                ((offset - range_start).max(0.0) / range_length).floor() as usize;
+            let initial_visible_loop = sequence.repetition_at(offset);
             visible_loop_index.set(initial_visible_loop);
             let scoring_for_frame = scoring_for_launch.clone();
             let frame_sequence = sequence.clone();
@@ -5595,14 +5445,14 @@ fn App() -> impl IntoView {
                                         Err(error) => scoring_error = Some(error),
                                     }
                                 }
-                                drained = ledger.scorer.unsettled_expected() == 0
-                                // The decision must not fire before the
-                                // attempt's musical boundary: a placeholder
-                                // successor keeps the grid gap-free through
-                                // the boundary, and replacing it earlier
-                                // would pull the next downbeat ahead of the
-                                // bar it belongs to.
-                                && beat >= offset - 0.000_001;
+                                let scoring_settled = ledger.scorer.unsettled_expected() == 0;
+                                // The musical boundary and settled scoring are
+                                // separate signals: the transport may reach the
+                                // attempt's end while its scoring tail still
+                                // drains. Decide only when both hold.
+                                let musical_boundary = beat >= offset - 0.000_001;
+                                drained = ledger.completion.decision_ready(scoring_settled)
+                                    && musical_boundary;
                             }
                             Err(error) => scoring_error = Some(error),
                         }
@@ -5743,8 +5593,7 @@ fn App() -> impl IntoView {
                         set_practice_active(true);
                     }
                     if !repeat_enabled && beat >= range_start {
-                        let current_visible_loop =
-                            ((beat - range_start) / range_length).floor() as usize;
+                        let current_visible_loop = frame_sequence.repetition_at(beat);
                         if current_visible_loop > visible_loop_index.get_untracked()
                             && beat < total - 0.000_001
                         {
@@ -5952,7 +5801,9 @@ fn App() -> impl IntoView {
                     return;
                 }
                 if !repeat_enabled {
-                    if app_mode.get_untracked() == AppMode::Practice && loops.get_untracked() == 0 {
+                    if app_mode.get_untracked() == AppMode::Practice
+                        && repetition.completion() == ExecutionCompletion::Continuous
+                    {
                         observed.set(vec![]);
                         presenter_done.replace(vec![]);
                         live_matched_expected.set(HashSet::new());
@@ -6068,11 +5919,11 @@ fn App() -> impl IntoView {
                 // unscored by design.
                 if let Some(pending) = pending_launch_for_handoff.borrow_mut().take() {
                     run_generation.set(generation + 1);
-                    bpm.set(pending.bpm);
+                    bpm.set(pending.bpm.bpm());
                     adaptive_bars.set(Some(pending.bars));
                     if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
                         spawn_local(async move {
-                            start(pending.count_bars, pending.count_bars == 0);
+                            start(pending.start);
                         });
                     }
                     return;
@@ -6090,13 +5941,14 @@ fn App() -> impl IntoView {
                         // let its done callback decide from complete results;
                         // an unscored seamless filler would appear as a
                         // spurious run before the required count-in.
-                        let full_piece_with_count_in = count_in.get_untracked() > 0
-                            && adaptive_controller_for_handoff
-                                .borrow()
-                                .as_ref()
-                                .is_some_and(|controller| {
-                                    controller.phase() != AdaptivePhase::BarPractice
-                                });
+                        let full_piece_with_count_in =
+                            !CountIn::from_bars(count_in.get_untracked()).is_off()
+                                && adaptive_controller_for_handoff
+                                    .borrow()
+                                    .as_ref()
+                                    .is_some_and(|controller| {
+                                        controller.phase() != AdaptivePhase::BarPractice
+                                    });
                         if full_piece_with_count_in {
                             return;
                         }
@@ -6171,6 +6023,7 @@ fn App() -> impl IntoView {
                             origin_ms: run_start_ms_for_handoff.get_untracked(),
                             sequence: drain_sequence_for_handoff.clone(),
                             scorer,
+                            completion: repetition.completion(),
                             settled_event_ids: Vec::new(),
                         });
                         // An assessment placeholder is the one-bar filler;
@@ -6356,7 +6209,10 @@ fn App() -> impl IntoView {
             if phase.get_untracked() == "paused" {
                 if selection_changed.get_untracked() {
                     if let Some(start) = start_holder.borrow().as_ref() {
-                        start(count_in.get_untracked(), false);
+                        start(ExecutionStart::resolve(
+                            CountIn::from_bars(count_in.get_untracked()),
+                            false,
+                        ));
                     }
                 } else {
                     let position = progress.get_untracked();
@@ -6508,11 +6364,13 @@ fn App() -> impl IntoView {
         if adaptive_session_active.get_untracked() {
             return;
         }
+        // Absolute edits, slider drags and the relative +/- steps all arrive
+        // here, so one typed clamp governs every tempo mechanism.
+        let value = Tempo::clamped(value);
         if adaptive_mode.get_untracked() {
-            adaptive_original_bpm.set(value.clamp(TEMPO_MIN, TEMPO_MAX));
+            adaptive_original_bpm.set(value.bpm());
         }
-        let value = value.clamp(TEMPO_MIN, TEMPO_MAX);
-        bpm.set(value);
+        bpm.set(value.bpm());
         if matches!(
             phase.get_untracked().as_str(),
             "running" | "count_in" | "paused"
@@ -6524,20 +6382,20 @@ fn App() -> impl IntoView {
                 &runtime_tempo_map.get_untracked(),
                 &current_exercise,
                 &sequence,
-                if loops.get_untracked() == 0 {
-                    CONTINUOUS_LOOP_CHUNK
-                } else {
-                    loops.get_untracked()
-                },
+                Repetition::from_loops(loops.get_untracked())
+                    .transport_loops(CONTINUOUS_LOOP_CHUNK),
                 beat,
-                value,
+                value.bpm(),
             );
             runtime_tempo_map.set(retimed.clone());
-            let scoring_bpm = retimed.first().map(|change| change.bpm).unwrap_or(value);
+            let scoring_bpm = retimed
+                .first()
+                .map(|change| change.bpm)
+                .unwrap_or(value.bpm());
             if let Some(scorer) = scoring_for_tempo.borrow_mut().as_mut() {
                 scorer.retime(scoring_bpm, &retimed);
             }
-            set_audio_tempo(value);
+            set_audio_tempo(value.bpm());
         }
     });
 
@@ -6551,7 +6409,7 @@ fn App() -> impl IntoView {
         let filler_slot_for_start = filler_sequence_slot.clone();
         let filler_active_for_start = placeholder_is_filler.clone();
         let clear_announcement_for_start = clear_path_announcement.clone();
-        Rc::new(move |count_bars, continue_transport| {
+        Rc::new(move |execution: ExecutionStart| {
             // Any start path, including a drum hit, supersedes an entry offer
             // and an unfinished warm-up preparation.
             warm_up_request.update(|request| *request += 1);
@@ -6579,8 +6437,8 @@ fn App() -> impl IntoView {
                     let current_exercise = exercise.get_untracked();
                     let sequence = bar_sequence.get_untracked();
                     let target_bpm = bpm.get_untracked();
-                    let bars = sequence.bars.clone();
-                    let total_bars = sequence.total_bars;
+                    let bars = sequence.bars().to_vec();
+                    let total_bars = sequence.total_bars();
                     let counts = expected_notes_per_bar(&current_exercise);
                     let mut controller = AdaptiveController::new(
                         adaptive_settings.get_untracked(),
@@ -6588,7 +6446,7 @@ fn App() -> impl IntoView {
                         bars.clone(),
                         total_bars,
                         counts,
-                        sequence.bar_beats,
+                        sequence.bar_beats(),
                     );
                     let decision = controller.start();
                     adaptive_original_bpm.set(target_bpm);
@@ -6606,7 +6464,7 @@ fn App() -> impl IntoView {
                     // count-in before the first attempt; without a configured
                     // count-in there is no splash and the status line carries
                     // the phase as before.
-                    if count_bars > 0 {
+                    if !execution.count_in().is_off() {
                         let status = adaptive_status.get_untracked();
                         adaptive_splash.set(status.as_ref().map(AdaptiveSplash::from_status));
                     }
@@ -6614,9 +6472,9 @@ fn App() -> impl IntoView {
             }
             let current_exercise = exercise.get_untracked();
             let sequence = bar_sequence.get_untracked();
-            let start_beat = sequence.origin;
+            let start_beat = sequence.origin();
             app_mode.set(
-                if sequence.bars.len() == sequence.total_bars
+                if sequence.bars().len() == sequence.total_bars()
                     && loops.get_untracked() == 1
                     && !repeat_bar_until_good.get_untracked()
                     && !adaptive_mode.get_untracked()
@@ -6626,11 +6484,8 @@ fn App() -> impl IntoView {
                     AppMode::Practice
                 },
             );
-            let configured_loops = if loops.get_untracked() == 0 {
-                CONTINUOUS_LOOP_CHUNK
-            } else {
-                loops.get_untracked()
-            };
+            let configured_loops = Repetition::from_loops(loops.get_untracked())
+                .transport_loops(CONTINUOUS_LOOP_CHUNK);
             run_expected.set(Arc::new(expanded_sequence_hits(
                 &current_exercise,
                 &sequence,
@@ -6656,11 +6511,12 @@ fn App() -> impl IntoView {
             scroll_score_to_beat(start_beat);
             launch(
                 start_beat,
-                f64::from(count_bars) * beats_per_bar(&current_exercise),
+                execution.preparation_beats(beats_per_bar(&current_exercise)),
                 false,
-                // Only an automatic adaptive transition continues the running
-                // transport; user-initiated starts always launch a fresh clock.
-                continue_transport,
+                // Only a seamless automatic transition continues the running
+                // transport; a restart (including any count-in) launches a
+                // fresh clock.
+                execution.continues_transport(),
             );
         })
     };
@@ -6680,7 +6536,10 @@ fn App() -> impl IntoView {
         } else {
             InputSource::Demo
         });
-        start_for_restart(count_in.get_untracked(), false);
+        start_for_restart(ExecutionStart::resolve(
+            CountIn::from_bars(count_in.get_untracked()),
+            false,
+        ));
     });
 
     let adaptive_advance = {
@@ -6700,7 +6559,7 @@ fn App() -> impl IntoView {
                 stop_audio();
                 return;
             };
-            let performed = bar_sequence.get_untracked().bars.clone();
+            let performed = bar_sequence.get_untracked().bars().to_vec();
             let performed_for_placeholder = performed.clone();
             let current_bpm = bpm_signal.get_untracked();
             // The controller phase before `observe` is the phase the completed
@@ -6775,8 +6634,8 @@ fn App() -> impl IntoView {
                 // the still-running transport adopts the decided attempt
                 // exactly at the musical boundary.
                 *pending_launch_for_advance.borrow_mut() = Some(PendingAdaptiveLaunch {
-                    count_bars,
-                    bpm: decision.bpm,
+                    start: ExecutionStart::resolve(CountIn::from_bars(count_bars), count_bars == 0),
+                    bpm: Tempo::clamped(decision.bpm),
                     bars: decision.bars,
                 });
                 return;
@@ -6789,7 +6648,10 @@ fn App() -> impl IntoView {
                 // musical boundary (issue 127); full-sheet attempts (issue
                 // 131) restart with the configured count-in at the upcoming
                 // attempt's tempo.
-                start(count_bars, count_bars == 0);
+                start(ExecutionStart::resolve(
+                    CountIn::from_bars(count_bars),
+                    count_bars == 0,
+                ));
             });
         })
     };
@@ -6890,7 +6752,10 @@ fn App() -> impl IntoView {
             }
             if matches!(phase.get_untracked().as_str(), "idle" | "complete") {
                 input_mode.set(source);
-                start_for_hit(count_in.get_untracked(), false);
+                start_for_hit(ExecutionStart::resolve(
+                    CountIn::from_bars(count_in.get_untracked()),
+                    false,
+                ));
                 return;
             }
             let phase_now = phase.get_untracked();
@@ -6956,7 +6821,7 @@ fn App() -> impl IntoView {
                         let first_beat = if repeat_bar_until_good.get_untracked() {
                             active_segment_start.get_untracked()
                         } else {
-                            bar_sequence.get_untracked().origin
+                            bar_sequence.get_untracked().origin()
                         };
                         let first_hit_ms = run_start_ms.get_untracked()
                             + elapsed_ms_at_beat(first_beat, scoring_bpm, &tempo_map)
@@ -7121,7 +6986,7 @@ fn App() -> impl IntoView {
                         app_mode.set(AppMode::Performance);
                     }
                     if !restoring_import.get_untracked() {
-                        bpm.set(parsed.tempo_bpm.clamp(TEMPO_MIN, TEMPO_MAX).round());
+                        bpm.set(Tempo::clamped(parsed.tempo_bpm).bpm().round());
                     }
                     import_error.set(None);
                     imported_bytes.set(data.clone());
@@ -7686,20 +7551,51 @@ fn App() -> impl IntoView {
         });
     }
     spawn_local(async move {
-        if let Ok(value) = JsFuture::from(load_sessions()).await {
+        // Issue 380 revision: read the store in bounded pages. Each page is a
+        // small JS array; every record is deserialised, compacted and dropped
+        // before the next one, so legacy inline detail is never held for the
+        // whole store at once. The compact records are all that is retained.
+        const SESSION_PAGE_SIZE: usize = 20;
+        let mut items = Vec::new();
+        let mut total = 0usize;
+        let mut after: Option<String> = None;
+        loop {
+            let Ok(value) =
+                JsFuture::from(load_session_page(after.clone(), SESSION_PAGE_SIZE)).await
+            else {
+                break;
+            };
             let records = Array::from(&value);
-            let mut items = records
-                .iter()
-                .filter_map(|record| serde_wasm_bindgen::from_value::<SessionRecord>(record).ok())
-                .collect::<Vec<_>>();
-            incomplete_history.set(records.length() as usize - items.len());
-            items.sort_by(|left, right| {
-                left.ended_at
-                    .cmp(&right.ended_at)
-                    .then_with(|| left.id.cmp(&right.id))
+            let count = records.length() as usize;
+            if count == 0 {
+                break;
+            }
+            total += count;
+            for record in records.iter() {
+                if let Ok(parsed) = serde_wasm_bindgen::from_value::<SessionRecord>(record) {
+                    items.push(parsed.into_compact());
+                }
+            }
+            let last_id = records.iter().last().and_then(|record| {
+                js_sys::Reflect::get(&record, &JsValue::from_str("id"))
+                    .ok()
+                    .and_then(|id| id.as_string())
             });
-            history.set(items);
+            if count < SESSION_PAGE_SIZE {
+                break;
+            }
+            match last_id {
+                Some(id) => after = Some(id),
+                None => break,
+            }
         }
+        incomplete_history.set(total.saturating_sub(items.len()));
+        items.sort_by(|left, right| {
+            left.ended_at
+                .cmp(&right.ended_at)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        history.set(items);
         warm_up_history_ready.set(true);
     });
     spawn_local(async move {
@@ -7750,13 +7646,13 @@ fn App() -> impl IntoView {
                     app_mode.set(v);
                 }
                 if let Some(v) = saved.bpm.filter(|v| v.is_finite()) {
-                    bpm.set(v.clamp(TEMPO_MIN, TEMPO_MAX).round());
+                    bpm.set(Tempo::clamped(v).bpm().round());
                 }
                 if let Some(v) = saved.count_in_bars {
-                    count_in.set(v);
+                    count_in.set(CountIn::from_bars(v).bars());
                 }
                 if let Some(v) = saved.subdivision {
-                    subdivision.set(v);
+                    subdivision.set(Subdivision::from_stored(v).steps());
                 }
                 if let Some(v) = saved.timbre {
                     timbre.set(v);
@@ -8174,7 +8070,10 @@ fn App() -> impl IntoView {
                         observed.set(vec![]);
                         presenter_for_keys.replace(vec![]);
                         result.set(None);
-                        key_start_new_run(count_in.get_untracked(), false);
+                        key_start_new_run(ExecutionStart::resolve(
+                            CountIn::from_bars(count_in.get_untracked()),
+                            false,
+                        ));
                     }
                     _ => {}
                 }
@@ -8479,7 +8378,7 @@ fn App() -> impl IntoView {
               <div class=move || if import_error.get().is_some()||settings_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().or_else(||settings_error.get()).unwrap_or_default()}</div>
               <div class="position-row">
                 <div class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-control open"}else{"bar-selection-control"}>
-                  <button id="bar-selection-trigger" class="bar-selection-trigger" type="button" aria-labelledby="bar-selection-label bar-selection-current" aria-haspopup="dialog" aria-controls="bar-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Bars)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Bars){None}else{Some(ContextPopup::Bars)})><span id="bar-selection-label" class="sr-only">"Select bars"</span><span id="bar-selection-current">{move || {let sequence=bar_sequence.get();let total=sequence.total_bars;let current=displayed_bar.get();if repeat_bar_until_good.get(){format!("BAR {current} / {total} · TRY {}",bar_attempt.get())}else{format!("BAR {current} / {total}")}}}</span></button>
+                  <button id="bar-selection-trigger" class="bar-selection-trigger" type="button" aria-labelledby="bar-selection-label bar-selection-current" aria-haspopup="dialog" aria-controls="bar-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Bars)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Bars){None}else{Some(ContextPopup::Bars)})><span id="bar-selection-label" class="sr-only">"Select bars"</span><span id="bar-selection-current">{move || {let sequence=bar_sequence.get();let total=sequence.total_bars();let current=displayed_bar.get();if repeat_bar_until_good.get(){format!("BAR {current} / {total} · TRY {}",bar_attempt.get())}else{format!("BAR {current} / {total}")}}}</span></button>
                   <div id="bar-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-popover"}else{"bar-selection-popover hidden"} role="dialog" aria-label="Bar selection">
                     <div class="bar-selection-popover-head"><strong>"Practise bars"</strong><button class="bar-selection-close" type="button" aria-label="Close bar selection" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Bars);}><X size=15/></button></div>
                     <div class="bar-checkboxes" role="group" aria-label="Individual practice bars">{move || {let count=(exercise_beats(&exercise.get())/beats_per_bar(&exercise.get())).ceil().max(1.0) as usize;let toggle=toggle_bar.get_value();(0..count).map(|bar|{let toggle=toggle.clone();view!{<label><input type="checkbox" disabled=move || adaptive_session_active.get() aria-label=format!("Bar {}",bar+1) prop:checked=move || selected_bars.get().binary_search(&bar).is_ok() on:change=move |_|toggle(bar)/><span>{format!("Bar {}",bar+1)}</span></label>}}).collect_view()}}</div>
@@ -8487,7 +8386,7 @@ fn App() -> impl IntoView {
                     <small>{move || {let bars=selected_bars.get();if bars.is_empty(){"All bars · Performance when played once".into()}else{format!("{} selected · Practice",bars.iter().map(|bar|format!("{}",bar+1)).collect::<Vec<_>>().join(", "))}}}</small>
                   </div>
                 </div>
-                <div class="timeline"><i style=move || {let sequence=bar_sequence.get();let fraction=(((timeline_beat.get().max(sequence.origin)-sequence.origin)/sequence.length()*100.0).rem_euclid(100.0).clamp(0.0,100.0))/100.0;format!("transform:scaleX({:.4})",fraction)}></i></div>
+                <div class="timeline"><i style=move || {let sequence=bar_sequence.get();let fraction=(((timeline_beat.get().max(sequence.origin())-sequence.origin())/sequence.length()*100.0).rem_euclid(100.0).clamp(0.0,100.0))/100.0;format!("transform:scaleX({:.4})",fraction)}></i></div>
                 <div class=move || if context_popup.get()==Some(ContextPopup::Loops){"loop-control open"}else{"loop-control"}>
                   <button id="loop-control-trigger" class="loop-control-trigger" type="button" disabled=move || adaptive_session_active.get() aria-haspopup="dialog" aria-controls="loop-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Loops)).to_string() aria-label=move || format!("Loops: {}", displayed_loop.get()) title="Choose how many times to play the selected bars" on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Loops){None}else{Some(ContextPopup::Loops)})>{move || displayed_loop.get()}</button>
                   <div id="loop-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Loops){"bar-selection-popover loop-selection-popover"}else{"bar-selection-popover loop-selection-popover hidden"} role="dialog" aria-label="Loop count">
@@ -8516,20 +8415,20 @@ fn App() -> impl IntoView {
                     <div class="summary-score"><strong>{move || display_score(displayed_result.get().and_then(|session|session.summary.score))}</strong><span>"/ 100"</span></div>
                     <div class="summary-run">
                       <span class="summary-run-label">{move || if warm_up_active.get() && historical_result.get().is_none(){"Warm-up feedback"}else{"This run"}}</span>
-                      <div class=move || displayed_result.get().map(|session| if is_white_mastery(&session.summary){"summary-run-stars mastery"}else{"summary-run-stars"}).unwrap_or("summary-run-stars") role="img" aria-label=move || displayed_result.get().map(|session|{if is_white_mastery(&session.summary){"This run: mastery, three white stars".into()}else{format!("This run: {} of 3 gold stars",performance_rating(&session.summary).stars)}}).unwrap_or_default()>{move || {let stars=displayed_result.get().map(|session|performance_rating(&session.summary).stars).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
+                      <div class=move || displayed_result.get().map(|session| if session.mastery(){"summary-run-stars mastery"}else{"summary-run-stars"}).unwrap_or("summary-run-stars") role="img" aria-label=move || displayed_result.get().map(|session|{if session.mastery(){"This run: mastery, three white stars".into()}else{format!("This run: {} of 3 gold stars",session.stars())}}).unwrap_or_default()>{move || {let stars=displayed_result.get().map(|session|session.stars()).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
                     </div>
                     <div class=move || if warm_up_active.get() && historical_result.get().is_none(){"summary-best hidden"}else{"summary-best"}>
                       <span class="summary-best-label">{move || displayed_result.get().map(|session|format!("Best at {:.0} BPM",session.bpm)).unwrap_or_else(||"Best achievement".into())}</span>
                       <div class=move || if displayed_best.get().is_some_and(|best|best.mastery){"summary-stars mastery"}else{"summary-stars"} role="img" aria-label=move || displayed_best.get().map(|best|{if best.mastery{"Best achievement: mastery, three white stars".into()}else if best.stars>0{format!("Best achievement: {} of 3 gold stars",best.stars)}else{"Best achievement: none yet".to_string()}}).unwrap_or_default()>{move || {let stars=displayed_best.get().map(|best|best.stars).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
                       <span class="summary-best-score">{move || displayed_best.get().map(|best|match best.score{Some(score)=>format!("Personal best at this tempo · {:.0} / 100",score),None=>"No saved result at this tempo".into()}).unwrap_or_default()}</span>
                     </div>
-                    <strong class="summary-classification">{move || if warm_up_active.get() && historical_result.get().is_none(){"Warm-up complete"}else{displayed_result.get().map(|session|achievement_copy(&session.summary).0).unwrap_or("")}}</strong>
-                    <p>{move || if warm_up_active.get() && historical_result.get().is_none(){"Keep practising the familiar patterns when you are ready."}else{displayed_result.get().map(|session|achievement_copy(&session.summary).1).unwrap_or("")}}</p>
+                    <strong class="summary-classification">{move || if warm_up_active.get() && historical_result.get().is_none(){"Warm-up complete"}else{displayed_result.get().map(|session|achievement_copy(&session).0).unwrap_or("")}}</strong>
+                    <p>{move || if warm_up_active.get() && historical_result.get().is_none(){"Keep practising the familiar patterns when you are ready."}else{displayed_result.get().map(|session|achievement_copy(&session).1).unwrap_or("")}}</p>
                     <span class=move || if !warm_up_active.get()&&historical_result.get().is_none()&&displayed_result.get().is_some_and(|session|is_new_high_score(&session,&history.get())){"new-high-score"}else{"new-high-score hidden"}>"↗ New high score"</span>
                   </section>
                   <section class="summary-card breakdown-card">
                     <h3>"Hit Breakdown"</h3>
-                    <div class="breakdown-list">{move || displayed_result.get().map(|session|{let (perfect,good,early,late)=timing_hit_counts(&session.summary);[("Perfect","perfect",perfect),("Good","good",good),("Early","early",early),("Late","late",late),("Missed","missed",session.summary.missed)].into_iter().map(|(label,class,count)|{let value=percentage(count,session.summary.expected);view!{<article class=format!("breakdown-row {class}")><span><i></i>{label}</span><strong>{format!("{count} / {}",session.summary.expected)}</strong><em><i style=format!("width:{value:.3}%")></i></em><b>{format!("{value:.0}%")}</b></article>}}).collect_view()}).unwrap_or_default()}</div>
+                    <div class="breakdown-list">{move || displayed_result.get().map(|session|{let (perfect,good,early,late)=session.timing_counts();[("Perfect","perfect",perfect),("Good","good",good),("Early","early",early),("Late","late",late),("Missed","missed",session.summary.missed)].into_iter().map(|(label,class,count)|{let value=percentage(count,session.summary.expected);view!{<article class=format!("breakdown-row {class}")><span><i></i>{label}</span><strong>{format!("{count} / {}",session.summary.expected)}</strong><em><i style=format!("width:{value:.3}%")></i></em><b>{format!("{value:.0}%")}</b></article>}}).collect_view()}).unwrap_or_default()}</div>
                     {move || displayed_result.get().and_then(|session|timing_diagnostic(&session.summary)).map(|diagnostic|view!{
                       <div class="timing-diagnostics" role="group" aria-label="Timing diagnostics">
                         <span><strong>"Average timing"</strong>{diagnostic.average_label()}</span>
@@ -8573,7 +8472,7 @@ fn App() -> impl IntoView {
                   // three-star result only. Anything below three stars keeps
                   // the unobtrusive context and the established retry controls
                   // without any next-exercise action or automatic advancement.
-                  if performance_rating(&session.summary).stars==3 && let Some(next_step)=next{
+                  if session.stars()==3 && let Some(next_step)=next{
                     let next_title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
                     let fire=fire_for_view.get_value();
                     let cancel=cancel_for_view.get_value();
@@ -8629,14 +8528,14 @@ fn App() -> impl IntoView {
                   }
                 }}
                 </div>
-                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(count_in.get_untracked(),false);}}>"Perform again"</button></div></footer>
+                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_bars(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
                 </section>
               </div>
             </section>
             <section class="practice-controls">
               <div class="transport">
                 <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let restart=restart_run.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(count_in.get_untracked(),false);}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars.len()==sequence.total_bars&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_bars(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
               // The adaptive status replaces the timing key while an adaptive
               // session owns the run, and the key returns when the session
@@ -8859,10 +8758,10 @@ fn App() -> impl IntoView {
                   <article><span>"SESSIONS"</span><strong>{move || history.get().len()}</strong></article>
                   <article><span>"PERSONAL BEST"</span><strong>{move || display_score(history.get().iter().filter_map(|session|session.summary.score).max_by(|left,right|left.total_cmp(right)))}</strong></article>
                   <article><span>"AVERAGE SCORE"</span><strong>{move || {let scores=history.get().iter().filter_map(|session|session.summary.score).collect::<Vec<_>>();if scores.is_empty(){"—".into()}else{format!("{:.1}%",scores.iter().sum::<f64>()/scores.len() as f64)}}}</strong></article>
-                  <article><span>"PERFECT HITS"</span><strong>{move || history.get().iter().map(|session|timing_hit_counts(&session.summary).0).sum::<usize>()}</strong></article>
-                  <article><span>"GOOD HITS"</span><strong>{move || history.get().iter().map(|session|timing_hit_counts(&session.summary).1).sum::<usize>()}</strong></article>
-                  <article><span>"EARLY HITS"</span><strong>{move || history.get().iter().map(|session|timing_hit_counts(&session.summary).2).sum::<usize>()}</strong></article>
-                  <article><span>"LATE HITS"</span><strong>{move || history.get().iter().map(|session|timing_hit_counts(&session.summary).3).sum::<usize>()}</strong></article>
+                  <article><span>"PERFECT HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().0).sum::<usize>()}</strong></article>
+                  <article><span>"GOOD HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().1).sum::<usize>()}</strong></article>
+                  <article><span>"EARLY HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().2).sum::<usize>()}</strong></article>
+                  <article><span>"LATE HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().3).sum::<usize>()}</strong></article>
                   <article><span>"MISSED NOTES"</span><strong>{move || history.get().iter().map(|session|session.summary.missed).sum::<usize>()}</strong></article>
                   <article class="practice-time-card"><span>"PRACTICE TIME"</span><strong>{move || practice_time_ms.get().map(format_practice_time).unwrap_or_else(||"—".into())}</strong></article>
                 </div>
@@ -8876,7 +8775,7 @@ fn App() -> impl IntoView {
                     history.get().iter().rev().take(8).map(|session|{let selected=session.clone();view!{
                       <li>
                         <button class="stats-session" on:click=move |_|{historical_result.set(Some(selected.clone()));stats_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);result_modal_open.set(true);focus_result_close();}>
-                        <span><strong>{session.exercise_title.clone()}</strong><small>{let (perfect,good,early,late)=timing_hit_counts(&session.summary);format!("{:.0} BPM · {} · {} · {} perfect, {} good, {} early, {} late, {} missed",session.bpm,match session.input_mode{InputSource::Demo=>"Demo",InputSource::Midi=>"MIDI"},session.ended_at.get(..10).unwrap_or_default(),perfect,good,early,late,session.summary.missed)}</small></span>
+                        <span><strong>{session.exercise_title.clone()}</strong><small>{let (perfect,good,early,late)=session.timing_counts();format!("{:.0} BPM · {} · {} · {} perfect, {} good, {} early, {} late, {} missed",session.bpm,match session.input_mode{InputSource::Demo=>"Demo",InputSource::Midi=>"MIDI"},session.ended_at.get(..10).unwrap_or_default(),perfect,good,early,late,session.summary.missed)}</small></span>
                         <b>{format!("{}/100",display_score(session.summary.score))}</b>
                         </button>
                       </li>
@@ -9282,6 +9181,7 @@ mod precision_projection_tests {
 mod tests {
     use super::*;
     use crate::learning_paths::same_exercise;
+    use rudiment_core::practice::loop_label;
     use rudiment_core::{Hand, PerformanceAward};
 
     fn port(id: &str, state: &str, connection: &str) -> MidiPort {
@@ -9863,6 +9763,89 @@ mod tests {
         ]
     }
 
+    /// Issue 380: the compact stored record keeps every history view's values
+    /// while dropping the per-hit detail that dominated its size. The numbers
+    /// are measured from serialisation (the same encoding IndexedDB writes),
+    /// not estimated from field counts.
+    #[test]
+    fn compact_history_record_materially_shrinks_size_and_preserves_views() {
+        let base = session_record("size", "size-hash", SCORING_VERSION, 92.5);
+        let mut full = base.clone();
+        let template = full.summary.results.clone();
+        full.summary.results = (0..200)
+            .map(|index| {
+                let mut result = template[index % template.len()].clone();
+                result.expected_id = Some(format!("note-{index}"));
+                result.expected_beat = Some(index as f64 / 2.0);
+                result.expected_timestamp_ms = Some(index as f64 * 500.0);
+                result.observed_ms = Some(1_000.0 + index as f64 * 10.0);
+                result.actual_timestamp_ms = Some(1_010.0 + index as f64 * 10.0);
+                result.error_ms = Some(index as f64 % 7.0 - 3.0);
+                result.midi_note = Some(38);
+                result
+            })
+            .collect();
+        full.observed = (0..200)
+            .map(|index| ObservedHit {
+                timestamp_ms: 1_000.0 + index as f64 * 10.0,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Center,
+                velocity: 100,
+                source: InputSource::Midi,
+                raw_note: Some(38),
+                raw_channel: Some(9),
+            })
+            .collect();
+        full.aggregates = None;
+
+        let full_bytes = serde_json::to_vec(&full).unwrap().len();
+        let aggregates = SessionAggregates::from_summary(&full.summary);
+        let stored = SessionRecord {
+            observed: vec![],
+            summary: SessionSummary {
+                results: vec![],
+                ..full.summary.clone()
+            },
+            aggregates: Some(aggregates),
+            ..full.clone()
+        };
+        let stored_bytes = serde_json::to_vec(&stored).unwrap().len();
+        println!(
+            "issue 380: full record {full_bytes} B, stored record {stored_bytes} B, 1,000 stored sessions {} B",
+            stored_bytes * 1_000
+        );
+        assert!(
+            stored_bytes * 4 < full_bytes,
+            "stored record {stored_bytes} B should be far below {full_bytes} B"
+        );
+
+        // Every history view reads these; they must be identical to the live
+        // record that still carries its detail.
+        assert_eq!(stored.timing_counts(), timing_hit_counts(&full.summary));
+        assert_eq!(stored.stars(), performance_rating(&full.summary).stars);
+        assert_eq!(stored.mastery(), is_white_mastery(&full.summary));
+
+        // A legacy record loaded from IndexedDB keeps the same view values
+        // while its inline detail is dropped from memory only.
+        let loaded = full.clone().into_compact();
+        assert!(loaded.observed.is_empty());
+        assert!(loaded.summary.results.is_empty());
+        assert_eq!(loaded.timing_counts(), timing_hit_counts(&full.summary));
+        assert_eq!(loaded.stars(), performance_rating(&full.summary).stars);
+        assert_eq!(loaded.mastery(), is_white_mastery(&full.summary));
+
+        // Startup materialises only compact records: 1,000 stored sessions.
+        let thousand = stored_bytes * 1_000;
+        assert!(
+            thousand < 4 * 1024 * 1024,
+            "1,000 compact sessions are {thousand} B, expected under 4 MiB"
+        );
+        assert!(
+            full_bytes * 1_000 > thousand * 8,
+            "splitting should reduce a thousand-session load by at least 8x"
+        );
+    }
+
     fn session_record(id: &str, hash: &str, version: &str, score: f64) -> SessionRecord {
         let expected = two_note_bar();
         let mut summary = score_session_with_tempo_map(
@@ -9889,6 +9872,7 @@ mod tests {
             latency_ms: 0.0,
             summary,
             observed: vec![],
+            aggregates: None,
             schema_version: 1,
             mode: AppMode::Performance,
         }
@@ -10101,6 +10085,91 @@ mod tests {
     }
 
     #[test]
+    fn seamless_transition_to_a_changed_tempo_needs_no_preparation() {
+        use rudiment_core::practice::SeamlessTransition;
+        let exercise = paradiddle();
+        let running = BarSequence::new(&exercise, &[0, 1]);
+        let boundary = running.pass_end();
+        let target = BarSelection::from_bars(&[2]);
+        let transition =
+            SeamlessTransition::new(&exercise, &running, boundary, &target, Tempo::clamped(96.0))
+                .expect("the pass end is a musical boundary");
+        let start = transition.execution_start();
+        assert_eq!(start, ExecutionStart::Seamless);
+        assert_eq!(start.preparation_beats(running.bar_beats()), 0.0);
+        assert!(start.continues_transport());
+        // The successor's first note lands exactly on the handoff boundary and
+        // the outgoing attempt's last note stays before it, so the scorer
+        // handoff keeps consecutive downbeats gap-free.
+        let successor = BarSequence::from_selection(&exercise, &target);
+        let successor_hits = expanded_sequence_hits(&exercise, &successor, 1);
+        assert_eq!(
+            successor_hits.first().expect("target has notes").beat,
+            boundary
+        );
+        let last = expanded_sequence_hits(&exercise, &running, 1)
+            .last()
+            .cloned()
+            .expect("running has notes");
+        assert!(last.beat < boundary);
+        // The scorer handoff starts from the successor's own first note: every
+        // expected note is matched at the new tempo with no boundary misses.
+        let observed = successor_hits
+            .iter()
+            .map(|hit| observed_at(hit.beat * 60_000.0 / 96.0))
+            .collect::<Vec<_>>();
+        let summary = score_session_with_tempo_map(
+            &successor_hits,
+            &observed,
+            96.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        assert_eq!(summary.matched, successor_hits.len());
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        // A tempo change is not itself a reason to count in.
+        assert_eq!(transition.tempo(), Tempo::clamped(96.0));
+    }
+
+    #[test]
+    fn explicit_restart_keeps_the_configured_count_in_and_seamless_repeat_does_not() {
+        let bar_beats = beats_per_bar(&paradiddle());
+        let restart = ExecutionStart::resolve(CountIn::Bars(1), false);
+        assert_eq!(restart.preparation_beats(bar_beats), bar_beats);
+        assert!(!restart.continues_transport());
+        // An uninterrupted repetition of the same scope/tempo asks for the
+        // seamless handoff even though a count-in is configured.
+        let repeat = ExecutionStart::resolve(CountIn::Bars(1), true);
+        assert_eq!(repeat, ExecutionStart::Seamless);
+        assert_eq!(repeat.preparation_beats(bar_beats), 0.0);
+    }
+
+    #[test]
+    fn off_grid_seamless_request_is_rejected_so_the_caller_restarts() {
+        use rudiment_core::practice::{SeamlessTransition, TransitionError};
+        let exercise = paradiddle();
+        let running = BarSequence::new(&exercise, &[0, 1]);
+        assert_eq!(
+            SeamlessTransition::new(
+                &exercise,
+                &running,
+                running.pass_end() + 1.0,
+                &BarSelection::from_bars(&[2]),
+                Tempo::clamped(96.0),
+            ),
+            Err(TransitionError::NotAMusicalBoundary)
+        );
+        // Safe fallback: a fresh clock with no preparation rather than
+        // adopting the transport mid-bar.
+        let fallback = ExecutionStart::resolve(CountIn::Off, false);
+        assert_eq!(fallback.preparation_beats(running.bar_beats()), 0.0);
+        assert!(!fallback.continues_transport());
+    }
+
+    #[test]
     fn bar_passes_only_when_every_note_is_perfect_or_good() {
         let expected = two_note_bar();
         let perfect_and_good = live_feedback(&expected, &[0.0, 1_025.0]);
@@ -10300,12 +10369,16 @@ mod tests {
             ..two_note_bar()[0].clone()
         }];
         let mut matched = HashSet::new();
-        let sequence = BarSequence {
-            bars: vec![7],
-            bar_beats: 4.0,
-            origin: 28.0,
-            total_bars: 8,
-        };
+        let mut exercise = paradiddle();
+        for bar in 4..8 {
+            let mut extra = exercise.hits[0].clone();
+            extra.id = format!("p-{bar}-0");
+            extra.beat = bar as f64 * 4.0;
+            extra.notation_beat = extra.beat;
+            exercise.hits.push(extra);
+        }
+        let sequence = BarSequence::new(&exercise, &[7]);
+        assert_eq!(sequence.origin(), 28.0);
         let result = live_judgement_for_hit(
             &expected,
             &mut matched,
@@ -10349,8 +10422,8 @@ mod tests {
         fifth.notation_beat = 16.0;
         exercise.hits.push(fifth);
         let sequence = BarSequence::new(&exercise, &[4, 1, 2]);
-        assert_eq!(sequence.bars, vec![1, 2, 4]);
-        assert_eq!(sequence.origin, 4.0);
+        assert_eq!(sequence.bars(), &[1, 2, 4]);
+        assert_eq!(sequence.origin(), 4.0);
         for (timeline, score) in [
             (4.0, 4.0),
             (8.0, 8.0),
@@ -10391,7 +10464,7 @@ mod tests {
         assert_eq!(summary.matched, hits.len());
         assert_eq!(summary.missed, 0);
         assert_eq!(summary.extras, 0);
-        assert_eq!(BarSequence::new(&exercise, &[]).bars, vec![0, 1, 2, 3, 4]);
+        assert_eq!(BarSequence::new(&exercise, &[]).bars(), &[0, 1, 2, 3, 4]);
     }
 
     #[test]

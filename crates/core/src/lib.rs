@@ -8,6 +8,8 @@ use thiserror::Error;
 
 pub mod adaptive;
 pub mod dynamics;
+pub mod learning;
+pub mod practice;
 pub mod precision;
 pub mod scoring;
 pub mod warm_up;
