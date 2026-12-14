@@ -384,8 +384,9 @@ fn explain(evidence: &DiagnosisEvidence) -> String {
                 _ => "",
             };
             format!(
-                " The failures are concentrated around the adjoining-bar transition{direction},\
-                 so bars {}-{} are suggested together rather than as separate one-bar drills.",
+                " Both bars of the adjoining-bar transition{direction} show failures or timing\
+                 errors, so bars {}-{} are suggested together rather than as separate one-bar\
+                 drills.",
                 evidence.range.start + 1,
                 evidence.range.end + 1
             )
@@ -849,17 +850,25 @@ mod tests {
             vec![bar(0, 4, 0)],
             patterns.clone(),
         );
+        // Failures on both sides of the boundary are what make it a transition.
         for attempt in 2..=4 {
             recorded_with_patterns(
                 &mut state,
                 attempt,
                 scope,
                 60.0,
-                vec![bar(3, 4, 2)],
+                vec![bar(2, 4, 2), bar(3, 4, 2)],
                 patterns.clone(),
             );
         }
-        let last = recorded_with_patterns(&mut state, 5, scope, 60.0, vec![bar(3, 4, 2)], patterns);
+        let last = recorded_with_patterns(
+            &mut state,
+            5,
+            scope,
+            60.0,
+            vec![bar(2, 4, 2), bar(3, 4, 2)],
+            patterns,
+        );
         let DiagnosisOutcome::Recommendation(recommendation) =
             policy.observe(&state, &last, PracticeMode::Practice)
         else {
@@ -929,6 +938,58 @@ mod tests {
         );
         assert!(recommendation.explanation.contains("same expected pattern"));
         assert!(!recommendation.evidence.late_deterioration);
+    }
+
+    #[test]
+    fn separated_repeated_bars_are_not_forced_into_a_transition_drill() {
+        let mut state = LearningState::new(8);
+        let mut policy = policy();
+        let scope = BarRange::new(0, 4);
+        // Every performed bar has a pattern, as in production. Bars 0 and 4 are
+        // the same expected pattern; only bar 0 keeps failing.
+        let patterns = (0..=4)
+            .map(|bar| {
+                BarPattern::new(
+                    bar,
+                    if bar == 0 || bar == 4 {
+                        7
+                    } else {
+                        bar as u64 + 10
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        recorded_with_patterns(
+            &mut state,
+            1,
+            scope,
+            60.0,
+            vec![bar(0, 4, 0)],
+            patterns.clone(),
+        );
+        for attempt in 2..=4 {
+            recorded_with_patterns(
+                &mut state,
+                attempt,
+                scope,
+                60.0,
+                vec![bar(0, 4, 2)],
+                patterns.clone(),
+            );
+        }
+        let last = recorded_with_patterns(&mut state, 5, scope, 60.0, vec![bar(0, 4, 2)], patterns);
+        let DiagnosisOutcome::Recommendation(recommendation) =
+            policy.observe(&state, &last, PracticeMode::Practice)
+        else {
+            panic!("expected a repeated-pattern recommendation");
+        };
+        assert_eq!(
+            recommendation.evidence.localisation,
+            LocalisationKind::RepeatedPattern,
+            "a clean adjoining bar must not be sold as a transition"
+        );
+        assert_eq!(recommendation.evidence.equivalent_pattern_bars, vec![0, 4]);
+        assert!(!recommendation.range.contains(1));
     }
 
     #[test]

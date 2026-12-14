@@ -75,6 +75,21 @@ pub fn pattern_map(patterns: &[BarPattern]) -> std::collections::BTreeMap<usize,
         .collect()
 }
 
+/// Bounded failure/timing weight per source bar from aggregated occurrences.
+///
+/// It only answers "does this bar carry settled evidence at all?", which keeps
+/// a transition claim from resting on one weak bar beside a clean one. It is
+/// not a difficulty score and never asserts a cause.
+fn bar_failure_scores(groups: &[PatternEvidenceGroup]) -> std::collections::BTreeMap<usize, usize> {
+    let mut scores = std::collections::BTreeMap::new();
+    for group in groups {
+        for occurrence in &group.occurrences {
+            *scores.entry(occurrence.bar).or_insert(0) += occurrence.failure_score();
+        }
+    }
+    scores
+}
+
 /// One observed occurrence of a pattern: one bar in one attempt.
 ///
 /// A loop that performed the bar several times inside the same attempt is
@@ -377,8 +392,13 @@ pub fn localise_practice_area(
     let selection_end = *performed_set.iter().next_back().unwrap();
     let max_bars = max_bars.max(1);
 
-    // Transition first: an adjoining pair of different patterns is stronger
-    // evidence than treating either bar as an isolated weakness.
+    // Settled evidence per bar, from the same aggregated occurrences that the
+    // pattern groups already carry. Bounded counts only, never raw errors.
+    let bar_evidence = bar_failure_scores(groups);
+
+    // Transition candidate: an adjoining pair of different patterns. It only
+    // qualifies when *both* bars show failures or timing errors, so one weak bar
+    // beside a clean one is never sold as a boundary problem.
     let mut transition: Option<(usize, usize)> = None;
     for bar in area.range.bars() {
         for neighbour in [bar.saturating_sub(1), bar + 1] {
@@ -398,6 +418,11 @@ pub fn localise_practice_area(
                 continue;
             }
             let pair = (bar.min(neighbour), bar.max(neighbour));
+            let both_sides_have_evidence = bar_evidence.get(&pair.0).copied().unwrap_or(0) > 0
+                && bar_evidence.get(&pair.1).copied().unwrap_or(0) > 0;
+            if !both_sides_have_evidence {
+                continue;
+            }
             // Prefer a pair fully inside the weak area, then the earliest.
             let fully_inside = area.range.contains(pair.0) && area.range.contains(pair.1);
             let better = transition.is_none_or(|current| {
@@ -411,34 +436,30 @@ pub fn localise_practice_area(
             }
         }
     }
-    if let Some((start, end)) = transition {
-        // The adjoining pair is already the musical context of a transition;
-        // widening it would turn a two-bar diagnosis back into a vague area.
-        let range = BarRange::new(start, end).capped(max_bars);
-        return AreaLocalisation {
-            kind: LocalisationKind::Transition,
-            range,
-            pattern: None,
-            equivalent_bars: Vec::new(),
-            entry_transition: start <= selection_start,
-            exit_transition: end >= selection_end,
-            late_deterioration: false,
-        };
-    }
 
-    // Repeated pattern: all weak bars carry one signature that also occurs in
-    // another bar. Practise one representative contiguous section.
+    // Repeated-pattern candidate: all weak bars carry one signature that also
+    // occurs in another bar. Practise one representative contiguous section.
     let mut signatures = area
         .range
         .bars()
         .filter_map(|bar| map.get(&bar).cloned())
         .collect::<Vec<_>>();
     signatures.dedup();
-    if let [signature] = signatures.as_slice()
+    let repeated = if let [signature] = signatures.as_slice()
         && let Some(group) = groups
             .iter()
             .find(|group| &group.signature == signature && group.repeats_across_bars())
     {
+        // Failures spread over several occurrences of the same expected
+        // pattern are within-pattern evidence, not a boundary coincidence.
+        let fails_in_several_bars = group
+            .occurrences
+            .iter()
+            .filter(|occurrence| occurrence.failure_score() > 0)
+            .map(|occurrence| occurrence.bar)
+            .collect::<BTreeSet<_>>()
+            .len()
+            >= 2;
         let representative = group
             .occurrences
             .iter()
@@ -480,14 +501,41 @@ pub fn localise_practice_area(
                 break;
             }
         }
+        Some((
+            AreaLocalisation {
+                kind: LocalisationKind::RepeatedPattern,
+                range,
+                pattern: Some(signature.clone()),
+                equivalent_bars: group.bars.clone(),
+                entry_transition: false,
+                exit_transition: false,
+                late_deterioration: group.late_deterioration,
+            },
+            fails_in_several_bars,
+        ))
+    } else {
+        None
+    };
+
+    // A repeated pattern that fails in several of its occurrences outranks a
+    // single boundary coincidence; otherwise an evidence-backed transition wins.
+    if let Some((localisation, fails_in_several_bars)) = repeated
+        && (transition.is_none() || fails_in_several_bars)
+    {
+        return localisation;
+    }
+    if let Some((start, end)) = transition {
+        // The adjoining pair is already the musical context of a transition;
+        // widening it would turn a two-bar diagnosis back into a vague area.
+        let range = BarRange::new(start, end).capped(max_bars);
         return AreaLocalisation {
-            kind: LocalisationKind::RepeatedPattern,
+            kind: LocalisationKind::Transition,
             range,
-            pattern: Some(signature.clone()),
-            equivalent_bars: group.bars.clone(),
-            entry_transition: false,
-            exit_transition: false,
-            late_deterioration: group.late_deterioration,
+            pattern: None,
+            equivalent_bars: Vec::new(),
+            entry_transition: start <= selection_start,
+            exit_transition: end >= selection_end,
+            late_deterioration: false,
         };
     }
 
@@ -666,7 +714,17 @@ mod tests {
             patterns[2].signature, patterns[3].signature,
             "eighths and sixteenths are different subdivisions"
         );
-        let localisation = localise_practice_area(area(3, 3), &[0, 1, 2, 3], &patterns, &[], 4, 0);
+        // Settled evidence on both sides of the boundary is what makes this a
+        // transition rather than a single weak bar.
+        let groups = aggregate_pattern_evidence(&[record(
+            1,
+            vec![0, 1, 2, 3],
+            patterns.clone(),
+            vec![(2, 2), (3, 2)],
+            Vec::new(),
+        )]);
+        let localisation =
+            localise_practice_area(area(3, 3), &[0, 1, 2, 3], &patterns, &groups, 4, 0);
         assert_eq!(localisation.kind, LocalisationKind::Transition);
         assert_eq!(localisation.range, BarRange::new(2, 3));
     }
@@ -796,8 +854,15 @@ mod tests {
     #[test]
     fn a_transition_selects_the_adjacent_contiguous_bars() {
         let patterns = vec![BarPattern::new(2, 1), BarPattern::new(3, 2)];
+        let groups = aggregate_pattern_evidence(&[record(
+            1,
+            vec![0, 1, 2, 3, 4],
+            patterns.clone(),
+            vec![(2, 1), (3, 1)],
+            Vec::new(),
+        )]);
         let localisation =
-            localise_practice_area(area(3, 3), &[0, 1, 2, 3, 4], &patterns, &[], 4, 0);
+            localise_practice_area(area(3, 3), &[0, 1, 2, 3, 4], &patterns, &groups, 4, 0);
         assert_eq!(localisation.kind, LocalisationKind::Transition);
         assert_eq!(localisation.range, BarRange::new(2, 3));
         assert!(!localisation.range.bars().any(|bar| bar == 4));
@@ -823,6 +888,57 @@ mod tests {
         assert!(
             localisation.range.len() <= 2,
             "equivalent bars are not queued one after another"
+        );
+    }
+
+    #[test]
+    fn a_separated_repeated_pattern_is_not_reduced_to_a_transition() {
+        // Production supplies a pattern for every performed bar. Bars 0 and 4
+        // are the same expected pattern and bar 0 keeps failing; the clean
+        // adjoining bar 1 must not turn this into a transition drill.
+        let patterns = vec![
+            BarPattern::new(0, 7),
+            BarPattern::new(1, 8),
+            BarPattern::new(2, 9),
+            BarPattern::new(3, 10),
+            BarPattern::new(4, 7),
+        ];
+        let groups = aggregate_pattern_evidence(&[record(
+            1,
+            vec![0, 1, 2, 3, 4],
+            patterns.clone(),
+            vec![(0, 3)],
+            Vec::new(),
+        )]);
+        let localisation =
+            localise_practice_area(area(0, 0), &[0, 1, 2, 3, 4], &patterns, &groups, 4, 0);
+        assert_eq!(localisation.kind, LocalisationKind::RepeatedPattern);
+        assert_eq!(localisation.equivalent_bars, vec![0, 4]);
+        assert!(
+            !localisation.range.contains(1),
+            "a clean neighbour is not part of a transition drill"
+        );
+    }
+
+    #[test]
+    fn a_single_bar_failure_beside_a_clean_different_bar_is_not_a_transition() {
+        let patterns = vec![
+            BarPattern::new(0, 7),
+            BarPattern::new(1, 8),
+            BarPattern::new(2, 9),
+        ];
+        let groups = aggregate_pattern_evidence(&[record(
+            1,
+            vec![0, 1, 2],
+            patterns.clone(),
+            vec![(0, 2)],
+            Vec::new(),
+        )]);
+        let localisation = localise_practice_area(area(0, 0), &[0, 1, 2], &patterns, &groups, 4, 0);
+        assert_ne!(
+            localisation.kind,
+            LocalisationKind::Transition,
+            "a boundary needs evidence on both sides, not one weak bar"
         );
     }
 

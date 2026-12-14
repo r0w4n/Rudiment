@@ -194,7 +194,10 @@ metronome thresholds.
   repeated sequence. `patterns::localise_practice_area` selects a
   representative contiguous section for a repeated pattern, the adjoining pair
   for a transition, or the original weak area when there is no pattern
-  evidence.
+  evidence. A transition is only claimed when both adjoining bars show settled
+  failures or timing errors; one weak bar beside a clean one stays a
+  within-pattern or persistent problem. A repeated pattern that fails in
+  several of its occurrences outranks a single boundary coincidence.
 - **Tempo-reduction count**: prevents repeatedly lowering tempo for the same
   difficulty.
 - **Precision**: validate/bound/apply a practice tolerance, hold across tempo
