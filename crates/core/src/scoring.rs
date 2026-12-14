@@ -576,8 +576,7 @@ impl IncrementalScorer {
             .take_while(|index| {
                 self.expected[**index].target_ms <= calibrated_ms + match_ms + 0.000_001
             })
-            .next()
-            .is_some()
+            .any(|index| !self.expected[*index].confirmed)
     }
 
     pub fn observe(
@@ -3005,6 +3004,66 @@ mod tests {
         assert_eq!(summary.expected, expected.len());
         assert_eq!(summary.results.len(), expected.len());
         assert_eq!(scorer.unsettled_expected(), 0);
+    }
+
+    #[test]
+    fn v4_retime_reordered_confirmed_note_cannot_make_a_late_event_attributable() {
+        // A retime can move an unconfirmed target before already-confirmed
+        // ones. Reachability must only consider unconfirmed notes: a hit
+        // behind the watermark that falls inside a confirmed note's window is
+        // not attributable and stays quarantined, exactly as without it.
+        let mut expected = dense_expected(7, 1_000.0);
+        let mut last = dense_expected(1, 1_000.0).remove(0);
+        last.beat = 20.0;
+        last.id = "retime-last".into();
+        expected.push(last);
+        let run = |late: bool| {
+            let mut scorer =
+                IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+            scorer.advance_event_time(5_200.001).unwrap();
+            let retimed_map = [
+                TempoChange {
+                    tick: 0,
+                    beat: 0.0,
+                    bpm: 720.0,
+                },
+                TempoChange {
+                    tick: 3_120,
+                    beat: 6.5,
+                    bpm: 30.0,
+                },
+            ];
+            scorer.retime(720.0, &retimed_map);
+            // The still-open note moved to 500 ms, between confirmed targets
+            // at 0 and 1 000 ms. A hit at 1 000 ms is behind the watermark and
+            // inside only the confirmed note's window.
+            if late {
+                assert!(!scorer.reaches_unconfirmed(1_000.0, Instrument::Snare));
+                let outcome = scorer
+                    .observe(obs(1_000.0, Instrument::Snare), 1_000.0)
+                    .unwrap();
+                assert!(matches!(
+                    outcome,
+                    DeliveryOutcome::Quarantined { event_ms, watermark_ms }
+                        if event_ms == 1_000.0 && watermark_ms == 5_200.001
+                ));
+            }
+            let summary = scorer.finish().unwrap();
+            (
+                summary,
+                scorer.quarantined(),
+                scorer.recovered(),
+                scorer.feedback().unwrap(),
+            )
+        };
+        let (baseline, baseline_quarantined, baseline_recovered, baseline_feedback) = run(false);
+        let (with_late, late_quarantined, late_recovered, late_feedback) = run(true);
+        assert_eq!(baseline_quarantined, 0);
+        assert_eq!(baseline_recovered, 0);
+        assert_eq!(late_quarantined, 1);
+        assert_eq!(late_recovered, 0);
+        assert_eq!(late_feedback, baseline_feedback);
+        assert_eq!(with_late, baseline);
     }
 
     #[test]
