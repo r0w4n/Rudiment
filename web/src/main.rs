@@ -4622,7 +4622,7 @@ fn MetronomeSharedFields(
     let save_subdivision = save.clone();
     let save_timbre = save.clone();
     view! {
-      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_bars(event_target_value(&event).parse().unwrap_or(1)).bars());save_count();}><option value="0">"Off"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
+      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_stored(event_target_value(&event).parse().unwrap_or(1)).stored());save_count();}><option value="0">"Off"</option><option value="3">"Half a bar"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
       <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(Subdivision::from_stored(event_target_value(&event).parse().unwrap_or(1)).steps());save_subdivision();}><option value="1">"Quarter notes"</option><option value="2">"Eighth notes"</option><option value="4">"Sixteenth notes"</option></select></label>
       <label class="metronome-timbre">"Click timbre"<div class="inline-select"><select prop:value=move || timbre.get() on:change=move |event|{timbre.set(event_target_value(&event));save_timbre();}><option value="woodblock">"Warm woodblock"</option><option value="crisp">"Crisp click"</option><option value="cowbell">"Cowbell"</option></select><button type="button" on:click=move |_|{
         error.set(None);
@@ -5572,7 +5572,7 @@ fn App() -> impl IntoView {
         // presented beat follows progress in every non-idle phase.
         let presentation_position = if current_phase == "idle" {
             sequence.origin()
-                - CountIn::from_bars(count_in.get_untracked()).beats(sequence.bar_beats())
+                - CountIn::from_stored(count_in.get_untracked()).beats(sequence.bar_beats())
         } else if position < 0.0 && current_phase != "count_in" && current_phase != "paused" {
             sequence.origin()
         } else {
@@ -6809,7 +6809,7 @@ fn App() -> impl IntoView {
                     if let Some((TrialStage::Focus | TrialStage::Reassess, true)) = next
                         && let Some(start) = start_holder_for_done.borrow().as_ref().cloned()
                     {
-                        let count_in = CountIn::from_bars(count_in.get_untracked());
+                        let count_in = CountIn::from_stored(count_in.get_untracked());
                         let execution = if count_in.is_off() {
                             ExecutionStart::Seamless
                         } else {
@@ -6933,7 +6933,7 @@ fn App() -> impl IntoView {
                 if !adaptive_active && !trial_active {
                     return;
                 }
-                if trial_handoff && !CountIn::from_bars(count_in.get_untracked()).is_off() {
+                if trial_handoff && !CountIn::from_stored(count_in.get_untracked()).is_off() {
                     return;
                 }
                 // Only the focused stage hands off. A reassessment pass is the
@@ -7001,7 +7001,7 @@ fn App() -> impl IntoView {
                         // an unscored seamless filler would appear as a
                         // spurious run before the required count-in.
                         let full_piece_with_count_in =
-                            !CountIn::from_bars(count_in.get_untracked()).is_off()
+                            !CountIn::from_stored(count_in.get_untracked()).is_off()
                                 && adaptive_controller_for_handoff
                                     .borrow()
                                     .as_ref()
@@ -7285,7 +7285,7 @@ fn App() -> impl IntoView {
                 if selection_changed.get_untracked() {
                     if let Some(start) = start_holder.borrow().as_ref() {
                         start(ExecutionStart::resolve(
-                            CountIn::from_bars(count_in.get_untracked()),
+                            CountIn::from_stored(count_in.get_untracked()),
                             false,
                         ));
                     }
@@ -7690,8 +7690,8 @@ fn App() -> impl IntoView {
             observe(&observation);
             let stage = trial_session.borrow().as_ref().map(TrialSession::stage);
             let start_choice = ExecutionStart::resolve(
-                CountIn::from_bars(count_in.get_untracked()),
-                CountIn::from_bars(count_in.get_untracked()).is_off(),
+                CountIn::from_stored(count_in.get_untracked()),
+                CountIn::from_stored(count_in.get_untracked()).is_off(),
             );
             match trial_boundary_action(stage, placeholder_running, placeholder_stage.get()) {
                 TrialBoundaryAction::KeepPlaceholder => {}
@@ -7732,7 +7732,7 @@ fn App() -> impl IntoView {
             InputSource::Demo
         });
         start_for_restart(ExecutionStart::resolve(
-            CountIn::from_bars(count_in.get_untracked()),
+            CountIn::from_stored(count_in.get_untracked()),
             false,
         ));
     });
@@ -7829,7 +7829,10 @@ fn App() -> impl IntoView {
                 // the still-running transport adopts the decided attempt
                 // exactly at the musical boundary.
                 *pending_launch_for_advance.borrow_mut() = Some(PendingAdaptiveLaunch {
-                    start: ExecutionStart::resolve(CountIn::from_bars(count_bars), count_bars == 0),
+                    start: ExecutionStart::resolve(
+                        CountIn::from_stored(count_bars),
+                        count_bars == 0,
+                    ),
                     bpm: Tempo::clamped(decision.bpm),
                     bars: decision.bars,
                 });
@@ -7844,7 +7847,7 @@ fn App() -> impl IntoView {
                 // 131) restart with the configured count-in at the upcoming
                 // attempt's tempo.
                 start(ExecutionStart::resolve(
-                    CountIn::from_bars(count_bars),
+                    CountIn::from_stored(count_bars),
                     count_bars == 0,
                 ));
             });
@@ -7952,7 +7955,7 @@ fn App() -> impl IntoView {
             if matches!(phase.get_untracked().as_str(), "idle" | "complete") {
                 input_mode.set(source);
                 start_for_hit(ExecutionStart::resolve(
-                    CountIn::from_bars(count_in.get_untracked()),
+                    CountIn::from_stored(count_in.get_untracked()),
                     false,
                 ));
                 return;
@@ -8932,7 +8935,7 @@ fn App() -> impl IntoView {
                     bpm.set(Tempo::clamped(v).bpm().round());
                 }
                 if let Some(v) = saved.count_in_bars {
-                    count_in.set(CountIn::from_bars(v).bars());
+                    count_in.set(CountIn::from_stored(v).stored());
                 }
                 if let Some(v) = saved.subdivision {
                     subdivision.set(Subdivision::from_stored(v).steps());
@@ -9367,7 +9370,7 @@ fn App() -> impl IntoView {
                         presenter_for_keys.replace(vec![]);
                         result.set(None);
                         key_start_new_run(ExecutionStart::resolve(
-                            CountIn::from_bars(count_in.get_untracked()),
+                            CountIn::from_stored(count_in.get_untracked()),
                             false,
                         ));
                     }
@@ -9794,7 +9797,7 @@ fn App() -> impl IntoView {
                       // instead of requiring a second manual Start.
                       if matches!(phase.get_untracked().as_str(), "idle" | "complete") {
                         start_run_view.get_value()(ExecutionStart::resolve(
-                          CountIn::from_bars(count_in.get_untracked()),
+                          CountIn::from_stored(count_in.get_untracked()),
                           false,
                         ));
                       }
@@ -10077,14 +10080,14 @@ fn App() -> impl IntoView {
                   }
                 }}
                 </div>
-                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_bars(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
+                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
                 </section>
               </div>
             </section>
             <section class="practice-controls">
               <div class="transport">
                 <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let restart=restart_run.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_bars(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
               // The adaptive status replaces the timing key while an adaptive
               // session owns the run, and the key returns when the session
@@ -10965,6 +10968,9 @@ mod tests {
         assert_eq!(decision.phase, AdaptivePhase::Assessment);
         assert_eq!(decision.action, AdaptiveAction::Start);
         assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
+        // The half-bar option is a configured, non-off count-in (stored as 3)
+        // and is carried through adaptive transitions unchanged.
+        assert_eq!(adaptive_count_in_bars(&decision, previous, 3), 3);
 
         // A completely missed full-sheet attempt slows down and enters
         // single-bar practice: the tempo change and the remediation entry
