@@ -22,6 +22,28 @@ pub struct BarFailureRecord {
     pub extra: usize,
 }
 
+/// Bounded timing summary recorded for one bar.
+///
+/// The individual matched errors are not retained (they would grow with the
+/// attempt history); the counts and mean absolute error are enough to tell a
+/// timing-concentrated problem from a note-accuracy one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BarTimingRecord {
+    pub bar: usize,
+    pub matched: usize,
+    pub early: usize,
+    pub late: usize,
+    pub mean_abs_error_ms: f64,
+}
+
+impl BarTimingRecord {
+    /// Hits outside the Perfect/Good band or with a large signed error. This is
+    /// evidence of timing difficulty, never of a missing note.
+    pub fn timing_errors(&self) -> usize {
+        self.early + self.late
+    }
+}
+
 /// One recorded attempt. Kept even during familiarisation so normal feedback
 /// and later diagnosis still see it; [`AttemptRecord::progression_eligible`]
 /// controls whether it counted as evidence.
@@ -38,6 +60,8 @@ pub struct AttemptRecord {
     pub familiarisation: bool,
     pub progression_eligible: bool,
     pub bar_failures: Vec<BarFailureRecord>,
+    /// Per-bar timing summary for bars that produced matched timing evidence.
+    pub bar_timing: Vec<BarTimingRecord>,
     pub patterns: Vec<BarPattern>,
     pub outcome: AttemptOutcome,
 }
@@ -272,6 +296,30 @@ impl LearningState {
             })
             .collect::<Vec<_>>();
 
+        let bar_timing = observation
+            .bars
+            .iter()
+            .filter(|bar| !bar.matched_errors_ms.is_empty() || bar.early > 0 || bar.late > 0)
+            .map(|bar| {
+                let mean_abs_error_ms = if bar.matched_errors_ms.is_empty() {
+                    0.0
+                } else {
+                    bar.matched_errors_ms
+                        .iter()
+                        .map(|error| error.abs())
+                        .sum::<f64>()
+                        / bar.matched_errors_ms.len() as f64
+                };
+                BarTimingRecord {
+                    bar: bar.bar,
+                    matched: bar.matched(),
+                    early: bar.early,
+                    late: bar.late,
+                    mean_abs_error_ms,
+                }
+            })
+            .collect::<Vec<_>>();
+
         let record = AttemptRecord {
             attempt: observation.attempt,
             exercise: observation.exercise.clone(),
@@ -283,6 +331,7 @@ impl LearningState {
             familiarisation,
             progression_eligible: !familiarisation,
             bar_failures,
+            bar_timing,
             patterns: observation.patterns.clone(),
             outcome: observation.outcome,
         };

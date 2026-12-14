@@ -6,7 +6,7 @@
 //! that later conclusions about competence can never be detached from the
 //! circumstances under which they were demonstrated.
 
-use crate::{HitResult, Judgement, ScoringConfig};
+use crate::{Articulation, Hand, HitResult, Instrument, Judgement, ScoringConfig};
 
 /// Inclusive range of source bars.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -267,16 +267,71 @@ impl BarObservation {
     }
 }
 
-/// Opaque expected-content key for conservative repeated-pattern equivalence.
+/// One expected note, described relative to the start of its bar.
 ///
-/// Supplied by the integration layer from the expected musical content
-/// (instrument, onset subdivision, articulation); the learning layer never
-/// derives it from a performer's errors. Two bars are equivalent only when
-/// their keys are equal, and a bar without a key is never assumed equivalent.
+/// This is expected musical content, never a performer's error. Positions are
+/// integer micro-beats so exact comparison is deterministic and free of
+/// floating-point ordering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PatternNote {
+    pub offset_micro_beats: i64,
+    pub instrument: Instrument,
+    pub articulation: Articulation,
+    pub accent: bool,
+    pub velocity: u8,
+    /// Sticking where the parsed material provides it. `Unknown` is a real
+    /// value: a bar with unknown sticking never matches one with explicit
+    /// sticking.
+    pub hand: Hand,
+}
+
+/// Exact expected content of one bar.
+///
+/// The meter is part of the identity (a 6/8 bar is not a 3/4 bar even when both
+/// are three beats long), and note offsets preserve rests as gaps. Two patterns
+/// are equivalent only when every field is equal.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MusicalPattern {
+    pub meter_numerator: u8,
+    pub meter_denominator: u8,
+    pub bar_micro_beats: i64,
+    pub notes: Vec<PatternNote>,
+}
+
+/// Conservative expected-content identity used for repeated-pattern evidence.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PatternSignature {
+    /// Caller-supplied opaque key. Bars match only when keys are equal.
+    Opaque(u64),
+    /// Exact content derived from the parsed expected notes.
+    Musical(MusicalPattern),
+}
+
+impl From<u64> for PatternSignature {
+    fn from(key: u64) -> Self {
+        Self::Opaque(key)
+    }
+}
+
+/// Expected-content identity of one bar.
+///
+/// Supplied from parsed expected musical content (or an opaque integration
+/// key); the learning layer never derives it from a performer's errors. Two
+/// bars are equivalent only when their signatures are equal, and a bar without
+/// a signature is never assumed equivalent.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BarPattern {
     pub bar: usize,
-    pub key: u64,
+    pub signature: PatternSignature,
+}
+
+impl BarPattern {
+    pub fn new(bar: usize, signature: impl Into<PatternSignature>) -> Self {
+        Self {
+            bar,
+            signature: signature.into(),
+        }
+    }
 }
 
 /// Whether a finished attempt is a fully settled practice result.
