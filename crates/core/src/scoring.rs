@@ -180,13 +180,24 @@ pub enum IncrementalScoringError {
     #[error("scoring event time must be finite")]
     NonFiniteTime,
     #[error(
-        "MIDI event at {event_ms:.3} ms arrived behind the confirmed scoring frontier at {watermark_ms:.3} ms"
-    )]
-    LateDelivery { event_ms: f64, watermark_ms: f64 },
-    #[error(
         "local scoring workload exceeded its safe limit ({expected} expected × {observed} observed events)"
     )]
     Overloaded { expected: usize, observed: usize },
+}
+
+/// What happened to one delivered hit.
+///
+/// A hit behind the confirmed scoring frontier cannot be proven not to belong
+/// to an already-settled note, so it is quarantined instead of scored: no
+/// result is reopened, no new decision is created and the run continues. The
+/// recorded event time and watermark make the incident measurable in
+/// diagnostics. This is a delivery-policy outcome, not a scoring failure.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DeliveryOutcome {
+    /// The hit was accepted into the live scoring ledger.
+    Accepted,
+    /// The hit arrived behind the settled watermark and was dropped.
+    Quarantined { event_ms: f64, watermark_ms: f64 },
 }
 
 #[derive(Debug, Clone)]
@@ -284,6 +295,10 @@ pub struct IncrementalScorer {
     watermark_ms: f64,
     next_expected: usize,
     next_arrival: usize,
+    /// Delivery-policy count of hits dropped behind the watermark. Never a
+    /// scoring result: quarantined hits are not matched, missed or counted as
+    /// extras.
+    quarantined: usize,
     unsettled: usize,
     dead_observed: usize,
     revision: u64,
@@ -353,6 +368,7 @@ impl IncrementalScorer {
             watermark_ms: f64::NEG_INFINITY,
             next_expected: 0,
             next_arrival: 0,
+            quarantined: 0,
             unsettled: 0,
             dead_observed: 0,
             revision: 0,
@@ -480,6 +496,14 @@ impl IncrementalScorer {
         self.revision
     }
 
+    /// Number of delivered hits quarantined behind the confirmed frontier.
+    ///
+    /// Quarantined hits are excluded from every scoring result; the count is
+    /// diagnostic evidence that input was dropped without losing the attempt.
+    pub fn quarantined(&self) -> usize {
+        self.quarantined
+    }
+
     /// Number of expected notes whose decision frontier has not yet passed
     /// the settled watermark, so their results can still change.
     ///
@@ -531,7 +555,7 @@ impl IncrementalScorer {
         &mut self,
         hit: ObservedHit,
         calibrated_ms: f64,
-    ) -> Result<(), IncrementalScoringError> {
+    ) -> Result<DeliveryOutcome, IncrementalScoringError> {
         let arrival = self.next_arrival;
         self.next_arrival += 1;
         self.observe_with_arrival(hit, calibrated_ms, arrival)
@@ -542,13 +566,18 @@ impl IncrementalScorer {
         mut hit: ObservedHit,
         calibrated_ms: f64,
         arrival: usize,
-    ) -> Result<(), IncrementalScoringError> {
+    ) -> Result<DeliveryOutcome, IncrementalScoringError> {
         if !calibrated_ms.is_finite() {
             return Err(IncrementalScoringError::NonFiniteTime);
         }
         hit.instrument = hit.instrument.matching_identity();
         if calibrated_ms + 0.000_001 < self.watermark_ms {
-            return Err(IncrementalScoringError::LateDelivery {
+            // Quarantine policy (issue 376): a hit behind the settled frontier
+            // cannot be attributed without reopening settled results, so drop
+            // it, keep every result bit-identical and continue the run. The
+            // event time and watermark are returned for diagnostics.
+            self.quarantined = self.quarantined.saturating_add(1);
+            return Ok(DeliveryOutcome::Quarantined {
                 event_ms: calibrated_ms,
                 watermark_ms: self.watermark_ms,
             });
@@ -561,7 +590,7 @@ impl IncrementalScorer {
             confirmed_invalid: false,
         });
         self.revision = self.revision.wrapping_add(1);
-        Ok(())
+        Ok(DeliveryOutcome::Accepted)
     }
 
     pub fn advance_event_time(&mut self, watermark_ms: f64) -> Result<(), IncrementalScoringError> {
@@ -2486,13 +2515,11 @@ mod tests {
         let mut scorer =
             IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
         scorer.advance_event_time(200.001).unwrap();
-        let error = scorer
+        let outcome = scorer
             .observe(obs(100.0, Instrument::Snare), 100.0)
-            .unwrap_err();
-        assert!(matches!(
-            error,
-            IncrementalScoringError::LateDelivery { .. }
-        ));
+            .unwrap();
+        assert!(matches!(outcome, DeliveryOutcome::Quarantined { .. }));
+        assert_eq!(scorer.quarantined(), 1);
         assert_eq!(scorer.summary().missed, 1);
     }
 
@@ -2532,18 +2559,20 @@ mod tests {
                 let event_ms = TARGET_MS - calibration;
                 let watermark = TARGET_MS + delay - calibration.max(0.0) - GRACE_MS;
                 scorer.advance_event_time(watermark).unwrap();
-                let result = scorer.observe(obs(event_ms, Instrument::Snare), event_ms);
                 let accepted = delay <= tolerated + 0.000_001;
+                let result = scorer.observe(obs(event_ms, Instrument::Snare), event_ms);
+                let outcome = result.expect("finite event time is never a scoring failure");
+                let scored = matches!(outcome, DeliveryOutcome::Accepted);
                 assert_eq!(
-                    result.is_ok(),
-                    accepted,
+                    scored, accepted,
                     "calibration {calibration} ms, receipt delay {delay} ms (tolerated {tolerated} ms)"
                 );
                 if !accepted {
-                    assert!(matches!(
-                        result,
-                        Err(IncrementalScoringError::LateDelivery { .. })
-                    ));
+                    // Issue 376 quarantine policy: a delivery behind the
+                    // frontier is dropped, not an attempt-ending error. The
+                    // accepted/quarantined boundary itself is unchanged.
+                    assert!(matches!(outcome, DeliveryOutcome::Quarantined { .. }));
+                    assert_eq!(scorer.quarantined(), 1);
                 }
                 // A delayed delivery never replaces a settled decision with a
                 // second one: the note is either matched exactly once or
@@ -2554,6 +2583,55 @@ mod tests {
                 assert_eq!(summary.extras, 0);
             }
         }
+    }
+
+    #[test]
+    fn v4_late_delivery_is_quarantined_without_changing_confirmed_results() {
+        // Issue 376 acceptance: an accurately stamped event delivered 150 ms
+        // behind the watermark is quarantined, never scored and never counted
+        // as a second decision for the still-open note. Confirmed results stay
+        // bit-identical to the same run without the late event, and the run
+        // completes instead of aborting.
+        let expected = dense_expected(2, 1_000.0);
+        let run = |late: bool| {
+            let mut scorer =
+                IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+            // 150 ms behind the second note's exact target; the first note's
+            // window is settled while the second note is still open.
+            scorer.advance_event_time(1_150.0).unwrap();
+            if late {
+                let outcome = scorer
+                    .observe(obs(1_000.0, Instrument::Snare), 1_000.0)
+                    .unwrap();
+                assert!(matches!(
+                    outcome,
+                    DeliveryOutcome::Quarantined { event_ms, watermark_ms }
+                        if event_ms == 1_000.0 && watermark_ms == 1_150.0
+                ));
+            }
+            (scorer.finish().unwrap(), scorer.quarantined())
+        };
+        let (baseline, baseline_quarantined) = run(false);
+        let (with_late, late_quarantined) = run(true);
+        assert_eq!(baseline_quarantined, 0);
+        assert_eq!(late_quarantined, 1);
+        assert_eq!(with_late, baseline);
+        assert_eq!(with_late.missed, 2);
+        assert_eq!(with_late.extras, 0);
+    }
+
+    #[test]
+    fn v4_unrecoverable_scoring_errors_still_stop_the_run() {
+        // Quarantine only covers late delivery: a non-finite event time is
+        // still a genuine error the attempt cannot continue through.
+        let expected = dense_expected(1, 1_000.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        assert_eq!(
+            scorer.observe(obs(f64::NAN, Instrument::Snare), f64::NAN),
+            Err(IncrementalScoringError::NonFiniteTime)
+        );
+        assert_eq!(scorer.quarantined(), 0);
     }
 
     #[test]
@@ -2615,9 +2693,12 @@ mod tests {
         scorer.advance_event_time(3_751.0).unwrap();
         assert!(!scorer.can_attribute(3_750.9, Instrument::Snare));
         assert!(matches!(
-            scorer.observe(obs(3_750.9, Instrument::Snare), 3_750.9),
-            Err(IncrementalScoringError::LateDelivery { .. })
+            scorer
+                .observe(obs(3_750.9, Instrument::Snare), 3_750.9)
+                .unwrap(),
+            DeliveryOutcome::Quarantined { .. }
         ));
+        assert_eq!(scorer.quarantined(), 1);
         // The unconfirmed note stays a single decision: missed at finish.
         let summary = scorer.finish().unwrap();
         assert_eq!(summary.matched, 15);
