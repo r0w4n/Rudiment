@@ -2609,12 +2609,16 @@ mod tests {
                         if event_ms == 1_000.0 && watermark_ms == 1_150.0
                 ));
             }
-            (scorer.finish().unwrap(), scorer.quarantined())
+            let summary = scorer.finish().unwrap();
+            (summary, scorer.quarantined(), scorer.feedback().unwrap())
         };
-        let (baseline, baseline_quarantined) = run(false);
-        let (with_late, late_quarantined) = run(true);
+        let (baseline, baseline_quarantined, baseline_results) = run(false);
+        let (with_late, late_quarantined, late_results) = run(true);
         assert_eq!(baseline_quarantined, 0);
         assert_eq!(late_quarantined, 1);
+        // Confirmed per-note results are bit-identical: the late delivery is
+        // not a second decision for any settled note.
+        assert_eq!(late_results, baseline_results);
         assert_eq!(with_late, baseline);
         assert_eq!(with_late.missed, 2);
         assert_eq!(with_late.extras, 0);
