@@ -69,6 +69,8 @@ jobs:
         run: |
           started=$(date +%s)
           trunk build index.html --release --locked=true --skip-version-check --dist ../dist --public-url "./"
+          cd ..
+          node scripts/stamp-service-worker.mjs
           duration=$(( $(date +%s) - started ))
           echo "Preview compilation: ${duration}s" >>"$GITHUB_STEP_SUMMARY"
       - name: Verify deployable asset graph
@@ -80,6 +82,7 @@ jobs:
           test -n "$(find dist -name '*.wasm' -print -quit)"
           grep -q 'href="./' dist/index.html
           grep -q "from './" dist/index.html
+          grep -q "const RELEASE = '[0-9a-f]\{20\}';" dist/sw.js
           ! grep -Eq '(src|href)="/' dist/index.html
       - name: Upload preview bundle
         uses: actions/upload-artifact@v7

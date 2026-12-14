@@ -70,6 +70,9 @@ export const browserSuites = [
   'tests/e2e/learning-path-announcement.spec.ts',
   'tests/e2e/result-best-stars.spec.ts',
   'tests/e2e/sticking-system-clearance.spec.ts',
+  // Issue 264: installable manifest and offline relaunch of the cached shell,
+  // exercise library and samples.
+  'tests/e2e/pwa.spec.ts',
 ];
 
 // Suites run by their own QA check rather than `qa:browser`.
@@ -88,6 +91,7 @@ export const jsUnitTests = [
   'tests/unit/highway-controller.test.mjs',
   'tests/unit/build-provenance.test.mjs',
   'tests/unit/frame-metrics.test.mjs',
+  'tests/unit/service-worker.test.mjs',
   'tests/unit/tom2-derived-samples.test.mjs',
   'tests/unit/performance-compare.test.mjs',
   'tests/unit/session-history.test.mjs',
