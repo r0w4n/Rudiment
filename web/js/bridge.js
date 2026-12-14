@@ -1059,12 +1059,16 @@ const audio = {
     const value=tempoAtBeat(exerciseBeat,run.tempoMap,run.sourceBpm)*run.tempoScale;
     transport.bpm.setValueAtTime(value,Tone.now());
     if(rawBeat<0){
-      run.runPerformance=performance.now()+(-rawBeat)*60000/value;
-      // The count-in origin was rewritten from the wall clock: a later
-      // cold-start reconciliation would rebase against a value that no longer
-      // describes the pinned audio target. Leave the run on this explicit
-      // tempo origin; the tempo/origin consistency is tracked separately.
-      run.originProvisional=false;
+      // A tempo change during the count-in changes how much musical time is
+      // left before the first practice beat. Project that beat through the
+      // output clock (the same correlation the transport advances on) instead
+      // of mixing a wall-clock read with musical seconds: `originAudioTime`
+      // stays the authoritative audio target, so a later origin reconciliation
+      // cannot rebase against a value that no longer describes it.
+      const originAudioTime=this.outputTime(performance.now())+(-rawBeat)*60/value;
+      run.originAudioTime=originAudioTime;
+      run.runPerformance=this.perfAt(originAudioTime);
+      if(this.lastOutputSource==='correlated')run.originProvisional=false;
     }
     playheadDebug.setTempo(requested);
     return true;
