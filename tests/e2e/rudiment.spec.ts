@@ -2557,28 +2557,32 @@ test('past unplayed notes become missed while future notes stay neutral and the 
   expect(projectionFault(motion.map((sample,index)=>index>=motion.length/2?{...sample,x:midpoint.x}:sample))).toBe(true);
   await page.getByRole('button',{name:/Pause/}).click();
   await expect(page.getByRole('button',{name:/Resume/})).toBeVisible();
-  const pausedSamples=await page.evaluate(()=>new Promise<string[]>(resolve=>{
-    const values:string[]=[];
-    const tick=()=>{values.push(document.querySelector('#playhead')?.getAttribute('data-x')??'');if(values.length<8)requestAnimationFrame(tick);else resolve(values);};
+  const samplePlayhead=()=>page.evaluate(()=>new Promise<Array<{x:number,row:number,beat:number}>>(resolve=>{
+    const values:Array<{x:number,row:number,beat:number}>=[];
+    const line=document.querySelector('#playhead');
+    const tick=()=>{
+      values.push({x:Number(line?.getAttribute('data-x')),row:Number(line?.getAttribute('data-row')),beat:Number(line?.getAttribute('data-beat'))});
+      if(values.length<8)requestAnimationFrame(tick);else resolve(values);
+    };
     requestAnimationFrame(tick);
   }));
+  const pausedSamples=await samplePlayhead();
   // While paused every sampled frame must report the same position.
-  expect(new Set(pausedSamples).size,JSON.stringify(pausedSamples)).toBe(1);
-  const paused=Number(pausedSamples[0]);
+  expect(new Set(pausedSamples.map(sample=>JSON.stringify(sample))).size,JSON.stringify(pausedSamples)).toBe(1);
+  const paused=pausedSamples[0];
   await page.getByRole('button',{name:/Resume/}).click();
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
-  const resumed=await page.evaluate(()=>new Promise<string[]>(resolve=>{
-    const values:string[]=[];
-    const tick=()=>{values.push(document.querySelector('#playhead')?.getAttribute('data-x')??'');if(values.length<8)requestAnimationFrame(tick);else resolve(values);};
-    requestAnimationFrame(tick);
-  }));
-  const resumedValues=resumed.map(Number);
-  // Resume may re-anchor by a fraction of a frame before advancing, so judge
-  // the advancing sequence rather than requiring every sample to exceed the
-  // paused value; it must still move forward and end ahead of the pause.
-  expect(resumedValues.slice(1).every((value,index)=>value>=resumedValues[index]),JSON.stringify({paused,resumed})).toBe(true);
-  expect(new Set(resumedValues).size,JSON.stringify(resumed)).toBeGreaterThan(1);
-  expect(resumedValues.at(-1),JSON.stringify({paused,resumed})).toBeGreaterThan(paused);
+  const resumed=await samplePlayhead();
+  // x restarts at the left margin when the system row wraps, so judge x only
+  // within a row; the musical position spans rows and must keep advancing.
+  expect(resumed.slice(1).every((sample,index)=>sample.row!==resumed[index].row||sample.x>=resumed[index].x),JSON.stringify({paused,resumed})).toBe(true);
+  const resumedBeats=resumed.map(sample=>sample.beat);
+  // A loop restart is the only legitimate backward step; it is a whole-loop
+  // jump, not the fractional re-anchor a resume may do.
+  const loopRestart=resumedBeats.some((beat,index)=>index>0&&beat<resumedBeats[index-1]-1);
+  expect(resumedBeats.slice(1).every((beat,index)=>beat>=resumedBeats[index])||loopRestart,JSON.stringify({paused,resumed})).toBe(true);
+  expect(new Set(resumed.map(sample=>`${sample.row}:${sample.x}`)).size,JSON.stringify(resumed)).toBeGreaterThan(1);
+  if(!loopRestart)expect(resumedBeats.at(-1),JSON.stringify({paused,resumed})).toBeGreaterThan(paused.beat);
   await expect(page.locator('#playhead')).toHaveClass(/visible/);
 });
 
