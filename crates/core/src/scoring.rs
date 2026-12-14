@@ -187,15 +187,24 @@ pub enum IncrementalScoringError {
 
 /// What happened to one delivered hit.
 ///
-/// A hit behind the confirmed scoring frontier cannot be proven not to belong
-/// to an already-settled note, so it is quarantined instead of scored: no
-/// result is reopened, no new decision is created and the run continues. The
-/// recorded event time and watermark make the incident measurable in
-/// diagnostics. This is a delivery-policy outcome, not a scoring failure.
+/// A hit behind the confirmed scoring frontier can still be attributed to an
+/// unconfirmed expected note of the correct instrument: the watermark
+/// guarantees that every note with `target + 2 * match < watermark` is already
+/// confirmed, so an unconfirmed note within `match` of the hit keeps the hit
+/// within `3 * match` of the watermark. Accepting it cannot reopen a settled
+/// decision, because `finalize_expected` runs once per note and
+/// `local_candidates` excludes confirmed notes. A hit that cannot be
+/// attributed that way is quarantined instead of scored: no result is
+/// reopened, no new decision is created and the run continues. The recorded
+/// event time and watermark make either incident measurable in diagnostics.
+/// This is a delivery-policy outcome, not a scoring failure.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DeliveryOutcome {
     /// The hit was accepted into the live scoring ledger.
     Accepted,
+    /// The hit arrived behind the settled watermark but was attributable to an
+    /// unconfirmed expected note, so it was accepted with its original time.
+    Recovered { event_ms: f64, watermark_ms: f64 },
     /// The hit arrived behind the settled watermark and was dropped.
     Quarantined { event_ms: f64, watermark_ms: f64 },
 }
@@ -299,6 +308,10 @@ pub struct IncrementalScorer {
     /// scoring result: quarantined hits are not matched, missed or counted as
     /// extras.
     quarantined: usize,
+    /// Delivery-policy count of hits accepted behind the watermark because an
+    /// unconfirmed expected note of the correct instrument could still own
+    /// them. They are scored exactly once with their original event time.
+    recovered: usize,
     unsettled: usize,
     dead_observed: usize,
     revision: u64,
@@ -369,6 +382,7 @@ impl IncrementalScorer {
             next_expected: 0,
             next_arrival: 0,
             quarantined: 0,
+            recovered: 0,
             unsettled: 0,
             dead_observed: 0,
             revision: 0,
@@ -504,6 +518,17 @@ impl IncrementalScorer {
         self.quarantined
     }
 
+    /// Number of delivered hits accepted behind the confirmed frontier because
+    /// an unconfirmed expected note of the correct instrument could still own
+    /// them.
+    ///
+    /// Recovered hits are scored exactly once with their original calibrated
+    /// time; the count is diagnostic evidence that late delivery was
+    /// attributable rather than dropped.
+    pub fn recovered(&self) -> usize {
+        self.recovered
+    }
+
     /// Number of expected notes whose decision frontier has not yet passed
     /// the settled watermark, so their results can still change.
     ///
@@ -521,15 +546,19 @@ impl IncrementalScorer {
     /// expected identity, so each hit is counted exactly once by the ledger
     /// that can actually match it.
     pub fn can_attribute(&self, calibrated_ms: f64, instrument: Instrument) -> bool {
-        let instrument = instrument.matching_identity();
         calibrated_ms.is_finite()
             && calibrated_ms + 0.000_001 >= self.watermark_ms
-            && self.expected_reaches(calibrated_ms, instrument)
+            && self.reaches_unconfirmed(calibrated_ms, instrument)
     }
 
     /// Whether an unconfirmed expected note of `instrument` has a matching
     /// window covering `calibrated_ms`.
-    fn expected_reaches(&self, calibrated_ms: f64, instrument: Instrument) -> bool {
+    ///
+    /// This is the matching-window half of attribution only; it deliberately
+    /// ignores the watermark so a behind-watermark delivery can still be
+    /// recovered when an open note reaches it.
+    fn reaches_unconfirmed(&self, calibrated_ms: f64, instrument: Instrument) -> bool {
+        let instrument = instrument.matching_identity();
         let match_ms = self.config.boundaries().2;
         let Some(slot) = self
             .expected_by_instrument
@@ -571,17 +600,37 @@ impl IncrementalScorer {
             return Err(IncrementalScoringError::NonFiniteTime);
         }
         hit.instrument = hit.instrument.matching_identity();
-        if calibrated_ms + 0.000_001 < self.watermark_ms {
-            // Quarantine policy (issue 376): a hit behind the settled frontier
-            // cannot be attributed without reopening settled results, so drop
-            // it, keep every result bit-identical and continue the run. The
-            // event time and watermark are returned for diagnostics.
-            self.quarantined = self.quarantined.saturating_add(1);
-            return Ok(DeliveryOutcome::Quarantined {
-                event_ms: calibrated_ms,
-                watermark_ms: self.watermark_ms,
-            });
-        }
+        let outcome = if calibrated_ms + 0.000_001 < self.watermark_ms {
+            // Bounded attribution (issue 416): the watermark guarantees that
+            // every note with `target + 2 * match < watermark` is already
+            // confirmed. An event behind the watermark that is within `match`
+            // of an unconfirmed note therefore lies within `3 * match` of the
+            // watermark, and accepting it cannot reopen a settled decision:
+            // `finalize_expected` runs once per note and `local_candidates`
+            // excludes confirmed notes. The event enters `observed` exactly
+            // once and the matching plan consumes it at most once, so there is
+            // no double counting. Keep its original calibrated time; never
+            // re-time it to the watermark.
+            if self.reaches_unconfirmed(calibrated_ms, hit.instrument) {
+                self.recovered = self.recovered.saturating_add(1);
+                DeliveryOutcome::Recovered {
+                    event_ms: calibrated_ms,
+                    watermark_ms: self.watermark_ms,
+                }
+            } else {
+                // Quarantine policy (issue 376): with no reachable
+                // unconfirmed note the hit cannot be attributed, so drop it,
+                // keep every result bit-identical and continue the run. The
+                // event time and watermark are returned for diagnostics.
+                self.quarantined = self.quarantined.saturating_add(1);
+                return Ok(DeliveryOutcome::Quarantined {
+                    event_ms: calibrated_ms,
+                    watermark_ms: self.watermark_ms,
+                });
+            }
+        } else {
+            DeliveryOutcome::Accepted
+        };
         self.observed.push(IncrementalObserved {
             hit,
             calibrated_ms,
@@ -590,7 +639,7 @@ impl IncrementalScorer {
             confirmed_invalid: false,
         });
         self.revision = self.revision.wrapping_add(1);
-        Ok(DeliveryOutcome::Accepted)
+        Ok(outcome)
     }
 
     pub fn advance_event_time(&mut self, watermark_ms: f64) -> Result<(), IncrementalScoringError> {
@@ -2514,12 +2563,15 @@ mod tests {
         let expected = dense_expected(1, 100.0);
         let mut scorer =
             IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
-        scorer.advance_event_time(200.001).unwrap();
+        // Past the note's decision frontier, so the note is confirmed as a miss
+        // and no unconfirmed note can reach the late delivery.
+        scorer.advance_event_time(300.001).unwrap();
         let outcome = scorer
             .observe(obs(100.0, Instrument::Snare), 100.0)
             .unwrap();
         assert!(matches!(outcome, DeliveryOutcome::Quarantined { .. }));
         assert_eq!(scorer.quarantined(), 1);
+        assert_eq!(scorer.recovered(), 0);
         assert_eq!(scorer.summary().missed, 1);
     }
 
@@ -2533,8 +2585,13 @@ mod tests {
         // The scorer itself only enforces `event >= watermark`, so this test
         // pins the resulting tolerated delay, `32 + max(C, 0) - C`, and the
         // integrity outcome on both sides of it for every calibration sign.
+        // Issue 416 adds the bounded-attribution case: a delivery behind that
+        // watermark is still recovered while an unconfirmed note's matching
+        // window reaches it, and only becomes a quarantine once the note is
+        // settled.
         const GRACE_MS: f64 = 32.0;
         const TARGET_MS: f64 = 1_000.0;
+        const MATCH_MS: f64 = DEFAULT_MATCH_MS;
         for calibration in [-60.0_f64, 0.0, 45.0] {
             let tolerated = GRACE_MS + calibration.max(0.0) - calibration;
             for delay in [
@@ -2547,6 +2604,7 @@ mod tests {
                 tolerated,
                 tolerated + 1.0,
                 150.0,
+                350.0,
             ] {
                 let expected = dense_expected(1, 1_000.0);
                 let mut scorer = IncrementalScorer::new(
@@ -2560,48 +2618,101 @@ mod tests {
                 let watermark = TARGET_MS + delay - calibration.max(0.0) - GRACE_MS;
                 scorer.advance_event_time(watermark).unwrap();
                 let accepted = delay <= tolerated + 0.000_001;
+                // The single note stays unconfirmed until its decision
+                // frontier, target + 2 * match, passes the watermark.
+                let reachable = (TARGET_MS - event_ms).abs() <= MATCH_MS + 0.000_001
+                    && watermark <= TARGET_MS + 2.0 * MATCH_MS + 0.000_001;
+                let recovered = !accepted && reachable;
                 let result = scorer.observe(obs(event_ms, Instrument::Snare), event_ms);
                 let outcome = result.expect("finite event time is never a scoring failure");
-                let scored = matches!(outcome, DeliveryOutcome::Accepted);
+                let scored = accepted || recovered;
                 assert_eq!(
-                    scored, accepted,
+                    matches!(
+                        outcome,
+                        DeliveryOutcome::Accepted | DeliveryOutcome::Recovered { .. }
+                    ),
+                    scored,
                     "calibration {calibration} ms, receipt delay {delay} ms (tolerated {tolerated} ms)"
                 );
-                if !accepted {
+                if accepted {
+                    assert_eq!(outcome, DeliveryOutcome::Accepted);
+                } else if recovered {
+                    assert!(matches!(
+                        outcome,
+                        DeliveryOutcome::Recovered { event_ms: recorded, watermark_ms }
+                            if recorded == event_ms && watermark_ms == watermark
+                    ));
+                    assert_eq!(scorer.recovered(), 1);
+                    assert_eq!(scorer.quarantined(), 0);
+                } else {
                     // Issue 376 quarantine policy: a delivery behind the
-                    // frontier is dropped, not an attempt-ending error. The
-                    // accepted/quarantined boundary itself is unchanged.
+                    // frontier with no reachable open note is dropped, not an
+                    // attempt-ending error.
                     assert!(matches!(outcome, DeliveryOutcome::Quarantined { .. }));
                     assert_eq!(scorer.quarantined(), 1);
+                    assert_eq!(scorer.recovered(), 0);
                 }
                 // A delayed delivery never replaces a settled decision with a
                 // second one: the note is either matched exactly once or
                 // remains a single miss.
                 let summary = scorer.finish().unwrap();
-                assert_eq!(summary.matched, usize::from(accepted));
-                assert_eq!(summary.missed, 1 - usize::from(accepted));
+                assert_eq!(summary.matched, usize::from(scored));
+                assert_eq!(summary.missed, 1 - usize::from(scored));
                 assert_eq!(summary.extras, 0);
             }
         }
     }
 
     #[test]
-    fn v4_late_delivery_is_quarantined_without_changing_confirmed_results() {
-        // Issue 376 acceptance: an accurately stamped event delivered 150 ms
-        // behind the watermark is quarantined, never scored and never counted
-        // as a second decision for the still-open note. Confirmed results stay
-        // bit-identical to the same run without the late event, and the run
-        // completes instead of aborting.
+    fn v4_late_attributable_delivery_is_recovered_and_scored_once() {
+        // Issue 416: a late event behind the watermark is accepted when an
+        // unconfirmed note of the correct instrument still reaches it. It is
+        // scored against that note with its original timestamp, exactly once.
+        let expected = dense_expected(2, 1_000.0);
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
+        // The first note is settled; the second is still open at 1 000 ms.
+        scorer.advance_event_time(1_150.0).unwrap();
+        // Attribution routing stays watermark-gated, while the delivery path
+        // can still recover the hit for the open note.
+        assert!(!scorer.can_attribute(1_000.0, Instrument::Snare));
+        assert!(scorer.reaches_unconfirmed(1_000.0, Instrument::Snare));
+        let outcome = scorer
+            .observe(obs(1_000.0, Instrument::Snare), 1_000.0)
+            .unwrap();
+        assert!(matches!(
+            outcome,
+            DeliveryOutcome::Recovered { event_ms, watermark_ms }
+                if event_ms == 1_000.0 && watermark_ms == 1_150.0
+        ));
+        assert_eq!(scorer.recovered(), 1);
+        assert_eq!(scorer.quarantined(), 0);
+        let summary = scorer.finish().unwrap();
+        // One decision for the recovered event, one settled miss for the
+        // first note: never a second decision for the same note.
+        assert_eq!(summary.matched, 1);
+        assert_eq!(summary.missed, 1);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.results[1].judgement, Judgement::Perfect);
+        assert_eq!(summary.results[1].error_ms, Some(0.0));
+    }
+
+    #[test]
+    fn v4_late_non_attributable_delivery_is_quarantined_without_changing_confirmed_results() {
+        // Issue 416: attribution also requires the correct instrument. A late
+        // event with no reachable unconfirmed note stays quarantined, and the
+        // confirmed per-note results remain bit-identical to the run without
+        // it.
         let expected = dense_expected(2, 1_000.0);
         let run = |late: bool| {
             let mut scorer =
                 IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
-            // 150 ms behind the second note's exact target; the first note's
-            // window is settled while the second note is still open.
             scorer.advance_event_time(1_150.0).unwrap();
             if late {
+                // Same time as the open snare note, but the kick cannot be
+                // attributed to it.
                 let outcome = scorer
-                    .observe(obs(1_000.0, Instrument::Snare), 1_000.0)
+                    .observe(obs(1_000.0, Instrument::Kick), 1_000.0)
                     .unwrap();
                 assert!(matches!(
                     outcome,
@@ -2610,12 +2721,19 @@ mod tests {
                 ));
             }
             let summary = scorer.finish().unwrap();
-            (summary, scorer.quarantined(), scorer.feedback().unwrap())
+            (
+                summary,
+                scorer.quarantined(),
+                scorer.recovered(),
+                scorer.feedback().unwrap(),
+            )
         };
-        let (baseline, baseline_quarantined, baseline_results) = run(false);
-        let (with_late, late_quarantined, late_results) = run(true);
+        let (baseline, baseline_quarantined, baseline_recovered, baseline_results) = run(false);
+        let (with_late, late_quarantined, late_recovered, late_results) = run(true);
         assert_eq!(baseline_quarantined, 0);
+        assert_eq!(baseline_recovered, 0);
         assert_eq!(late_quarantined, 1);
+        assert_eq!(late_recovered, 0);
         // Confirmed per-note results are bit-identical: the late delivery is
         // not a second decision for any settled note.
         assert_eq!(late_results, baseline_results);
@@ -2674,11 +2792,12 @@ mod tests {
     }
 
     #[test]
-    fn v4_retained_ledger_rejects_late_delivery_behind_its_watermark() {
-        // Issue 158 review: a boundary hit that arrives within the matching
-        // window but behind the settled watermark is a late delivery and must
-        // route to the successor ledger instead of reopening a settled
-        // decision.
+    fn v4_retained_ledger_quarantines_late_delivery_after_its_note_settles() {
+        // Issue 158 review, refined by issue 416: a boundary hit that arrives
+        // within the matching window but behind the settled watermark routes
+        // to the successor ledger. Once the retained note itself is settled,
+        // the late hit can no longer be attributed and must not reopen or
+        // double-count a decided note.
         let expected = dense_expected(16, 250.0);
         let mut scorer =
             IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
@@ -2691,10 +2810,9 @@ mod tests {
         // Exactly at the watermark: still attributable (the inclusive
         // watermark boundary guards only deliveries strictly behind it).
         assert!(scorer.can_attribute(3_740.0, Instrument::Snare));
-        // Once the watermark moves past the final target, a hit at that
-        // target is a late delivery: no longer attributable, and it must not
-        // reopen or double-count the still-unconfirmed note.
-        scorer.advance_event_time(3_751.0).unwrap();
+        // Past the final note's decision frontier: the note is settled, so a
+        // hit at its target is a late delivery with no reachable open note.
+        scorer.advance_event_time(3_951.0).unwrap();
         assert!(!scorer.can_attribute(3_750.9, Instrument::Snare));
         assert!(matches!(
             scorer
@@ -2703,6 +2821,7 @@ mod tests {
             DeliveryOutcome::Quarantined { .. }
         ));
         assert_eq!(scorer.quarantined(), 1);
+        assert_eq!(scorer.recovered(), 0);
         // The unconfirmed note stays a single decision: missed at finish.
         let summary = scorer.finish().unwrap();
         assert_eq!(summary.matched, 15);
