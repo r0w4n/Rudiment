@@ -1307,7 +1307,7 @@ extern "C" {
     #[wasm_bindgen(js_namespace = rudiment, js_name = loadProfileRegistry)]
     fn load_profile_registry() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = selectProfile)]
-    fn select_profile(id: &str) -> bool;
+    fn select_profile(id: &str) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = switchUser)]
     fn switch_user() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = enableMultiUser)]
@@ -5352,9 +5352,8 @@ fn App() -> impl IntoView {
         }
         let selected = selected_midi.get();
         let midi_ready = selected.is_some()
-            && configured_midi_input_id().map_or(true, |configured| {
-                selected.as_deref() == Some(configured.as_str())
-            });
+            && configured_midi_input_id()
+                .is_none_or(|configured| selected.as_deref() == Some(configured.as_str()));
         if midi_ready || startup_setup_dismissed.get() {
             onboarding_open.set(false);
         } else {
@@ -9744,7 +9743,7 @@ fn App() -> impl IntoView {
             {move || profile_registry.get().profiles.into_iter().map(|profile| {
               let id=profile.id;
               view!{
-                <button class="player-card" type="button" on:click=move |_|{select_profile(&id);}>
+                <button class="player-card" type="button" on:click=move |_|{let id=id.clone();spawn_local(async move{match JsFuture::from(select_profile(&id)).await{Ok(value)=>{if value.as_bool()!=Some(true){profile_error.set(Some("That player is no longer available.".into()));}},Err(error)=>{profile_error.set(Some(format!("Player could not be opened: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}}});}>
                   <span class="player-avatar" aria-hidden="true"><UserRound size=36/></span>
                   <span class="player-name">{profile.name}</span>
                 </button>
@@ -10683,7 +10682,7 @@ fn App() -> impl IntoView {
                     </ul>
                     <div class="button-row">
                       <button id="add-player" on:click=move |_|{profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Add));}>"Add player"</button>
-                      <button id="switch-user" on:click=move |_|{spawn_local(async move{let _=JsFuture::from(switch_user()).await;});}>"Switch user"</button>
+                      <button id="switch-user" on:click=move |_|{spawn_local(async move{if let Err(error)=JsFuture::from(switch_user()).await{profile_error.set(Some(format!("Player could not be switched: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});}>"Switch user"</button>
                     </div>
                   }.into_any()
                 }
