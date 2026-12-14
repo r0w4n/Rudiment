@@ -1,29 +1,43 @@
 // Rudiment offline service worker.
 //
-// The app is a static, client-only bundle served from the repository root (or
-// the GitHub Pages `/Rudiment/` subpath), so everything it needs can be cached
-// in one versioned Cache Storage bucket:
+// The app is a static, client-only bundle served from the deployment root (or
+// the GitHub Pages `/Rudiment/` subpath), so everything it needs is cached in
+// one Cache Storage bucket per deployment scope and application release:
 //
 // - the application shell (`index.html` and the hashed JS/CSS/WASM it names),
 // - the bundled exercise MIDI files listed by the exercise manifest,
 // - the drum/metronome samples referenced by the bridge bundle.
 //
 // All paths are resolved against the service worker's registration scope, so
-// the same file works at `/` and under `/Rudiment/`.
+// the same file works at `/` and under `/Rudiment/`. Cache names also include
+// that scope, so a PR preview cannot read or delete production's caches (Cache
+// Storage is shared by every path on the r0w4n.github.io origin).
 //
-// Updates are deliberately not forced. A new worker installs in the
-// background and waits until every Rudiment page is closed, so an active
-// practice session keeps its current assets. Saved progress lives in
+// `__RUDIMENT_RELEASE__` is replaced by `scripts/stamp-service-worker.mjs` with
+// a digest of the built output. Every release therefore installs a new worker,
+// which precaches its complete release into a new cache before activation.
+// Updates are deliberately not forced: a new worker waits until every Rudiment
+// page is closed, so an active practice session keeps its current assets. The
+// next launch uses the completed release. Saved progress lives in
 // IndexedDB/localStorage, which cache cleanup never touches.
 
-const CACHE_PREFIX = 'rudiment-assets';
-// Bump when the caching strategy (not merely an app asset) changes.
-const CACHE_VERSION = 'v1';
-const CACHE_NAME = `${CACHE_PREFIX}-${CACHE_VERSION}`;
+const RELEASE = '__RUDIMENT_RELEASE__';
+// `trunk serve` (development) leaves the placeholder: skip caching so a stale
+// development cache can never shadow the watched build. Production builds are
+// always stamped.
+const RELEASE_BUILT = !RELEASE.startsWith('__');
+
+const SCOPE_URL = new URL(self.registration.scope);
+// The scope pathname always starts and ends with '/'. Using it verbatim keeps
+// cache ownership visible in DevTools and makes cleanup prefix matching exact:
+// `/Rudiment/` never matches `/Rudiment-previews/pr-352/`.
+const CACHE_PREFIX = `rudiment:${SCOPE_URL.pathname}:`;
+const RELEASE_PREFIX = `${CACHE_PREFIX}release:`;
+const RELEASE_CACHE = `${RELEASE_PREFIX}${RELEASE}`;
+const LEGACY_CACHE_PREFIX = 'rudiment-assets-';
 const INDEX_PATH = 'index.html';
 
-const scope = self.registration.scope;
-const resolve = (path) => new URL(path, scope).toString();
+const resolve = (path) => new URL(path, SCOPE_URL).toString();
 
 // Quoted tokens in index.html are the Trunk-emitted asset references
 // (`./rudiment-web-<hash>.js`, `./styles-<hash>.css`, the WASM URL in the
@@ -36,7 +50,7 @@ function shellAssetPaths(indexHtml) {
     if (!/\.(?:js|wasm|css)(?:\?|$)/.test(value)) continue;
     let url;
     try {
-      url = new URL(value, scope);
+      url = new URL(value, SCOPE_URL);
     } catch {
       continue;
     }
@@ -46,56 +60,72 @@ function shellAssetPaths(indexHtml) {
   return paths;
 }
 
-async function store(cache, target, required = false) {
+async function fetchRequired(target) {
+  const response = await fetch(target, { cache: 'reload' });
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${target}`);
+  return response;
+}
+
+async function storeRequired(cache, target) {
+  await cache.put(target, await fetchRequired(target));
+}
+
+// Install metadata (manifest, icons) is useful for the installed-app shell but
+// is not required to practise offline, so it never blocks a complete release.
+async function storeOptional(cache, target) {
   try {
-    const response = await fetch(target, { cache: 'reload' });
-    if (!response.ok) throw new Error(`HTTP ${response.status} for ${target}`);
-    await cache.put(target, response);
-    return true;
-  } catch (error) {
-    if (required) throw error;
-    return false;
+    await storeRequired(cache, target);
+  } catch {
+    // Retried on the next release; the offline practice payload is unaffected.
   }
 }
 
-async function precacheExercises(cache) {
-  const manifestUrl = resolve('public/exercises/rudiments/manifest.json');
-  const response = await fetch(manifestUrl, { cache: 'reload' });
-  if (!response.ok) return;
-  await cache.put(manifestUrl, response.clone());
-  const manifest = await response.json();
-  const exercises = Array.isArray(manifest.exercises) ? manifest.exercises : [];
-  await Promise.all(
-    exercises
-      .map((exercise) => exercise && exercise.id)
-      .filter((id) => typeof id === 'string' && id)
-      .map((id) => store(cache, resolve(`public/exercises/rudiments/${id}.mid`))),
-  );
-}
-
-async function precacheAudio(cache, bridgeUrl) {
-  const response = await fetch(bridgeUrl, { cache: 'reload' });
-  if (!response.ok) return;
-  await cache.put(bridgeUrl, response.clone());
-  const source = await response.text();
-  const paths = new Set(source.match(/audio\/[A-Za-z0-9_.-]+\.(?:wav|m4a)/g) ?? []);
-  await Promise.all([...paths].map((path) => store(cache, resolve(`public/${path}`))));
+// A release cache is complete only once index.html is written (at the end of
+// precache). Interrupted installs therefore leave caches without a document,
+// which the next install can remove without risking a working release.
+async function pruneIncompleteReleases() {
+  for (const key of await caches.keys()) {
+    if (!key.startsWith(RELEASE_PREFIX) || key === RELEASE_CACHE) continue;
+    const cache = await caches.open(key);
+    if (!(await cache.match(resolve(INDEX_PATH)))) await caches.delete(key);
+  }
 }
 
 async function precache() {
-  const cache = await caches.open(CACHE_NAME);
-  // Fixed shell entry points: the offline navigation fallback and install
-  // metadata. Icons are what the browser shows for an installed app.
-  const indexUrl = resolve(INDEX_PATH);
-  const index = await fetch(indexUrl, { cache: 'reload' });
-  if (!index.ok) throw new Error(`Could not fetch the app shell: HTTP ${index.status}`);
-  const indexHtml = await index.clone().text();
-  await cache.put(indexUrl, index.clone());
-  await cache.put(resolve('./'), index.clone());
+  await pruneIncompleteReleases();
+  const cache = await caches.open(RELEASE_CACHE);
 
-  for (const path of ['./manifest.json', './public/favicon.svg']) {
-    await store(cache, resolve(path), true);
-  }
+  const indexUrl = resolve(INDEX_PATH);
+  const index = await fetchRequired(indexUrl);
+  const indexHtml = await index.clone().text();
+  const shellAssets = [...shellAssetPaths(indexHtml)];
+  if (!shellAssets.length) throw new Error('The application shell references no assets');
+  await Promise.all(shellAssets.map((path) => storeRequired(cache, path)));
+
+  const exerciseManifestUrl = resolve('public/exercises/rudiments/manifest.json');
+  const exerciseManifest = await fetchRequired(exerciseManifestUrl);
+  const manifest = await exerciseManifest.clone().json();
+  await cache.put(exerciseManifestUrl, exerciseManifest);
+  const exerciseIds = (Array.isArray(manifest.exercises) ? manifest.exercises : [])
+    .map((exercise) => exercise && exercise.id)
+    .filter((id) => typeof id === 'string' && id);
+  if (!exerciseIds.length) throw new Error('The built-in exercise catalogue is empty');
+  await Promise.all(
+    exerciseIds.map((id) => storeRequired(cache, resolve(`public/exercises/rudiments/${id}.mid`))),
+  );
+
+  const bridgeUrl = shellAssets.find((path) => /\/bridge\.js(?:\?|$)/.test(path));
+  if (!bridgeUrl) throw new Error('The application shell does not reference the audio bridge');
+  const bridge = await cache.match(bridgeUrl);
+  if (!bridge) throw new Error('The audio bridge was not cached');
+  const audioPaths = new Set(
+    (await bridge.text()).match(/audio\/[A-Za-z0-9_.-]+\.(?:wav|m4a)/g) ?? [],
+  );
+  if (!audioPaths.size) throw new Error('The audio bridge references no samples');
+  await Promise.all([...audioPaths].map((path) => storeRequired(cache, resolve(`public/${path}`))));
+
+  await storeOptional(cache, resolve('manifest.json'));
+  await storeOptional(cache, resolve('public/favicon.svg'));
   for (const icon of [
     'public/icons/icon-192.png',
     'public/icons/icon-512.png',
@@ -103,82 +133,113 @@ async function precache() {
     'public/icons/icon-maskable-512.png',
     'public/icons/apple-touch-icon.png',
   ]) {
-    await store(cache, resolve(icon));
+    await storeOptional(cache, resolve(icon));
   }
 
-  const shellAssets = shellAssetPaths(indexHtml);
-  const results = await Promise.all([...shellAssets].map((path) => store(cache, path, true)));
-  if (!results.every(Boolean)) throw new Error('Could not cache every application shell asset');
-
-  const bridgeUrl = [...shellAssets].find((path) => /\/bridge\.js(?:\?|$)/.test(path));
-  if (bridgeUrl) await precacheAudio(cache, bridgeUrl);
-  await precacheExercises(cache);
+  // Written last: its presence marks a complete release.
+  await cache.put(indexUrl, index.clone());
+  await cache.put(resolve('./'), index);
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(precache());
+  if (!RELEASE_BUILT) return;
+  event.waitUntil(
+    precache().catch(async (error) => {
+      // Never leave a partial release behind as an update candidate.
+      await caches.delete(RELEASE_CACHE).catch(() => {});
+      throw error;
+    }),
+  );
 });
 
+async function deleteLegacyCaches() {
+  // Earlier versions stored one unscoped `rudiment-assets-v1` cache for every
+  // deployment on the origin. It can only be attributed safely when every
+  // stored request belongs to this scope; otherwise it is left untouched.
+  for (const key of await caches.keys()) {
+    if (!key.startsWith(LEGACY_CACHE_PREFIX)) continue;
+    try {
+      const requests = await (await caches.open(key)).keys();
+      if (requests.length && requests.every((request) => request.url.startsWith(SCOPE_URL.href))) {
+        await caches.delete(key);
+      }
+    } catch {
+      // A cache that cannot be inspected is not ours to delete.
+    }
+  }
+}
+
 self.addEventListener('activate', (event) => {
+  if (!RELEASE_BUILT) return;
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys();
-      const stale = keys.filter((key) => key.startsWith(`${CACHE_PREFIX}-`) && key !== CACHE_NAME);
-      await Promise.all(stale.map((key) => caches.delete(key)));
-      // A first install has nothing to conflict with, so take control of the
-      // already-open page. An update (a previous version existed) is left to
-      // activate on the next launch instead of swapping assets mid-session.
-      if (stale.length === 0) await self.clients.claim();
+      // Activation only happens once no client is controlled by the previous
+      // worker (this worker never calls skipWaiting), so superseded releases
+      // are no longer needed. Only this deployment scope's caches are touched.
+      for (const key of await caches.keys()) {
+        if (key.startsWith(RELEASE_PREFIX) && key !== RELEASE_CACHE) await caches.delete(key);
+      }
+      await deleteLegacyCaches();
+      // First install: take control of the page that registered this worker.
+      await self.clients.claim();
     })(),
   );
 });
 
-async function cacheShellDocument(cache, response) {
-  const indexHtml = await response.clone().text();
-  const assets = shellAssetPaths(indexHtml);
-  const results = await Promise.all([...assets].map((path) => store(cache, path)));
-  if (!results.every(Boolean)) return;
-  await cache.put(resolve(INDEX_PATH), response.clone());
-  await cache.put(resolve('./'), response.clone());
-  // A release may add samples or exercises; refresh those offline payloads
-  // together with the shell. Nothing here may reject the navigation update.
+async function matchRelease(request) {
   try {
-    await store(cache, resolve('manifest.json'));
-    const bridgeUrl = [...assets].find((path) => /\/bridge\.js(?:\?|$)/.test(path));
-    if (bridgeUrl) await precacheAudio(cache, bridgeUrl);
-    await precacheExercises(cache);
+    return await caches.match(request, { cacheName: RELEASE_CACHE });
   } catch {
-    // The shell is already complete; optional metadata can refresh later.
+    return undefined;
   }
 }
 
 async function navigation(request) {
-  const cache = await caches.open(CACHE_NAME);
   try {
-    const response = await fetch(request);
-    if (response.ok) {
-      // Only rewrite the offline shell when the deployed document changed.
-      // Normal navigations therefore do no extra work, while a release is
-      // cached completely before its index.html replaces the previous one.
-      const cached = await cache.match(resolve(INDEX_PATH));
-      const freshHtml = await response.clone().text();
-      if (!cached || (await cached.text()) !== freshHtml) {
-        await cacheShellDocument(cache, response.clone()).catch(() => {});
-      }
-    }
-    return response;
+    return await fetch(request);
   } catch {
     return (
-      (await cache.match(resolve(INDEX_PATH))) ||
-      (await cache.match(resolve('./'))) ||
+      (await matchRelease(resolve(INDEX_PATH))) ||
+      (await matchRelease(resolve('./'))) ||
       Response.error()
     );
   }
 }
 
+// Hashed shell assets are content-addressed, so a cached copy is always the
+// right bytes. Navigations, unhashed code and JSON metadata prefer the network
+// (one small request each) so a waiting update cannot mix an old bridge with a
+// new document. MIDI, audio and icons are immutable media inside a release and
+// are served from cache without re-downloading the whole practice payload.
+function isHashedAsset(url) {
+  return /-[0-9a-f]{8,}(?:_bg)?\.(?:js|css|wasm)$/.test(url.pathname);
+}
+
+function prefersNetwork(url) {
+  return !isHashedAsset(url) && /\.(?:html|js|css|wasm|json)$/.test(url.pathname);
+}
+
+async function cacheFirst(request) {
+  const cached = await matchRelease(request);
+  if (cached) return cached;
+  try {
+    return await fetch(request);
+  } catch {
+    return Response.error();
+  }
+}
+
+async function networkFirst(request) {
+  try {
+    return await fetch(request);
+  } catch {
+    return (await matchRelease(request)) || Response.error();
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET') return;
+  if (!RELEASE_BUILT || request.method !== 'GET') return;
   let url;
   try {
     url = new URL(request.url);
@@ -196,24 +257,5 @@ self.addEventListener('fetch', (event) => {
   // The worker script itself is versioned by the browser's own update check,
   // never by this cache.
   if (url.pathname.endsWith('/sw.js')) return;
-
-  const cachePromise = caches.open(CACHE_NAME);
-  const network = fetch(request)
-    .then(async (response) => {
-      if (response.ok) {
-        const cache = await cachePromise;
-        await cache.put(request, response.clone());
-      }
-      return response;
-    })
-    .catch(() => null);
-  // Registered synchronously for the fetch event; it keeps the worker alive
-  // for the background refresh even when the cached copy is returned below.
-  event.waitUntil(network);
-  event.respondWith(
-    (async () => {
-      const cached = await (await cachePromise).match(request);
-      return cached || (await network) || Response.error();
-    })(),
-  );
+  event.respondWith(prefersNetwork(url) ? networkFirst(request) : cacheFirst(request));
 });

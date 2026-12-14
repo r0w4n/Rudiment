@@ -90,6 +90,7 @@ export const jsUnitTests = [
   'tests/unit/highway-controller.test.mjs',
   'tests/unit/build-provenance.test.mjs',
   'tests/unit/frame-metrics.test.mjs',
+  'tests/unit/service-worker.test.mjs',
   'tests/unit/tom2-derived-samples.test.mjs',
   'tests/unit/performance-compare.test.mjs',
   'tests/unit/session-history.test.mjs',

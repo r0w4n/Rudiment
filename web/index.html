@@ -29,7 +29,10 @@
       // service workers, keep working as an ordinary website.
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('sw.js').catch(() => {});
+          // `updateViaCache: 'none'` makes the browser revalidate sw.js on
+          // every update check, so a new release is never hidden by an HTTP
+          // cached copy of the worker.
+          navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
         });
       }
     </script>

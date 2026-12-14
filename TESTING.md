@@ -85,7 +85,22 @@ Automated coverage for the Screen Wake Lock lifecycle runs in the `wake-lock.spe
 
 ## PWA install, offline and update checklist (issue 264)
 
-Automated Chromium coverage lives in `tests/e2e/pwa.spec.ts` (part of `qa:browser`): it verifies the manifest and every declared icon, and that after the service worker installs, the app shell, exercise MIDI catalogue and drum samples are cached and the app relaunches offline with local storage intact. It cannot exercise a real install prompt, standalone window chrome, a physical airplane-mode toggle or a cross-version update, so check these manually on the browsers you support (see [`docs/pwa.md`](docs/pwa.md) for the caching/update design).
+Automated Chromium coverage lives in `tests/e2e/pwa.spec.ts` (part of
+`qa:browser`): manifest and icon graph; a complete initial offline preparation;
+closing and reopening offline; an exercise never opened before; a completed
+practice session and its saved results after an offline relaunch; audio samples
+readable through the worker; repository-subpath asset resolution; an update
+waiting behind an active session while saved data survives; an interrupted
+update keeping the previous release; missing required assets never reporting
+offline-ready (with recovery); production/preview cache isolation; and normal
+website operation when service workers are blocked. `tests/unit/service-worker.test.mjs`
+covers the worker lifecycle directly: atomic release writes, required exercise
+and audio failures, cache-write/read failures, release identity, cleanup and
+scope isolation. See [`docs/pwa.md`](docs/pwa.md) for the caching/update design.
+
+A real install prompt, standalone window chrome, a physical airplane-mode
+toggle and browser-specific update activation cannot be automated here, so
+check these manually on the browsers you support:
 
 1. Chrome/Edge desktop: install from the address-bar install icon (or menu), launch from the app list/dock, and confirm the Rudiment name/icon and a standalone window without the address bar. Close it, reopen it, and confirm the practice workspace loads.
 2. Chrome on Android: use "Add to Home screen"/Install, launch the installed app, practise one exercise with audio, then enable airplane mode, close and relaunch. Confirm the exercise library, notation/highway, audio, keyboard/demo MIDI input and saved progress still work.
@@ -93,6 +108,7 @@ Automated Chromium coverage lives in `tests/e2e/pwa.spec.ts` (part of `qa:browse
 4. Safari on macOS: File/Share → Add to Dock, launch, and confirm standalone presentation and offline relaunch.
 5. Firefox: on Android use the home-screen shortcut; on desktop confirm the app still works as an ordinary website when no install UI is offered.
 6. Update: with a cached app open (ideally mid-practice), deploy a new build. Confirm the active session is not interrupted. Close every Rudiment page, relaunch, and confirm the new assets load while settings, practice history and imports remain. Then go offline and relaunch again to confirm the updated shell is coherent.
+7. Hardware MIDI/audio: on each supported platform confirm kit input, sound output and acceptable latency; simulated MIDI and headless audio are not hardware acceptance.
 
 ## Test status for this checkout
 
@@ -100,5 +116,5 @@ Automated Chromium coverage lives in `tests/e2e/pwa.spec.ts` (part of `qa:browse
 - Browser-simulated only: permission denied/no-device, prior-authorisation auto-connect, hotplug/reconnect, persisted device mapping, Note On/Off, velocity-zero and CC filtering, rapid 40-strike audio scheduling, and Pixel 8 Pro portrait/landscape sizing with zero page overflow. Simulation is implementation evidence, not hardware acceptance or subjective listening evidence.
 - Awaiting physical hardware retest: every item in the physical checklist above, including Pixel 8 Pro USB-MIDI audio after permission, rotation behavior, subjective module latency and doubled-audio verification.
 - WebKit engine coverage for issue 212 ran in this checkout: the `desktop-webkit` project (`playwright.config.ts`, registered whenever a Playwright WebKit build is installed, `npx playwright install webkit`) executed the transport-controls suite 7/7 (including both pointer-focused versus keyboard-focused Space regression tests) and the accessibility suite 12/12 on headless Linux WebKit 27.2, after provisioning the container's missing WebKit host libraries locally (no sudo in this environment) and routing WebAudio through ALSA's null device because the container has no sound hardware. This is engine-level evidence, not Safari on macOS: still awaiting the manual desktop-Safari keyboard checklist above, and CI provides only runner Chrome, so the WebKit project stays skipped in hosted CI.
-- PWA/offline (issue 264): `pwa.spec.ts` passed on Chromium against the verified production build, covering the manifest/icon graph and an offline relaunch with the cached shell, exercise catalogue, samples and local storage. Real install prompts, standalone windows, airplane mode on iOS/Android/desktop and cross-version update activation remain manual per the checklist above.
+- PWA/offline (issue 264): `pwa.spec.ts` passed on Chromium against the verified production build (9 tests: manifest/icons, complete offline preparation, offline relaunch, an unopened exercise, offline practice with saved results after relaunch, audio through the worker, repository-subpath deployment, a waiting update with the active session and saved data preserved, interrupted update retention, missing-asset readiness and recovery, production/preview isolation, and service workers blocked). `service-worker.test.mjs` passed (12 lifecycle tests). Full browser correctness (320 passed), accessibility (24 passed), quick, unit and fast performance absolute gates passed locally on macOS/arm64 Chrome. Real install prompts, standalone windows, airplane mode and physical MIDI/audio remain manual per the checklist above; a headless run does not accept them.
 - Awaiting hosted deployment: GitHub Pages can only be confirmed after this checkout is pushed and its workflow is allowed to run. Local project-path asset verification is not a claim of a live deployment.
