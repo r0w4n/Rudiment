@@ -72,4 +72,6 @@ loop tag, with no per-loop heap id), compact per-note scorer state with its
 ordering and per-instrument index, pointer-sized result slots plus settled boxed
 results, and the observed-arrival log. Track (b) lazy chunk expansion is
 therefore not required to meet these targets. iPad tab-termination risk remains
-**unverified** without device access.
+**unverified** without device access. The #411 follow-up evaluation and the
+handoff contract required for a future track (b) are recorded in
+[`issue-411-infinite-loop-wasm-footprint-follow-up.md`](./issue-411-infinite-loop-wasm-footprint-follow-up.md).
