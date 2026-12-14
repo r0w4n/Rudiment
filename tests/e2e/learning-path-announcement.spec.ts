@@ -181,10 +181,10 @@ async function installScoredHitHarness(page: Page, hitsEnabled: boolean) {
         runtime.rudiment?.audioDiagnostics &&
         runtime.__continuityInput
       ) {
-        // Schedule diagnostics arrive ahead of playback. Dispatch each
-        // timestamped MIDI event promptly so a busy animation frame cannot
-        // defer the last hit past session completion.
-        const dispatchHorizon = performance.now() + 75;
+        // The reference log contains already scheduled audio events. A
+        // bounded lead gives busy frames room to dispatch the final hits,
+        // while avoiding a burst of the whole long exercise into scoring.
+        const dispatchHorizon = performance.now() + 150;
         const due = runtime
           .rudiment.audioDiagnostics()
           .referenceSchedule.filter(
