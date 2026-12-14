@@ -5655,7 +5655,10 @@ fn App() -> impl IntoView {
         // in performance mode and during the adaptive session.
         let diagnosis_enabled =
             diagnosis_policy_for_finish.borrow().preference() == DiagnosisPreference::Enabled;
-        let trial_active = trial_session_for_finish.borrow().is_some();
+        let trial_active = trial_session_for_finish
+            .borrow()
+            .as_ref()
+            .is_some_and(|session| session.stage() != TrialStage::Finished);
         // A focused trial also observes its reassessment attempt when the
         // restored full selection makes the run a performance; the diagnosis
         // prompt itself stays practice-only.
@@ -5759,23 +5762,50 @@ fn App() -> impl IntoView {
                                 mean_accuracy_pct,
                                 restoration,
                             } => {
-                                // Return to the original context under the
-                                // original settings before reassessment.
+                                // Return to the original context before
+                                // reassessment, but keep the trial's precision
+                                // ownership through the reassessment pass:
+                                // autonomous adjustments would change the
+                                // conditions being compared. The pass is also
+                                // single-pass: a continuous loop would never
+                                // settle it.
                                 selected_bars.set(restoration.selection.clone());
-                                loops.set(restoration.loops);
-                                precision_tolerance.set(restoration.tolerance_ms);
-                                trial_precision_hold.set(None);
+                                loops.set(session.single_pass_loops());
+                                repeat_bar_until_good.set(false);
+                                let cap = context_cap_ms(
+                                    &current_exercise.hits,
+                                    bpm.get_untracked(),
+                                    &current_exercise.tempo_map,
+                                );
+                                trial_precision_hold.set(Some(restoration.tolerance_ms));
+                                precision_tolerance.set(
+                                    resolve_practice_tolerance(
+                                        Some(restoration.tolerance_ms),
+                                        None,
+                                        cap,
+                                    )
+                                    .unwrap_or(restoration.tolerance_ms),
+                                );
                                 if phase.get_untracked() == "paused" {
                                     selection_changed.set(true);
                                 }
                                 trial_prompt.set(Some(TrialPrompt::Competent {
                                     range,
                                     note: format!(
-                                        "{clean_attempts} clean repetitions at {mean_accuracy_pct:.0}% mean accuracy. Original selection, loops and tolerance restored: run the full exercise once to reassess."
+                                        "{clean_attempts} clean repetitions at {mean_accuracy_pct:.0}% mean accuracy. Original selection restored: run the full exercise once to reassess."
                                     ),
                                 }));
                             }
                             TrialEvent::Reassessed(reassessment) => {
+                                // The reassessment pass is over: give the
+                                // learner back their original loop, repeat and
+                                // tolerance settings while keeping the session
+                                // available for an explicit retry.
+                                let restored = session.restoration().clone();
+                                loops.set(restored.loops);
+                                repeat_bar_until_good.set(restored.repeat_until_good);
+                                precision_tolerance.set(restored.tolerance_ms);
+                                trial_precision_hold.set(None);
                                 trial_prompt.set(Some(TrialPrompt::Reassessed {
                                     range,
                                     verdict: reassessment.verdict,
@@ -5940,6 +5970,7 @@ fn App() -> impl IntoView {
         let adaptive_controller_for_handoff = adaptive_controller.clone();
         let pending_launch_for_handoff = pending_launch.clone();
         let start_holder_for_handoff = start_holder.clone();
+        let trial_session_for_launch = trial_session.clone();
         Rc::new(move |offset, count_beats, immediate, continuation| {
             // Claim the run before any callback registration: a stale
             // callback from the replaced run can already be queued (the
@@ -6044,7 +6075,16 @@ fn App() -> impl IntoView {
             let scoring_tail_beats = (SCORING_TAIL_MS + latency_ms.get_untracked().max(0.0))
                 * final_effective_bpm
                 / 60_000.0;
-            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":adaptive_session_for_launch.get_untracked(),"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
+            // A focused trial keeps the transport alive to the boundary so the
+            // next pass can be adopted seamlessly instead of restarting on a
+            // fresh clock.
+            let trial_owns_transport = trial_session_for_launch
+                .borrow()
+                .as_ref()
+                .is_some_and(|session| session.stage() != TrialStage::Finished);
+            let continuation_candidate =
+                adaptive_session_for_launch.get_untracked() || trial_owns_transport;
+            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
             let initial_visible_loop = sequence.repetition_at(offset);
@@ -6586,9 +6626,9 @@ fn App() -> impl IntoView {
                     // #362: continue the trial at the settled boundary instead
                     // of waiting for a manual Start. Focus returns to the same
                     // section and competence returns to the restored full
-                    // context; both use the shared execution start, so an
-                    // explicit count-in (or an immediate start when it is off)
-                    // is honoured and no extra transport is introduced.
+                    // context. With count-in off the running transport is
+                    // adopted at the boundary; a configured count-in is an
+                    // explicit restart.
                     let next = trial_session_for_done.borrow().as_ref().map(|session| {
                         (
                             session.stage(),
@@ -6598,14 +6638,23 @@ fn App() -> impl IntoView {
                                 .is_none_or(|attempt| attempt.comparable),
                         )
                     });
+                    let mut continued = false;
                     if let Some((TrialStage::Focus | TrialStage::Reassess, true)) = next
                         && let Some(start) = start_holder_for_done.borrow().as_ref().cloned()
                     {
-                        let execution = ExecutionStart::resolve(
-                            CountIn::from_bars(count_in.get_untracked()),
-                            false,
-                        );
+                        let count_in = CountIn::from_bars(count_in.get_untracked());
+                        let execution = if count_in.is_off() {
+                            ExecutionStart::Seamless
+                        } else {
+                            ExecutionStart::restart(count_in)
+                        };
                         spawn_local(async move { start(execution) });
+                        continued = true;
+                    }
+                    if !continued && trial_session_for_done.borrow().is_some() {
+                        // No successor adopted the transport that was kept
+                        // alive for the handoff: release it.
+                        stop_audio();
                     }
                     return;
                 }
@@ -7052,6 +7101,7 @@ fn App() -> impl IntoView {
                 let restored = session.cancel();
                 selected_bars.set(restored.selection);
                 loops.set(restored.loops);
+                repeat_bar_until_good.set(restored.repeat_until_good);
                 precision_tolerance.set(restored.tolerance_ms);
             }
             trial_precision_hold.set(None);
@@ -7249,6 +7299,7 @@ fn App() -> impl IntoView {
                     let restored = session.cancel();
                     selected_bars.set(restored.selection);
                     loops.set(restored.loops);
+                    repeat_bar_until_good.set(restored.repeat_until_good);
                     precision_tolerance.set(restored.tolerance_ms);
                     trial_precision_hold.set(None);
                     trial_prompt.set(None);
@@ -9308,6 +9359,7 @@ fn App() -> impl IntoView {
                       TrialRestoration {
                         selection: original_selection,
                         loops: original_loops,
+                        repeat_until_good: repeat_bar_until_good.get_untracked(),
                         tolerance_ms: tolerance,
                       },
                       baseline,
@@ -9327,7 +9379,11 @@ fn App() -> impl IntoView {
                       precision_tolerance.set(effective);
                       *trial_session_view.get_value().borrow_mut() = Some(session);
                       selected_bars.set(range.bars().collect());
+                      // Trial passes are single-pass and never use
+                      // repeat-until-good: either would keep one attempt from
+                      // settling. The originals are restored when the trial ends.
                       loops.set(1);
+                      repeat_bar_until_good.set(false);
                       if phase.get_untracked() == "paused" {
                         selection_changed.set(true);
                       }
@@ -9419,8 +9475,22 @@ fn App() -> impl IntoView {
                       let range = session.retry_focus();
                       let held = session.hold().requested_ms();
                       let required = session.acceptance().required_clean_attempts;
+                      let current_exercise = exercise.get_untracked();
+                      let cap = context_cap_ms(
+                        &current_exercise.hits,
+                        bpm.get_untracked(),
+                        &current_exercise.tempo_map,
+                      );
                       selected_bars.set(range.bars().collect());
+                      // A retry is another single-pass focused run; the
+                      // original loop/repeat settings stay in the session for
+                      // restoration when the trial really ends.
+                      loops.set(session.single_pass_loops());
+                      repeat_bar_until_good.set(false);
                       trial_precision_hold.set(Some(held));
+                      precision_tolerance.set(
+                        resolve_practice_tolerance(Some(held), None, cap).unwrap_or(held),
+                      );
                       if phase.get_untracked() == "paused" {
                         selection_changed.set(true);
                       }
@@ -9438,10 +9508,11 @@ fn App() -> impl IntoView {
                   let session = trial_session_view.get_value();
                   let save = save_diagnosis_view.get_value();
                   move |_| {
-                    if let Some(session) = session.borrow_mut().as_mut() {
+                    if let Some(mut session) = session.borrow_mut().take() {
                       let restored = session.cancel();
                       selected_bars.set(restored.selection);
                       loops.set(restored.loops);
+                      repeat_bar_until_good.set(restored.repeat_until_good);
                       precision_tolerance.set(restored.tolerance_ms);
                       if phase.get_untracked() == "paused" {
                         selection_changed.set(true);
@@ -10039,7 +10110,7 @@ fn App() -> impl IntoView {
               <button on:click=move |_|{adaptive_settings.set(AdaptiveSettings::default()); save_adaptive_settings();}>"Restore defaults"</button>
             </section>
             <section><h3>"Practice repeats"</h3>
-              <label class="toggle-row"><span>"Repeat until successful"<small>"A failed bar is tried again; every failed attempt still reduces the final performance score."</small></span><input aria-label="Repeat bar until Good" type="checkbox" disabled=move || adaptive_mode.get() || adaptive_session_active.get() prop:checked=move || repeat_bar_until_good.get() on:change={let save=save_repeat_bar.clone();move |event|{repeat_bar_until_good.set(event_target_checked(&event));save();}}/></label>
+              <label class="toggle-row"><span>"Repeat until successful"<small>"A failed bar is tried again; every failed attempt still reduces the final performance score."</small></span><input aria-label="Repeat bar until Good" type="checkbox" disabled=move || adaptive_mode.get() || adaptive_session_active.get() || trial_prompt.get().is_some() prop:checked=move || repeat_bar_until_good.get() on:change={let save=save_repeat_bar.clone();move |event|{repeat_bar_until_good.set(event_target_checked(&event));save();}}/></label>
               <label>"Required accuracy"<select aria-label="Repeat tolerance" prop:value=move || match repeat_tolerance.get(){RepeatTolerance::Relaxed=>"relaxed",RepeatTolerance::Standard=>"standard",RepeatTolerance::Strict=>"strict"} on:change=move |event|{repeat_tolerance.set(match event_target_value(&event).as_str(){"relaxed"=>RepeatTolerance::Relaxed,"strict"=>RepeatTolerance::Strict,_=>RepeatTolerance::Standard});save_repeat_tolerance();}><option value="relaxed">"Relaxed · no misses"</option><option value="standard">"Standard · Good or Perfect"</option><option value="strict">"Strict · Perfect only"</option></select><small class="help">"Extra hits and wrong drums always fail the current attempt. This setting does not change the timing windows."</small></label>
             </section>
             <section><h3>"Timing feedback"</h3><p class="help">{format!("Perfect hits are green (±{DEFAULT_PERFECT_MS:.0} ms by default), Good hits light green, Early hits orange and Late hits purple. Unplayed notes remain neutral. Matching closes outside ±{DEFAULT_MATCH_MS:.0} ms.")}</p><label>{move || format!("Perfect window · ±{:.0} ms",excellent_ms.get())}<input type="range" min="5" max="40" step="1" prop:value=move || excellent_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_PERFECT_MS).min(on_time_ms.get_untracked());excellent_ms.set(value);save_excellent();}/></label><label>{move || format!("Good window · ±{:.0} ms",on_time_ms.get())}<input type="range" min="20" max="60" step="1" prop:value=move || on_time_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_GOOD_MS);on_time_ms.set(value);if excellent_ms.get_untracked()>value{excellent_ms.set(value);}save_on_time();}/></label></section>
@@ -13676,6 +13747,7 @@ mod tests {
             TrialRestoration {
                 selection: selection.clone(),
                 loops: 2,
+                repeat_until_good: false,
                 tolerance_ms: 60.0,
             },
             baseline,

@@ -89,6 +89,8 @@ pub struct TrialRestoration {
     /// Original bar selection (empty means the whole exercise).
     pub selection: Vec<usize>,
     pub loops: u8,
+    /// Whether repeat-until-good was enabled before the trial.
+    pub repeat_until_good: bool,
     /// Practice-only tolerance that was in effect before the trial.
     pub tolerance_ms: f64,
 }
@@ -308,6 +310,16 @@ impl TrialSession {
         &self.restoration
     }
 
+    /// Transport loops one trial pass runs with.
+    ///
+    /// A trial compares settled attempts, so every pass is single-pass:
+    /// continuous looping (0) and repeat-until-good never settle one
+    /// comparable attempt. The original loop setting stays in
+    /// [`Self::restoration`] and is restored when the trial ends.
+    pub fn single_pass_loops(&self) -> u8 {
+        1
+    }
+
     pub fn attempts(&self) -> &[TrialAttempt] {
         &self.attempts
     }
@@ -395,16 +407,22 @@ impl TrialSession {
 
         if self.clean_streak >= self.config.required_clean_attempts {
             self.stage = TrialStage::Reassess;
-            let qualifying = self
+            // Report only the final qualifying streak: earlier poor attempts
+            // are not part of the evidence that demonstrated competence.
+            let required = self.config.required_clean_attempts as usize;
+            let streak = self
                 .attempts
                 .iter()
+                .rev()
                 .filter(|attempt| attempt.comparable)
+                .take_while(|attempt| self.qualifies(attempt))
+                .take(required)
                 .map(|attempt| attempt.accuracy_pct)
                 .collect::<Vec<_>>();
-            let mean = if qualifying.is_empty() {
+            let mean = if streak.is_empty() {
                 0.0
             } else {
-                qualifying.iter().sum::<f64>() / qualifying.len() as f64
+                streak.iter().sum::<f64>() / streak.len() as f64
             };
             return TrialEvent::Competent {
                 clean_attempts: self.clean_streak,
@@ -433,6 +451,12 @@ impl TrialSession {
     pub fn cancel(&mut self) -> TrialRestoration {
         self.stage = TrialStage::Finished;
         self.restoration.clone()
+    }
+
+    /// Whether a recorded comparable attempt meets the acceptance standard.
+    fn qualifies(&self, attempt: &TrialAttempt) -> bool {
+        attempt.accuracy_pct >= self.config.min_accuracy_pct
+            && (!self.config.require_clean || attempt.clean)
     }
 
     fn comparable(&self, observation: &AttemptObservation, hold: PrecisionHoldState) -> bool {
@@ -583,6 +607,7 @@ mod tests {
         TrialRestoration {
             selection: vec![0, 1, 2, 3],
             loops: 2,
+            repeat_until_good: false,
             tolerance_ms: 60.0,
         }
     }
@@ -958,5 +983,58 @@ mod tests {
             session.observe(&different_windows),
             TrialEvent::NotComparable { .. }
         ));
+    }
+
+    #[test]
+    fn competence_mean_uses_only_the_final_qualifying_streak() {
+        let mut session = session();
+        // Familiarisation, then a poor comparable attempt, then three clean ones.
+        session.observe(&observation(1, 1, 4));
+        session.observe(&observation(2, 2, 4));
+        session.observe(&clean(3));
+        session.observe(&clean(4));
+        let event = session.observe(&clean(5));
+        let TrialEvent::Competent {
+            mean_accuracy_pct, ..
+        } = event
+        else {
+            panic!("expected competence, got {event:?}");
+        };
+        assert_eq!(
+            mean_accuracy_pct, 100.0,
+            "earlier poor attempts must not lower the reported streak mean"
+        );
+    }
+
+    #[test]
+    fn a_continuous_loop_restoration_still_runs_single_pass_trial_passes() {
+        let mut session = TrialSession::start(
+            TrialAcceptanceCriteria::default(),
+            BarRange::new(2, 3),
+            conditions(),
+            TrialRestoration {
+                selection: vec![0, 1, 2, 3],
+                loops: 0,
+                repeat_until_good: true,
+                tolerance_ms: 60.0,
+            },
+            Some(70.0),
+        )
+        .unwrap();
+        // Continuous loops (0) would never settle one comparable attempt.
+        assert_eq!(session.single_pass_loops(), 1);
+        // The original setting is retained for restoration, not applied to
+        // the trial pass itself.
+        assert_eq!(session.restoration().loops, 0);
+        assert!(session.restoration().repeat_until_good);
+        assert_eq!(
+            session.cancel(),
+            TrialRestoration {
+                selection: vec![0, 1, 2, 3],
+                loops: 0,
+                repeat_until_good: true,
+                tolerance_ms: 60.0,
+            }
+        );
     }
 }
