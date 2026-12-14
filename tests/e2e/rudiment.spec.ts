@@ -2542,13 +2542,17 @@ test('past unplayed notes become missed while future notes stay neutral and the 
     // commits, repeating the position; that is pacing, not a projection
     // fault. Drop consecutive repeats before judging the sequence itself.
     const distinct=samples.filter((sample,index)=>index===0||sample.beat!==samples[index-1].beat||sample.x!==samples[index-1].x);
-    const steps=distinct.slice(1).map((sample,index)=>({beat:sample.beat-distinct[index].beat,x:sample.x-distinct[index].x,sameBar:sample.bar===distinct[index].bar}));
+    const steps=distinct.slice(1).map((sample,index)=>({beat:sample.beat-distinct[index].beat,x:sample.x-distinct[index].x,bar:distinct[index].bar,sameBar:sample.bar===distinct[index].bar}));
     // The musical position always advances; x advances within a bar. A system
     // row wrap legitimately restarts x at the left margin of the next row.
     if(steps.length<3||steps.some(step=>!(step.beat>0))||steps.some(step=>step.sameBar&&!(step.x>0)))return true;
-    const slopes=steps.filter(step=>step.sameBar).map(step=>step.x/step.beat).filter(Number.isFinite);
-    const mean=slopes.reduce((sum,value)=>sum+value,0)/slopes.length;
-    return slopes.length<3||slopes.some(slope=>Math.abs(slope-mean)>mean*.05);
+    // Pixels-per-beat is a property of each bar's layout, so compare slopes
+    // within a bar. Bars can have different widths, and a sampling window that
+    // crosses a bar boundary must not look like a projection fault.
+    const slopesByBar=new Map<number,number[]>();
+    for(const step of steps)if(step.sameBar){const slopes=slopesByBar.get(step.bar)??[];slopes.push(step.x/step.beat);slopesByBar.set(step.bar,slopes);}
+    const groups=[...slopesByBar.values()].filter(slopes=>slopes.length>=2);
+    return groups.length===0||groups.some(slopes=>{const mean=slopes.reduce((sum,value)=>sum+value,0)/slopes.length;return !Number.isFinite(mean)||slopes.some(slope=>Math.abs(slope-mean)>mean*.05);});
   };
   expect(projectionFault(motion)).toBe(false);
   // The same predicate rejects a projection whose x stops following the
