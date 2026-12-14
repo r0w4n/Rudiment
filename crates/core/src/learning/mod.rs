@@ -31,6 +31,7 @@ pub mod mechanisms;
 pub mod observation;
 pub mod policy;
 pub mod state;
+pub mod trial;
 
 pub use diagnosis::{
     DiagnosisChoice, DiagnosisConfigError, DiagnosisEvidence, DiagnosisOutcome, DiagnosisPolicy,
@@ -58,6 +59,11 @@ pub use policy::{
 pub use state::{
     AttemptRecord, BarFailureRecord, EvidenceSample, EvidenceSummary, EvidenceWindow,
     InvalidationReason, LearningState, MasteryEvidence, RecordedAttempt,
+};
+pub use trial::{
+    PrecisionHold, PrecisionHoldState, REASSESSMENT_IMPROVEMENT_PCT, ReassessmentVerdict,
+    TrialAcceptanceCriteria, TrialAttempt, TrialConfigError, TrialEvent, TrialReassessment,
+    TrialRestoration, TrialSession, TrialStage, baseline_accuracy_pct,
 };
 
 /// Runtime integration of one policy with learning state and a single

@@ -1,0 +1,740 @@
+//! Targeted repetition trial cycle (#362).
+//!
+//! This is the first end-to-end adaptive experience: the learner accepts an
+//! evidence-backed recommendation, practises the selected contiguous section
+//! under frozen conditions, demonstrates competence, returns to the original
+//! context and is reassessed. It is a policy over the shared mechanisms, never
+//! a second scorer, transport or scheduler:
+//!
+//! * the app isolates the range with the existing bar selection and repeats it
+//!   through the shared practice execution primitives;
+//! * [`PrecisionHold`] freezes the practice-only tolerance for the session, so
+//!   the existing autonomous precision tracker cannot adjust it while the trial
+//!   runs (safety caps still apply);
+//! * [`TrialSession`] records each settled attempt with its *effective*
+//!   tolerance and decides familiarisation, sustained clean repetitions,
+//!   competence, reassessment and cancellation.
+//!
+//! No tempo, metronome or timing tolerance is changed automatically by this
+//! module. If a safety cap alters the frozen tolerance, comparability is
+//! invalidated instead of pretending the attempts are equal.
+
+use super::mechanisms::{PrecisionBounds, PrecisionMechanism};
+use super::observation::{AttemptObservation, BarRange, PracticeConditions};
+use super::state::LearningState;
+
+const BPM_EPSILON: f64 = 1e-6;
+const TOLERANCE_EPSILON_MS: f64 = 1e-9;
+/// Accuracy gain over the pre-trial baseline that counts as improvement.
+pub const REASSESSMENT_IMPROVEMENT_PCT: f64 = 5.0;
+
+/// Explicit, configurable acceptance criteria for one trial.
+///
+/// The initial defaults are engineering hypotheses, not validated constants:
+/// one familiarisation attempt, then three consecutive comparable clean
+/// attempts at 95% accuracy.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrialAcceptanceCriteria {
+    /// Attempts observed before acceptance is assessed.
+    pub familiarisation_attempts: u32,
+    /// Consecutive comparable qualifying attempts that demonstrate competence.
+    pub required_clean_attempts: u32,
+    /// Minimum canonical accuracy (Perfect + Good share) for an attempt to count.
+    pub min_accuracy_pct: f64,
+    /// Reject attempts with extra or wrong-instrument hits.
+    pub require_clean: bool,
+}
+
+impl Default for TrialAcceptanceCriteria {
+    fn default() -> Self {
+        Self {
+            familiarisation_attempts: 1,
+            required_clean_attempts: 3,
+            min_accuracy_pct: 95.0,
+            require_clean: true,
+        }
+    }
+}
+
+impl TrialAcceptanceCriteria {
+    pub fn validate(self) -> Result<Self, TrialConfigError> {
+        if self.required_clean_attempts == 0 {
+            return Err(TrialConfigError::ZeroRequiredAttempts);
+        }
+        if !self.min_accuracy_pct.is_finite() || !(0.0..=100.0).contains(&self.min_accuracy_pct) {
+            return Err(TrialConfigError::InvalidAccuracyThreshold);
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrialConfigError {
+    ZeroRequiredAttempts,
+    InvalidAccuracyThreshold,
+}
+
+/// Everything the trial must restore when it ends.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrialRestoration {
+    /// Original bar selection (empty means the whole exercise).
+    pub selection: Vec<usize>,
+    pub loops: u8,
+    /// Practice-only tolerance that was in effect before the trial.
+    pub tolerance_ms: f64,
+}
+
+/// Where the trial currently is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrialStage {
+    /// Practising the isolated section under frozen conditions.
+    Focus,
+    /// Back in the original context, awaiting one reassessment attempt.
+    Reassess,
+    /// No further attempts are consumed.
+    Finished,
+}
+
+/// One recorded trial attempt with the tolerance actually in effect.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrialAttempt {
+    pub attempt: u64,
+    pub accuracy_pct: f64,
+    pub clean: bool,
+    /// False when conditions, tolerance or a safety cap broke comparability.
+    pub comparable: bool,
+    pub effective_tolerance_ms: f64,
+}
+
+/// Effective tolerance after safety bounds and the material context cap.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PrecisionHoldState {
+    pub tolerance_ms: f64,
+    /// True when a safety cap lowered the frozen tolerance.
+    pub capped: bool,
+}
+
+/// Explicit ownership of the practice-only tolerance for one trial.
+///
+/// While held, requests from the autonomous precision tracker are ignored.
+/// Safety bounds and the material context cap are still applied: the hold can
+/// never exceed what the current material and tempo allow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PrecisionHold {
+    requested_ms: f64,
+    bounds: PrecisionBounds,
+}
+
+impl PrecisionHold {
+    pub fn new(requested_ms: f64) -> Self {
+        Self {
+            requested_ms,
+            bounds: PrecisionBounds::default(),
+        }
+    }
+
+    pub fn requested_ms(&self) -> f64 {
+        self.requested_ms
+    }
+
+    /// The tolerance to use, clamped by safety bounds and the context cap.
+    pub fn effective(&self, context_cap_ms: f64) -> PrecisionHoldState {
+        let mechanism =
+            PrecisionMechanism::new(self.bounds).expect("the default precision bounds are valid");
+        let cap = mechanism.context_cap(context_cap_ms);
+        let tolerance_ms = self.requested_ms.clamp(self.bounds.min_ms, cap);
+        PrecisionHoldState {
+            tolerance_ms,
+            capped: tolerance_ms < self.requested_ms - TOLERANCE_EPSILON_MS,
+        }
+    }
+
+    /// A held tolerance never accepts an autonomous request. Returning `None`
+    /// is the whole mechanism: the caller keeps the frozen value.
+    pub fn request(&self, _requested_ms: Option<f64>) -> Option<f64> {
+        None
+    }
+}
+
+/// Honest reassessment verdict against the pre-trial baseline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReassessmentVerdict {
+    /// Clear accuracy gain, or a clean attempt at the acceptance standard.
+    Improved,
+    /// Similar accuracy to the baseline: neither improvement nor regression.
+    Comparable,
+    /// Still below the acceptance standard with no gain.
+    StillDifficult,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrialReassessment {
+    pub accuracy_pct: f64,
+    pub baseline_accuracy_pct: Option<f64>,
+    pub verdict: ReassessmentVerdict,
+    pub explanation: String,
+}
+
+/// What one observed attempt produced.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TrialEvent {
+    Familiarising {
+        remaining: u32,
+    },
+    Practising {
+        clean_streak: u32,
+        required: u32,
+        effective_tolerance_ms: f64,
+    },
+    /// The attempt cannot be compared with the frozen conditions.
+    NotComparable {
+        effective_tolerance_ms: f64,
+        requested_tolerance_ms: f64,
+    },
+    /// Competence demonstrated: return to the original context.
+    Competent {
+        clean_attempts: u32,
+        mean_accuracy_pct: f64,
+        restoration: TrialRestoration,
+    },
+    /// The reassessment attempt was consumed.
+    Reassessed(TrialReassessment),
+    Finished,
+}
+
+/// One bounded trial: focused repetition, competence, return and reassessment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrialSession {
+    config: TrialAcceptanceCriteria,
+    stage: TrialStage,
+    focus: BarRange,
+    conditions: PracticeConditions,
+    hold: PrecisionHold,
+    restoration: TrialRestoration,
+    attempts: Vec<TrialAttempt>,
+    familiarisation_completed: u32,
+    clean_streak: u32,
+    baseline_accuracy_pct: Option<f64>,
+    reassessment: Option<TrialReassessment>,
+}
+
+impl TrialSession {
+    /// Start a trial for `focus` while remembering what to restore.
+    pub fn start(
+        config: TrialAcceptanceCriteria,
+        focus: BarRange,
+        conditions: PracticeConditions,
+        restoration: TrialRestoration,
+        baseline_accuracy_pct: Option<f64>,
+    ) -> Result<Self, TrialConfigError> {
+        Ok(Self {
+            config: config.validate()?,
+            stage: TrialStage::Focus,
+            focus,
+            conditions,
+            hold: PrecisionHold::new(restoration.tolerance_ms),
+            restoration,
+            attempts: Vec::new(),
+            familiarisation_completed: 0,
+            clean_streak: 0,
+            baseline_accuracy_pct,
+            reassessment: None,
+        })
+    }
+
+    pub fn stage(&self) -> TrialStage {
+        self.stage
+    }
+
+    pub fn focus(&self) -> BarRange {
+        self.focus
+    }
+
+    pub fn acceptance(&self) -> TrialAcceptanceCriteria {
+        self.config
+    }
+
+    pub fn hold(&self) -> PrecisionHold {
+        self.hold
+    }
+
+    pub fn restoration(&self) -> &TrialRestoration {
+        &self.restoration
+    }
+
+    pub fn attempts(&self) -> &[TrialAttempt] {
+        &self.attempts
+    }
+
+    pub fn clean_streak(&self) -> u32 {
+        self.clean_streak
+    }
+
+    pub fn reassessment(&self) -> Option<&TrialReassessment> {
+        self.reassessment.as_ref()
+    }
+
+    /// The focused section as a bar selection (contiguous, source order).
+    pub fn focus_selection(&self) -> Vec<usize> {
+        self.focus.bars().collect()
+    }
+
+    /// Effective tolerance for the current material, recorded with attempts.
+    pub fn effective_tolerance(&self, context_cap_ms: f64) -> PrecisionHoldState {
+        self.hold.effective(context_cap_ms)
+    }
+
+    /// Consume one settled attempt boundary.
+    pub fn observe(&mut self, observation: &AttemptObservation) -> TrialEvent {
+        if self.stage == TrialStage::Finished {
+            return TrialEvent::Finished;
+        }
+        let hold = self.hold.effective(observation.conditions.context_cap_ms);
+        let comparable = self.comparable(observation, hold);
+        let accuracy_pct = observation.canonical.accuracy_pct();
+        let clean = observation.canonical.is_clean();
+        self.attempts.push(TrialAttempt {
+            attempt: observation.attempt,
+            accuracy_pct,
+            clean,
+            comparable,
+            effective_tolerance_ms: hold.tolerance_ms,
+        });
+
+        if self.stage == TrialStage::Reassess {
+            let reassessment = self.reassess(accuracy_pct, clean);
+            self.reassessment = Some(reassessment.clone());
+            self.stage = TrialStage::Finished;
+            return TrialEvent::Reassessed(reassessment);
+        }
+
+        if !comparable {
+            self.clean_streak = 0;
+            return TrialEvent::NotComparable {
+                effective_tolerance_ms: hold.tolerance_ms,
+                requested_tolerance_ms: self.hold.requested_ms(),
+            };
+        }
+        if self.familiarisation_completed < self.config.familiarisation_attempts {
+            self.familiarisation_completed = self.familiarisation_completed.saturating_add(1);
+            return TrialEvent::Familiarising {
+                remaining: self
+                    .config
+                    .familiarisation_attempts
+                    .saturating_sub(self.familiarisation_completed),
+            };
+        }
+
+        let qualifies = observation.canonical.expected > 0
+            && accuracy_pct >= self.config.min_accuracy_pct
+            && (!self.config.require_clean || clean);
+        if qualifies {
+            self.clean_streak = self.clean_streak.saturating_add(1);
+        } else {
+            // A miss, extra or wrong hit is never a lucky step towards mastery.
+            self.clean_streak = 0;
+        }
+
+        if self.clean_streak >= self.config.required_clean_attempts {
+            self.stage = TrialStage::Reassess;
+            let qualifying = self
+                .attempts
+                .iter()
+                .filter(|attempt| attempt.comparable)
+                .map(|attempt| attempt.accuracy_pct)
+                .collect::<Vec<_>>();
+            let mean = if qualifying.is_empty() {
+                0.0
+            } else {
+                qualifying.iter().sum::<f64>() / qualifying.len() as f64
+            };
+            return TrialEvent::Competent {
+                clean_attempts: self.clean_streak,
+                mean_accuracy_pct: mean,
+                restoration: self.restoration.clone(),
+            };
+        }
+
+        TrialEvent::Practising {
+            clean_streak: self.clean_streak,
+            required: self.config.required_clean_attempts,
+            effective_tolerance_ms: hold.tolerance_ms,
+        }
+    }
+
+    /// Begin another focused round after a reassessment, keeping the baseline.
+    pub fn retry_focus(&mut self) -> BarRange {
+        self.stage = TrialStage::Focus;
+        self.clean_streak = 0;
+        self.familiarisation_completed = 0;
+        self.reassessment = None;
+        self.focus
+    }
+
+    /// Cancel or end the trial, reporting exactly what to restore.
+    pub fn cancel(&mut self) -> TrialRestoration {
+        self.stage = TrialStage::Finished;
+        self.restoration.clone()
+    }
+
+    fn comparable(&self, observation: &AttemptObservation, hold: PrecisionHoldState) -> bool {
+        if !observation.outcome.is_settled() || observation.canonical.expected == 0 {
+            return false;
+        }
+        // A safety cap that lowered the frozen tolerance changes the practice
+        // condition, so attempts before and after it are not comparable.
+        if hold.capped {
+            return false;
+        }
+        let conditions = observation.conditions;
+        (conditions.bpm - self.conditions.bpm).abs() <= BPM_EPSILON
+            && conditions.metronome == self.conditions.metronome
+            && conditions.canonical == self.conditions.canonical
+            && (conditions.practice_tolerance_ms - hold.tolerance_ms).abs() <= TOLERANCE_EPSILON_MS
+            && (conditions.context_cap_ms - self.conditions.context_cap_ms).abs()
+                <= TOLERANCE_EPSILON_MS
+    }
+
+    fn reassess(&self, accuracy_pct: f64, clean: bool) -> TrialReassessment {
+        let baseline = self.baseline_accuracy_pct;
+        let threshold = self.config.min_accuracy_pct;
+        let (verdict, explanation) = match baseline {
+            Some(baseline) if accuracy_pct >= baseline + REASSESSMENT_IMPROVEMENT_PCT => (
+                ReassessmentVerdict::Improved,
+                format!(
+                    "Improved: {:.0}% versus {:.0}% before focused practice.",
+                    accuracy_pct, baseline
+                ),
+            ),
+            _ if clean && accuracy_pct >= threshold => (
+                ReassessmentVerdict::Improved,
+                format!(
+                    "Clean {:.0}% pass in the full context: the section no longer limits the exercise.",
+                    accuracy_pct
+                ),
+            ),
+            Some(baseline) if accuracy_pct + REASSESSMENT_IMPROVEMENT_PCT >= baseline => (
+                ReassessmentVerdict::Comparable,
+                format!(
+                    "Similar to before ({:.0}% versus {:.0}%): the difficulty is not resolved yet.",
+                    accuracy_pct, baseline
+                ),
+            ),
+            _ => (
+                ReassessmentVerdict::StillDifficult,
+                format!(
+                    "Still difficult: {:.0}% in the full context{}. Keep the focused section available if you want another round.",
+                    accuracy_pct,
+                    baseline
+                        .map(|baseline| format!(" versus {:.0}% before", baseline))
+                        .unwrap_or_default()
+                ),
+            ),
+        };
+        TrialReassessment {
+            accuracy_pct,
+            baseline_accuracy_pct: baseline,
+            verdict,
+            explanation,
+        }
+    }
+}
+
+/// Mean accuracy of the latest settled attempts that performed exactly
+/// `selection`, used as the reassessment baseline.
+pub fn baseline_accuracy_pct(state: &LearningState, selection: &[usize]) -> Option<f64> {
+    let mut sorted = selection.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let matching = state
+        .attempts()
+        .iter()
+        .rev()
+        .filter(|attempt| {
+            attempt.outcome.is_settled() && attempt.canonical.expected > 0 && {
+                let mut performed = attempt.performed_bars.clone();
+                performed.sort_unstable();
+                performed.dedup();
+                performed == sorted
+            }
+        })
+        .take(3)
+        .map(|attempt| attempt.accuracy_pct())
+        .collect::<Vec<_>>();
+    if matching.is_empty() {
+        None
+    } else {
+        Some(matching.iter().sum::<f64>() / matching.len() as f64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::learning::observation::{
+        BarObservation, CanonicalAttemptResult, CanonicalWindows, MetronomeSupport,
+    };
+
+    fn conditions() -> PracticeConditions {
+        PracticeConditions::new(60.0, MetronomeSupport::Click, 60.0, 100.0)
+    }
+
+    fn restoration() -> TrialRestoration {
+        TrialRestoration {
+            selection: vec![0, 1, 2, 3],
+            loops: 2,
+            tolerance_ms: 60.0,
+        }
+    }
+
+    fn session() -> TrialSession {
+        TrialSession::start(
+            TrialAcceptanceCriteria::default(),
+            BarRange::new(2, 3),
+            conditions(),
+            restoration(),
+            Some(70.0),
+        )
+        .unwrap()
+    }
+
+    fn observation(attempt: u64, accuracy: usize, expected: usize) -> AttemptObservation {
+        let mut observation =
+            AttemptObservation::new(attempt, "exercise", vec![2, 3], conditions());
+        observation.canonical = CanonicalAttemptResult {
+            expected,
+            perfect: accuracy,
+            ..CanonicalAttemptResult::default()
+        };
+        observation.bars = vec![BarObservation {
+            bar: 2,
+            expected,
+            perfect: accuracy,
+            good: 0,
+            early: 0,
+            late: 0,
+            missed: expected - accuracy,
+            extra: 0,
+            wrong_instrument: 0,
+            matched_errors_ms: vec![10.0; accuracy],
+        }];
+        observation
+    }
+
+    fn clean(attempt: u64) -> AttemptObservation {
+        observation(attempt, 4, 4)
+    }
+
+    #[test]
+    fn fixed_conditions_ignore_autonomous_precision_requests() {
+        let hold = PrecisionHold::new(60.0);
+        assert_eq!(hold.request(Some(30.0)), None);
+        assert_eq!(hold.request(Some(90.0)), None);
+        assert_eq!(hold.request(None), None);
+        let effective = hold.effective(100.0);
+        assert_eq!(effective.tolerance_ms, 60.0);
+        assert!(!effective.capped);
+
+        let session = session();
+        assert_eq!(session.hold().requested_ms(), 60.0);
+        assert_eq!(session.hold().request(Some(20.0)), None);
+        assert_eq!(session.hold().effective(100.0).tolerance_ms, 60.0);
+    }
+
+    #[test]
+    fn a_safety_cap_invalidates_comparability_and_resets_the_streak() {
+        let mut session = session();
+        // Familiarisation.
+        session.observe(&clean(1));
+        let mut capped = clean(2);
+        capped.conditions.context_cap_ms = 40.0;
+        capped.conditions.practice_tolerance_ms = 40.0;
+        let event = session.observe(&capped);
+        assert_eq!(
+            event,
+            TrialEvent::NotComparable {
+                effective_tolerance_ms: 40.0,
+                requested_tolerance_ms: 60.0,
+            }
+        );
+        assert_eq!(session.clean_streak(), 0);
+        assert!(!session.attempts().last().unwrap().comparable);
+        assert_eq!(
+            session.attempts().last().unwrap().effective_tolerance_ms,
+            40.0,
+            "the effective tolerance is recorded with the attempt"
+        );
+    }
+
+    #[test]
+    fn three_comparable_clean_repetitions_demonstrate_competence() {
+        let mut session = session();
+        assert_eq!(
+            session.observe(&clean(1)),
+            TrialEvent::Familiarising { remaining: 0 }
+        );
+        assert_eq!(
+            session.observe(&clean(2)),
+            TrialEvent::Practising {
+                clean_streak: 1,
+                required: 3,
+                effective_tolerance_ms: 60.0,
+            }
+        );
+        session.observe(&clean(3));
+        let event = session.observe(&clean(4));
+        let TrialEvent::Competent {
+            clean_attempts,
+            restoration: returned,
+            ..
+        } = event
+        else {
+            panic!("expected competence, got {event:?}");
+        };
+        assert_eq!(clean_attempts, 3);
+        assert_eq!(returned, restoration());
+        assert_eq!(session.stage(), TrialStage::Reassess);
+        assert_eq!(session.focus_selection(), vec![2, 3]);
+    }
+
+    #[test]
+    fn misses_extra_and_wrong_hits_never_count_as_mastery() {
+        let mut session = session();
+        session.observe(&clean(1));
+        session.observe(&observation(2, 3, 4)); // a miss
+        assert_eq!(session.clean_streak(), 0);
+        let mut extra = clean(3);
+        extra.canonical.extra = 1;
+        session.observe(&extra);
+        assert_eq!(session.clean_streak(), 0, "extra hits are not clean");
+        let mut wrong = clean(4);
+        wrong.canonical.wrong_instrument = 1;
+        session.observe(&wrong);
+        assert_eq!(session.clean_streak(), 0, "wrong instruments are not clean");
+        // Two clean attempts are not three: no lucky mastery.
+        session.observe(&clean(5));
+        session.observe(&clean(6));
+        assert_eq!(session.stage(), TrialStage::Focus);
+    }
+
+    #[test]
+    fn first_attempt_failure_then_stable_success() {
+        let mut session = session();
+        session.observe(&observation(1, 0, 4));
+        for attempt in 2..=4 {
+            session.observe(&clean(attempt));
+        }
+        assert_eq!(session.stage(), TrialStage::Reassess);
+        assert_eq!(session.clean_streak(), 3);
+    }
+
+    #[test]
+    fn a_tempo_change_breaks_comparability() {
+        let mut session = session();
+        session.observe(&clean(1));
+        session.observe(&clean(2));
+        let mut faster = clean(3);
+        faster.conditions.bpm = 65.0;
+        assert!(matches!(
+            session.observe(&faster),
+            TrialEvent::NotComparable { .. }
+        ));
+        assert_eq!(session.clean_streak(), 0);
+    }
+
+    #[test]
+    fn cancellation_restores_the_original_selection_loops_and_tolerance() {
+        let mut session = session();
+        session.observe(&clean(1));
+        let restored = session.cancel();
+        assert_eq!(restored, restoration());
+        assert_eq!(session.stage(), TrialStage::Finished);
+        assert_eq!(session.observe(&clean(2)), TrialEvent::Finished);
+    }
+
+    #[test]
+    fn reassessment_reports_improvement_honestly() {
+        let mut session = session();
+        for attempt in 1..=4 {
+            session.observe(&clean(attempt));
+        }
+        assert_eq!(session.stage(), TrialStage::Reassess);
+        let event = session.observe(&observation(5, 3, 4));
+        let TrialEvent::Reassessed(reassessment) = event else {
+            panic!("expected reassessment, got {event:?}");
+        };
+        assert_eq!(reassessment.accuracy_pct, 75.0);
+        assert_eq!(reassessment.baseline_accuracy_pct, Some(70.0));
+        assert_eq!(reassessment.verdict, ReassessmentVerdict::Improved);
+        assert!(reassessment.explanation.contains("75"));
+    }
+
+    #[test]
+    fn reassessment_reports_remaining_difficulty_without_looping() {
+        let mut session = TrialSession::start(
+            TrialAcceptanceCriteria::default(),
+            BarRange::new(2, 3),
+            conditions(),
+            restoration(),
+            Some(90.0),
+        )
+        .unwrap();
+        for attempt in 1..=4 {
+            session.observe(&clean(attempt));
+        }
+        let event = session.observe(&observation(5, 2, 4));
+        let TrialEvent::Reassessed(reassessment) = event else {
+            panic!("expected reassessment, got {event:?}");
+        };
+        assert_eq!(reassessment.verdict, ReassessmentVerdict::StillDifficult);
+        assert_eq!(session.stage(), TrialStage::Finished);
+        assert_eq!(session.observe(&clean(6)), TrialEvent::Finished);
+    }
+
+    #[test]
+    fn retry_restarts_focus_but_keeps_the_baseline() {
+        let mut session = session();
+        for attempt in 1..=4 {
+            session.observe(&clean(attempt));
+        }
+        session.observe(&observation(5, 2, 4));
+        assert_eq!(session.focus(), session.retry_focus());
+        assert_eq!(session.stage(), TrialStage::Focus);
+        assert_eq!(session.clean_streak(), 0);
+        assert_eq!(
+            session.reassessment(),
+            None,
+            "a retry does not keep a stale verdict"
+        );
+    }
+
+    #[test]
+    fn baseline_uses_exactly_matching_performed_selections() {
+        let mut state = LearningState::new(8);
+        let mut full = observation(1, 3, 4);
+        full.performed_bars = vec![0, 1, 2, 3];
+        state.record(&full, 0);
+        let mut focused = observation(2, 1, 4);
+        focused.performed_bars = vec![2, 3];
+        state.record(&focused, 0);
+        assert_eq!(baseline_accuracy_pct(&state, &[0, 1, 2, 3]), Some(75.0));
+        assert_eq!(baseline_accuracy_pct(&state, &[2, 3]), Some(25.0));
+        assert_eq!(baseline_accuracy_pct(&state, &[1]), None);
+    }
+
+    #[test]
+    fn reassessment_keeps_the_canonical_windows_comparable() {
+        let mut session = session();
+        session.observe(&clean(1));
+        let mut different_windows = clean(2);
+        different_windows.conditions.canonical = CanonicalWindows {
+            perfect_ms: 10.0,
+            good_ms: 20.0,
+            match_ms: 40.0,
+        };
+        assert!(matches!(
+            session.observe(&different_windows),
+            TrialEvent::NotComparable { .. }
+        ));
+    }
+}

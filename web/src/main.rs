@@ -8,12 +8,12 @@ use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
     AdaptiveSettings,
 };
-#[cfg(test)]
-use rudiment_core::learning::BarRange;
 use rudiment_core::learning::{
-    AttemptObservation, BarObservation, CanonicalAttemptResult, CanonicalWindows, DiagnosisChoice,
-    DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
+    AttemptObservation, BarObservation, BarRange, CanonicalAttemptResult, CanonicalWindows,
+    DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
     DiagnosisRecommendation, LearningState, MetronomeSupport, PracticeConditions, PracticeMode,
+    PrecisionHold, ReassessmentVerdict, TrialAcceptanceCriteria, TrialEvent, TrialRestoration,
+    TrialSession, baseline_accuracy_pct,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
@@ -1108,6 +1108,41 @@ enum RepeatTolerance {
     #[default]
     Standard,
     Strict,
+}
+
+/// #362: the focused-repetition trial's user-facing state.
+#[derive(Clone, PartialEq)]
+enum TrialPrompt {
+    Practising {
+        range: BarRange,
+        clean_streak: u32,
+        required: u32,
+        note: String,
+    },
+    NotComparable {
+        range: BarRange,
+        note: String,
+    },
+    Competent {
+        range: BarRange,
+        note: String,
+    },
+    Reassessed {
+        range: BarRange,
+        verdict: ReassessmentVerdict,
+        note: String,
+    },
+}
+
+impl TrialPrompt {
+    fn range(&self) -> BarRange {
+        match self {
+            Self::Practising { range, .. }
+            | Self::NotComparable { range, .. }
+            | Self::Competent { range, .. }
+            | Self::Reassessed { range, .. } => *range,
+        }
+    }
 }
 // Runtime state of the bridge's session-only diagnostic switches, seeded
 // once on mount; camelCase matches the bridge's `diagnosticsSnapshot()` keys.
@@ -4316,10 +4351,19 @@ fn App() -> impl IntoView {
     let diagnosis_prompt = RwSignal::new(None::<DiagnosisRecommendation>);
     // Persisted dismissal identity; unchanged evidence never re-prompts.
     let diagnosis_dismissed_key = RwSignal::new(None::<String>);
+    // #362 focused-repetition trial: one bounded cycle that owns the
+    // practice-only tolerance while it runs. `trial_precision_hold` freezes the
+    // existing autonomous precision adjustments; the session records the
+    // effective tolerance with every attempt and restores the original
+    // selection, loops and tolerance on exit.
+    let trial_session = Rc::new(RefCell::new(None::<TrialSession>));
+    let trial_prompt = RwSignal::new(None::<TrialPrompt>);
+    let trial_precision_hold = RwSignal::new(None::<f64>);
     // Local (non-Send) handles for the view closures, following the existing
     // `StoredValue::new_local` pattern for Rc state.
     let diagnosis_policy_view = StoredValue::new_local(diagnosis_policy.clone());
     let diagnosis_state_view = StoredValue::new_local(diagnosis_state.clone());
+    let trial_session_view = StoredValue::new_local(trial_session.clone());
     let adaptive_advance_holder: AdvanceSlot = Rc::new(RefCell::new(None));
     // Retained previous attempt ledger across the adaptive handoff (issue
     // 158); empty whenever no attempt is draining across a boundary.
@@ -5290,6 +5334,7 @@ fn App() -> impl IntoView {
     let diagnosis_state_for_finish = diagnosis_state.clone();
     let diagnosis_policy_for_finish = diagnosis_policy.clone();
     let diagnosis_attempt_for_finish = diagnosis_attempt.clone();
+    let trial_session_for_finish = trial_session.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         phase.set("finishing".into());
@@ -5328,9 +5373,10 @@ fn App() -> impl IntoView {
         // in performance mode and during the adaptive session.
         let diagnosis_enabled =
             diagnosis_policy_for_finish.borrow().preference() == DiagnosisPreference::Enabled;
+        let trial_active = trial_session_for_finish.borrow().is_some();
         if app_mode.get_untracked() == AppMode::Practice
             && !adaptive_session_active.get_untracked()
-            && diagnosis_enabled
+            && (diagnosis_enabled || trial_active)
         {
             let sequence = bar_sequence.get_untracked();
             let bars = sequence.bars();
@@ -5369,14 +5415,96 @@ fn App() -> impl IntoView {
                 observation.selected_track = current_exercise.selected_track;
                 let mut state = diagnosis_state_for_finish.borrow_mut();
                 state.record(&observation, 0);
-                let mut policy = diagnosis_policy_for_finish.borrow_mut();
-                let outcome = policy.observe(&state, &observation, PracticeMode::Practice);
-                if let DiagnosisOutcome::Recommendation(recommendation) = outcome {
-                    let key = diagnosis_prompt_key(&recommendation);
-                    if diagnosis_dismissed_key.get_untracked().as_deref() == Some(key.as_str()) {
-                        policy.choose(DiagnosisChoice::Dismiss, &recommendation);
-                    } else {
-                        diagnosis_prompt.set(Some(recommendation));
+                // #362: the focused trial consumes this settled attempt first.
+                // It never decides from an unsettled result and never changes
+                // tempo or metronome: only the frozen practice tolerance and
+                // the selection it owns are involved.
+                {
+                    let mut trial = trial_session_for_finish.borrow_mut();
+                    if let Some(session) = trial.as_mut() {
+                        let required = session.acceptance().required_clean_attempts;
+                        let range = session.focus();
+                        match session.observe(&observation) {
+                            TrialEvent::Familiarising { remaining } => {
+                                trial_prompt.set(Some(TrialPrompt::Practising {
+                                    range,
+                                    clean_streak: 0,
+                                    required,
+                                    note: format!(
+                                        "Familiarising: {remaining} attempt(s) before the section is assessed."
+                                    ),
+                                }));
+                            }
+                            TrialEvent::Practising {
+                                clean_streak,
+                                required,
+                                effective_tolerance_ms,
+                            } => {
+                                trial_prompt.set(Some(TrialPrompt::Practising {
+                                    range,
+                                    clean_streak,
+                                    required,
+                                    note: format!(
+                                        "Focused bars {}-{} · {clean_streak}/{required} clean repetitions · tolerance {effective_tolerance_ms:.0} ms held",
+                                        range.start + 1,
+                                        range.end + 1
+                                    ),
+                                }));
+                            }
+                            TrialEvent::NotComparable {
+                                effective_tolerance_ms,
+                                requested_tolerance_ms,
+                            } => {
+                                trial_prompt.set(Some(TrialPrompt::NotComparable {
+                                    range,
+                                    note: format!(
+                                        "Conditions changed: effective tolerance {effective_tolerance_ms:.0} ms versus the held {requested_tolerance_ms:.0} ms. This attempt is not comparable, so the clean streak restarted."
+                                    ),
+                                }));
+                            }
+                            TrialEvent::Competent {
+                                clean_attempts,
+                                mean_accuracy_pct,
+                                restoration,
+                            } => {
+                                // Return to the original context under the
+                                // original settings before reassessment.
+                                selected_bars.set(restoration.selection.clone());
+                                loops.set(restoration.loops);
+                                precision_tolerance.set(restoration.tolerance_ms);
+                                trial_precision_hold.set(None);
+                                if phase.get_untracked() == "paused" {
+                                    selection_changed.set(true);
+                                }
+                                trial_prompt.set(Some(TrialPrompt::Competent {
+                                    range,
+                                    note: format!(
+                                        "{clean_attempts} clean repetitions at {mean_accuracy_pct:.0}% mean accuracy. Original selection, loops and tolerance restored: run the full exercise once to reassess."
+                                    ),
+                                }));
+                            }
+                            TrialEvent::Reassessed(reassessment) => {
+                                trial_prompt.set(Some(TrialPrompt::Reassessed {
+                                    range,
+                                    verdict: reassessment.verdict,
+                                    note: reassessment.explanation,
+                                }));
+                            }
+                            TrialEvent::Finished => {}
+                        }
+                    }
+                }
+                if !trial_active {
+                    let mut policy = diagnosis_policy_for_finish.borrow_mut();
+                    let outcome = policy.observe(&state, &observation, PracticeMode::Practice);
+                    if let DiagnosisOutcome::Recommendation(recommendation) = outcome {
+                        let key = diagnosis_prompt_key(&recommendation);
+                        if diagnosis_dismissed_key.get_untracked().as_deref() == Some(key.as_str())
+                        {
+                            policy.choose(DiagnosisChoice::Dismiss, &recommendation);
+                        } else {
+                            diagnosis_prompt.set(Some(recommendation));
+                        }
                     }
                 }
             }
@@ -6083,16 +6211,25 @@ fn App() -> impl IntoView {
                             .get()
                             .is_some_and(|previous| (previous - current_bpm).abs() > f64::EPSILON);
                         precision_last_bpm_for_done.set(Some(current_bpm));
-                        let outcome =
-                            precision_for_done
-                                .borrow_mut()
-                                .note_attempt(PrecisionAttempt {
-                                    matched_errors_ms: &matched_errors,
-                                    expected: attempt_summary.expected,
-                                    tempo_changed,
-                                    context_cap_ms: cap,
-                                });
-                        precision_tolerance.set(outcome.tolerance_ms);
+                        if let Some(held) = trial_precision_hold.get_untracked() {
+                            // #362: a focused trial owns the practice-only
+                            // tolerance. The existing autonomous tracker is
+                            // suppressed for this session; only the safety
+                            // bounds and the material context cap apply.
+                            let effective = PrecisionHold::new(held).effective(cap);
+                            precision_tolerance.set(effective.tolerance_ms);
+                        } else {
+                            let outcome =
+                                precision_for_done
+                                    .borrow_mut()
+                                    .note_attempt(PrecisionAttempt {
+                                        matched_errors_ms: &matched_errors,
+                                        expected: attempt_summary.expected,
+                                        tempo_changed,
+                                        context_cap_ms: cap,
+                                    });
+                            precision_tolerance.set(outcome.tolerance_ms);
+                        }
                         save_adaptive_settings();
                     }
                     let advance = value.borrow().as_ref().cloned();
@@ -8585,16 +8722,69 @@ fn App() -> impl IntoView {
               {move || diagnosis_prompt.get().map(|recommendation| {
                 let range = recommendation.range;
                 let explanation = recommendation.explanation.clone();
-                let practise = {
+                let start_trial = {
                   let recommendation = recommendation.clone();
                   let save = save_diagnosis_view.get_value();
                   move |_| {
-                    selected_bars.set(recommendation.range.bars().collect());
-                    if phase.get_untracked() == "paused" {
-                      selection_changed.set(true);
+                    let original_selection = selected_bars.get_untracked();
+                    let original_loops = loops.get_untracked();
+                    let tolerance = precision_tolerance.get_untracked();
+                    let current_exercise = exercise.get_untracked();
+                    let current_bpm = bpm.get_untracked();
+                    let conditions = PracticeConditions {
+                      bpm: current_bpm,
+                      metronome: diagnosis_metronome_support(
+                        metronome.get_untracked(),
+                        subdivision.get_untracked(),
+                      ),
+                      practice_tolerance_ms: tolerance,
+                      context_cap_ms: context_cap_ms(
+                        &current_exercise.hits,
+                        current_bpm,
+                        &current_exercise.tempo_map,
+                      ),
+                      canonical: CanonicalWindows {
+                        perfect_ms: excellent_ms.get_untracked(),
+                        good_ms: on_time_ms.get_untracked(),
+                        match_ms: DEFAULT_MATCH_MS,
+                      },
+                    };
+                    let baseline = baseline_accuracy_pct(
+                      &diagnosis_state_view.get_value().borrow(),
+                      &original_selection,
+                    );
+                    if let Ok(session) = TrialSession::start(
+                      TrialAcceptanceCriteria::default(),
+                      recommendation.range,
+                      conditions,
+                      TrialRestoration {
+                        selection: original_selection,
+                        loops: original_loops,
+                        tolerance_ms: tolerance,
+                      },
+                      baseline,
+                    ) {
+                      let range = session.focus();
+                      let required = session.acceptance().required_clean_attempts;
+                      trial_precision_hold.set(Some(tolerance));
+                      *trial_session_view.get_value().borrow_mut() = Some(session);
+                      selected_bars.set(range.bars().collect());
+                      if phase.get_untracked() == "paused" {
+                        selection_changed.set(true);
+                      }
+                      trial_prompt.set(Some(TrialPrompt::Practising {
+                        range,
+                        clean_streak: 0,
+                        required,
+                        note: format!(
+                          "Focused bars {}-{} started; conditions are held fixed for this trial.",
+                          range.start + 1,
+                          range.end + 1
+                        ),
+                      }));
+                      diagnosis_prompt.set(None);
+                      save();
                     }
-                    diagnosis_prompt.set(None);
-                    save();
                   }
                 };
                 let dismiss = {
@@ -8622,9 +8812,85 @@ fn App() -> impl IntoView {
                     <strong class="diagnosis-heading">"A section keeps tripping you up"</strong>
                     <span class="diagnosis-explanation">{explanation}</span>
                     <div class="diagnosis-actions">
-                      <button class="primary" on:click=practise>{format!("Practise bars {}-{}", range.start + 1, range.end + 1)}</button>
+                      <button class="primary" on:click=start_trial>{format!("Start focused practice: bars {}-{}", range.start + 1, range.end + 1)}</button>
                       <button on:click=dismiss>"Dismiss"</button>
                       <button on:click=disable>"Don't show again"</button>
+                    </div>
+                  </aside>
+                }
+              })}
+              // #362: the focused trial. It reports familiarisation, the
+              // comparable clean streak, competence, and the honest
+              // reassessment verdict; the learner always decides whether to
+              // retry or exit, so the cycle never loops automatically.
+              {move || trial_prompt.get().map(|prompt| {
+                let range = prompt.range();
+                let (heading, note) = match &prompt {
+                  TrialPrompt::Practising { note, .. } => ("Focused practice", note.clone()),
+                  TrialPrompt::NotComparable { note, .. } => ("Conditions changed", note.clone()),
+                  TrialPrompt::Competent { note, .. } => ("Section competent", note.clone()),
+                  TrialPrompt::Reassessed { verdict, note, .. } => (
+                    match verdict {
+                      ReassessmentVerdict::Improved => "Reassessment: improved",
+                      ReassessmentVerdict::Comparable => "Reassessment: similar",
+                      ReassessmentVerdict::StillDifficult => "Reassessment: still difficult",
+                    },
+                    note.clone(),
+                  ),
+                };
+                let reassess = {
+                  let save = save_diagnosis_view.get_value();
+                  move |_| { trial_prompt.set(None); save(); }
+                };
+                let retry = {
+                  let session = trial_session_view.get_value();
+                  let save = save_diagnosis_view.get_value();
+                  move |_| {
+                    if let Some(session) = session.borrow_mut().as_mut() {
+                      let range = session.retry_focus();
+                      let held = session.hold().requested_ms();
+                      let required = session.acceptance().required_clean_attempts;
+                      selected_bars.set(range.bars().collect());
+                      trial_precision_hold.set(Some(held));
+                      if phase.get_untracked() == "paused" {
+                        selection_changed.set(true);
+                      }
+                      trial_prompt.set(Some(TrialPrompt::Practising {
+                        range,
+                        clean_streak: 0,
+                        required,
+                        note: "Another focused round; conditions stay fixed.".into(),
+                      }));
+                      save();
+                    }
+                  }
+                };
+                let exit = {
+                  let session = trial_session_view.get_value();
+                  let save = save_diagnosis_view.get_value();
+                  move |_| {
+                    if let Some(session) = session.borrow_mut().as_mut() {
+                      let restored = session.cancel();
+                      selected_bars.set(restored.selection);
+                      loops.set(restored.loops);
+                      precision_tolerance.set(restored.tolerance_ms);
+                      if phase.get_untracked() == "paused" {
+                        selection_changed.set(true);
+                      }
+                    }
+                    trial_precision_hold.set(None);
+                    trial_prompt.set(None);
+                    save();
+                  }
+                };
+                view!{
+                  <aside class="diagnosis-prompt" role="region" aria-label="Focused practice trial">
+                    <strong class="diagnosis-heading">{heading}</strong>
+                    <span class="diagnosis-explanation">{note}</span>
+                    <div class="diagnosis-actions">
+                      <button class="primary" on:click=retry>{format!("Practise bars {}-{} again", range.start + 1, range.end + 1)}</button>
+                      <button on:click=reassess>"Reassess full exercise"</button>
+                      <button on:click=exit>"Exit trial"</button>
                     </div>
                   </aside>
                 }
@@ -9253,7 +9519,7 @@ fn App() -> impl IntoView {
                            pending_reset_settings.set(false);
                            let promise=reset_local_setup();
                            app_mode.set(AppMode::Practice);
-                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
+                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();trial_prompt.set(None);trial_precision_hold.set(None);trial_session_view.get_value().borrow_mut().take();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
                            spawn_local(async move{if let Err(error)=JsFuture::from(promise).await{settings_error.set(Some(format!("Local setup could not be reset: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});
                          }>"Reset"</button>
                        </div>
@@ -12656,5 +12922,74 @@ mod tests {
             recovered.settings.diagnosis_dismissed.as_deref(),
             Some("other")
         );
+    }
+
+    #[test]
+    fn focused_trial_uses_production_observations_and_restores_context() {
+        let conditions = PracticeConditions::new(60.0, MetronomeSupport::Click, 60.0, 80.0);
+        let selection = vec![0, 1, 2, 3];
+        let mut state = LearningState::new(8);
+        let baseline_summary = diagnosis_summary(true);
+        state.record(
+            &diagnosis_observation(
+                1,
+                "exercise",
+                &selection,
+                conditions,
+                4.0,
+                &baseline_summary,
+            ),
+            0,
+        );
+        let baseline = baseline_accuracy_pct(&state, &selection);
+        assert_eq!(baseline, Some(75.0));
+
+        let mut trial = TrialSession::start(
+            TrialAcceptanceCriteria::default(),
+            BarRange::new(1, 2),
+            conditions,
+            TrialRestoration {
+                selection: selection.clone(),
+                loops: 2,
+                tolerance_ms: 60.0,
+            },
+            baseline,
+        )
+        .unwrap();
+        let mut competent = None;
+        for attempt in 2..=5u64 {
+            let event = trial.observe(&diagnosis_observation(
+                attempt,
+                "exercise",
+                &[1, 2],
+                conditions,
+                4.0,
+                &diagnosis_summary(false),
+            ));
+            if let TrialEvent::Competent { restoration, .. } = event {
+                competent = Some(restoration);
+            }
+        }
+        assert_eq!(
+            competent
+                .expect("three clean repetitions demonstrate competence")
+                .selection,
+            selection
+        );
+        assert_eq!(trial.stage(), rudiment_core::learning::TrialStage::Reassess);
+
+        let event = trial.observe(&diagnosis_observation(
+            6,
+            "exercise",
+            &selection,
+            conditions,
+            4.0,
+            &diagnosis_summary(false),
+        ));
+        let TrialEvent::Reassessed(reassessment) = event else {
+            panic!("expected a reassessment, got {event:?}");
+        };
+        assert_eq!(reassessment.verdict, ReassessmentVerdict::Improved);
+        assert_eq!(trial.stage(), rudiment_core::learning::TrialStage::Finished);
     }
 }
