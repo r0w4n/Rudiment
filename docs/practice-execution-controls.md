@@ -1,42 +1,46 @@
-# Practice execution controls: tempo, subdivision and count-in
+# Practice execution: shared engine interface and ownership
 
-This note records the state ownership and the typed interface introduced by
-issue #358 (practice execution 2/3) in `crates/core/src/practice.rs`. The
-remaining transport integration belongs to #359.
+This note records the final state of the practice execution work
+([#356](https://github.com/r0w4n/Rudiment/issues/356),
+[#358](https://github.com/r0w4n/Rudiment/issues/358),
+[#359](https://github.com/r0w4n/Rudiment/issues/359)). The engine lives in
+`crates/core/src/practice.rs` and has no browser dependency.
 
-## State ownership and callers
+## Interface and callers
 
-| Control | Authoritative state | Callers | Applied |
-| --- | --- | --- | --- |
-| Tempo | `web/src/main.rs` `bpm` signal (persisted as the settings `bpm`) | tempo number input, slider, +/- steps, exercise load, adaptive decisions, saved settings | immediately: the running scorer and Tone transport are retimed; a new run uses the value at launch |
-| Subdivision | `subdivision` signal (persisted as `subdivision`) | metronome/settings selects, saved settings | next start or resume, passed to the bridge in the launch options |
-| Count-in | `count_in` signal (persisted as `countInBars`) | metronome/settings selects, saved settings, start/restart/keyboard/MIDI-hit/adaptive launches | next start: `ExecutionStart` decides whether preparation is scheduled |
+| Capability | Core interface | Production callers |
+| --- | --- | --- |
+| Bar geometry | `beats_per_bar`, `exercise_beats`, `total_bars`, `source_bar`, `expected_notes_per_bar` | `web/src/main.rs` exercise load, bar picker, presentation mapping, adaptive controller context |
+| Selection | `BarSelection`, `BarSequence`, `legacy_selected_bars` | `bar_sequence` memo, saved-settings migration, seamless target scope |
+| Sequencing | `expanded_sequence_hits`, `expanded_sequence_tempo_map`, `hits_in_bar`, `repeat_bar_segment` | launch, repeat-until-good segments, scoring scope, presentation |
+| Repetition | `Repetition`, `ExecutionCompletion`, `loop_label` | loop readout, transport chunking, boundary drain, done path |
+| Tempo | `Tempo`, `TEMPO_MIN_BPM`, `TEMPO_MAX_BPM`, `scaled_tempo_map`, `scaled_sequence_tempo_map`, `retime_tempo_map` | tempo controls, exercise load, launch, live retiming, adaptive decisions |
+| Subdivision | `Subdivision` | metronome settings and launch options |
+| Count-in | `CountIn`, `ExecutionStart` | start, restart, keyboard/MIDI start, adaptive attempts, deferred handoff |
+| Seamless handoff | `SeamlessTransition`, `TransitionError`, `BarSequence::is_musical_boundary` | deferred adaptive launch at its boundary handoff |
 
-The JavaScript bridge (`web/js/bridge.js`) owns the audio scheduling. It
-clamps a live tempo to the same 30-250 BPM range, converts the subdivision step
-count into a Tone interval (`4n`, `8n`, `16n`) and schedules count-in clicks
-only for a non-adopted run. It does not own the configuration.
+`BarSequence` is the authoritative derived view of the current selection:
+normalised bars, bar length, timeline origin, pass length and repetition
+mapping. `Repetition::completion` describes the musical end boundary only;
+`ExecutionCompletion::decision_ready(scoring_settled)` is the single predicate
+that also requires settled scoring. The adaptive controller therefore consumes
+a settled summary, never a playback-completion event alone.
 
-## Typed interface
+## State ownership
 
-- `Tempo` - a validated tempo. `Tempo::new` is strict; `Tempo::clamped` is the
-  single range rule used by absolute edits, relative `adjusted` steps, slider
-  drags, exercise loads and adaptive decisions. Non-finite input never reaches
-  the transport or scorer.
-- `Subdivision` - `Quarter`, `Eighth` or `Sixteenth` with `steps()` (1, 2, 4),
-  `tone_interval()` and a lenient `from_stored` migration.
-- `CountIn` - configuration only: `Off`, `Bars(1)` or `Bars(2)`, with
-  `beats(bar_beats)` for preparation length. It says nothing about whether an
-  execution uses it.
-- `ExecutionStart` - the explicit use decision:
-  - `Seamless` continues the running transport with no preparation.
-  - `Restart { count_in }` starts a fresh clock with preparation.
-  - `resolve(count_in, continue_transport)` normalises the two independent
-    inputs. A continuation wins: the bridge adopts the running clock and cannot
-    also schedule a count-in grid.
-- `SeamlessTransition` - a validated handoff to changed bars and/or tempo at a
-  musical boundary, with `execution_start() == Seamless`. Its target selection
-  is normalised through `BarSelection`.
+| Control | Authoritative state | Applied |
+| --- | --- | --- |
+| Tempo | `web/src/main.rs` `bpm` signal (persisted as the settings `bpm`) | immediately: the running scorer and Tone transport are retimed; a new run uses the value at launch |
+| Subdivision | `subdivision` signal (persisted as `subdivision`) | next start or resume, passed to the bridge in the launch options |
+| Count-in | `count_in` signal (persisted as `countInBars`) | next start: `ExecutionStart` decides whether preparation is scheduled |
+| Selection | `selected_bars` plus the adaptive scope, projected through `bar_sequence` | exercise load, bar picker, launch, presentation |
+| Repetition | `loops` signal, projected through `Repetition` | loop readout, transport chunking, completion/drain |
+| Run lifecycle | `web/src/main.rs` phase, generation, scorer, drain and pending-launch slots | pause/resume, restart, seamless handoff, done path |
+
+The persisted values stay primitive (`f64 BPM`, step counts, bar lists) because
+they are the stored settings format. `web/src/main.rs` converts them at the
+boundary through the typed constructors; the core engine remains the
+authority for the rules, not for Leptos signal storage.
 
 ## Supported boundaries and invalid requests
 
@@ -48,20 +52,58 @@ or a repetition boundary. `SeamlessTransition::new` reports:
   bar in half and desynchronise notation from the transport).
 - `TransitionError::BeforeOrigin` for a beat before the running sequence.
 
-Callers must fall back to an explicit `ExecutionStart::Restart` when the
-request is rejected; they must not adopt the clock at an unsafe beat.
+`validated_handoff_start` in `web/src/main.rs` revalidates a deferred seamless
+launch at the handoff boundary. A rejected request falls back to an explicit
+`ExecutionStart::Restart` with `CountIn::Off`; a restart keeps its configured
+count-in unchanged. A tempo or selection change never intrinsically requires a
+count-in: the adaptive layer still decides pedagogically when to prepare the
+player (`adaptive_count_in_bars`) and expresses that choice through
+`ExecutionStart`.
 
-A tempo or selection change never intrinsically requires a count-in. The
-adaptive layer still decides pedagogically when to prepare the player
-(`adaptive_count_in_bars`), and expresses that choice through
-`ExecutionStart`; the practice engine only executes it.
+## Before/after simplification
 
-## Remaining integration gaps for part 3
+- #356 moved bar geometry, selection normalisation, sequencing, repetition and
+  loop labelling out of `web/src/main.rs` into the core module.
+- #358 moved the tempo range, subdivision and count-in rules into typed core
+  values and replaced ad-hoc preparation arithmetic with `ExecutionStart`.
+- #359 removed the remaining duplicate bar-count rule (the UI and load path now
+  call `total_bars`), replaced the launch path's private tempo-map rescaling
+  with `scaled_sequence_tempo_map`, removed a test-only `hits_in_bar` wrapper in
+  favour of the production function, and routed the deferred handoff through
+  `SeamlessTransition` instead of carrying an unvalidated start choice.
 
-- The live deferred-launch path still carries its choice as an
-  `ExecutionStart` rather than constructing a `SeamlessTransition` at the
-  handoff, because the exact boundary is known only inside the bridge handoff.
-- `web/js/bridge.js` keeps its own numeric tempo clamp and interval mapping;
-  it cannot import the Rust constants.
-- Real-device timing (USB/MIDI latency, audio output) is not validated by the
-  unit tests.
+## Retained platform logic
+
+`web/js/bridge.js` owns browser audio scheduling and Tone transport
+integration. It still clamps a live tempo to 30-250 BPM and maps the
+subdivision step count to a Tone interval (`4n`, `8n`, `16n`): it is JavaScript
+and cannot import the Rust constants/types. The Rust side remains the
+configuration authority and sends the validated tempo, subdivision steps and
+count-in beats in the launch options. Adopting a running transport, mapping the
+successor's beat axis to the adopted clock and scheduling count-in clicks are
+bridge responsibilities, not a second scheduler.
+
+## Validation
+
+- `crates/core/src/practice.rs` unit tests: bar geometry, invalid and
+  out-of-range selections, non-contiguous ordering, legacy range migration,
+  fixed/continuous repetition, bounded transport chunking, completion versus
+  settled scoring, timeline mapping, per-bar tempo rebasing, loop-tagged hit
+  expansion, repeat segments, tempo/subdivision/count-in values, shared tempo
+  scaling and seamless transition boundaries.
+- `web/src/main.rs` tests: score ordering, repeated-bar feedback, selected-bar
+  scoring time, tempo retiming, seamless transition preparation, restart versus
+  continuation, deferred-handoff revalidation, loop identity and presentation
+  bar membership.
+- Browser/performance suites remain the PR CI gates for playback, feedback and
+  rendering; they are not claimed as run by the core unit tests.
+
+## Remaining evidence-backed gaps for #357
+
+- Real-device timing (USB/MIDI input latency, driver and audio output) is not
+  validated by unit or simulated browser tests.
+- The bridge cannot share Rust constants or typed values, so its numeric clamp
+  and Tone interval mapping stay documented platform duplicates.
+- Adaptive pedagogy and the decision of when to repeat or count in remain in
+  `crates/core/src/adaptive.rs` and the application policy; the practice engine
+  only executes explicit requests.
