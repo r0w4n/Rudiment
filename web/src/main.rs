@@ -554,6 +554,15 @@ fn default_tempo_of(exercise: &Exercise) -> f64 {
 }
 
 const RESULT_DISMISS_GRACE_MS: f64 = 500.0;
+/// The monotonic deadline after which a drum hit may dismiss a freshly opened
+/// result modal. The grace keeps the hit that completed the run from being
+/// read as a dismissal of its own result.
+fn result_dismiss_deadline() -> f64 {
+    web_sys::window()
+        .and_then(|window| window.performance())
+        .map(|performance| performance.now() + RESULT_DISMISS_GRACE_MS)
+        .unwrap_or(Date::now() + RESULT_DISMISS_GRACE_MS)
+}
 /// Issue 181: the short, visible automatic-advancement countdown shown in the
 /// results modal after a three-star pathway result. The manual "Next exercise"
 /// action is available immediately and never has to wait for it.
@@ -5918,7 +5927,11 @@ fn App() -> impl IntoView {
             result.set(Some(current));
             phase.set("complete".into());
             if auto_show_statistics.get_untracked() {
-                result_dismiss_after_ms.set(f64::INFINITY);
+                // A warm-up is a live completed run, so its result dismisses
+                // like any other performance result: a drum hit after the
+                // grace dismisses it, and the next hit continues with the
+                // established perform-again semantics.
+                result_dismiss_after_ms.set(result_dismiss_deadline());
                 result_modal_open.set(true);
                 focus_result_close();
             }
@@ -5955,12 +5968,7 @@ fn App() -> impl IntoView {
         result.set(Some(current));
         phase.set("complete".into());
         if auto_show_statistics.get_untracked() {
-            result_dismiss_after_ms.set(
-                web_sys::window()
-                    .and_then(|window| window.performance())
-                    .map(|performance| performance.now() + RESULT_DISMISS_GRACE_MS)
-                    .unwrap_or(Date::now() + RESULT_DISMISS_GRACE_MS),
-            );
+            result_dismiss_after_ms.set(result_dismiss_deadline());
             result_modal_open.set(true);
             focus_result_close();
             // Issue 181: a three-star performance inside the pathway that
