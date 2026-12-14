@@ -5,6 +5,7 @@ import { Renderer, Stave, StaveNote, GraceNote, GraceNoteGroup, Voice, Formatter
 import { createPresentationHost } from './presentation-host.mjs';
 import { createHighwaySvg } from './highway-svg.mjs';
 import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './session-history.mjs';
+import { countInOriginAudioTime } from './count-in-origin.mjs';
 
 const DB_NAME = 'rudiment';
 const DB_VERSION = 3;
@@ -1057,15 +1058,23 @@ const audio = {
     const transport=Tone.getTransport(),elapsed=elapsedTransportBeats(run,performance.now());
     const rawBeat=run.offset+elapsed-run.countBeats,exerciseBeat=Math.max(run.offset,rawBeat);
     const value=tempoAtBeat(exerciseBeat,run.tempoMap,run.sourceBpm)*run.tempoScale;
-    transport.bpm.setValueAtTime(value,Tone.now());
-    if(rawBeat<0){
-      // A tempo change during the count-in changes how much musical time is
-      // left before the first practice beat. Project that beat through the
-      // output clock (the same correlation the transport advances on) instead
-      // of mixing a wall-clock read with musical seconds: `originAudioTime`
-      // stays the authoritative audio target, so a later origin reconciliation
-      // cannot rebase against a value that no longer describes it.
-      const originAudioTime=this.outputTime(performance.now())+(-rawBeat)*60/value;
+    // The transport applies the new tempo one look-ahead into the future.
+    // Measure the remaining count on the transport's own axis at that
+    // effective time: the interval between the audible instant and the change
+    // still elapses at the old tempo, so projecting from performance.now()
+    // would place the first practice beat early by that interval's share of
+    // the tempo difference.
+    const changeTime=Tone.now();
+    const originAudioTime=rawBeat<0
+      ?countInOriginAudioTime({changeTime,transportBeatsAtChange:transport.getTicksAtTime(changeTime)/transport.PPQ,countBeats:run.countBeats,bpm:value})
+      : null;
+    transport.bpm.setValueAtTime(value,changeTime);
+    if(originAudioTime!==null){
+      // Project that beat through the output clock (the same correlation the
+      // transport advances on) instead of mixing a wall-clock read with
+      // musical seconds: `originAudioTime` stays the authoritative audio
+      // target, so a later origin reconciliation cannot rebase against a value
+      // that no longer describes it.
       run.originAudioTime=originAudioTime;
       run.runPerformance=this.perfAt(originAudioTime);
       if(this.lastOutputSource==='correlated')run.originProvisional=false;

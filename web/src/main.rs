@@ -2659,17 +2659,39 @@ fn session_start_ms_at_beat(
 ///
 /// The run has exactly one origin: the performance time of timeline beat 0.
 /// It is pinned when the run's scorer is created and moves only at an explicit
-/// rebase - resuming a paused run, or the one-shot cold-start origin correction.
-/// A tempo change retimes the expected-note map but must not move the origin:
-/// the transport's beat axis is already anchored to it, so re-deriving
-/// `run_start_ms` from the retimed map would separate it from the scorer and
-/// score on-time hits late by the difference. Keeping one origin is the
-/// contract; [`IncrementalScorer::retime`] preserves the scorer's origin for
-/// the same reason.
+/// rebase - resuming a paused run, the one-shot cold-start origin correction,
+/// or a tempo change during the count-in (which re-projects the first practice
+/// beat before any practice history exists). A mid-run tempo change retimes the
+/// expected-note map but must not move the origin: the transport's beat axis is
+/// already anchored to it, so re-deriving `run_start_ms` from the retimed map
+/// would separate it from the scorer and score on-time hits late by the
+/// difference. Keeping one origin is the contract;
+/// [`IncrementalScorer::retime`] preserves the scorer's origin for the same
+/// reason.
 fn frame_origin_ms(scorer_origin: Option<f64>, session_start_ms: f64, rebase: bool) -> f64 {
     match scorer_origin {
         Some(origin) if !rebase => origin,
         _ => session_start_ms,
+    }
+}
+
+/// Resolve a count-in origin rebase.
+///
+/// A tempo change during the count-in legitimately moves the first practice
+/// beat: the bridge re-projects it on the output clock and the remaining
+/// count beats shrink or grow with the new tempo. Before practice begins
+/// there is no elapsed practice history to preserve, so the transport anchor
+/// is authoritative and the scorer must follow it. Once beat `offset` is
+/// reached the origin is pinned again; a mid-run tempo change only retimes the
+/// expected-note map. Returns the next origin only when a rebase is required.
+fn count_in_origin_shift(
+    pre_practice: bool,
+    scorer_origin: Option<f64>,
+    session_start_ms: f64,
+) -> Option<f64> {
+    match scorer_origin {
+        Some(origin) if pre_practice && origin != session_start_ms => Some(session_start_ms),
+        _ => None,
     }
 }
 
@@ -5548,6 +5570,39 @@ fn App() -> impl IntoView {
                         }
                         origin_corrected = true;
                     }
+                    // A tempo change during the count-in moves the transport's
+                    // first practice beat (the bridge re-projects the remaining
+                    // count on the output clock), and nothing has been played
+                    // yet, so follow the anchor instead of pinning the origin to
+                    // the pre-change projection. After beat `offset` the origin
+                    // stays pinned for mid-run changes.
+                    let mut count_in_rebased = false;
+                    if !origin_rebased && !origin_corrected && beat < offset - 0.000_001 {
+                        let scorer_origin = scoring_for_frame
+                            .borrow()
+                            .as_ref()
+                            .map(IncrementalScorer::origin_ms);
+                        if let Some(next_origin) =
+                            count_in_origin_shift(true, scorer_origin, session_start)
+                        {
+                            let previous_origin = scorer_origin.unwrap_or(next_origin);
+                            observed.update(|hits| {
+                                rebase_hits_for_resume(hits, previous_origin, next_origin)
+                            });
+                            if let Some(scorer) = scoring_for_frame.borrow_mut().as_mut() {
+                                scorer.rebase_origin(next_origin);
+                            }
+                            // The canonical origin of a repeated attempt follows
+                            // the rebase so accepted hits are normalised to the
+                            // same timeline as the scorer.
+                            if repeat_enabled && origin_set.get() {
+                                practice_origin_ms.update(|canonical| {
+                                    *canonical += next_origin - previous_origin
+                                });
+                            }
+                            count_in_rebased = true;
+                        }
+                    }
                     // One origin for the scorer, the watermark, the feedback
                     // mapping and run_start_ms. A tempo change only retimes the
                     // map; without an explicit rebase the origin stays pinned so
@@ -5559,7 +5614,7 @@ fn App() -> impl IntoView {
                     let frame_origin = frame_origin_ms(
                         scorer_origin,
                         session_start,
-                        origin_rebased || origin_corrected,
+                        origin_rebased || origin_corrected || count_in_rebased,
                     );
                     if scoring_for_frame.borrow().is_none() {
                         *scoring_for_frame.borrow_mut() = Some(IncrementalScorer::from_shared(
@@ -9992,60 +10047,121 @@ mod tests {
 
     #[test]
     fn tempo_retime_keeps_the_scorer_and_run_origin_in_agreement() {
-        // One origin contract: a tempo change retimes the expected-note map but
-        // never moves the run origin. Re-deriving run_start_ms from the retimed
-        // map would separate it from the scorer by the retimed elapsed
-        // difference, shifting every expected target and scoring on-time hits
-        // late. Both a mid-run change and a count-in change (which the app
-        // retimes at beat 0) must preserve the origin.
+        // Mid-run: a tempo change retimes the expected-note map but never moves
+        // the run origin. Re-deriving run_start_ms from the retimed map would
+        // separate it from the scorer by the retimed elapsed difference,
+        // shifting every expected target and scoring on-time hits late.
         let exercise = paradiddle();
         let sequence = BarSequence::new(&exercise, &[]);
         let original = scaled_tempo_map(&exercise, 1, 60.0);
-        let origin = 1_000.0;
-        for (label, retime_beat, resume_beat, anchor_error_ms) in [
-            // Retimed after the run is under way; the resume beat is later, so
-            // the retimed map no longer agrees with the old elapsed history.
-            ("mid-run", 4.0, 4.1, 0.0),
-            // Retimed during the count-in at beat 0; the bridge's re-projected
-            // first practice beat can carry the output-clock error.
-            ("count-in", 0.0, 0.0, 12.0),
-        ] {
-            let retimed = retime_tempo_map(&original, &exercise, &sequence, 1, retime_beat, 120.0);
-            let bpm = retimed.first().map(|change| change.bpm).unwrap_or(120.0);
-            let mut scorer =
-                IncrementalScorer::new(&[], 60.0, origin, ScoringConfig::default(), &original);
-            scorer.retime(bpm, &retimed);
-            assert_eq!(
-                scorer.origin_ms(),
-                origin,
-                "{label}: retime moved the scorer origin"
-            );
-            // The per-frame anchor is recomputed from the transport start and
-            // the retimed map. Deliberately make it disagree with the pinned
-            // origin: the frame must not adopt it without an explicit rebase.
-            let start = origin + elapsed_ms_at_beat(resume_beat, 60.0, &original) + anchor_error_ms;
-            let session_start = session_start_ms_at_beat(start, resume_beat, bpm, &retimed);
-            assert!(
-                (session_start - origin).abs() > 1.0,
-                "{label}: the scenario must exercise a divergent recomputed anchor"
-            );
-            let frame_origin = frame_origin_ms(Some(scorer.origin_ms()), session_start, false);
-            assert_eq!(
-                frame_origin,
-                scorer.origin_ms(),
-                "{label}: run_start_ms must agree with the scorer origin"
-            );
-            assert_eq!(
-                frame_origin, origin,
-                "{label}: a tempo change moved the run origin"
-            );
-            // Only an explicit resume rebase adopts the transport anchor.
-            assert_eq!(
-                frame_origin_ms(Some(scorer.origin_ms()), session_start, true),
-                session_start,
-                "{label}: resume must rebase to the transport anchor"
-            );
-        }
+        let origin = 5_000.0;
+        let retimed = retime_tempo_map(&original, &exercise, &sequence, 1, 4.0, 120.0);
+        let bpm = retimed.first().map(|change| change.bpm).unwrap_or(120.0);
+        let mut scorer =
+            IncrementalScorer::new(&[], 60.0, origin, ScoringConfig::default(), &original);
+        scorer.retime(bpm, &retimed);
+        assert_eq!(
+            scorer.origin_ms(),
+            origin,
+            "mid-run: retime moved the scorer origin"
+        );
+        // The per-frame anchor is recomputed from the transport start and the
+        // retimed map. Deliberately make it disagree with the pinned origin:
+        // the frame must not adopt it without an explicit rebase.
+        let start = origin + elapsed_ms_at_beat(4.1, 60.0, &original);
+        let session_start = session_start_ms_at_beat(start, 4.1, bpm, &retimed);
+        assert!(
+            (session_start - origin).abs() > 1.0,
+            "mid-run: the scenario must exercise a divergent recomputed anchor"
+        );
+        assert_eq!(
+            count_in_origin_shift(false, Some(scorer.origin_ms()), session_start),
+            None,
+            "mid-run: practice has started, so the anchor must not rebase"
+        );
+        assert_eq!(
+            frame_origin_ms(Some(scorer.origin_ms()), session_start, false),
+            origin,
+            "mid-run: run_start_ms must agree with the scorer origin"
+        );
+        assert_eq!(
+            frame_origin_ms(Some(scorer.origin_ms()), session_start, true),
+            session_start,
+            "mid-run: only an explicit rebase adopts the transport anchor"
+        );
+    }
+
+    #[test]
+    fn count_in_tempo_change_rebases_to_the_transport_origin() {
+        // A tempo change during the count-in legitimately moves the first
+        // practice beat: the bridge re-projects the remaining count on the
+        // output clock. Halfway through a four-beat count-in at 60 BPM,
+        // doubling to 120 BPM brings that beat 1000 ms earlier. Before beat 0
+        // there is no practice history to preserve, so the transport anchor is
+        // authoritative; pinning the pre-change origin would score the first
+        // on-time note 1000 ms early and miss it.
+        let expected = vec![two_note_bar()[0].clone()];
+        let original = [TempoChange {
+            tick: 0,
+            beat: 0.0,
+            bpm: 60.0,
+        }];
+        let retimed = [TempoChange {
+            tick: 0,
+            beat: 0.0,
+            bpm: 120.0,
+        }];
+        let origin = 5_000.0;
+        let count_beats = 4.0;
+        let elapsed_beats = 2.0;
+        let old_bpm = 60.0;
+        let new_bpm = 120.0;
+        let mut scorer = IncrementalScorer::new(
+            &expected,
+            old_bpm,
+            origin,
+            ScoringConfig::default(),
+            &original,
+        );
+        scorer.retime(new_bpm, &retimed);
+        let remaining = count_beats - elapsed_beats;
+        let transport_origin =
+            origin - remaining * 60_000.0 / old_bpm + remaining * 60_000.0 / new_bpm;
+        assert_eq!(transport_origin, origin - 1_000.0);
+        let session_start = session_start_ms_at_beat(transport_origin, 0.0, new_bpm, &retimed);
+        assert_eq!(session_start, transport_origin);
+        assert_eq!(
+            count_in_origin_shift(true, Some(scorer.origin_ms()), session_start),
+            Some(session_start),
+            "count-in: the transport anchor must rebase the scorer"
+        );
+        assert_eq!(
+            count_in_origin_shift(false, Some(scorer.origin_ms()), session_start),
+            None,
+            "count-in: the origin is pinned once practice starts"
+        );
+        scorer.rebase_origin(session_start);
+        assert_eq!(
+            frame_origin_ms(Some(scorer.origin_ms()), session_start, true),
+            transport_origin,
+            "count-in: run_start_ms, scorer and transport origin agree"
+        );
+        scorer
+            .observe(observed_at(transport_origin), transport_origin)
+            .unwrap();
+        let summary = scorer.finish().unwrap();
+        assert_eq!(summary.matched, 1);
+        let residual = summary.results[0]
+            .error_ms
+            .expect("the count-in note scored");
+        assert!(
+            residual.abs() <= 5.0,
+            "count-in residual {residual} ms exceeds the pause/resume control plus 5 ms"
+        );
+        assert!(
+            (origin - transport_origin).abs() > DEFAULT_MATCH_MS,
+            "the pre-change origin must miss the note by more than the match window"
+        );
     }
 
     #[test]
