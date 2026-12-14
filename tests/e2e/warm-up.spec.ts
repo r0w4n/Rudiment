@@ -189,11 +189,22 @@ test('finishing a warm-up preserves saved source achievement and pathway state',
   await setCountIn(page, '0');
   await page.getByLabel('Close metronome settings').click();
   await page.getByRole('button', { name: /Start performance/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Session Complete' })).toBeVisible({ timeout: 30_000 });
+  const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
+  await expect(resultDialog).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.warm-up-result-note')).toBeVisible();
   await expect(page.locator('.summary-best')).toBeHidden();
+  // The warm-up reuses the performance feedback chart with only this run's
+  // transient score, even though no warm-up session is saved.
+  const chart = resultDialog.locator('.progress-chart');
+  await expect(chart).toBeVisible();
+  await expect(chart.locator('.progress-point')).toHaveCount(1);
+  await expect(chart.locator('.progress-point.latest')).toHaveCount(1);
   expect(await page.evaluate(async () => (window as any).rudiment.loadSessions())).toEqual(savedBefore);
   expect((await page.evaluate(() => (window as any).rudiment.loadSettings())).activePathway).toBe('foundations');
+  // Performing again clears the completed run before the next one starts, so
+  // the chart cannot show stale data from the warm-up just finished.
+  await resultDialog.getByRole('button', { name: 'Perform again' }).click();
+  await expect(page.locator('.progress-chart')).toHaveCount(0);
 });
 
 test('a MIDI drum hit dismisses a completed warm-up and the next hit continues', async ({ page }) => {
