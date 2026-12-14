@@ -12,6 +12,7 @@ pub mod learning;
 pub mod practice;
 pub mod precision;
 pub mod scoring;
+pub mod warm_up;
 
 pub use scoring::*;
 
