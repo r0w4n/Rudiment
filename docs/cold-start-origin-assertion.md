@@ -58,3 +58,36 @@ Run on the pinned snapshot with a fresh production build:
 
 The comprehensive browser, accessibility and performance gates remain with PR
 CI; no physical MIDI, audio or display hardware was available.
+
+## Re-validation: why the assertion keeps one atomic sample
+
+Re-ran the focused test on the pinned snapshot (fresh production build, Chrome,
+four workers) with the merged assertion: **28 parallel repeats passed** across
+three runs (10, 8 and 10 repeats). The corrected gap was 0 ms
+(floating point only, at most 4.5e-13 ms) in every measured repeat; the
+uncorrected gap was 21-27 ms.
+
+Two stronger-looking alternatives were tried and rejected on evidence rather
+than kept for appearance:
+
+- **Projecting at the recorded correction timestamp.** With the correction
+  timestamp exposed, 10 of 20 repeats failed with a ~22 ms gap. The playhead's
+  beat-to-time mapping is not a single line through the whole run (tempo
+  segments), so projecting a past instant with the current tempo is less
+  accurate than sampling now. The assertion therefore keeps sampling the
+  projection and the beat at one current timestamp.
+- **Requiring every one of eight consecutive frames to stay inside the
+  bound.** One of 20 repeats failed: the projection moved by up to 8.7 ms
+  between frames while the recorded origin stayed fixed (it is one-shot), and
+  the correction in that run was 5.4 ms. That spread is playhead projection
+  jitter, not origin error, and matches the 11.6 ms worst case in the table
+  above; a per-frame assertion would measure the playhead's frame-to-frame
+  movement instead of the reconciliation.
+
+The single atomic sample is therefore the discriminating measurement, and the
+one-frame bound remains derived from the measured noise of that method rather
+than tightened or loosened by taste.
+
+Negative control re-run on the same build: with the reconciliation branch
+deliberately disabled, **2/2 repeats failed** at the `originProvisional` poll;
+after restoring it, **2/2 repeats passed**.
