@@ -304,8 +304,15 @@ pub struct AttemptObservation {
     pub attempt: u64,
     /// Exercise identity; material changes invalidate mastery evidence.
     pub exercise: String,
-    /// Bars actually performed, in score order.
-    pub scope: BarRange,
+    /// Stable hash of the exercise material content. A track or material
+    /// change can keep the same exercise id, so identity includes this.
+    pub content_hash: String,
+    /// Selected instrument track of the material.
+    pub selected_track: usize,
+    /// Bars actually performed, in performance order. This is the exact
+    /// sequence (it may be noncontiguous and is repeated by loops), never a
+    /// flattened first-to-last range.
+    pub performed_bars: Vec<usize>,
     pub conditions: PracticeConditions,
     pub canonical: CanonicalAttemptResult,
     /// Per-bar evidence; may omit rest-only bars.
@@ -320,13 +327,15 @@ impl AttemptObservation {
     pub fn new(
         attempt: u64,
         exercise: impl Into<String>,
-        scope: BarRange,
+        performed_bars: Vec<usize>,
         conditions: PracticeConditions,
     ) -> Self {
         Self {
             attempt,
             exercise: exercise.into(),
-            scope,
+            content_hash: String::new(),
+            selected_track: 0,
+            performed_bars,
             conditions,
             canonical: CanonicalAttemptResult::default(),
             bars: Vec::new(),

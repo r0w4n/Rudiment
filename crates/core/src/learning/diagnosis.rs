@@ -132,14 +132,24 @@ struct DiagnosisPromptKey {
     exercise: String,
     range: BarRange,
     conditions: PracticeConditions,
+    /// Digest of the observed evidence, so worsening counts resurface.
+    failing_attempts: u32,
+    failed_required: usize,
+    wrong_instrument: usize,
+    extra: usize,
 }
 
 impl DiagnosisPromptKey {
     fn from(recommendation: &DiagnosisRecommendation) -> Self {
+        let evidence = &recommendation.evidence;
         Self {
-            exercise: recommendation.evidence.exercise.clone(),
+            exercise: evidence.exercise.clone(),
             range: recommendation.range,
-            conditions: recommendation.evidence.conditions,
+            conditions: evidence.conditions,
+            failing_attempts: evidence.failing_attempts,
+            failed_required: evidence.failed_required,
+            wrong_instrument: evidence.wrong_instrument,
+            extra: evidence.extra,
         }
     }
 }
@@ -251,7 +261,10 @@ impl DiagnosisPolicy {
             .iter()
             .filter(|record| {
                 record.exercise == observation.exercise
-                    && record.scope == observation.scope
+                    && record.content_hash == observation.content_hash
+                    && record.selected_track == observation.selected_track
+                    && record.performed_bars == observation.performed_bars
+                    && record.canonical.expected > 0
                     && record.outcome.is_settled()
                     && record.progression_eligible
                     && record.conditions.comparable_with(observation.conditions)
@@ -281,14 +294,11 @@ impl DiagnosisPolicy {
             return DiagnosisOutcome::NoPersistentDifficulty;
         };
 
-        let scope = observation.scope;
-        let start = area
-            .range
-            .start
-            .saturating_sub(self.config.context_bars)
-            .max(scope.start);
-        let end = (area.range.end + self.config.context_bars).min(scope.end);
-        let range = BarRange::new(start, end);
+        let range = context_range(
+            area.range,
+            &observation.performed_bars,
+            self.config.context_bars,
+        );
         let evidence = DiagnosisEvidence {
             exercise: observation.exercise.clone(),
             range,
@@ -319,16 +329,41 @@ impl DiagnosisPolicy {
     }
 }
 
+/// Expand a weak span by `context_bars` on each side, but only onto bars that
+/// were actually performed. A noncontiguous selection must never pull an
+/// unperformed bar into the suggested practice range.
+fn context_range(area: BarRange, performed: &[usize], context_bars: usize) -> BarRange {
+    use std::collections::BTreeSet;
+    let performed: BTreeSet<usize> = performed.iter().copied().collect();
+    let mut start = area.start;
+    let mut end = area.end;
+    for _ in 0..context_bars {
+        match start.checked_sub(1) {
+            Some(previous) if performed.contains(&previous) => start = previous,
+            _ => break,
+        }
+    }
+    for _ in 0..context_bars {
+        let next = end + 1;
+        if performed.contains(&next) {
+            end = next;
+        } else {
+            break;
+        }
+    }
+    BarRange::new(start, end)
+}
+
+fn describe_bars(bars: &[usize]) -> String {
+    match bars {
+        [] => "No bars".into(),
+        [bar] => format!("Bar {}", bar + 1),
+        [first, .., last] => format!("Bars {}-{}", first + 1, last + 1),
+    }
+}
+
 fn explain(evidence: &DiagnosisEvidence) -> String {
-    let section = if evidence.range.len() == 1 {
-        format!("Bar {}", evidence.range.start + 1)
-    } else {
-        format!(
-            "Bars {}-{}",
-            evidence.range.start + 1,
-            evidence.range.end + 1
-        )
-    };
+    let weak = describe_bars(&evidence.weak_bars);
     let detail = if evidence.failed_required > 0 {
         format!("{} required note(s) missed", evidence.failed_required)
     } else if evidence.wrong_instrument > 0 {
@@ -336,9 +371,23 @@ fn explain(evidence: &DiagnosisEvidence) -> String {
     } else {
         format!("{} extra hit(s)", evidence.extra)
     };
+    let suggested = if evidence
+        .weak_bars
+        .first()
+        .zip(evidence.weak_bars.last())
+        .is_some_and(|(first, last)| evidence.range.start < *first || evidence.range.end > *last)
+    {
+        format!(
+            " Suggested practice section: bars {}-{}.",
+            evidence.range.start + 1,
+            evidence.range.end + 1
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "{section} failed in {} of {} comparable attempts at {} BPM ({detail}). \
-         This section is worth practising; the evidence does not establish why.",
+        "{weak} failed repeatedly in {} of {} comparable attempts at {} BPM ({detail}).\
+         {suggested} This section is worth practising; the evidence does not establish why.",
         evidence.failing_attempts,
         evidence.comparable_attempts,
         evidence.conditions.bpm.round()
@@ -355,7 +404,7 @@ mod tests {
     }
 
     fn observation(attempt: u64, scope: BarRange, bpm: f64) -> AttemptObservation {
-        AttemptObservation::new(attempt, "exercise", scope, conditions(bpm))
+        AttemptObservation::new(attempt, "exercise", scope.bars().collect(), conditions(bpm))
     }
 
     fn bar(bar: usize, expected: usize, missed: usize) -> BarObservation {
@@ -547,6 +596,145 @@ mod tests {
             policy.observe(&state, &aborted, PracticeMode::Practice),
             DiagnosisOutcome::Suppressed(DiagnosisSuppression::UnsettledAttempt)
         );
+    }
+
+    #[test]
+    fn noncontiguous_performed_sequences_are_not_comparable() {
+        let mut state = LearningState::new(8);
+        let mut policy = policy();
+        let mut full = observation(1, BarRange::new(1, 3), 60.0);
+        full.canonical = CanonicalAttemptResult {
+            expected: 4,
+            missed: 2,
+            ..CanonicalAttemptResult::default()
+        };
+        full.bars = vec![bar(1, 4, 2)];
+        record(&mut state, &full);
+
+        let mut sparse = observation(2, BarRange::new(1, 3), 60.0);
+        sparse.performed_bars = vec![1, 3];
+        sparse.canonical = full.canonical;
+        sparse.bars = vec![bar(1, 4, 2)];
+        record(&mut state, &sparse);
+        assert_eq!(
+            policy.observe(&state, &sparse, PracticeMode::Practice),
+            DiagnosisOutcome::WarmingUp { remaining: 1 },
+            "a flattened range is not the same performed sequence"
+        );
+    }
+
+    #[test]
+    fn a_track_change_with_the_same_exercise_id_starts_new_evidence() {
+        let mut state = LearningState::new(8);
+        let mut policy = policy();
+        let scope = BarRange::new(0, 3);
+        for attempt in 1..=4 {
+            let mut obs = observation(attempt, scope, 60.0);
+            obs.content_hash = "material".into();
+            obs.selected_track = 0;
+            obs.canonical = CanonicalAttemptResult {
+                expected: 4,
+                missed: 2,
+                ..CanonicalAttemptResult::default()
+            };
+            obs.bars = vec![bar(0, 4, 2)];
+            record(&mut state, &obs);
+        }
+        let mut changed = observation(5, scope, 60.0);
+        changed.content_hash = "material".into();
+        changed.selected_track = 1;
+        changed.canonical = CanonicalAttemptResult {
+            expected: 4,
+            missed: 2,
+            ..CanonicalAttemptResult::default()
+        };
+        changed.bars = vec![bar(0, 4, 2)];
+        record(&mut state, &changed);
+        assert_eq!(
+            policy.observe(&state, &changed, PracticeMode::Practice),
+            DiagnosisOutcome::WarmingUp { remaining: 1 },
+            "another track is different material even with the same exercise id"
+        );
+    }
+
+    #[test]
+    fn zero_expected_attempts_are_not_comparable_evidence() {
+        let mut state = LearningState::new(8);
+        let mut policy = policy();
+        let scope = BarRange::new(0, 3);
+        for attempt in 1..=5 {
+            let mut obs = observation(attempt, scope, 60.0);
+            obs.canonical = CanonicalAttemptResult::default();
+            record(&mut state, &obs);
+        }
+        let last = observation(5, scope, 60.0);
+        assert!(
+            matches!(
+                policy.observe(&state, &last, PracticeMode::Practice),
+                DiagnosisOutcome::WarmingUp { .. }
+            ),
+            "rest-only attempts carry no performance evidence"
+        );
+    }
+
+    #[test]
+    fn suggested_context_never_includes_unperformed_bars() {
+        let mut state = LearningState::new(8);
+        let mut policy = policy();
+        for attempt in 1..=4 {
+            let mut obs = observation(attempt, BarRange::new(1, 3), 60.0);
+            obs.performed_bars = vec![1, 3];
+            obs.canonical = CanonicalAttemptResult {
+                expected: 4,
+                missed: 2,
+                ..CanonicalAttemptResult::default()
+            };
+            obs.bars = vec![bar(3, 4, 2)];
+            record(&mut state, &obs);
+        }
+        let last = {
+            let mut obs = observation(4, BarRange::new(1, 3), 60.0);
+            obs.performed_bars = vec![1, 3];
+            obs
+        };
+        let DiagnosisOutcome::Recommendation(recommendation) =
+            policy.observe(&state, &last, PracticeMode::Practice)
+        else {
+            panic!("expected a recommendation");
+        };
+        assert_eq!(recommendation.range, BarRange::new(3, 3));
+        assert!(
+            recommendation.range.bars().all(|bar| [1, 3].contains(&bar)),
+            "the suggested range contains only performed bars"
+        );
+    }
+
+    #[test]
+    fn worsening_evidence_resurfaces_after_dismissal() {
+        let mut state = LearningState::new(8);
+        let mut policy = policy();
+        let scope = BarRange::new(0, 3);
+        // Warm-up plus three failing attempts.
+        for attempt in 1..=4 {
+            recorded(&mut state, attempt, scope, 60.0, vec![bar(0, 4, 2)]);
+        }
+        let fourth = observation(4, scope, 60.0);
+        let DiagnosisOutcome::Recommendation(first) =
+            policy.observe(&state, &fourth, PracticeMode::Practice)
+        else {
+            panic!("expected a recommendation");
+        };
+        policy.choose(DiagnosisChoice::Dismiss, &first);
+        assert_eq!(
+            policy.observe(&state, &fourth, PracticeMode::Practice),
+            DiagnosisOutcome::Dismissed
+        );
+        let fifth = recorded(&mut state, 5, scope, 60.0, vec![bar(0, 4, 2)]);
+        let outcome = policy.observe(&state, &fifth, PracticeMode::Practice);
+        let DiagnosisOutcome::Recommendation(second) = outcome else {
+            panic!("worsening evidence should resurface, got {outcome:?}");
+        };
+        assert!(second.evidence.failing_attempts > first.evidence.failing_attempts);
     }
 
     #[test]

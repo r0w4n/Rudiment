@@ -813,7 +813,7 @@ mod tests {
 
     fn observation(attempt: u64, bpm: f64, perfect: usize, expected: usize) -> AttemptObservation {
         let mut observation =
-            AttemptObservation::new(attempt, "exercise", BarRange::new(0, 1), conditions(bpm));
+            AttemptObservation::new(attempt, "exercise", vec![0, 1], conditions(bpm));
         observation.canonical = CanonicalAttemptResult {
             expected,
             perfect,

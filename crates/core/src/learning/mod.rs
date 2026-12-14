@@ -128,12 +128,14 @@ impl<P: LearningPolicy> LearningSession<P> {
             observation.conditions,
             self.precision.authority(),
         )?;
-        if matches!(
-            decision.explanation.code,
-            ExplanationCode::TempoAdvanced
-                | ExplanationCode::MasteryUnderConditions
-                | ExplanationCode::Complete
-        ) {
+        if observation.outcome.is_settled()
+            && matches!(
+                decision.explanation.code,
+                ExplanationCode::TempoAdvanced
+                    | ExplanationCode::MasteryUnderConditions
+                    | ExplanationCode::Complete
+            )
+        {
             self.state.record_mastery(
                 observation.conditions,
                 observation.canonical.accuracy_pct(),
@@ -218,7 +220,7 @@ mod tests {
         let mut observation = AttemptObservation::new(
             attempt,
             "exercise",
-            BarRange::new(0, 0),
+            vec![0],
             PracticeConditions::new(60.0, MetronomeSupport::Off, 60.0, 100.0),
         );
         observation.canonical = CanonicalAttemptResult {
@@ -313,7 +315,7 @@ mod tests {
         let mut observation = AttemptObservation::new(
             attempt,
             "exercise",
-            BarRange::new(0, 3),
+            vec![0, 1, 2, 3],
             PracticeConditions::new(60.0, MetronomeSupport::Click, 60.0, 100.0),
         );
         observation.canonical = CanonicalAttemptResult {
@@ -380,6 +382,20 @@ mod tests {
         let conditions = PracticeConditions::new(60.0, MetronomeSupport::Off, 60.0, 100.0);
         assert!(session.state().mastery_under(conditions).is_some());
         session.invalidate_mastery(InvalidationReason::ExplicitReset);
+        assert!(session.state().mastery_under(conditions).is_none());
+    }
+
+    #[test]
+    fn aborted_attempts_do_not_record_mastery() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let mut session = LearningSession::new(AdaptiveLearningPolicy, config).unwrap();
+        let mut aborted = observation(1, 4);
+        aborted.outcome = AttemptOutcome::Aborted;
+        session.observe(&aborted).unwrap();
+        let conditions = PracticeConditions::new(60.0, MetronomeSupport::Off, 60.0, 100.0);
         assert!(session.state().mastery_under(conditions).is_none());
     }
 

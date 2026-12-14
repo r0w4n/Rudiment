@@ -8,9 +8,11 @@ use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
     AdaptiveSettings,
 };
+#[cfg(test)]
+use rudiment_core::learning::BarRange;
 use rudiment_core::learning::{
-    AttemptObservation, BarObservation, BarRange, CanonicalAttemptResult, CanonicalWindows,
-    DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
+    AttemptObservation, BarObservation, CanonicalAttemptResult, CanonicalWindows, DiagnosisChoice,
+    DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
     DiagnosisRecommendation, LearningState, MetronomeSupport, PracticeConditions, PracticeMode,
 };
 use rudiment_core::practice::{
@@ -3074,18 +3076,25 @@ fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> MetronomeSup
 
 /// Group canonical hit results into per-bar observations for diagnosis.
 ///
-/// `expected_beat` is the source beat, so grouping by the exercise's bar length
-/// keeps repeated loops, repeats and noncontiguous selections on their real
-/// source bars. Extra hits carry no expected beat and stay in the attempt-level
-/// canonical counts.
+/// `expected_beat` is a timeline beat from the expanded sequence, not a source
+/// beat. The playback layer expands the selection onto a contiguous timeline
+/// starting at the first performed bar, so the timeline bar maps back through
+/// the performed sequence: `position = timeline_bar - first`, then
+/// `performed[position % performed.len()]` for loops. Extra hits carry no
+/// expected beat and stay in the attempt-level canonical counts.
 fn diagnosis_bar_observations(
     results: &[rudiment_core::HitResult],
     bar_beats: f64,
+    performed_bars: &[usize],
 ) -> Vec<BarObservation> {
     use std::collections::BTreeMap;
     if !bar_beats.is_finite() || bar_beats <= 0.0 {
         return Vec::new();
     }
+    let Some(first) = performed_bars.first().copied() else {
+        return Vec::new();
+    };
+    let performed_len = performed_bars.len();
     let mut bars: BTreeMap<usize, BarObservation> = BTreeMap::new();
     for result in results {
         let Some(beat) = result.expected_beat else {
@@ -3094,7 +3103,13 @@ fn diagnosis_bar_observations(
         if !beat.is_finite() {
             continue;
         }
-        let bar = (beat.max(0.0) / bar_beats).floor() as usize;
+        let timeline_bar = (beat.max(0.0) / bar_beats).floor() as usize;
+        let Some(position) = timeline_bar.checked_sub(first) else {
+            continue;
+        };
+        let Some(bar) = performed_bars.get(position % performed_len).copied() else {
+            continue;
+        };
         let entry = bars.entry(bar).or_insert_with(|| BarObservation {
             bar,
             expected: 0,
@@ -3136,29 +3151,30 @@ fn diagnosis_bar_observations(
 fn diagnosis_observation(
     attempt: u64,
     exercise: &str,
-    scope: BarRange,
+    performed_bars: &[usize],
     conditions: PracticeConditions,
     bar_beats: f64,
     summary: &SessionSummary,
 ) -> AttemptObservation {
-    let mut observation = AttemptObservation::new(attempt, exercise, scope, conditions);
+    let mut observation =
+        AttemptObservation::new(attempt, exercise, performed_bars.to_vec(), conditions);
     observation.canonical =
         CanonicalAttemptResult::from_results(summary.expected, &summary.results);
-    observation.bars = diagnosis_bar_observations(&summary.results, bar_beats);
+    observation.bars = diagnosis_bar_observations(&summary.results, bar_beats, performed_bars);
     observation
 }
 
 /// Stable identity of a surfaced recommendation for persisted dismissal.
 ///
-/// It mirrors the policy's own prompt key: the same exercise, section and
-/// practice conditions never re-prompt after a dismissal, while changed
-/// evidence produces a new key.
+/// It mirrors the policy's own prompt key: the same exercise, section,
+/// practice conditions and evidence digest never re-prompt after a dismissal,
+/// while changed or worsening evidence produces a new key.
 fn diagnosis_prompt_key(recommendation: &DiagnosisRecommendation) -> String {
     let evidence = &recommendation.evidence;
     let conditions = evidence.conditions;
     let canonical = conditions.canonical;
     format!(
-        "{}|{}|{}|{:.6}|{}|{:.9}|{:.9}|{:.6}|{:.6}|{:.6}",
+        "{}|{}|{}|{:.6}|{}|{:.9}|{:.9}|{:.6}|{:.6}|{:.6}|{}|{}|{}|{}",
         evidence.exercise,
         recommendation.range.start,
         recommendation.range.end,
@@ -3169,6 +3185,10 @@ fn diagnosis_prompt_key(recommendation: &DiagnosisRecommendation) -> String {
         canonical.perfect_ms,
         canonical.good_ms,
         canonical.match_ms,
+        evidence.failing_attempts,
+        evidence.failed_required,
+        evidence.wrong_instrument,
+        evidence.extra,
     )
 }
 
@@ -5274,7 +5294,7 @@ fn App() -> impl IntoView {
         {
             let sequence = bar_sequence.get_untracked();
             let bars = sequence.bars();
-            if let (Some(first), Some(last)) = (bars.first(), bars.last()) {
+            if !bars.is_empty() {
                 let current_exercise = exercise.get_untracked();
                 let current_bpm = bpm.get_untracked();
                 let conditions = PracticeConditions {
@@ -5297,14 +5317,16 @@ fn App() -> impl IntoView {
                 };
                 let attempt = diagnosis_attempt_for_finish.get() + 1;
                 diagnosis_attempt_for_finish.set(attempt);
-                let observation = diagnosis_observation(
+                let mut observation = diagnosis_observation(
                     attempt,
                     &current_exercise.id,
-                    BarRange::new(*first, *last),
+                    bars,
                     conditions,
                     sequence.bar_beats(),
                     &summary,
                 );
+                observation.content_hash = current_exercise.content_hash.clone();
+                observation.selected_track = current_exercise.selected_track;
                 let mut state = diagnosis_state_for_finish.borrow_mut();
                 state.record(&observation, 0);
                 let mut policy = diagnosis_policy_for_finish.borrow_mut();
@@ -12041,7 +12063,7 @@ mod tests {
             // Extra hits carry no expected beat and stay attempt-level.
             diagnosis_hit(None, Judgement::Extra, None),
         ];
-        let bars = diagnosis_bar_observations(&results, 4.0);
+        let bars = diagnosis_bar_observations(&results, 4.0, &[0, 1]);
         assert_eq!(bars.len(), 2);
         assert_eq!(bars[0].bar, 0);
         assert_eq!(bars[0].expected, 1);
@@ -12072,16 +12094,9 @@ mod tests {
             DEFAULT_GOOD_MS,
             80.0,
         );
-        let observation = diagnosis_observation(
-            7,
-            "exercise",
-            BarRange::new(0, 1),
-            conditions,
-            4.0,
-            &summary,
-        );
+        let observation = diagnosis_observation(7, "exercise", &[0, 1], conditions, 4.0, &summary);
         assert_eq!(observation.attempt, 7);
-        assert_eq!(observation.scope, BarRange::new(0, 1));
+        assert_eq!(observation.performed_bars, vec![0, 1]);
         assert_eq!(observation.canonical.expected, 3);
         assert_eq!(observation.canonical.perfect, 1);
         assert_eq!(observation.canonical.good, 1);
@@ -12089,6 +12104,95 @@ mod tests {
         assert_eq!(observation.canonical.extra, 1);
         assert_eq!(observation.bars.len(), 2);
         assert_eq!(conditions.metronome, MetronomeSupport::Click);
+    }
+
+    fn diagnosis_summary_of(results: Vec<HitResult>) -> SessionSummary {
+        let missed = results
+            .iter()
+            .filter(|result| result.judgement == Judgement::Missed)
+            .count();
+        let matched = results
+            .iter()
+            .filter(|result| {
+                matches!(
+                    result.judgement,
+                    Judgement::Perfect
+                        | Judgement::Good
+                        | Judgement::OnTime
+                        | Judgement::Early
+                        | Judgement::Late
+                )
+            })
+            .count();
+        SessionSummary {
+            score: None,
+            matched,
+            expected: matched + missed,
+            missed,
+            extras: 0,
+            wrong_instrument: 0,
+            mean_abs_error_ms: None,
+            signed_mean_error_ms: None,
+            timing_consistency_ms: None,
+            scoring_version: SCORING_VERSION.into(),
+            results,
+        }
+    }
+
+    #[test]
+    fn diagnosis_maps_noncontiguous_timeline_beats_to_performed_bars() {
+        // Performed bars 1 and 3: timeline bar 1 is source 1, timeline bar 2
+        // is source 3 (not source 2).
+        let results = vec![
+            diagnosis_hit(Some(4.0), Judgement::Perfect, Some(2.0)),
+            diagnosis_hit(Some(8.0), Judgement::Missed, None),
+        ];
+        let bars = diagnosis_bar_observations(&results, 4.0, &[1, 3]);
+        assert_eq!(
+            bars.iter().map(|bar| bar.bar).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
+        assert_eq!(bars[0].perfect, 1);
+        assert_eq!(bars[1].missed, 1);
+    }
+
+    #[test]
+    fn looped_noncontiguous_diagnosis_practises_only_performed_weak_bars() {
+        // Two loops over bars [1, 3]: timeline bars 1..4 map to 1, 3, 1, 3.
+        let results = vec![
+            diagnosis_hit(Some(4.0), Judgement::Perfect, Some(2.0)),
+            diagnosis_hit(Some(8.0), Judgement::Missed, None),
+            diagnosis_hit(Some(12.0), Judgement::Perfect, Some(2.0)),
+            diagnosis_hit(Some(16.0), Judgement::Missed, None),
+        ];
+        let summary = diagnosis_summary_of(results);
+        let bars = diagnosis_bar_observations(&summary.results, 4.0, &[1, 3]);
+        assert_eq!(
+            bars.iter().map(|bar| bar.bar).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
+        assert_eq!(bars[0].perfect, 2);
+        assert_eq!(bars[1].missed, 2);
+
+        let mut state = LearningState::new(16);
+        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
+        let conditions =
+            PracticeConditions::new(60.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 80.0);
+        let mut recommendation = None;
+        for attempt in 1..=4u64 {
+            let observation =
+                diagnosis_observation(attempt, "exercise", &[1, 3], conditions, 4.0, &summary);
+            state.record(&observation, 0);
+            if let DiagnosisOutcome::Recommendation(found) =
+                policy.observe(&state, &observation, PracticeMode::Practice)
+            {
+                recommendation = Some(found);
+            }
+        }
+        let recommendation = recommendation.expect("expected a recommendation");
+        assert_eq!(recommendation.range, BarRange::new(3, 3));
+        let practise_selection: Vec<usize> = recommendation.range.bars().collect();
+        assert_eq!(practise_selection, vec![3]);
     }
 
     #[test]
@@ -12147,7 +12251,7 @@ mod tests {
             let observation = diagnosis_observation(
                 attempt,
                 "exercise",
-                BarRange::new(0, 3),
+                &[0, 1, 2, 3],
                 conditions,
                 4.0,
                 &summary,
