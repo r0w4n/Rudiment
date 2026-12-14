@@ -10,11 +10,14 @@ use rudiment_core::adaptive::{
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
-    SeamlessTransition, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, Tempo,
-    beats_per_bar, exercise_beats, expanded_sequence_hits, expanded_sequence_tempo_map,
-    expected_notes_per_bar, hits_in_bar, legacy_selected_bars, repeat_bar_segment,
-    retime_tempo_map, scaled_sequence_tempo_map, scaled_tempo_map, source_bar, total_bars,
+    ScoringHit, SeamlessTransition, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX,
+    TEMPO_MIN_BPM as TEMPO_MIN, Tempo, beats_per_bar, exercise_beats,
+    expanded_sequence_scoring_hits, expanded_sequence_tempo_map, expected_notes_per_bar,
+    legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_sequence_tempo_map,
+    scaled_tempo_map, scoring_hits_in_bar, source_bar, total_bars,
 };
+#[cfg(test)]
+use rudiment_core::practice::{expanded_sequence_hits, hits_in_bar};
 use rudiment_core::precision::{
     PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
 };
@@ -1638,7 +1641,7 @@ struct ReferenceDrumNote {
 }
 
 fn reference_drum_notes(
-    expected: &[ExpectedHit],
+    expected: &[ScoringHit],
     start_beat: f64,
     end_beat: f64,
 ) -> Vec<ReferenceDrumNote> {
@@ -4168,7 +4171,7 @@ fn App() -> impl IntoView {
     // Tone had already scheduled) must not score, commit or consume resume
     // state on behalf of a run that was replaced.
     let run_generation = RwSignal::new(0u64);
-    let run_expected = RwSignal::new(Arc::new(Vec::<ExpectedHit>::new()));
+    let run_expected = RwSignal::new(Arc::<[ScoringHit]>::from(Vec::new()));
     let active_segment_start = RwSignal::new(0.0);
     let visible_loop_index = RwSignal::new(0usize);
     // The loop readout mirrors the bar label's memoisation: the view closure
@@ -5280,19 +5283,17 @@ fn App() -> impl IntoView {
             );
             let filler_sequence = filler_sequence.with_origin(segment_end);
             let filler_sequence_for_handoff = Arc::new(filler_sequence);
-            let filler_expected_for_handoff = Arc::new(expanded_sequence_hits(
-                &current_exercise,
-                &filler_sequence_for_handoff,
-                1,
-            ));
-            let scoring_expected = if repeat_enabled {
-                hits_in_bar(
+            let filler_expected_for_handoff = Arc::<[ScoringHit]>::from(
+                expanded_sequence_scoring_hits(&current_exercise, &filler_sequence_for_handoff, 1),
+            );
+            let scoring_expected: Arc<[ScoringHit]> = if repeat_enabled {
+                Arc::from(scoring_hits_in_bar(
                     run_expected.get_untracked().as_ref(),
                     segment_start,
                     segment_end,
-                )
+                ))
             } else {
-                run_expected.get_untracked().as_ref().clone()
+                run_expected.get_untracked()
             };
             let resuming = paused_run_start_ms.get_untracked().is_some();
             if !resuming {
@@ -5528,8 +5529,8 @@ fn App() -> impl IntoView {
                         }
                     }
                     if scoring_for_frame.borrow().is_none() {
-                        *scoring_for_frame.borrow_mut() = Some(IncrementalScorer::new(
-                            &scoring_expected,
+                        *scoring_for_frame.borrow_mut() = Some(IncrementalScorer::from_shared(
+                            scoring_expected.clone(),
                             scoring_bpm,
                             session_start,
                             ScoringConfig {
@@ -6473,7 +6474,7 @@ fn App() -> impl IntoView {
             );
             let configured_loops = Repetition::from_loops(loops.get_untracked())
                 .transport_loops(CONTINUOUS_LOOP_CHUNK);
-            run_expected.set(Arc::new(expanded_sequence_hits(
+            run_expected.set(Arc::from(expanded_sequence_scoring_hits(
                 &current_exercise,
                 &sequence,
                 configured_loops,
@@ -9911,8 +9912,9 @@ mod tests {
         next_bar.beat = 4.0;
         expected.push(next_bar);
 
+        let scoring = expected.iter().map(ScoringHit::from).collect::<Vec<_>>();
         assert_eq!(
-            reference_drum_notes(&expected, 0.0, 4.0),
+            reference_drum_notes(&scoring, 0.0, 4.0),
             vec![
                 ReferenceDrumNote {
                     beat: 0.0,
@@ -11423,10 +11425,11 @@ mod tests {
             .split("#[cfg(test)]\nmod tests")
             .next()
             .expect("production source");
-        assert_eq!(
-            production_source.matches("IncrementalScorer::new(").count(),
-            1
-        );
+        let constructors = production_source.matches("IncrementalScorer::new(").count()
+            + production_source
+                .matches("IncrementalScorer::from_shared(")
+                .count();
+        assert_eq!(constructors, 1);
     }
 
     fn diagnostic_sample(velocity: u8) -> DiagnosticSample {
