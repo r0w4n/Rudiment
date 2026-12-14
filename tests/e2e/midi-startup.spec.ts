@@ -21,8 +21,9 @@ test('fresh profile shows onboarding immediately without waiting for MIDI', asyn
   // resolves and the workspace stays inert behind it.
   await expect(page.locator('#onboarding')).toBeVisible();
   await expect(page.locator('#onboarding-title')).toHaveText("Let's get you set up.");
-  await expect(page.locator('.onboarding-actions button')).toHaveCount(1);
-  await expect(page.locator('.onboarding-actions button')).toHaveText('Enter practice workspace');
+  await expect(page.locator('.onboarding-actions button')).toHaveCount(2);
+  await expect(page.locator('#onboarding-warm-up')).toHaveText('Start personalised warm-up');
+  await expect(page.locator('#onboarding-enter')).toHaveText('Enter practice workspace');
   await expect(page.locator('main.app')).toHaveAttribute('inert', '');
   await expect(page.locator('.onboarding .midi-state')).toContainText('Checking for MIDI drums');
   // Latency calibration is owned by startup setup (issue 345).

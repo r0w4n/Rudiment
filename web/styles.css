@@ -217,6 +217,14 @@
 .onboarding-actions button:hover{background:#28302b}
 .onboarding-actions button.primary{border-color:var(--teal);background:var(--teal);color:#0c1512}
 .onboarding-actions button.primary:hover{background:#84dcc9}
+.onboarding-actions button:disabled{opacity:.55;cursor:wait}
+.onboarding-warm-up-error{margin:12px 0 0;padding:10px 12px;border:1px solid #b66b62;border-radius:9px;background:#492b2b;color:#ffe3df;font-size:12px;line-height:1.5}
+.warm-up-offer{position:absolute;z-index:6;left:16px;bottom:36px;max-width:calc(100% - 32px);display:flex;align-items:center;justify-content:center;gap:12px;min-height:48px;padding:6px 12px;border:1px solid #394b43;border-radius:10px;background:#1b2521f2;color:#eef4f0;font-size:12px;box-shadow:0 10px 30px #0008}
+.warm-up-offer button{min-height:34px;padding:4px 12px;border:1px solid #394b43;border-radius:8px;background:#24312b;color:#eef4f0;font-weight:700}
+.warm-up-offer button:first-of-type{border-color:var(--teal);background:var(--teal);color:#0c1512}
+.warm-up-offer button:disabled{opacity:.55;cursor:wait}
+@media(max-width:560px){.warm-up-offer{flex-wrap:wrap;gap:6px;text-align:center}.warm-up-offer span{width:100%}}
+@media(max-height:240px){.warm-up-offer{bottom:6px;min-height:0;gap:4px;padding:2px 4px}.warm-up-offer span{display:none}.warm-up-offer button{min-height:28px;padding:2px 8px}}
 @media(max-width:560px){.onboarding{padding:14px}.onboarding-card{padding:20px}.onboarding-card h1{font-size:24px}.onboarding-display-options{grid-template-columns:1fr}}
 @media(max-width:480px){.delete-confirm-backdrop{padding:12px}.delete-confirm-dialog{padding:20px}.delete-confirm-actions{display:grid;grid-template-columns:1fr 1fr}.delete-confirm-actions button{min-width:0}}
 .library-empty-state{grid-column:1/-1;min-height:220px;display:grid;place-content:center;gap:7px;text-align:center;color:#94a19a}
@@ -898,6 +906,8 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .highway-note[data-judgement=late] rect{fill-opacity:.55;stroke-width:2;stroke-dasharray:1 3;stroke-linecap:round}
 
 .summary-stars>span{display:inline-flex}
+
+.warm-up-result-note{margin:0 0 12px;padding:10px 14px;border:1px solid #394b43;border-radius:10px;background:#1b2521;color:#c5ddd2;font-size:12px}
 
 
 /* Issue 391: blocking local-player picker and profile management. Reuses the
