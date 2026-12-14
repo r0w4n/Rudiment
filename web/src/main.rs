@@ -13,7 +13,7 @@ use rudiment_core::learning::{
     DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
     DiagnosisRecommendation, LearningState, MetronomeSupport, PracticeConditions, PracticeMode,
     PrecisionHold, ReassessmentVerdict, TrialAcceptanceCriteria, TrialEvent, TrialRestoration,
-    TrialSession, TrialStage, baseline_accuracy_pct,
+    TrialSession, TrialStage, bar_patterns, baseline_accuracy_pct,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
@@ -5882,6 +5882,10 @@ fn App() -> impl IntoView {
                 };
                 observation.content_hash = current_exercise.content_hash.clone();
                 observation.selected_track = current_exercise.selected_track;
+                // Expected-content signatures let the diagnosis aggregate
+                // equivalent bars and localise transitions without inferring
+                // anything from the performer's errors.
+                observation.patterns = bar_patterns(&current_exercise, bars);
                 let mut state = diagnosis_state_for_finish.borrow_mut();
                 state.record(&observation, 0);
                 // #362: the focused trial consumes this settled attempt first.
@@ -7604,6 +7608,7 @@ fn App() -> impl IntoView {
             );
             observation.content_hash = current_exercise.content_hash.clone();
             observation.selected_track = current_exercise.selected_track;
+            observation.patterns = bar_patterns(&current_exercise, bars);
             diagnosis_state.borrow_mut().record(&observation, 0);
             observe(&observation);
             let stage = trial_session.borrow().as_ref().map(TrialSession::stage);
@@ -13030,10 +13035,16 @@ mod tests {
         );
         let mut expected_state = LearningState::new(16);
         let mut actual_state = LearningState::new(16);
-        assert_eq!(
-            actual_state.record(&actual_observation, 0).record,
-            expected_state.record(&expected_observation, 0).record
-        );
+        let mut expected_record = expected_state.record(&expected_observation, 0).record;
+        let mut actual_record = actual_state.record(&actual_observation, 0).record;
+        // The repeat aggregate deliberately keeps only counts, so it has no
+        // per-hit errors from which to build the bounded timing summary. Every
+        // other recorded field must still match exactly.
+        assert!(!expected_record.bar_timing.is_empty());
+        assert!(actual_record.bar_timing.is_empty());
+        expected_record.bar_timing.clear();
+        actual_record.bar_timing.clear();
+        assert_eq!(actual_record, expected_record);
     }
 
     #[test]

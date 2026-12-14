@@ -109,63 +109,7 @@ pub struct PracticeArea {
     pub reason: PracticeAreaReason,
 }
 
-/// Bars that share one conservative expected-content key.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RepeatedPattern {
-    pub key: u64,
-    pub bars: Vec<usize>,
-    pub failed_required: usize,
-    pub wrong_instrument: usize,
-}
-
-/// Group repeated musical patterns conservatively.
-///
-/// Only bars whose caller-supplied expected-content keys are equal are
-/// equivalent; a bar without a key is never grouped. Groups are ordered by
-/// accumulated failure evidence, then by key, so a policy can choose the most
-/// demanding repeated pattern without inferring a cause. A pattern that merely
-/// looks similar in performance is not merged.
-pub fn repeated_pattern_groups(state: &LearningState) -> Vec<RepeatedPattern> {
-    use std::collections::{BTreeMap, BTreeSet};
-
-    let mut groups: BTreeMap<u64, (BTreeSet<usize>, usize, usize)> = BTreeMap::new();
-    for attempt in state.attempts() {
-        let keys: BTreeMap<usize, u64> = attempt
-            .patterns
-            .iter()
-            .map(|pattern| (pattern.bar, pattern.key))
-            .collect();
-        for pattern in &attempt.patterns {
-            groups.entry(pattern.key).or_default().0.insert(pattern.bar);
-        }
-        for failure in &attempt.bar_failures {
-            if let Some(key) = keys.get(&failure.bar) {
-                let entry = groups.entry(*key).or_default();
-                entry.1 += failure.failed_required;
-                entry.2 += failure.wrong_instrument;
-            }
-        }
-    }
-
-    let mut patterns: Vec<RepeatedPattern> = groups
-        .into_iter()
-        .filter(|(_, (bars, _, _))| bars.len() >= 2)
-        .map(
-            |(key, (bars, failed_required, wrong_instrument))| RepeatedPattern {
-                key,
-                bars: bars.into_iter().collect(),
-                failed_required,
-                wrong_instrument,
-            },
-        )
-        .collect();
-    patterns.sort_by(|a, b| {
-        b.failed_required
-            .cmp(&a.failed_required)
-            .then_with(|| a.key.cmp(&b.key))
-    });
-    patterns
-}
+pub use super::patterns::{RepeatedPattern, repeated_pattern_groups};
 
 /// Where a practice area sits relative to the selected section boundaries.
 ///
@@ -939,9 +883,9 @@ mod tests {
         let mut state = LearningState::new(8);
         let mut attempt = observation(1, 60.0, 2, 4);
         attempt.patterns = vec![
-            BarPattern { bar: 0, key: 7 },
-            BarPattern { bar: 4, key: 7 },
-            BarPattern { bar: 2, key: 9 },
+            BarPattern::new(0, 7),
+            BarPattern::new(4, 7),
+            BarPattern::new(2, 9),
         ];
         attempt.bars = vec![
             BarObservation {
@@ -976,7 +920,7 @@ mod tests {
             1,
             "a key seen in one bar is not a repeated pattern"
         );
-        assert_eq!(groups[0].key, 7);
+        assert_eq!(groups[0].key, 7.into());
         assert_eq!(groups[0].bars, vec![0, 4]);
         assert_eq!(groups[0].failed_required, 3);
         assert_eq!(groups[0].wrong_instrument, 0);
