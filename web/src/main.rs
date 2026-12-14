@@ -24,12 +24,12 @@ use rudiment_core::precision::{
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, Exercise, ExpectedHit,
     IncrementalScorer, InputSource, Instrument, Judgement, MAX_MIDI_FILE_BYTES, MidiBinding,
-    ObservedHit, SCORING_VERSION, ScoringConfig, ScoringFeedback, SessionSummary, TempoChange,
-    beat_at_elapsed_ms, classify_midi, elapsed_ms_at_beat, paradiddle, parse_midi,
-    performance_rating, summary_from_results,
+    ObservedHit, SCORING_INVALID_HIT_PENALTY, SCORING_VERSION, ScoringConfig, ScoringFeedback,
+    SessionSummary, TempoChange, beat_at_elapsed_ms, classify_midi, elapsed_ms_at_beat, paradiddle,
+    parse_midi, performance_rating, performance_rating_with_perfect,
 };
 #[cfg(test)]
-use rudiment_core::{HitResult, score_session_with_tempo_map};
+use rudiment_core::{HitResult, score_session_with_tempo_map, summary_from_results};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
@@ -2455,17 +2455,31 @@ fn is_white_mastery(summary: &SessionSummary) -> bool {
         .iter()
         .filter(|result| result.expected_id.is_some())
         .collect::<Vec<_>>();
-    summary.expected > 0
-        && expected_results.len() == summary.expected
-        && summary.missed == 0
-        && summary.extras == 0
-        && summary.wrong_instrument == 0
-        && expected_results.iter().all(|result| {
+    is_white_mastery_from(
+        summary,
+        expected_results.len(),
+        expected_results.iter().all(|result| {
             matches!(
                 result.judgement,
                 Judgement::Perfect | Judgement::Good | Judgement::OnTime
             )
-        })
+        }),
+    )
+}
+
+/// The mastery predicate over already-folded counts, for callers that do not
+/// retain the per-hit results.
+fn is_white_mastery_from(
+    summary: &SessionSummary,
+    expected_results: usize,
+    all_expected_clean: bool,
+) -> bool {
+    summary.expected > 0
+        && expected_results == summary.expected
+        && summary.missed == 0
+        && summary.extras == 0
+        && summary.wrong_instrument == 0
+        && all_expected_clean
 }
 
 fn achievement_copy(session: &SessionRecord) -> (&'static str, &'static str) {
@@ -3079,6 +3093,137 @@ impl FeedbackPresenter {
     }
 }
 
+/// Running aggregate over the attempt summaries of one repeat-practice run.
+///
+/// Combining attempt summaries is a pure function, so each attempt is folded
+/// into this fixed-size accumulator instead of being retained. Per-hit results
+/// are not kept: every view reads the aggregate fields (and the small counts
+/// derived from them), so a run's memory stays constant in the number of
+/// attempts.
+#[derive(Debug, Clone, Default)]
+struct RepeatAttemptAggregate {
+    attempts: usize,
+    expected: usize,
+    matched: usize,
+    extras: usize,
+    wrong_instrument: usize,
+    score_sum: f64,
+    error_count: usize,
+    error_sum: f64,
+    error_abs_sum: f64,
+    error_square_sum: f64,
+    expected_results: usize,
+    expected_perfect: usize,
+    expected_unclean: bool,
+    perfect: usize,
+    good: usize,
+    early: usize,
+    late: usize,
+}
+
+impl RepeatAttemptAggregate {
+    fn is_empty(&self) -> bool {
+        self.attempts == 0
+    }
+
+    /// Folds one completed attempt into the running totals. The arithmetic
+    /// mirrors `summary_from_results` so the combined aggregate matches the
+    /// previous all-at-once combination.
+    fn push(&mut self, summary: &SessionSummary) {
+        self.attempts += 1;
+        self.expected += summary.expected;
+        for result in &summary.results {
+            if result.judgement == Judgement::Extra {
+                self.extras += 1;
+            }
+            if result.judgement == Judgement::WrongInstrument {
+                self.wrong_instrument += 1;
+            }
+            if result.excellent || result.judgement == Judgement::Perfect {
+                self.perfect += 1;
+            }
+            if result.judgement == Judgement::Good
+                || (result.judgement == Judgement::OnTime && !result.excellent)
+            {
+                self.good += 1;
+            }
+            if result.judgement == Judgement::Early {
+                self.early += 1;
+            }
+            if result.judgement == Judgement::Late {
+                self.late += 1;
+            }
+            if result.expected_id.is_some() {
+                self.expected_results += 1;
+                if result.judgement == Judgement::Perfect {
+                    self.expected_perfect += 1;
+                }
+                if !matches!(
+                    result.judgement,
+                    Judgement::Perfect | Judgement::Good | Judgement::OnTime
+                ) {
+                    self.expected_unclean = true;
+                }
+            }
+            if let (Some(_), Some(error)) = (&result.expected_id, result.error_ms) {
+                self.matched += 1;
+                self.score_sum += result.note_score;
+                self.error_count += 1;
+                self.error_sum += error;
+                self.error_abs_sum += error.abs();
+                self.error_square_sum += error * error;
+            }
+        }
+    }
+
+    fn summary(&self) -> SessionSummary {
+        let matched = self.matched;
+        let missed = self.expected.saturating_sub(matched);
+        let invalid_penalty =
+            SCORING_INVALID_HIT_PENALTY * (self.extras + self.wrong_instrument) as f64;
+        let score = (self.expected > 0).then(|| {
+            (((self.score_sum - invalid_penalty) / self.expected as f64).clamp(0.0, 100.0) * 10.0)
+                .round()
+                / 10.0
+        });
+        let mean_abs_error_ms =
+            (self.error_count > 0).then(|| self.error_abs_sum / self.error_count as f64);
+        let signed_mean_error_ms =
+            (self.error_count > 0).then(|| self.error_sum / self.error_count as f64);
+        let timing_consistency_ms = signed_mean_error_ms.map(|mean| {
+            (self.error_square_sum / self.error_count as f64 - mean * mean)
+                .max(0.0)
+                .sqrt()
+        });
+        SessionSummary {
+            score,
+            matched,
+            expected: self.expected,
+            missed,
+            extras: self.extras,
+            wrong_instrument: self.wrong_instrument,
+            mean_abs_error_ms,
+            signed_mean_error_ms,
+            timing_consistency_ms,
+            scoring_version: SCORING_VERSION.into(),
+            results: Vec::new(),
+        }
+    }
+
+    fn aggregates(&self) -> SessionAggregates {
+        let summary = self.summary();
+        SessionAggregates {
+            perfect: self.perfect,
+            good: self.good,
+            early: self.early,
+            late: self.late,
+            mastery: is_white_mastery_from(&summary, self.expected_results, !self.expected_unclean),
+            stars: performance_rating_with_perfect(&summary, self.expected_perfect).stars,
+        }
+    }
+}
+
+#[cfg(test)]
 fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary {
     let expected = summaries.iter().map(|summary| summary.expected).sum();
     let results = summaries
@@ -4225,7 +4370,7 @@ fn App() -> impl IntoView {
     let practice_origin_ms = RwSignal::new(0.0);
     let bar_attempt = RwSignal::new(1usize);
     let failed_repeat_attempts = RwSignal::new(Vec::<(usize, Vec<LiveJudgement>)>::new());
-    let repeat_attempt_summaries = RwSignal::new(Vec::<SessionSummary>::new());
+    let repeat_attempt_aggregate = RwSignal::new(RepeatAttemptAggregate::default());
     let live = RwSignal::new(Vec::<LiveJudgement>::new());
     // Keyed, revisioned presentation state over `live`: see FeedbackPresenter.
     let presenter = Rc::new(FeedbackPresenter::new(live));
@@ -5134,11 +5279,11 @@ fn App() -> impl IntoView {
             phase.set("complete".into());
             return;
         }
-        let attempts = repeat_attempt_summaries.get_untracked();
-        let summary = if attempts.is_empty() {
+        let attempt_aggregate = repeat_attempt_aggregate.get_untracked();
+        let (summary, combined_aggregates) = if attempt_aggregate.is_empty() {
             let mut scoring = scoring_for_finish.borrow_mut();
             match scoring.as_mut().map(IncrementalScorer::finish) {
-                Some(Ok(summary)) => summary,
+                Some(Ok(summary)) => (summary, None),
                 Some(Err(error)) => {
                     import_error.set(Some(format!("Scoring could not finish safely: {error}")));
                     phase.set("error".into());
@@ -5151,7 +5296,10 @@ fn App() -> impl IntoView {
                 }
             }
         } else {
-            combined_summaries(&attempts)
+            (
+                attempt_aggregate.summary(),
+                Some(attempt_aggregate.aggregates()),
+            )
         };
         let current = SessionRecord {
             id: format!("{}-{:.0}", exercise.get_untracked().id, Date::now()),
@@ -5166,7 +5314,7 @@ fn App() -> impl IntoView {
             latency_ms: latency_ms.get_untracked(),
             summary,
             observed: observed.get_untracked(),
-            aggregates: None,
+            aggregates: combined_aggregates,
             schema_version: 1,
             mode: app_mode.get_untracked(),
         }
@@ -5911,7 +6059,7 @@ fn App() -> impl IntoView {
                         }
                     }
                 };
-                repeat_attempt_summaries.update(|items| items.push(attempt_summary.clone()));
+                repeat_attempt_aggregate.update(|aggregate| aggregate.push(&attempt_summary));
                 let attempt_origin = run_start_ms.get_untracked();
                 if confirmed_attempt_is_good(&attempt_summary, repeat_tolerance.get_untracked()) {
                     let canonical_origin = practice_origin_ms.get_untracked();
@@ -6349,7 +6497,7 @@ fn App() -> impl IntoView {
         visible_loop_index.set(0);
         bar_attempt.set(1);
         failed_repeat_attempts.set(vec![]);
-        repeat_attempt_summaries.set(vec![]);
+        repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
         scoring_for_reset.borrow_mut().take();
         drain_for_reset.borrow_mut().take();
         pending_launch_for_reset.borrow_mut().take();
@@ -6387,7 +6535,7 @@ fn App() -> impl IntoView {
             visible_loop_index.set(0);
             bar_attempt.set(1);
             failed_repeat_attempts.set(vec![]);
-            repeat_attempt_summaries.set(vec![]);
+            repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
             scoring_for_navigation.borrow_mut().take();
             drain_for_navigation.borrow_mut().take();
             pending_launch_for_navigation.borrow_mut().take();
@@ -6574,7 +6722,7 @@ fn App() -> impl IntoView {
             paused_run_start_ms.set(None);
             bar_attempt.set(1);
             failed_repeat_attempts.set(vec![]);
-            repeat_attempt_summaries.set(vec![]);
+            repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
             scoring_for_start.borrow_mut().take();
             drain_for_start.borrow_mut().take();
             pending_launch_for_start.borrow_mut().take();
@@ -7030,7 +7178,7 @@ fn App() -> impl IntoView {
                 paused_run_start_ms.set(None);
                 bar_attempt.set(1);
                 failed_repeat_attempts.set(vec![]);
-                repeat_attempt_summaries.set(vec![]);
+                repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
                 scoring_for_file.borrow_mut().take();
                 presenter_for_file.replace(vec![]);
                 live_matched_expected.set(HashSet::new());
@@ -11477,6 +11625,87 @@ mod tests {
             format_practice_time(850.0 * 60_000.0),
             "14 hours 10 minutes"
         );
+    }
+
+    #[test]
+    fn repeat_attempt_aggregate_matches_combined_summaries() {
+        let expected = two_note_bar();
+        let score = |timestamps: &[f64]| {
+            score_session_with_tempo_map(
+                &expected,
+                &timestamps
+                    .iter()
+                    .copied()
+                    .map(observed_at)
+                    .collect::<Vec<_>>(),
+                60.0,
+                0.0,
+                0.0,
+                ScoringConfig::default(),
+                &[],
+            )
+        };
+        let attempts = vec![
+            score(&[0.0, 1_000.0]),
+            score(&[10.0]),
+            score(&[0.0, 1_040.0, 1_500.0]),
+        ];
+
+        let combined = combined_summaries(&attempts);
+        let mut aggregate = RepeatAttemptAggregate::default();
+        for attempt in &attempts {
+            aggregate.push(attempt);
+        }
+        let incremental = aggregate.summary();
+
+        assert_eq!(incremental.score, combined.score);
+        assert_eq!(incremental.matched, combined.matched);
+        assert_eq!(incremental.expected, combined.expected);
+        assert_eq!(incremental.missed, combined.missed);
+        assert_eq!(incremental.extras, combined.extras);
+        assert_eq!(incremental.wrong_instrument, combined.wrong_instrument);
+        assert_eq!(incremental.mean_abs_error_ms, combined.mean_abs_error_ms);
+        assert_eq!(
+            incremental.signed_mean_error_ms,
+            combined.signed_mean_error_ms
+        );
+        // The running aggregate derives the spread from accumulated sums, so
+        // it can differ from the concatenated two-pass result only by rounding.
+        assert!(
+            (incremental.timing_consistency_ms.unwrap() - combined.timing_consistency_ms.unwrap())
+                .abs()
+                < 1e-9
+        );
+        assert_eq!(incremental.scoring_version, combined.scoring_version);
+        // Per-hit detail is intentionally not retained.
+        assert!(incremental.results.is_empty());
+
+        assert_eq!(
+            aggregate.aggregates(),
+            SessionAggregates::from_summary(&combined)
+        );
+    }
+
+    #[test]
+    fn repeat_attempt_aggregate_retains_no_per_attempt_detail() {
+        let expected = two_note_bar();
+        let attempt = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(0.0), observed_at(1_000.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut aggregate = RepeatAttemptAggregate::default();
+        let baseline = std::mem::size_of_val(&aggregate);
+        for _ in 0..1_000 {
+            aggregate.push(&attempt);
+        }
+        assert_eq!(std::mem::size_of_val(&aggregate), baseline);
+        assert_eq!(aggregate.attempts, 1_000);
+        assert!(aggregate.summary().results.is_empty());
     }
 
     #[test]
