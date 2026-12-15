@@ -1700,6 +1700,40 @@ test('a drum hit starts practice from idle',async({page})=>{
   await expect(page.locator('.feedback-strip')).toHaveCount(0);
 });
 
+test('a drum hit starts the selected bars after changing loops during playback',async({page})=>{
+  await page.addInitScript(()=>{
+    const input={id:'issue-442-kit',name:'Issue 442 Kit',manufacturer:'Rudiment',type:'input',state:'connected',connection:'open',onmidimessage:null as null|((event:unknown)=>void),onstatechange:null,open:async()=>input,close:async()=>input,addEventListener:()=>{},removeEventListener:()=>{},dispatch:(data:number[],timestamp=performance.now())=>input.onmidimessage?.({data:new Uint8Array(data),timeStamp:timestamp})};
+    const access={inputs:new Map([[input.id,input]]),outputs:new Map(),sysexEnabled:false,onstatechange:null,addEventListener:()=>{},removeEventListener:()=>{}};
+    Object.defineProperty(navigator,'requestMIDIAccess',{configurable:true,value:async()=>access});
+    Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
+    Object.assign(window,{__issue442Input:input});
+  });
+  const hit=()=>page.evaluate(()=>(window as unknown as {__issue442Input:{dispatch(data:number[]):void}}).__issue442Input.dispatch([0x99,38,108]));
+  await page.goto('/');
+  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Issue 442 Kit · connected');
+  await setTempo(page,'120');
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await setCountIn(page,'0');
+  await page.getByRole('button',{name:'Close settings'}).first().click();
+  // The existing normal drum-hit start from idle stays intact.
+  await hit();
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  // Opening the loop settings during playback pauses into the ready state.
+  await page.locator('#loop-control-trigger').click();
+  await expect(page.getByRole('button',{name:'Resume'})).toBeVisible();
+  // A hit while the loop dialog is open must not start playback.
+  await hit();
+  await expect(page.getByRole('button',{name:/Pause/})).toHaveCount(0);
+  await page.getByRole('button',{name:'2 LOOPS',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Start selected bars'})).toBeVisible();
+  // Returning to the exercise, a drum hit starts the changed loop config
+  // through the same path as the on-screen Play button.
+  await hit();
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  await expect(page.locator('#loop-control-trigger')).toHaveText('1/2 LOOPS');
+  await page.getByRole('button',{name:/Pause/}).click();
+});
+
 test('held keyboard auto-repeat is not recorded as evenly spaced drum strikes',async({page})=>{
   await page.goto('/');
   await page.evaluate(()=>{
