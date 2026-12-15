@@ -8191,8 +8191,16 @@ fn App() -> impl IntoView {
             let pending_for_timeout = pending.clone();
             let restart_for_timeout = restart.clone();
             let callback = Closure::once_into_js(move || {
+                let scheduled = pending_for_timeout.get().is_some();
                 pending_for_timeout.set(None);
-                if idle {
+                // A newer activation or a run started inside the window
+                // supersedes this deferred restart: relaunching here would
+                // reset it and start a second count-in over the user's start.
+                if scheduled
+                    && idle
+                    && !pending_exercise_reset.get_untracked()
+                    && phase.get_untracked() == "idle"
+                {
                     restart_for_timeout();
                 }
             });
