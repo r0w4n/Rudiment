@@ -889,17 +889,13 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-meta{height:50px;min-height:50px}
 }
 
-/* Timing feedback is never colour-only. Each judgement keeps its existing
-   colour but also gets a distinct shape (legend) or outline pattern (notation
-   halo and highway note), so it remains distinguishable in monochrome, in
-   compact layouts and in both presentation modes. These selectors only
+/* Timing feedback is never colour-only. The legend keeps one plain filled
+   dot for every judgement - distinct glyphs implied matching marks in the
+   notation and highway - and relies on each entry's text label instead. The
+   notation halo and highway note keep their outline patterns, which only
    restyle nodes the renderers already update per judgement; no extra
-   per-frame work is introduced. */
-.timing-key .perfect i{border-radius:50%}
-.timing-key .good i{border-radius:2px}
-.timing-key .early i{border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
-.timing-key .late i{border-radius:0;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
-.timing-key .unmatched i{border-radius:0;clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)}
+   per-frame work is introduced. tests/e2e/adaptive-legend.spec.ts guards the
+   uniform legend marker so status-specific shapes cannot return. */
 
 .score-note .vf-notehead[data-judgement=good] .judgement-halo{fill:none;stroke:#6dcc8b;stroke-width:2;opacity:1}
 .score-note .vf-notehead[data-judgement=early] .judgement-halo{fill-opacity:.26;stroke:#df772d;stroke-width:2;stroke-dasharray:3 2;opacity:1}
