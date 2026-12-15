@@ -4380,7 +4380,7 @@ fn MidiConfigSection(
 ) -> impl IntoView {
     let connect_retry = connect.clone();
     // This section's diagnostics view only observes while its containing
-    // surface (settings drawer or MIDI modal) is open and the diagnostics
+    // surface (the startup setup page) is open and the diagnostics
     // disclosure is expanded. The shared observer count gates the reactive
     // publication in the MIDI callback; when observation starts, the visible
     // list is seeded from the bounded non-reactive ring so reopening shows the
@@ -5399,8 +5399,8 @@ fn App() -> impl IntoView {
         }
     });
     // MIDI diagnostics publication state. The reactive list only publishes
-    // while some diagnostics view actually observes (its settings drawer or
-    // MIDI modal is open AND its "MIDI diagnostics" disclosure is expanded);
+    // while some diagnostics view actually observes (the setup page is open
+    // AND its "MIDI diagnostics" disclosure is expanded);
     // otherwise raw messages are retained in a bounded non-reactive ring so
     // hidden views cost no formatting, reactive publication or DOM mutation.
     // A visible list is republished at a bounded rate with stable keys.
