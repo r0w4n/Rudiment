@@ -314,8 +314,15 @@ impl SupportProgression {
     /// On sustained success, move one step back towards the intended
     /// conditions. Returns `None` when there is nothing left to restore.
     fn reduce_support(&mut self) -> Option<SupportChange> {
-        let can_tighten =
-            self.current.tolerance_ms > self.intended.tolerance_ms + TOLERANCE_EPSILON_MS;
+        // The next tolerance is clamped to the intended value and the
+        // configured minimum, so it can equal the current one (for example
+        // when a custom configuration sets an intended tolerance below the
+        // minimum). Only report a change that actually moves the condition;
+        // otherwise try the metronome dimension and finally hold.
+        let tolerance_next = (self.current.tolerance_ms - self.config.tolerance_step_ms)
+            .max(self.intended.tolerance_ms)
+            .max(self.config.min_tolerance_ms);
+        let can_tighten = tolerance_next < self.current.tolerance_ms - TOLERANCE_EPSILON_MS;
         let can_remove_metronome = self.current.metronome > self.intended.metronome;
         if !can_tighten && !can_remove_metronome {
             return None;
@@ -327,9 +334,7 @@ impl SupportProgression {
         };
         if tighten {
             let from = self.current;
-            let next = (from.tolerance_ms - self.config.tolerance_step_ms)
-                .max(self.intended.tolerance_ms)
-                .max(self.config.min_tolerance_ms);
+            let next = tolerance_next;
             self.current.tolerance_ms = next;
             Some(self.record_change(
                 SupportDimension::PracticeTolerance,
@@ -633,6 +638,79 @@ mod tests {
         assert_eq!(plan.current(), ORIGINAL);
         assert_eq!(plan.success_streak(), 0);
         assert_eq!(plan.difficulty_streak(), 0);
+    }
+
+    #[test]
+    fn intended_below_the_minimum_stops_at_the_floor_without_no_op_changes() {
+        let config = SupportProgressionConfig {
+            min_tolerance_ms: 30.0,
+            ..config()
+        };
+        let intended = SupportConditions {
+            tolerance_ms: 10.0,
+            metronome: MetronomeSupport::Off,
+        };
+        let original = SupportConditions {
+            tolerance_ms: 60.0,
+            metronome: MetronomeSupport::Off,
+        };
+        let mut plan = SupportProgression::start(config, intended, original).unwrap();
+        let mut changes = Vec::new();
+        for _ in 0..12 {
+            for _ in 0..config.sustained_success_attempts {
+                if let SupportEvent::Changed(change) =
+                    plan.observe(100.0, true, attributable(), 100.0)
+                {
+                    changes.push(change);
+                }
+            }
+        }
+        assert_eq!(
+            changes
+                .iter()
+                .map(|change| change.to.tolerance_ms)
+                .collect::<Vec<_>>(),
+            vec![52.0, 44.0, 36.0, 30.0],
+            "the window tightens to the configured minimum and then stops"
+        );
+        assert!(
+            changes
+                .iter()
+                .all(|change| change.from.tolerance_ms != change.to.tolerance_ms),
+            "a reported change must move the condition"
+        );
+        assert_eq!(plan.current().tolerance_ms, 30.0);
+    }
+
+    #[test]
+    fn metronome_still_reduces_when_the_tolerance_is_at_the_floor() {
+        let config = SupportProgressionConfig {
+            min_tolerance_ms: 30.0,
+            ..config()
+        };
+        let intended = SupportConditions {
+            tolerance_ms: 10.0,
+            metronome: MetronomeSupport::Off,
+        };
+        let original = SupportConditions {
+            tolerance_ms: 30.0,
+            metronome: MetronomeSupport::Subdivision,
+        };
+        let mut plan = SupportProgression::start(config, intended, original).unwrap();
+        let SupportEvent::Changed(first) = observe_success(&mut plan) else {
+            panic!("expected a metronome change");
+        };
+        assert_eq!(first.dimension, SupportDimension::Metronome);
+        assert_eq!(first.to.metronome, MetronomeSupport::Click);
+        assert_eq!(first.to.tolerance_ms, 30.0);
+        let SupportEvent::Changed(second) = observe_success(&mut plan) else {
+            panic!("expected a second metronome change");
+        };
+        assert_eq!(second.to.metronome, MetronomeSupport::Off);
+        assert!(matches!(
+            observe_success(&mut plan),
+            SupportEvent::Holding { .. }
+        ));
     }
 
     #[test]

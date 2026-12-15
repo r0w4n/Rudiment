@@ -9936,7 +9936,7 @@ fn App() -> impl IntoView {
                         clean_streak: 0,
                         required,
                         note: format!(
-                          "Focused bars {}-{} started at {start_bpm:.0} BPM; metronome and tolerance stay fixed while tempo rises only on sustained success.",
+                          "Focused bars {}-{} started at {start_bpm:.0} BPM; metronome and tolerance support may change one step at a time on sustained evidence, with the reason shown, while tempo rises only on sustained success.",
                           range.start + 1,
                           range.end + 1
                         ),
@@ -10042,7 +10042,7 @@ fn App() -> impl IntoView {
                         range,
                         clean_streak: 0,
                         required,
-                        note: "Another focused round; metronome and tolerance stay fixed and tempo rises only on sustained success.".into(),
+                        note: "Another focused round; metronome and tolerance support may change one step at a time on sustained evidence, with the reason shown, and tempo rises only on sustained success.".into(),
                       }));
                       save();
                     }
