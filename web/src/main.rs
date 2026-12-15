@@ -7958,8 +7958,11 @@ fn App() -> impl IntoView {
 
     // Issue 393: Reset keeps its single-press restart behaviour, while a rapid
     // second activation opens a confirmation to restore the loaded exercise's
-    // own configuration. The first activation waits for the double-activation
-    // window so the gesture never starts playback (or a count-in) in between.
+    // own configuration. From idle, the first activation waits for the
+    // double-activation window so the gesture never starts playback (or a
+    // count-in) in between. While a run is already in flight, Reset stays
+    // immediate as established: the window only decides whether a second
+    // activation upgrades to the confirmation.
     let pending_restart_timer: Rc<Cell<Option<i32>>> = Rc::new(Cell::new(None));
     let cancel_restart_timer: Rc<dyn Fn()> = {
         let pending = pending_restart_timer.clone();
@@ -8046,18 +8049,31 @@ fn App() -> impl IntoView {
                 request();
                 return;
             }
+            // Only the idle first activation is deferred: it is the one that
+            // would otherwise start a count-in before a double gesture opens
+            // the confirmation. An active run keeps the immediate restart.
+            let idle = phase.get_untracked() == "idle";
             let pending_for_timeout = pending.clone();
             let restart_for_timeout = restart.clone();
             let callback = Closure::once_into_js(move || {
                 pending_for_timeout.set(None);
-                restart_for_timeout();
+                if idle {
+                    restart_for_timeout();
+                }
             });
+            if !idle {
+                restart();
+            }
             match window.set_timeout_with_callback_and_timeout_and_arguments_0(
                 callback.unchecked_ref(),
                 RESTART_DOUBLE_ACTIVATION_MS,
             ) {
                 Ok(handle) => pending.set(Some(handle)),
-                Err(_) => restart(),
+                Err(_) => {
+                    if idle {
+                        restart();
+                    }
+                }
             }
         })
     };
