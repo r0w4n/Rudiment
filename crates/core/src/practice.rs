@@ -924,13 +924,23 @@ pub const MAX_COUNT_IN_BARS: u8 = 2;
 pub enum CountIn {
     #[default]
     Off,
+    /// Half a bar, ending on the first practice beat.
+    HalfBar,
     Bars(u8),
 }
 
-impl CountIn {
-    pub const ALL: [Self; 3] = [Self::Off, Self::Bars(1), Self::Bars(2)];
+/// Persisted count-in encoding for [`CountIn::HalfBar`].
+///
+/// The settings format historically stored a whole bar count (`0` off, `1`
+/// one bar, `2` two bars), so the half-bar option takes a previously
+/// unsupported value rather than renumbering the existing choices.
+const STORED_HALF_BAR: u8 = 3;
 
-    /// Strict constructor for a stored/requested bar count.
+impl CountIn {
+    /// Every option in the order presented to the learner.
+    pub const ALL: [Self; 4] = [Self::Off, Self::HalfBar, Self::Bars(1), Self::Bars(2)];
+
+    /// Strict constructor for a stored/requested whole-bar count.
     pub fn new(bars: u8) -> Option<Self> {
         if bars > MAX_COUNT_IN_BARS {
             return None;
@@ -942,15 +952,37 @@ impl CountIn {
         })
     }
 
-    /// Lenient migration of a stored count-in length: unsupported values are
-    /// capped at the longest supported count-in.
+    /// Lenient migration of a whole-bar count-in length: unsupported values
+    /// are capped at the longest supported count-in.
     pub fn from_bars(bars: u8) -> Self {
         Self::new(bars).unwrap_or(Self::Bars(MAX_COUNT_IN_BARS))
     }
 
-    pub fn bars(self) -> u8 {
+    /// Decode the persisted/selector encoding.
+    ///
+    /// `0`, `1` and `2` keep their historical meanings; `3` is half a bar.
+    /// Other values migrate to the longest supported count-in.
+    pub fn from_stored(value: u8) -> Self {
+        if value == STORED_HALF_BAR {
+            Self::HalfBar
+        } else {
+            Self::from_bars(value)
+        }
+    }
+
+    /// Encode for persistence and the count-in selector.
+    pub fn stored(self) -> u8 {
         match self {
             Self::Off => 0,
+            Self::HalfBar => STORED_HALF_BAR,
+            Self::Bars(bars) => bars,
+        }
+    }
+
+    /// Whole bars, or `0` for Off and HalfBar.
+    pub fn bars(self) -> u8 {
+        match self {
+            Self::Off | Self::HalfBar => 0,
             Self::Bars(bars) => bars,
         }
     }
@@ -961,7 +993,12 @@ impl CountIn {
 
     /// Preparation beats in a meter whose bar is `bar_beats` long.
     pub fn beats(self, bar_beats: f64) -> f64 {
-        f64::from(self.bars()) * bar_beats.max(0.0)
+        let bar_beats = bar_beats.max(0.0);
+        match self {
+            Self::Off => 0.0,
+            Self::HalfBar => bar_beats / 2.0,
+            Self::Bars(bars) => f64::from(bars) * bar_beats,
+        }
     }
 }
 
@@ -1401,7 +1438,39 @@ mod tests {
         assert_eq!(CountIn::Bars(2).beats(4.0), 8.0);
         assert_eq!(CountIn::Off.beats(4.0), 0.0);
         assert!(CountIn::Off.is_off());
-        assert_eq!(CountIn::ALL.map(CountIn::bars), [0, 1, 2]);
+        assert_eq!(
+            CountIn::ALL,
+            [
+                CountIn::Off,
+                CountIn::HalfBar,
+                CountIn::Bars(1),
+                CountIn::Bars(2)
+            ]
+        );
+    }
+
+    #[test]
+    fn half_bar_count_in_uses_half_a_bar_and_keeps_stored_values() {
+        // Two quarter-note beats in 4/4, and half of a three-beat bar.
+        assert_eq!(CountIn::HalfBar.beats(4.0), 2.0);
+        assert_eq!(CountIn::HalfBar.beats(3.0), 1.5);
+        assert!(!CountIn::HalfBar.is_off());
+
+        // Historical stored values keep their meaning; half a bar is an
+        // additional value, not a renumbering of the existing options.
+        assert_eq!(CountIn::from_stored(0), CountIn::Off);
+        assert_eq!(CountIn::from_stored(1), CountIn::Bars(1));
+        assert_eq!(CountIn::from_stored(2), CountIn::Bars(2));
+        assert_eq!(CountIn::from_stored(3), CountIn::HalfBar);
+        assert_eq!(CountIn::from_stored(9), CountIn::Bars(MAX_COUNT_IN_BARS));
+        assert_eq!(
+            CountIn::ALL.map(CountIn::stored),
+            [0, 3, 1, 2],
+            "selector and settings values preserve the historical encoding"
+        );
+        for count_in in CountIn::ALL {
+            assert_eq!(CountIn::from_stored(count_in.stored()), count_in);
+        }
     }
 
     #[test]
@@ -1415,6 +1484,10 @@ mod tests {
             }
         );
         assert_eq!(restart.preparation_beats(bar_beats), 4.0);
+        assert_eq!(
+            ExecutionStart::restart(CountIn::HalfBar).preparation_beats(bar_beats),
+            2.0
+        );
         assert!(!restart.continues_transport());
 
         // A continuation cannot also schedule preparation: the bridge adopts

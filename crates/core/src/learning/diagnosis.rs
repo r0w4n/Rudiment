@@ -12,6 +12,7 @@
 
 use super::mechanisms::{PracticeAreaReason, identify_persistent_practice_areas};
 use super::observation::{AttemptObservation, AttemptOutcome, BarRange, PracticeConditions};
+use super::patterns::{LocalisationKind, aggregate_pattern_evidence, localise_practice_area};
 use super::state::{AttemptRecord, LearningState};
 
 /// Where the current run is happening. Diagnosis observes in practice and is
@@ -112,6 +113,15 @@ pub struct DiagnosisEvidence {
     /// Bars that met the persistence criterion before context expansion.
     pub weak_bars: Vec<usize>,
     pub reason: PracticeAreaReason,
+    /// Whether the evidence localises the problem inside a repeated pattern,
+    /// around a transition, or only to a contiguous weak area.
+    pub localisation: LocalisationKind,
+    /// Equivalent source bars when one expected pattern repeats.
+    pub equivalent_pattern_bars: Vec<usize>,
+    pub entry_transition: bool,
+    pub exit_transition: bool,
+    /// The pattern failed materially more late in a repeated sequence.
+    pub late_deterioration: bool,
 }
 
 /// A lightweight, dismissible diagnosis surfaced at an attempt boundary.
@@ -123,7 +133,8 @@ pub struct DiagnosisEvidence {
 pub struct DiagnosisRecommendation {
     pub range: BarRange,
     pub explanation: String,
-    pub evidence: DiagnosisEvidence,
+    /// Boxed so the outcome enum stays small; the evidence is read-only data.
+    pub evidence: Box<DiagnosisEvidence>,
 }
 
 /// Stable identity of a recommendation for prompt de-duplication.
@@ -137,6 +148,9 @@ struct DiagnosisPromptKey {
     failed_required: usize,
     wrong_instrument: usize,
     extra: usize,
+    localisation: LocalisationKind,
+    equivalent_pattern_bars: Vec<usize>,
+    late_deterioration: bool,
 }
 
 impl DiagnosisPromptKey {
@@ -150,6 +164,9 @@ impl DiagnosisPromptKey {
             failed_required: evidence.failed_required,
             wrong_instrument: evidence.wrong_instrument,
             extra: evidence.extra,
+            localisation: evidence.localisation,
+            equivalent_pattern_bars: evidence.equivalent_pattern_bars.clone(),
+            late_deterioration: evidence.late_deterioration,
         }
     }
 }
@@ -294,11 +311,19 @@ impl DiagnosisPolicy {
             return DiagnosisOutcome::NoPersistentDifficulty;
         };
 
-        let range = context_range(
-            area.range,
+        // Pattern equivalence and transition localisation are conservative
+        // mechanisms over the same settled evidence. They only refine which
+        // contiguous bars to suggest; they never assert a cause.
+        let pattern_groups = aggregate_pattern_evidence(evidence);
+        let localisation = localise_practice_area(
+            area,
             &observation.performed_bars,
+            &observation.patterns,
+            &pattern_groups,
+            self.config.max_section_bars,
             self.config.context_bars,
         );
+        let range = localisation.range;
         let evidence = DiagnosisEvidence {
             exercise: observation.exercise.clone(),
             range,
@@ -310,12 +335,17 @@ impl DiagnosisPolicy {
             extra: area.extra,
             weak_bars: area.range.bars().collect(),
             reason: area.reason,
+            localisation: localisation.kind,
+            equivalent_pattern_bars: localisation.equivalent_bars,
+            entry_transition: localisation.entry_transition,
+            exit_transition: localisation.exit_transition,
+            late_deterioration: localisation.late_deterioration,
         };
         let explanation = explain(&evidence);
         let recommendation = DiagnosisRecommendation {
             range,
             explanation,
-            evidence,
+            evidence: Box::new(evidence),
         };
         let key = DiagnosisPromptKey::from(&recommendation);
         if self.dismissed.as_ref() == Some(&key) {
@@ -327,31 +357,6 @@ impl DiagnosisPolicy {
         self.presented = Some(key);
         DiagnosisOutcome::Recommendation(recommendation)
     }
-}
-
-/// Expand a weak span by `context_bars` on each side, but only onto bars that
-/// were actually performed. A noncontiguous selection must never pull an
-/// unperformed bar into the suggested practice range.
-fn context_range(area: BarRange, performed: &[usize], context_bars: usize) -> BarRange {
-    use std::collections::BTreeSet;
-    let performed: BTreeSet<usize> = performed.iter().copied().collect();
-    let mut start = area.start;
-    let mut end = area.end;
-    for _ in 0..context_bars {
-        match start.checked_sub(1) {
-            Some(previous) if performed.contains(&previous) => start = previous,
-            _ => break,
-        }
-    }
-    for _ in 0..context_bars {
-        let next = end + 1;
-        if performed.contains(&next) {
-            end = next;
-        } else {
-            break;
-        }
-    }
-    BarRange::new(start, end)
 }
 
 fn describe_bars(bars: &[usize]) -> String {
@@ -371,23 +376,56 @@ fn explain(evidence: &DiagnosisEvidence) -> String {
     } else {
         format!("{} extra hit(s)", evidence.extra)
     };
-    let suggested = if evidence
-        .weak_bars
-        .first()
-        .zip(evidence.weak_bars.last())
-        .is_some_and(|(first, last)| evidence.range.start < *first || evidence.range.end > *last)
-    {
-        format!(
-            " Suggested practice section: bars {}-{}.",
-            evidence.range.start + 1,
-            evidence.range.end + 1
-        )
-    } else {
-        String::new()
+    let focus = match evidence.localisation {
+        LocalisationKind::Transition => {
+            let direction = match (evidence.entry_transition, evidence.exit_transition) {
+                (true, false) => " at the entry into the selection",
+                (false, true) => " at the exit from the selection",
+                _ => "",
+            };
+            format!(
+                " Both bars of the adjoining-bar transition{direction} show failures or timing\
+                 errors, so bars {}-{} are suggested together rather than as separate one-bar\
+                 drills.",
+                evidence.range.start + 1,
+                evidence.range.end + 1
+            )
+        }
+        LocalisationKind::RepeatedPattern => {
+            let equivalent = describe_bars(&evidence.equivalent_pattern_bars);
+            let endurance = if evidence.late_deterioration {
+                " The pattern deteriorated late in the repeated sequence, so one bar may not cover endurance; practise the suggested contiguous passage."
+            } else {
+                " These are identical repetitions, not independent evidence, so one representative section is suggested instead of each bar in succession."
+            };
+            format!(
+                " {equivalent} share the same expected pattern.{endurance} Suggested practice section: bars {}-{}.",
+                evidence.range.start + 1,
+                evidence.range.end + 1
+            )
+        }
+        LocalisationKind::Persistent => {
+            if evidence
+                .weak_bars
+                .first()
+                .zip(evidence.weak_bars.last())
+                .is_some_and(|(first, last)| {
+                    evidence.range.start < *first || evidence.range.end > *last
+                })
+            {
+                format!(
+                    " Suggested practice section: bars {}-{}.",
+                    evidence.range.start + 1,
+                    evidence.range.end + 1
+                )
+            } else {
+                String::new()
+            }
+        }
     };
     format!(
         "{weak} failed repeatedly in {} of {} comparable attempts at {} BPM ({detail}).\
-         {suggested} This section is worth practising; the evidence does not establish why.",
+         {focus} This section is worth practising; the evidence does not establish why.",
         evidence.failing_attempts,
         evidence.comparable_attempts,
         evidence.conditions.bpm.round()
@@ -397,7 +435,9 @@ fn explain(evidence: &DiagnosisEvidence) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::learning::observation::{BarObservation, CanonicalAttemptResult, MetronomeSupport};
+    use crate::learning::observation::{
+        BarObservation, BarPattern, CanonicalAttemptResult, MetronomeSupport,
+    };
 
     fn conditions(bpm: f64) -> PracticeConditions {
         PracticeConditions::new(bpm, MetronomeSupport::Off, 60.0, 100.0)
@@ -447,6 +487,27 @@ mod tests {
 
     fn policy() -> DiagnosisPolicy {
         DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap()
+    }
+
+    fn recorded_with_patterns(
+        state: &mut LearningState,
+        attempt: u64,
+        scope: BarRange,
+        bpm: f64,
+        bars: Vec<BarObservation>,
+        patterns: Vec<BarPattern>,
+    ) -> AttemptObservation {
+        let mut observation = observation(attempt, scope, bpm);
+        observation.canonical = CanonicalAttemptResult {
+            expected: bars.iter().map(|bar| bar.expected).sum(),
+            missed: bars.iter().map(|bar| bar.missed).sum(),
+            perfect: bars.iter().map(|bar| bar.perfect).sum(),
+            ..CanonicalAttemptResult::default()
+        };
+        observation.bars = bars;
+        observation.patterns = patterns;
+        record(state, &observation);
+        observation
     }
 
     #[test]
@@ -770,6 +831,208 @@ mod tests {
             policy.observe(&state, &faster, PracticeMode::Practice),
             DiagnosisOutcome::Recommendation(_)
         ));
+    }
+
+    #[test]
+    fn transition_errors_select_the_adjacent_pair_and_explain_it() {
+        let mut state = LearningState::new(8);
+        let mut policy = policy();
+        let scope = BarRange::new(0, 4);
+        // Bars 2 and 3 are different expected patterns that adjoin.
+        let patterns = (0..=4)
+            .map(|bar| BarPattern::new(bar, if bar <= 2 { 1 } else { 2 }))
+            .collect::<Vec<_>>();
+        recorded_with_patterns(
+            &mut state,
+            1,
+            scope,
+            60.0,
+            vec![bar(0, 4, 0)],
+            patterns.clone(),
+        );
+        // Failures on both sides of the boundary are what make it a transition.
+        for attempt in 2..=4 {
+            recorded_with_patterns(
+                &mut state,
+                attempt,
+                scope,
+                60.0,
+                vec![bar(2, 4, 2), bar(3, 4, 2)],
+                patterns.clone(),
+            );
+        }
+        let last = recorded_with_patterns(
+            &mut state,
+            5,
+            scope,
+            60.0,
+            vec![bar(2, 4, 2), bar(3, 4, 2)],
+            patterns,
+        );
+        let DiagnosisOutcome::Recommendation(recommendation) =
+            policy.observe(&state, &last, PracticeMode::Practice)
+        else {
+            panic!("expected a transition recommendation");
+        };
+        assert_eq!(
+            recommendation.evidence.localisation,
+            LocalisationKind::Transition
+        );
+        assert_eq!(
+            recommendation.range,
+            BarRange::new(2, 3),
+            "a transition is the adjoining pair, not a spliced selection"
+        );
+        assert!(recommendation.explanation.contains("transition"));
+        assert!(
+            recommendation
+                .explanation
+                .contains("does not establish why")
+        );
+    }
+
+    #[test]
+    fn identical_repeated_bars_do_not_force_serial_remediation() {
+        let mut state = LearningState::new(8);
+        let mut policy = policy();
+        let scope = BarRange::new(0, 3);
+        // One expected pattern played in four different bars.
+        let patterns = (0..4)
+            .map(|bar| BarPattern::new(bar, 7))
+            .collect::<Vec<_>>();
+        recorded_with_patterns(
+            &mut state,
+            1,
+            scope,
+            60.0,
+            vec![bar(0, 4, 0)],
+            patterns.clone(),
+        );
+        for attempt in 2..=4 {
+            recorded_with_patterns(
+                &mut state,
+                attempt,
+                scope,
+                60.0,
+                vec![bar(0, 4, 2)],
+                patterns.clone(),
+            );
+        }
+        let last = recorded_with_patterns(&mut state, 5, scope, 60.0, vec![bar(0, 4, 2)], patterns);
+        let DiagnosisOutcome::Recommendation(recommendation) =
+            policy.observe(&state, &last, PracticeMode::Practice)
+        else {
+            panic!("expected a repeated-pattern recommendation");
+        };
+        assert_eq!(
+            recommendation.evidence.localisation,
+            LocalisationKind::RepeatedPattern
+        );
+        assert_eq!(
+            recommendation.evidence.equivalent_pattern_bars,
+            vec![0, 1, 2, 3]
+        );
+        assert!(
+            recommendation.range.len() <= 2,
+            "one representative section is suggested, not every identical bar"
+        );
+        assert!(recommendation.explanation.contains("same expected pattern"));
+        assert!(!recommendation.evidence.late_deterioration);
+    }
+
+    #[test]
+    fn separated_repeated_bars_are_not_forced_into_a_transition_drill() {
+        let mut state = LearningState::new(8);
+        let mut policy = policy();
+        let scope = BarRange::new(0, 4);
+        // Every performed bar has a pattern, as in production. Bars 0 and 4 are
+        // the same expected pattern; only bar 0 keeps failing.
+        let patterns = (0..=4)
+            .map(|bar| {
+                BarPattern::new(
+                    bar,
+                    if bar == 0 || bar == 4 {
+                        7
+                    } else {
+                        bar as u64 + 10
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        recorded_with_patterns(
+            &mut state,
+            1,
+            scope,
+            60.0,
+            vec![bar(0, 4, 0)],
+            patterns.clone(),
+        );
+        for attempt in 2..=4 {
+            recorded_with_patterns(
+                &mut state,
+                attempt,
+                scope,
+                60.0,
+                vec![bar(0, 4, 2)],
+                patterns.clone(),
+            );
+        }
+        let last = recorded_with_patterns(&mut state, 5, scope, 60.0, vec![bar(0, 4, 2)], patterns);
+        let DiagnosisOutcome::Recommendation(recommendation) =
+            policy.observe(&state, &last, PracticeMode::Practice)
+        else {
+            panic!("expected a repeated-pattern recommendation");
+        };
+        assert_eq!(
+            recommendation.evidence.localisation,
+            LocalisationKind::RepeatedPattern,
+            "a clean adjoining bar must not be sold as a transition"
+        );
+        assert_eq!(recommendation.evidence.equivalent_pattern_bars, vec![0, 4]);
+        assert!(!recommendation.range.contains(1));
+    }
+
+    #[test]
+    fn late_deterioration_in_a_repeated_sequence_is_not_averaged_away() {
+        let mut state = LearningState::new(8);
+        let mut policy = policy();
+        let scope = BarRange::new(0, 3);
+        let patterns = (0..4)
+            .map(|bar| BarPattern::new(bar, 7))
+            .collect::<Vec<_>>();
+        recorded_with_patterns(
+            &mut state,
+            1,
+            scope,
+            60.0,
+            vec![bar(0, 4, 0)],
+            patterns.clone(),
+        );
+        for attempt in 2..=4 {
+            recorded_with_patterns(
+                &mut state,
+                attempt,
+                scope,
+                60.0,
+                vec![bar(3, 4, 3)],
+                patterns.clone(),
+            );
+        }
+        let last = recorded_with_patterns(&mut state, 5, scope, 60.0, vec![bar(3, 4, 3)], patterns);
+        let DiagnosisOutcome::Recommendation(recommendation) =
+            policy.observe(&state, &last, PracticeMode::Practice)
+        else {
+            panic!("expected a repeated-pattern recommendation");
+        };
+        assert!(recommendation.evidence.late_deterioration);
+        assert!(
+            recommendation.explanation.contains("deteriorated late"),
+            "the recommendation must warn about endurance instead of assuming one bar is enough"
+        );
+        assert!(
+            recommendation.range.len() > 1,
+            "a late deterioration is not reduced to a single bar"
+        );
     }
 
     #[test]

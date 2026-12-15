@@ -181,12 +181,49 @@ metronome thresholds.
   area touches the entry or exit boundary of the selection (`TransitionDiagnosis`).
   It is descriptive (a boundary failure is *consistent with* a transition
   problem) and lets a policy prefer boundary material without asserting a cause.
-- **Repeated-pattern equivalence**: represented conservatively by an opaque
-  expected-content key supplied with the observation, never inferred from a
-  performer's errors. Bars are equivalent only when the keys are equal; a bar
-  without a key is never assumed equivalent. The key needs expected-note
-  identity that the current scoring results do not expose (§9), so the first
-  slice does not depend on it (see §7.1).
+- **Repeated-pattern equivalence** (#363): `patterns::musical_pattern` derives
+  an exact expected-content signature from the parsed `Exercise` (relative note
+  offsets, instrument, articulation, sticking, accents and velocity), including
+  the meter and preserving rests as gaps. Bars are equivalent only when every
+  field is equal; missing metadata matches only the same missing value, and
+  note count or exercise title is never used. The learning layer never derives
+  a pattern from a performer's errors, and an opaque caller key remains
+  available. `patterns::aggregate_pattern_evidence` counts one occurrence per
+  bar per attempt (loop repetitions are not independent), keeps the original
+  bar position and attempt identity, and flags deterioration late in a long
+  repeated sequence. `patterns::localise_practice_area` selects a
+  representative contiguous section for a repeated pattern, the adjoining pair
+  for a transition, or the original weak area when there is no pattern
+  evidence. A transition is only claimed when both adjoining bars show settled
+  failures or timing errors; one weak bar beside a clean one stays a
+  within-pattern or persistent problem. A repeated pattern that fails in
+  several of its occurrences outranks a single boundary coincidence.
+- **Tempo progression** (#364): `tempo::TempoProgression` is a monotonic plan
+  for one focused cycle. It keeps `target_bpm` (the original tempo, never
+  lowered) apart from `current_bpm`, starts no lower than
+  `target * start_fraction` and only when the baseline is clearly below
+  `slow_down_below_accuracy_pct` (adequate evidence keeps the target, because
+  isolation alone is assumed sufficient), aggregates only the contiguous run
+  at the current tempo, and advances one `step_bpm` after
+  `sustained_success_attempts` qualifying attempts. Poor attempts reset the run
+  without reducing tempo, so there is no oscillation; at the floor a bounded
+  number of attempts produces `RecoveryOffered`, after which the learner can
+  restart at the same tempo or exit. The cycle stops automatically at that
+  offer instead of launching another pass, and cancellation restores the
+  original target tempo along with the other pre-trial settings. A tempo step
+  reports `CountInChoice::Configured` and is applied only at a settled
+  boundary.
+- **Support progression** (#365): `support::SupportProgression` treats the
+  practice-only tolerance and metronome support as independent dimensions. It
+  changes at most one per boundary: sustained difficulty adds metronome support
+  first and widens the window only for attributable timing evidence and never
+  beyond the material context cap; sustained clean success restores the
+  intended precision before removing extra metronome support (order
+  configurable), and reports `AtIntended` so tempo may resume. Familiarisation
+  and comparable repetitions stay stable, every change resets both runs (no
+  oscillation) and records the actual before/after conditions with an
+  explanation. `TrialSession::with_support` integrates it into the existing
+  focused cycle; cancellation and competence put the original support back.
 - **Tempo-reduction count**: prevents repeatedly lowering tempo for the same
   difficulty.
 - **Precision**: validate/bound/apply a practice tolerance, hold across tempo
@@ -268,9 +305,9 @@ review.
 | --- | --- | --- | --- |
 | #361 | Observation/diagnosis only; no support change; legacy adaptive controller stays authoritative; settled comparable evidence; contiguous musically meaningful range; dismissible recommendation | `AttemptObservation`, `LearningState`, `EvidenceWindow::comparable_tail`, `identify_practice_areas`, `diagnose_transition` | **Mostly confirmed.** Read-only observation, settled comparable evidence, contiguous ranges and no cutover are covered. **Open:** a dismissible recommendation has no type here, and "no support change" is a slice constraint (the adaptive policy can request support in later slices) that the #361 implementation must scope. |
 | #362 | First usable trial; explicit opt-in; exactly one owner of execution/tolerance decisions; fixed practice conditions with the precision hold; reintegration and honest reassessment; cancellation restores settings | `PrecisionMechanism`, `PrecisionOwnership`, `PrecisionAuthority`, `AttemptQuality`, `LearningSession` | **Partially confirmed.** Single precision owner, explicit one-way cutover, the tempo-change hold and the context cap are covered. **Open:** opt-in, cancellation restoring settings, and reintegration/reassessment are runtime flow not modelled here; the design assigns tempo/metronome *application* to the execution layer, so the exact "execution/tolerance" ownership boundary needs integration agreement. |
-| #363 | Conservative pattern equivalence and transition localisation, reusing the #362 cycle and policy; no new difficulty algorithm | `repeated_pattern_groups`, `diagnose_transition`, `LearningPolicy` | **Partially confirmed.** Pattern groups merge only equal caller-supplied expected-content keys, transition diagnosis is descriptive, and the policy composes existing mechanisms rather than adding an algorithm. **Open:** the expected-content signature is not exposed by scoring (§9), so equivalence is conservative by construction. |
-| #364 | Stable tempo progression with the #362 hold; original target kept separate; advance only on sustained evidence; no repeated tempo reductions or oscillation | `detect_sustained`, `evaluate_acceptance`, `consecutive_tempo_reductions`, `PrecisionMechanism::apply` | **Partially confirmed.** Precision holds across tempo changes, advancement requires sustained accepted evidence, and consecutive reductions are bounded. **Open:** an "original target" is not an explicit field in `LearningState` or `LearningDecision`; oscillation is limited by the reduction counter but not proven by a full hysteresis model. |
-| #365 | Independent practice-only tolerance and metronome support; reuse the hold boundary and precision mechanisms; cutover review against the legacy controller | `PrecisionRequest`, `MetronomeRequest`, `PrecisionMechanism::project`, `LearningDecision` | **Partially confirmed.** Tolerance and metronome support are separate decision dimensions, practice projection stays separate from canonical scoring, and the hold boundary is shared. **Open:** the cutover review against the legacy controller is an owner/process gate that this design cannot complete; combined changes remain opt-in via `allow_combined_difficulty_change`. |
+| #363 | Conservative pattern equivalence and transition localisation, reusing the #362 cycle and policy; no new difficulty algorithm | `bar_patterns`, `aggregate_pattern_evidence`, `localise_practice_area`, `DiagnosisPolicy`, `TrialSession` | **Implemented.** Exact expected-content signatures come from the parsed exercise, evidence is aggregated per attempt with late deterioration, localisation distinguishes repeated-pattern from transition errors, and the existing diagnosis recommendation feeds the unchanged #362 trial (full-context reassessment and fixed-condition ownership are preserved). |
+| #364 | Stable tempo progression with the #362 hold; original target kept separate; advance only on sustained evidence; no repeated tempo reductions or oscillation | `detect_sustained`, `evaluate_acceptance`, `consecutive_tempo_reductions`, `PrecisionMechanism::apply` | **Implemented.** `tempo::TempoProgression` keeps the original target separately from the current practice tempo, starts at a documented achievable tempo only when the baseline warrants it, aggregates only the run at the current tempo, advances one step after sustained success, and never lowers tempo after a poor attempt. At the floor it stops consuming attempts and offers restart or exit. `TrialSession` applies each step at a settled boundary with the configured count-in, keeps the precision hold and metronome fixed, and only reassesses the full context at the original target. |
+| #365 | Independent practice-only tolerance and metronome support; reuse the hold boundary and precision mechanisms; cutover review against the legacy controller | `PrecisionRequest`, `MetronomeRequest`, `PrecisionMechanism::project`, `LearningDecision` | **Implemented for the focused cycle.** `support::SupportProgression` moves tolerance and metronome support one dimension at a time, gates tempo until support is back at the intended conditions, restores the original support on competence/cancel, and is integrated into `TrialSession` (`with_support`). The legacy `AdaptiveController`/`PrecisionTracker` remain authoritative outside the focused trial; retiring them is still an owner/process gate, not done here. The manual eighth-to-sixteenth trial is still pending; §7.2 records its protocol and the automated policy evidence. |
 
 The hard constraints confirmed from #357 and the supplied contracts remain:
 
@@ -296,6 +333,41 @@ trial. #365 performs the cutover review against the legacy controller.
 This ordering is confirmed against the supplied contracts. The concrete
 opt-in, cancellation-restoration and reassessment flows remain open for the
 implementation and owner review; no speculative future capability is a gate.
+
+### 7.2 Manual trial record (#365)
+
+The issue asks for a manual trial of a difficult eighth-to-sixteenth
+transition. A manual trial needs a person with a MIDI instrument, headphones or
+monitors, and a judgement of feel; it cannot be performed by an automated
+implementation agent, and a passing CI step is not a substitute for it.
+
+**Status: not performed.** Real-device audio behaviour therefore remains
+unverified. This is an outstanding acceptance item, not a completed one.
+
+**Protocol (for the reviewer performing it):**
+
+1. Pick an exercise or section that moves from eighths to sixteenths, start a
+   focused targeted-practice trial, and keep the original target tempo.
+2. Play the section. On sustained difficulty record which support changes:
+   metronome first (click, then subdivision), then a widened practice-only
+   window only for attributable timing errors.
+3. After clean repetitions record the reverse order: tighten the window back
+   to the intended value, remove extra metronome support, and only then note
+   any tempo advance.
+4. Return to the full context and record the reassessment verdict under the
+   original conditions.
+5. Note what was heard and felt at each step: click/subdivision audibility,
+   notation alignment, latency, and whether the transition became easier or
+   merely slower.
+
+**Automated policy evidence (not the manual trial):** the core test
+`eighth_to_sixteenth_transition_runs_support_tempo_and_reassessment` drives
+sixteenth-note-density material (60 BPM, 112.5 ms context cap) through the same
+focused cycle from a 45 BPM start. It observes metronome support added,
+practice window widened 60 → 68 ms, then tightened to 60 ms, extra metronome
+removed, tempo advanced 45 → 50 → 55 → 60 BPM, and a full-context reassessment
+reported as improved. This verifies the policy sequence; it does not establish
+audio latency or how the transition feels to play.
 
 ## 8. Coordination with related workstreams
 
@@ -330,9 +402,12 @@ scoring-engine ticket rather than being expanded into #357:
    and an integration-side mapping. A scored bar index (or per-bar summary)
    would make the grouping authoritative and shared.
 2. **Expected-content signature per bar.** Conservative repeated-pattern
-   equivalence needs an opaque key derived from expected notes (instrument,
-   onset subdivision, articulation). `HitResult` exposes `expected_id` but not
-   the note content, and `BarObservation` carries only counts.
+   equivalence needs expected-note identity (instrument, onset subdivision,
+   articulation). `HitResult` exposes `expected_id` but not the note content,
+   and `BarObservation` carries only counts. #363 closes this in the learning
+   layer by deriving the signature from the parsed `Exercise` instead of from
+   scoring results; a scored bar index would still be needed for an
+   authoritative per-result bar mapping.
 3. **Practice-condition metadata.** Tempo, metronome support, practice
    tolerance and context cap are not part of a scoring result; they are
    supplied by the practice execution layer (already represented in
@@ -358,9 +433,11 @@ equivalent.
 - Policy parameters are engineering hypotheses, not validated constants.
 - The design prototype covers evidence and decisions, not transport timing or
   audio scheduling; those remain with the existing execution layer.
-- Repeated-pattern equivalence and transition diagnosis are represented but
-  not yet complete: pattern equivalence needs the expected-content signature
-  from §9, and transition diagnosis is descriptive only.
+- Repeated-pattern equivalence is exact and conservative, so humanised
+  velocities or missing sticking metadata can keep musically similar bars
+  apart. Transition diagnosis is descriptive only: it localises an adjoining
+  boundary but cannot establish the cause. Late-deterioration detection is a
+  bounded heuristic over recorded occurrences, not an endurance measurement.
 - Slice contracts #361-#365 were supplied during revision review and are
   recorded in §7; items marked open still need implementation or owner review.
 - Headless tests cannot establish hardware latency or real-device behaviour.
