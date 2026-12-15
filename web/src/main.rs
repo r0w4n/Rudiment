@@ -9,12 +9,12 @@ use rudiment_core::adaptive::{
     AdaptiveSettings,
 };
 use rudiment_core::learning::{
-    AttemptObservation, BarObservation, BarPattern, BarRange, CanonicalAttemptResult, CanonicalWindows,
-    CountInChoice, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig,
-    DiagnosisPreference, DiagnosisRecommendation, LearningState, MetronomeSupport,
-    PracticeConditions, PracticeMode, PrecisionHold, ReassessmentVerdict, SupportProgressionConfig,
-    TempoProgressionConfig, TrialAcceptanceCriteria, TrialEvent, TrialRestoration, TrialSession,
-    TrialStage, bar_patterns, baseline_accuracy_pct,
+    AttemptObservation, BarObservation, BarPattern, BarRange, CanonicalAttemptResult,
+    CanonicalWindows, CountInChoice, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy,
+    DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, LearningState,
+    MetronomeSupport, PracticeConditions, PracticeMode, PrecisionHold, ReassessmentVerdict,
+    SupportProgressionConfig, TempoProgressionConfig, TrialAcceptanceCriteria, TrialEvent,
+    TrialRestoration, TrialSession, TrialStage, bar_patterns, baseline_accuracy_pct,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
@@ -29,16 +29,16 @@ use rudiment_core::practice::{expanded_sequence_hits, hits_in_bar};
 use rudiment_core::precision::{
     PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
 };
+#[cfg(test)]
+use rudiment_core::score_session_with_tempo_map;
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, DeliveryOutcome, Exercise,
     ExpectedHit, HitResult, IncrementalScorer, InputSource, Instrument, Judgement,
     MAX_MIDI_FILE_BYTES, MidiBinding, ObservedHit, SCORING_INVALID_HIT_PENALTY, SCORING_VERSION,
-    ScoringConfig, ScoringFeedback, SessionSummary, TempoChange, beat_at_elapsed_ms,
-    classify_midi, elapsed_ms_at_beat, paradiddle, parse_midi, performance_rating,
+    ScoringConfig, ScoringFeedback, SessionSummary, TempoChange, beat_at_elapsed_ms, classify_midi,
+    elapsed_ms_at_beat, paradiddle, parse_midi, performance_rating,
     performance_rating_with_perfect, summary_from_results,
 };
-#[cfg(test)]
-use rudiment_core::score_session_with_tempo_map;
 use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
@@ -3551,7 +3551,10 @@ impl RepetitionDiagnosisContext {
             };
             grouped[index].push(result.clone());
         }
-        summary_from_results(self.expected_per_repetition, std::mem::take(&mut grouped[repetition]))
+        summary_from_results(
+            self.expected_per_repetition,
+            std::mem::take(&mut grouped[repetition]),
+        )
     }
 
     /// Fully attributed attempt observation for one repetition.
@@ -3584,20 +3587,14 @@ struct ContinuousRepetitionDiagnosis {
 }
 
 impl ContinuousRepetitionDiagnosis {
-    fn settled(
-        &mut self,
-        scorer: &IncrementalScorer,
-        repetitions: usize,
-    ) -> Vec<SessionSummary> {
+    fn settled(&mut self, scorer: &IncrementalScorer, repetitions: usize) -> Vec<SessionSummary> {
         let watermark = scorer.watermark_ms();
         if !watermark.is_finite() {
             return Vec::new();
         }
         let mut count = 0;
         while self.next + count < repetitions {
-            let (_, end_ms) = self
-                .context
-                .repetition_bounds_ms(self.next + count);
+            let (_, end_ms) = self.context.repetition_bounds_ms(self.next + count);
             if watermark < end_ms + 2.0 * self.match_ms {
                 break;
             }
@@ -3626,6 +3623,12 @@ impl ContinuousRepetitionDiagnosis {
     }
 }
 
+/// UI signals for a surfaced diagnosis prompt.
+struct DiagnosisPromptSignals<'a> {
+    prompt: &'a RwSignal<Option<DiagnosisRecommendation>>,
+    dismissed: &'a RwSignal<Option<String>>,
+}
+
 /// Record settled repetition summaries as independent diagnosis attempts.
 ///
 /// One attempt id, one `LearningState` record and at most one policy decision
@@ -3636,8 +3639,7 @@ fn record_repetition_summaries(
     state: &Rc<RefCell<LearningState>>,
     policy: &Rc<RefCell<DiagnosisPolicy>>,
     attempt_counter: &Rc<Cell<u64>>,
-    prompt: &RwSignal<Option<DiagnosisRecommendation>>,
-    dismissed: &RwSignal<Option<String>>,
+    signals: &DiagnosisPromptSignals,
     context: &RepetitionDiagnosisContext,
     summaries: &[SessionSummary],
     consult_policy: bool,
@@ -3659,10 +3661,10 @@ fn record_repetition_summaries(
             policy.observe(&state, &observation, PracticeMode::Practice)
         {
             let key = diagnosis_prompt_key(&recommendation);
-            if dismissed.get_untracked().as_deref() == Some(key.as_str()) {
+            if signals.dismissed.get_untracked().as_deref() == Some(key.as_str()) {
                 policy.choose(DiagnosisChoice::Dismiss, &recommendation);
             } else {
-                prompt.set(Some(recommendation));
+                signals.prompt.set(Some(recommendation));
             }
         }
     }
@@ -6374,12 +6376,8 @@ fn App() -> impl IntoView {
                 // settled attempt instead of folding the whole run into one.
                 // The repeat-until-good aggregate retains no per-hit detail
                 // and keeps its existing single observation.
-                let expected_per_repetition = expanded_sequence_scoring_hits(
-                    &current_exercise,
-                    &sequence,
-                    1,
-                )
-                .len();
+                let expected_per_repetition =
+                    expanded_sequence_scoring_hits(&current_exercise, &sequence, 1).len();
                 let repetitions = if attempt_aggregate.is_empty()
                     && expected_per_repetition > 0
                     && summary.expected % expected_per_repetition == 0
@@ -6411,8 +6409,10 @@ fn App() -> impl IntoView {
                         &diagnosis_state_for_finish,
                         &diagnosis_policy_for_finish,
                         &diagnosis_attempt_for_finish,
-                        &diagnosis_prompt,
-                        &diagnosis_dismissed_key,
+                        &DiagnosisPromptSignals {
+                            prompt: &diagnosis_prompt,
+                            dismissed: &diagnosis_dismissed_key,
+                        },
                         &context,
                         &summaries,
                         true,
@@ -6746,57 +6746,53 @@ fn App() -> impl IntoView {
             // scorer; it adds no scheduler and no second ledger.
             let expected_per_repetition =
                 expanded_sequence_scoring_hits(&current_exercise, &sequence, 1).len();
-            let continuous_diagnosis =
-                if !repeat_enabled
-                    && repetition == Repetition::Continuous
-                    && app_mode.get_untracked() == AppMode::Practice
-                    && !adaptive_session_for_launch.get_untracked()
-                    && !trial_owns_transport
-                    && expected_per_repetition > 0
-                    && diagnosis_policy_for_launch
-                        .borrow()
-                        .preference()
-                        == DiagnosisPreference::Enabled
-                {
-                    let launch_bpm = bpm.get_untracked();
-                    Some(Rc::new(RefCell::new(ContinuousRepetitionDiagnosis {
-                        context: RepetitionDiagnosisContext {
-                            exercise: current_exercise.id.clone(),
-                            content_hash: current_exercise.content_hash.clone(),
-                            selected_track: current_exercise.selected_track,
-                            performed_bars: sequence.bars().to_vec(),
-                            patterns: bar_patterns(&current_exercise, sequence.bars()),
-                            conditions: PracticeConditions {
-                                bpm: launch_bpm,
-                                metronome: run_metronome_for_launch.get(),
-                                practice_tolerance_ms: precision_tolerance.get_untracked(),
-                                context_cap_ms: context_cap_ms(
-                                    &current_exercise.hits,
-                                    launch_bpm,
-                                    &current_exercise.tempo_map,
-                                ),
-                                canonical: CanonicalWindows {
-                                    perfect_ms: excellent_ms.get_untracked(),
-                                    good_ms: on_time_ms.get_untracked(),
-                                    match_ms: DEFAULT_MATCH_MS,
-                                },
-                            },
-                            bar_beats,
-                            sequence_origin: sequence.origin(),
-                            sequence_length: sequence.length(),
-                            expected_per_repetition,
-                            // The scorer's origin is only known once the run
-                            // starts; the first frame fills it in.
-                            origin_ms: 0.0,
+            let continuous_diagnosis = if !repeat_enabled
+                && repetition == Repetition::Continuous
+                && app_mode.get_untracked() == AppMode::Practice
+                && !adaptive_session_for_launch.get_untracked()
+                && !trial_owns_transport
+                && expected_per_repetition > 0
+                && diagnosis_policy_for_launch.borrow().preference() == DiagnosisPreference::Enabled
+            {
+                let launch_bpm = bpm.get_untracked();
+                Some(Rc::new(RefCell::new(ContinuousRepetitionDiagnosis {
+                    context: RepetitionDiagnosisContext {
+                        exercise: current_exercise.id.clone(),
+                        content_hash: current_exercise.content_hash.clone(),
+                        selected_track: current_exercise.selected_track,
+                        performed_bars: sequence.bars().to_vec(),
+                        patterns: bar_patterns(&current_exercise, sequence.bars()),
+                        conditions: PracticeConditions {
                             bpm: launch_bpm,
-                            tempo_map: runtime_tempo_map.get_untracked(),
+                            metronome: run_metronome_for_launch.get(),
+                            practice_tolerance_ms: precision_tolerance.get_untracked(),
+                            context_cap_ms: context_cap_ms(
+                                &current_exercise.hits,
+                                launch_bpm,
+                                &current_exercise.tempo_map,
+                            ),
+                            canonical: CanonicalWindows {
+                                perfect_ms: excellent_ms.get_untracked(),
+                                good_ms: on_time_ms.get_untracked(),
+                                match_ms: DEFAULT_MATCH_MS,
+                            },
                         },
-                        next: 0,
-                        match_ms: DEFAULT_MATCH_MS,
-                    })))
-                } else {
-                    None
-                };
+                        bar_beats,
+                        sequence_origin: sequence.origin(),
+                        sequence_length: sequence.length(),
+                        expected_per_repetition,
+                        // The scorer's origin is only known once the run
+                        // starts; the first frame fills it in.
+                        origin_ms: 0.0,
+                        bpm: launch_bpm,
+                        tempo_map: runtime_tempo_map.get_untracked(),
+                    },
+                    next: 0,
+                    match_ms: DEFAULT_MATCH_MS,
+                })))
+            } else {
+                None
+            };
             let continuous_diagnosis_for_frame = continuous_diagnosis.clone();
             let continuous_diagnosis_for_done = continuous_diagnosis.clone();
             let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
@@ -6825,8 +6821,7 @@ fn App() -> impl IntoView {
             let diagnosis_state_for_frame = diagnosis_state_for_launch.clone();
             let diagnosis_policy_for_frame = diagnosis_policy_for_launch.clone();
             let diagnosis_attempt_for_frame = diagnosis_attempt_for_launch.clone();
-            let trial_session_for_frame_diagnosis =
-                trial_session_for_launch_diagnosis.clone();
+            let trial_session_for_frame_diagnosis = trial_session_for_launch_diagnosis.clone();
             let trial_begin_for_frame = trial_begin_for_launch.clone();
             let pending_trial_for_frame = pending_trial_for_launch.clone();
             let frame = Closure::wrap(Box::new(
@@ -7235,8 +7230,10 @@ fn App() -> impl IntoView {
                                     &diagnosis_state_for_frame,
                                     &diagnosis_policy_for_frame,
                                     &diagnosis_attempt_for_frame,
-                                    &diagnosis_prompt_for_launch,
-                                    &diagnosis_dismissed_for_launch,
+                                    &DiagnosisPromptSignals {
+                                        prompt: &diagnosis_prompt_for_launch,
+                                        dismissed: &diagnosis_dismissed_for_launch,
+                                    },
                                     &tracker.context,
                                     &summaries,
                                     true,
@@ -7404,14 +7401,16 @@ fn App() -> impl IntoView {
                                 match scorer.finish() {
                                     Ok(summary) => {
                                         let mut tracker = tracker.borrow_mut();
-                                        let remaining = tracker
-                                            .remaining(&summary, configured_loops as usize);
+                                        let remaining =
+                                            tracker.remaining(&summary, configured_loops as usize);
                                         record_repetition_summaries(
                                             &diagnosis_state_for_done,
                                             &diagnosis_policy_for_done,
                                             &diagnosis_attempt_for_done,
-                                            &diagnosis_prompt_for_launch,
-                                            &diagnosis_dismissed_for_launch,
+                                            &DiagnosisPromptSignals {
+                                                prompt: &diagnosis_prompt_for_launch,
+                                                dismissed: &diagnosis_dismissed_for_launch,
+                                            },
                                             &tracker.context,
                                             &remaining,
                                             true,
@@ -7436,9 +7435,7 @@ fn App() -> impl IntoView {
                         clear_score_feedback_preserve_viewport();
                         let pending = pending_trial_for_done.borrow_mut().take();
                         if let Some(recommendation) = pending {
-                            if let Some(begin) =
-                                trial_begin_for_done.borrow().as_ref().cloned()
-                            {
+                            if let Some(begin) = trial_begin_for_done.borrow().as_ref().cloned() {
                                 begin(recommendation);
                                 return;
                             }
@@ -8477,8 +8474,7 @@ fn App() -> impl IntoView {
             } else {
                 original_selection.clone()
             };
-            let baseline =
-                baseline_accuracy_pct(&diagnosis_state.borrow(), &original_context);
+            let baseline = baseline_accuracy_pct(&diagnosis_state.borrow(), &original_context);
             if let Ok(session) = TrialSession::start(
                 TrialAcceptanceCriteria::default(),
                 recommendation.range,
@@ -8502,9 +8498,7 @@ fn App() -> impl IntoView {
                     )
                     .with_original_context(original_context)
                     .with_tempo_progression(TempoProgressionConfig::default())
-                    .and_then(|session| {
-                        session.with_support(SupportProgressionConfig::default())
-                    })
+                    .and_then(|session| session.with_support(SupportProgressionConfig::default()))
             }) {
                 let range = session.focus();
                 let required = session.acceptance().required_clean_attempts;
@@ -9932,9 +9926,15 @@ fn App() -> impl IntoView {
                     .ok()
                     .flatten()
             });
+        // The diagnosis prompt steers the run through its own safe
+        // boundary handoff (dismiss keeps looping, accept defers to the next
+        // musical boundary), so interacting with it must not pause first.
         if let Some(control) = control
             && control
-                .closest(".start-button, .adaptive-button, .restart-button, .view-toggle")
+                .closest(
+                    ".start-button, .adaptive-button, .restart-button, .view-toggle, \
+                     .diagnosis-prompt",
+                )
                 .ok()
                 .flatten()
                 .is_none()
@@ -15077,13 +15077,8 @@ mod tests {
             hit.notation_beat += 4.0;
         }
         expected.extend(second);
-        let mut scorer = IncrementalScorer::new(
-            &expected,
-            60.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
+        let mut scorer =
+            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
         let mut tracker = ContinuousRepetitionDiagnosis {
             context: repetition_context(2),
             next: 0,
