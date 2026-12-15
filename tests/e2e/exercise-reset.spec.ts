@@ -146,6 +146,22 @@ test('double activation during active practice never starts a second transport',
   await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
 });
 
+test('a visible hint appears only while the exercise differs from its defaults', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const hint = page.locator('.restart-defaults-visible');
+  await expect(hint).toBeHidden();
+
+  await setTempo(page, '90');
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText('Double-tap for defaults');
+
+  await openFullReset(page);
+  await resetDialog(page).getByRole('button', { name: 'Reset exercise' }).click();
+  await expect(hint).toBeHidden();
+});
+
 test('full reset drops transient adaptive overrides but keeps Adaptive selected', async ({
   page,
 }) => {

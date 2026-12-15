@@ -38,18 +38,194 @@ const diagnosticsDefault = {
 };
 const diagnostics = { ...diagnosticsDefault };
 if(diagnostics.referenceOverlay)document.documentElement.dataset.playheadDebug='1';
-const dbPromise = openDB(DB_NAME, DB_VERSION, {
-  upgrade(db) {
-    if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
-    // Per-hit detail (observed hits and the full result list) is large and is
-    // not needed to render history. It lives beside the compact session record
-    // so startup loads only the index; export rejoins it and nothing is lost.
-    if (!db.objectStoreNames.contains('sessionDetails')) db.createObjectStore('sessionDetails', { keyPath: 'id' });
-    if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
-    if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
-    if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
+function upgradeStores(db) {
+  if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
+  // Per-hit detail (observed hits and the full result list) is large and is
+  // not needed to render history. It lives beside the compact session record
+  // so startup loads only the index; export rejoins it and nothing is lost.
+  if (!db.objectStoreNames.contains('sessionDetails')) db.createObjectStore('sessionDetails', { keyPath: 'id' });
+  if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+  if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
+  if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
+}
+// The `rudiment` database always owns installation-wide data: the MIDI device
+// profiles and, in multi-user mode, the MIDI settings plus the profile
+// registry. In single-user mode it keeps every existing store exactly as
+// before, so an upgrade is invisible. Each local player then gets an
+// independent database for personal settings, history and imports.
+const dbPromise = openDB(DB_NAME, DB_VERSION, { upgrade: upgradeStores });
+
+// ---- Local player profiles (issue 391) -------------------------------------
+// Global: MIDI device configuration and MIDI-related calibration settings.
+// Per profile: everything else (settings, adaptive state, history, stats,
+// favourites, practice time and imported files).
+const PROFILE_REGISTRY_KEY = 'profileRegistry';
+const PROFILE_DB_PREFIX = 'rudiment-profile-';
+const ACTIVE_PROFILE_SESSION_KEY = 'rudiment-active-profile';
+const PROFILE_MIRROR_KEY = 'rudiment-profiles';
+const GLOBAL_SETTING_KEYS = new Set(['latencyMs', 'onTimeMs', 'excellentMs', 'snareNote', 'snareChannel', 'midiBindings']);
+const PERSONAL_LOCAL_KEYS = ['rudiment-visualisation', 'rudiment-notation-theme', 'rudiment-onboarding-skipped', 'rudiment-library-filters'];
+const readSessionProfile = () => { try { return sessionStorage.getItem(ACTIVE_PROFILE_SESSION_KEY); } catch { return null; } };
+const writeSessionProfile = id => { try { if (id) sessionStorage.setItem(ACTIVE_PROFILE_SESSION_KEY, id); else sessionStorage.removeItem(ACTIVE_PROFILE_SESSION_KEY); } catch { /* storage optional */ } };
+const readProfileMirror = () => { try { return JSON.parse(localStorage.getItem(PROFILE_MIRROR_KEY) || 'null'); } catch { return null; } };
+function writeProfileMirror(registry) {
+  try {
+    if (registry?.multiUser) localStorage.setItem(PROFILE_MIRROR_KEY, JSON.stringify({ multiUser: true, profiles: registry.profiles }));
+    else localStorage.removeItem(PROFILE_MIRROR_KEY);
+  } catch { /* storage optional */ }
+}
+// A synchronous mirror makes per-profile localStorage preferences available
+// during the first render, before IndexedDB has answered.
+const bootMirror = readProfileMirror();
+const profiles = {
+  registry: bootMirror ? { multiUser: true, profiles: bootMirror.profiles || [] } : null,
+  multiUser: Boolean(bootMirror?.multiUser),
+  activeId: readSessionProfile(),
+  ready: null,
+};
+if (profiles.multiUser) {
+  const list = profiles.registry.profiles;
+  if (list.length === 1) profiles.activeId = list[0].id;
+  else if (!list.some(profile => profile.id === profiles.activeId)) profiles.activeId = null;
+}
+// Before a player is chosen there is no active profile, so personal keys must
+// not fall back to the legacy single-user entries: those belong to whichever
+// player existed before multi-user mode and would leak one player's choices
+// into the shared startup screen. A dedicated pending namespace keeps the
+// pre-selection setup independent of every player.
+const personalLocalKey = name => {
+  if (!profiles.multiUser) return name;
+  if (profiles.activeId) return `${PROFILE_DB_PREFIX}${profiles.activeId}:${name}`;
+  return `${PROFILE_DB_PREFIX}pending:${name}`;
+};
+let profileDbPromise = null;
+const profileDb = id => openDB(`${PROFILE_DB_PREFIX}${id}`, DB_VERSION, { upgrade: upgradeStores });
+profiles.ready = (async () => {
+  try {
+    let registry = (await (await dbPromise).get('settings', PROFILE_REGISTRY_KEY))?.value || null;
+    if (!registry?.multiUser) {
+      profiles.registry = null; profiles.multiUser = false; profiles.activeId = null;
+      writeProfileMirror(null);
+      return;
+    }
+    registry = await reconcileProfileRegistry(registry);
+    profiles.registry = registry; profiles.multiUser = true;
+    writeProfileMirror(registry);
+    const list = registry.profiles || [];
+    let id = profiles.activeId;
+    if (list.length === 1) id = list[0].id;
+    if (!id || !list.some(profile => profile.id === id)) {
+      profiles.activeId = null; writeSessionProfile(null);
+      return;
+    }
+    profiles.activeId = id;
+    profileDbPromise = profileDb(id);
+    await profileDbPromise;
+    // The choice is one-shot: it survives only the reload that loads this
+    // player's data, so the next fresh launch asks again instead of silently
+    // reopening the previous player.
+    writeSessionProfile(null);
+  } catch {
+    // A damaged registry falls back to the existing single-user stores rather
+    // than making the app unusable; no personal data is discarded.
+    profiles.registry = null; profiles.multiUser = false; profiles.activeId = null;
   }
-});
+})();
+// ---- Profile write coordination --------------------------------------------
+// Migration, deletion and switching must not overlap personal writes. A
+// same-tab gate stops new writes while a transition owns the stores, and a Web
+// Lock (where the browser supports it) extends the same guarantee to other
+// tabs: ordinary personal writes take it shared, transitions take it
+// exclusive. Without Web Locks the in-tab gate still protects this page.
+const PROFILE_DATA_LOCK = 'rudiment-profile-data';
+let profileTransitionGate = null;
+let profileTransition = Promise.resolve();
+function withProfileLock(mode, task) {
+  const locks = globalThis.navigator?.locks;
+  if (locks?.request) return locks.request(PROFILE_DATA_LOCK, { mode }, task);
+  return task();
+}
+function runProfileTransition(task) {
+  const run = profileTransition.then(task, task);
+  profileTransition = run.catch(() => {});
+  return run;
+}
+function beginProfileTransitionGate() {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  profileTransitionGate = gate;
+  return () => {
+    if (profileTransitionGate === gate) profileTransitionGate = null;
+    release();
+  };
+}
+const waitForProfileTransition = gate => (gate ? gate : Promise.resolve());
+// Every independent personal write is tracked so a switch or migration can
+// settle it before reloading, and so its rejection is reported instead of
+// being lost behind a reload.
+const pendingPersonalWrites = new Set();
+const personalWriteErrors = [];
+function trackPersonalWrite(promise) {
+  const tracked = Promise.resolve(promise)
+    .catch(error => { personalWriteErrors.push(error); })
+    .finally(() => pendingPersonalWrites.delete(tracked));
+  pendingPersonalWrites.add(tracked);
+  return promise;
+}
+async function settlePersonalWrites() {
+  while (pendingPersonalWrites.size) await Promise.all([...pendingPersonalWrites]);
+  const error = personalWriteErrors.shift();
+  personalWriteErrors.length = 0;
+  if (error) throw error;
+}
+// Personal data lives in the active profile database. While the player picker
+// is blocking there is no active profile, so personal reads are empty and
+// writes are ignored instead of leaking into another player's stores.
+async function dataDb() {
+  await profiles.ready;
+  if (!profiles.multiUser) return dbPromise;
+  if (!profiles.activeId || !profileDbPromise) return null;
+  return profileDbPromise;
+}
+function withDataStore(store, mode, task) {
+  // Capture the gate at call time: writes issued before a transition may
+  // finish, while writes issued after it wait for the new profile state.
+  const gate = profileTransitionGate;
+  const run = async () => {
+    await waitForProfileTransition(gate);
+    const promise = await dataDb();
+    if (!promise) return undefined;
+    const db = await promise, tx = db.transaction(store, mode);
+    const result = await task(tx.store);
+    await tx.done;
+    return result;
+  };
+  if (mode !== 'readwrite') return run();
+  return trackPersonalWrite(
+    (async () => {
+      await waitForProfileTransition(gate);
+      return withProfileLock('shared', run);
+    })(),
+  );
+}
+const registry = async () => {
+  await profiles.ready;
+  return (await (await dbPromise).get('settings', PROFILE_REGISTRY_KEY))?.value || null;
+};
+async function saveRegistry(value) {
+  const db = await dbPromise;
+  await db.put('settings', { key: PROFILE_REGISTRY_KEY, value });
+  profiles.registry = value; profiles.multiUser = Boolean(value?.multiUser);
+  writeProfileMirror(value);
+  return value;
+}
+const newProfileId = () => (globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+function splitSettings(value) {
+  if (!profiles.multiUser) return { global: value, personal: null };
+  const global = {}, personal = {};
+  for (const [key, entry] of Object.entries(value || {})) (GLOBAL_SETTING_KEYS.has(key) ? global : personal)[key] = entry;
+  return { global, personal };
+}
 // Settings writes are serialised. Autosave, last-import bookkeeping and reset
 // all touch the same record, and overlapping read-modify-write transactions
 // could otherwise commit an older snapshot over a newer one. Each operation
@@ -61,48 +237,86 @@ function queueSettingsWrite(task){
   settingsWrites=write.catch(()=>{});
   return write;
 }
-function writeSettings(mutate){
-  return queueSettingsWrite(async()=>{
-    const db=await dbPromise,tx=db.transaction('settings','readwrite');
-    try{await mutate(tx.store);}catch(error){
-      // Settle the transaction before rethrowing so its abort cannot surface
-      // later as an unhandled rejection.
-      try{tx.abort();}catch{}
-      await tx.done.catch(()=>{});
-      throw error;
-    }
-    await tx.done;
-  });
+async function writeStore(dbPromiseValue,store,mutate){
+  const db=await dbPromiseValue,tx=db.transaction(store,'readwrite');
+  try{await mutate(tx.store);}catch(error){
+    // Settle the transaction before rethrowing so its abort cannot surface
+    // later as an unhandled rejection.
+    try{tx.abort();}catch{}
+    await tx.done.catch(()=>{});
+    throw error;
+  }
+  await tx.done;
 }
-function saveSettings(value){return writeSettings(store=>store.put({key:'app',value}));}
-async function loadSettings(){const db=await dbPromise;return (await db.get('settings','app'))?.value||{};}
+function saveSettings(value){
+  const gate=profileTransitionGate;
+  return trackPersonalWrite(queueSettingsWrite(async()=>{
+    await waitForProfileTransition(gate);
+    await profiles.ready;
+    const {global,personal}=splitSettings(value);
+    await withProfileLock('shared',async()=>{
+      await writeStore(dbPromise,'settings',store=>store.put({key:'app',value:global}));
+      if(personal&&profiles.activeId&&profileDbPromise){
+        await writeStore(profileDbPromise,'settings',store=>store.put({key:'app',value:personal}));
+      }
+    });
+  }));
+}
+async function loadSettings(){
+  await profiles.ready;
+  const db=await dbPromise;
+  const global=(await db.get('settings','app'))?.value||{};
+  if(!profiles.multiUser||!profiles.activeId||!profileDbPromise)return global;
+  const personal=(await (await profileDbPromise).get('settings','app'))?.value||{};
+  return {...personal,...global};
+}
 let midiLoadGeneration=0;
-async function loadSavedImport(hash){const generation=++midiLoadGeneration;try{const item=await (await dbPromise).get('imports',hash);if(generation!==midiLoadGeneration)return;if(!item)throw new Error('This MIDI file is no longer in the local library.');if(!midiFileCallback)throw new Error('MIDI import is not ready yet.');midiFileCallback(new Uint8Array(item.bytes),item.name,'',undefined,'');}catch(error){if(generation===midiLoadGeneration)throw error;}}
-async function saveLastImport(hash){return writeSettings(async store=>{const current=await store.get('app');await store.put({key:'app',value:{...(current?.value||{}),lastImportHash:hash||null}});});}
+async function loadSavedImport(hash){const generation=++midiLoadGeneration;try{const item=await withDataStore('imports','readonly',store=>store.get(hash));if(generation!==midiLoadGeneration)return;if(!item)throw new Error('This MIDI file is no longer in the local library.');if(!midiFileCallback)throw new Error('MIDI import is not ready yet.');midiFileCallback(new Uint8Array(item.bytes),item.name,'',undefined,'');}catch(error){if(generation===midiLoadGeneration)throw error;}}
+function saveLastImport(hash){
+  // Last-import bookkeeping shares the single `app` settings record with
+  // autosave, so it must join the same serialised queue instead of racing it.
+  const gate=profileTransitionGate;
+  return trackPersonalWrite(queueSettingsWrite(async()=>{
+    await waitForProfileTransition(gate);
+    const promise=await dataDb();
+    if(!promise)return;
+    const db=await promise,tx=db.transaction('settings','readwrite');
+    const current=await tx.store.get('app');
+    await tx.store.put({key:'app',value:{...(current?.value||{}),lastImportHash:hash||null}});
+    await tx.done;
+  }));
+}
 // Favourite exercises persist in the settings store (issue 117): built-in
 // entries keep their stable catalogue IDs, personal imports their content
 // hash, so a favourite survives reloads and retired entries are pruned on
 // load by the application.
-async function loadFavourites(){const db=await dbPromise,tx=db.transaction('settings','readonly'),saved=await tx.store.get('favourites');return saved?.value||{builtin:[],personal:[]};}
-async function saveFavourites(value){return writeSettings(store=>store.put({key:'favourites',value}));}
-const put = async (store, value) => (await dbPromise).put(store, value);
-const all = async store => (await dbPromise).getAll(store);
+async function loadFavourites(){return (await withDataStore('settings','readonly',store=>store.get('favourites')))?.value||{builtin:[],personal:[]};}
+async function saveFavourites(value){return withDataStore('settings','readwrite',store=>store.put({key:'favourites',value}));}
+const put = async (store, value) => withDataStore(store, 'readwrite', objectStore => objectStore.put(value));
+const all = async store => (await withDataStore(store, 'readonly', objectStore => objectStore.getAll())) || [];
 // Session history is stored in two parts: the compact record used by every
 // view, and the per-hit detail used by export. Splitting on write keeps a
 // reload from materialising every observed hit and result in memory; it never
 // discards them, and legacy records that still carry the detail inline keep
 // working because export falls back to their embedded fields.
 const sessionStores = ['sessions', 'sessionDetails'];
-async function saveSession(record) {
+function saveSession(record) {
   const { session, detail } = splitSessionRecord(record);
-  const db = await dbPromise, tx = db.transaction(sessionStores, 'readwrite');
-  await tx.objectStore('sessions').put(session);
-  await tx.objectStore('sessionDetails').put(detail);
-  await tx.done;
+  const gate = profileTransitionGate;
+  return trackPersonalWrite((async () => {
+    await waitForProfileTransition(gate);
+    return withProfileLock('shared', async () => {
+      const promise = await dataDb();
+      if (!promise) return;
+      const db = await promise, tx = db.transaction(sessionStores, 'readwrite');
+      await tx.objectStore('sessions').put(session);
+      await tx.objectStore('sessionDetails').put(detail);
+      await tx.done;
+    });
+  })());
 }
 async function loadSessionDetail(id) {
-  const db = await dbPromise;
-  return db.get('sessionDetails', id);
+  return withDataStore('sessionDetails', 'readonly', store => store.get(id));
 }
 // Startup reads sessions in key-ordered pages instead of getAll, so a legacy
 // record that still carries its per-hit detail inline is deserialised one page
@@ -111,7 +325,9 @@ async function loadSessionDetail(id) {
 // are diagnostics only and never affect what is stored.
 const sessionLoadStats = { pages: 0, records: 0, peakRecords: 0, detailBytes: 0, peakDetailBytes: 0, finished: false };
 async function loadSessionPage(afterId, limit) {
-  const db = await dbPromise, tx = db.transaction('sessions', 'readonly');
+  const promise = await dataDb();
+  if (!promise) return [];
+  const db = await promise, tx = db.transaction('sessions', 'readonly');
   const range = afterId == null ? undefined : IDBKeyRange.lowerBound(afterId, true);
   const page = [];
   let cursor = await tx.store.openCursor(range);
@@ -130,7 +346,9 @@ async function loadSessionPage(afterId, limit) {
   return page;
 }
 async function exportHistory() {
-  const db = await dbPromise, tx = db.transaction(sessionStores, 'readonly');
+  const promise = await dataDb();
+  if (!promise) return;
+  const db = await promise, tx = db.transaction(sessionStores, 'readonly');
   const sessions = await tx.objectStore('sessions').getAll();
   const details = await tx.objectStore('sessionDetails').getAll();
   await tx.done;
@@ -146,14 +364,15 @@ const practiceTime={
   checkpoint(){
     if(this.since===null)return;
     const now=performance.now();this.pending+=Math.max(0,now-this.since);this.since=now;
-    this.writes=this.writes.catch(()=>{}).then(async()=>{
+    this.writes=this.writes.catch(()=>{}).then(()=>withProfileLock('shared',async()=>{
       const increment=this.pending;if(!increment)return;
-      const db=await dbPromise,tx=db.transaction('settings','readwrite');
+      const promise=await dataDb();if(!promise)return;
+      const db=await promise,tx=db.transaction('settings','readwrite');
       const saved=await tx.store.get('practiceTime');
       const total=Number(saved?.value)||0;
       await tx.store.put({key:'practiceTime',value:total+increment});await tx.done;
       this.pending-=increment;this.error=null;
-    }).catch(error=>{this.error=error;});
+    })).catch(error=>{this.error=error;});
   },
   // iPadOS Safari commits IndexedDB readwrite transactions on the main
   // thread's schedule, so a 5 s cadence put one on that schedule during
@@ -165,8 +384,8 @@ const practiceTime={
   // so on-device confirmation is still required.
   start(){if(this.since!==null)return;this.since=performance.now();this.timer=setInterval(()=>this.checkpoint(),30000);},
   stop(){if(this.since===null)return;this.checkpoint();this.since=null;clearInterval(this.timer);this.timer=null;},
-  async read(){if(this.since!==null)this.checkpoint();await this.writes;if(this.error)throw this.error;return Number((await (await dbPromise).get('settings','practiceTime'))?.value)||0;},
-  async clearHistory(){this.stop();await this.writes;if(this.error)throw this.error;const db=await dbPromise,tx=db.transaction(['sessions','sessionDetails','settings'],'readwrite');await tx.objectStore('sessions').clear();await tx.objectStore('sessionDetails').clear();await tx.objectStore('settings').delete('practiceTime');await tx.done;}
+  async read(){if(this.since!==null)this.checkpoint();await this.writes;if(this.error)throw this.error;const promise=await dataDb();if(!promise)return 0;return Number((await (await promise).get('settings','practiceTime'))?.value)||0;},
+  async clearHistory(){this.stop();await this.writes;if(this.error)throw this.error;const promise=await dataDb();if(!promise)return;const db=await promise,tx=db.transaction(['sessions','sessionDetails','settings'],'readwrite');await tx.objectStore('sessions').clear();await tx.objectStore('sessionDetails').clear();await tx.objectStore('settings').delete('practiceTime');await tx.done;}
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')practiceTime.stop();});
 window.addEventListener('pagehide',()=>practiceTime.stop());
@@ -341,19 +560,19 @@ function highwayExerciseChanged(){
   presentation.exerciseChanged();
   if(highwaySelected&&!presentation.isActive())mountHighway();
 }
-function savedHighwayMode(){try{return localStorage.getItem('rudiment-visualisation')==='highway';}catch{return false;}}
-function saveHighwayMode(selected){try{localStorage.setItem('rudiment-visualisation',selected?'highway':'notation');}catch{/* Storage is optional. */}}
-function savedNotationTheme(){try{return localStorage.getItem('rudiment-notation-theme')!=='light';}catch{return true;}}
+function savedHighwayMode(){try{return localStorage.getItem(personalLocalKey('rudiment-visualisation'))==='highway';}catch{return false;}}
+function saveHighwayMode(selected){try{localStorage.setItem(personalLocalKey('rudiment-visualisation'),selected?'highway':'notation');}catch{/* Storage is optional. */}}
+function savedNotationTheme(){try{return localStorage.getItem(personalLocalKey('rudiment-notation-theme'))!=='light';}catch{return true;}}
 // First-run onboarding opt-out. Only a checked "Don't show me this again" is
 // persisted; an unchecked dismissal stays session-only, so the flag's absence
 // means onboarding should be offered again next session.
-function savedOnboardingSkip(){try{return localStorage.getItem('rudiment-onboarding-skipped')==='true';}catch{return false;}}
-function saveOnboardingSkip(skip){try{localStorage.setItem('rudiment-onboarding-skipped',skip?'true':'false');}catch{/* Storage is optional. */}}
-function saveNotationTheme(dark){try{localStorage.setItem('rudiment-notation-theme',dark?'dark':'light');}catch{/* Storage is optional. */}}
+function savedOnboardingSkip(){try{return localStorage.getItem(personalLocalKey('rudiment-onboarding-skipped'))==='true';}catch{return false;}}
+function saveOnboardingSkip(skip){try{localStorage.setItem(personalLocalKey('rudiment-onboarding-skipped'),skip?'true':'false');}catch{/* Storage is optional. */}}
+function saveNotationTheme(dark){try{localStorage.setItem(personalLocalKey('rudiment-notation-theme'),dark?'dark':'light');}catch{/* Storage is optional. */}}
 // Library filter selections persist in local storage (issue 117 feedback): a
 // JSON object or `null` when the filters are cleared back to their defaults.
-function savedLibraryFilters(){try{return JSON.parse(localStorage.getItem('rudiment-library-filters')||'null');}catch{return null;}}
-function saveLibraryFilters(value){try{if(value==null){localStorage.removeItem('rudiment-library-filters');}else{localStorage.setItem('rudiment-library-filters',JSON.stringify(value));}}catch{/* Storage is optional. */}}
+function savedLibraryFilters(){try{return JSON.parse(localStorage.getItem(personalLocalKey('rudiment-library-filters'))||'null');}catch{return null;}}
+function saveLibraryFilters(value){try{const key=personalLocalKey('rudiment-library-filters');if(value==null){localStorage.removeItem(key);}else{localStorage.setItem(key,JSON.stringify(value));}}catch{/* Storage is optional. */}}
 function tempoAtBeat(beat,map,initialBpm){let bpm=initialBpm;for(const change of map){if(change.beat>beat)break;bpm=change.bpm;}return bpm;}
 // Seconds elapsed on a run's transport timeline between transport beat 0 and
 // the given transport beat, integrating the run's scheduled tempo segments
@@ -2777,11 +2996,231 @@ function trapDialogTab(event,selector){
 function downloadText(value,name,type){const anchor=document.createElement('a');anchor.href=URL.createObjectURL(new Blob([value],{type}));anchor.download=name;anchor.click();setTimeout(()=>URL.revokeObjectURL(anchor.href),500);}
 function downloadJson(value,name){downloadText(value,name,'application/json');}
 
+// ---- Profile operations (issue 391) ----------------------------------------
+// One consistent runtime snapshot for every mutation result. The persisted
+// registry stores only `version`, `multiUser` and `profiles`; `activeId` and
+// `needsSelection` are runtime state the Rust UI also deserialises.
+function registrySnapshot(value){
+  const list=value?.profiles||[];
+  let activeId=profiles.activeId;
+  if(value?.multiUser&&list.length===1)activeId=list[0].id;
+  return {multiUser:Boolean(value?.multiUser),profiles:list.map(({id,name})=>({id,name})),activeId:activeId||null,needsSelection:Boolean(value?.multiUser)&&list.length>1&&!activeId};
+}
+async function loadProfileRegistry(){
+  await profiles.ready;
+  return registrySnapshot(await registry());
+}
+// Persist everything the outgoing player may still have queued before the page
+// is replaced. Practice time is checkpointed first, then the settings queue and
+// every independent personal write is allowed to settle; a failure is reported
+// instead of being hidden behind the reload.
+async function flushPersonalState(){
+  try{practiceTime.stop();}catch{/* optional */}
+  try{audio.stop();}catch{/* optional */}
+  await settingsWrites;
+  await practiceTime.writes;
+  if(practiceTime.error)throw practiceTime.error;
+  await settlePersonalWrites();
+}
+async function selectProfile(id){
+  const list=profiles.registry?.profiles||[];
+  if(!list.some(profile=>profile.id===id))return false;
+  await flushPersonalState();
+  writeSessionProfile(id);location.reload();
+  return true;
+}
+async function switchUser(){await flushPersonalState();writeSessionProfile(null);location.reload();}
+// A blocked IndexedDB delete request cannot be cancelled, so a late success
+// still finalises the registry instead of leaving an orphaned player entry.
+function deleteProfileDatabase(name,onLateSuccess){
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.deleteDatabase(name);
+    let blocked=false;
+    request.onerror=()=>reject(request.error||new Error(`Could not delete ${name}.`));
+    request.onblocked=()=>{blocked=true;reject(new Error('Close Rudiment in other tabs, then delete the player again.'));};
+    request.onsuccess=()=>{if(blocked){onLateSuccess?.();}else{resolve();}};
+  });
+}
+async function finalizeDeletedProfile(id){
+  try{
+    const current=await registry();
+    if(!current?.multiUser||!current.profiles.some(profile=>profile.id===id))return;
+    await saveRegistry({...current,profiles:current.profiles.filter(profile=>profile.id!==id)});
+    if(profiles.activeId===id){profiles.activeId=null;writeSessionProfile(null);}
+    try{for(const key of PERSONAL_LOCAL_KEYS)localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);}catch{/* Storage is optional. */}
+  }catch{/* Best effort; startup reconciliation also handles an orphaned entry. */}
+}
+// A blocked deletion can finish after this tab closes. Prune registry entries
+// whose database is genuinely gone so the picker never offers a player with no
+// data behind it; when every database is missing keep the registry untouched
+// rather than discarding it on incomplete information.
+async function reconcileProfileRegistry(value){
+  if(!value?.multiUser||!globalThis.indexedDB?.databases)return value;
+  let names;
+  try{names=new Set((await indexedDB.databases()).map(database=>database.name));}catch{return value;}
+  const kept=value.profiles.filter(profile=>names.has(`${PROFILE_DB_PREFIX}${profile.id}`));
+  if(kept.length===value.profiles.length||kept.length===0)return value;
+  const next={...value,profiles:kept};
+  try{
+    const db=await dbPromise;
+    await db.put('settings',{key:PROFILE_REGISTRY_KEY,value:next});
+    for(const profile of value.profiles){
+      if(kept.some(entry=>entry.id===profile.id))continue;
+      for(const key of PERSONAL_LOCAL_KEYS)localStorage.removeItem(`${PROFILE_DB_PREFIX}${profile.id}:${key}`);
+    }
+  }catch{return value;}
+  return next;
+}
+async function copyStore(source,target,store){
+  const values=await source.getAll(store);
+  if(values.length){
+    const tx=target.transaction(store,'readwrite');
+    for(const value of values)tx.store.put(value);
+    await tx.done;
+  }
+  if(await target.count(store)<values.length)throw new Error(`Could not copy ${store}.`);
+  return values.length;
+}
+// Stop the outgoing session and block new personal writes, then let every
+// already-issued write settle before a transition takes the exclusive lock.
+async function beginProfileHandover(){
+  try{practiceTime.stop();}catch{/* optional */}
+  try{audio.stop();}catch{/* optional */}
+  await settingsWrites;
+  await practiceTime.writes;
+  if(practiceTime.error)throw practiceTime.error;
+  const release=beginProfileTransitionGate();
+  await Promise.all([...pendingPersonalWrites]);
+  return release;
+}
+function enableMultiUser(name){
+  // Concurrent attempts (including from another tab through the Web Lock)
+  // serialise; the second one sees the installed registry and does nothing.
+  return runProfileTransition(async()=>{
+    await profiles.ready;
+    const existing=await registry();
+    if(existing?.multiUser)return registrySnapshot(existing);
+    const release=await beginProfileHandover();
+    try{
+      return await withProfileLock('exclusive',async()=>{
+        const current=await registry();
+        if(current?.multiUser)return registrySnapshot(current);
+        const db=await dbPromise;
+        const id=newProfileId();
+        const target=await profileDb(id);
+        const migratedStores=['sessions','sessionDetails','imports'];
+        let handedOver=false;
+        try{
+          for(const store of migratedStores)await copyStore(db,target,store);
+          const app=(await db.get('settings','app'))?.value||{};
+          // The migration always starts from a single-user record, so split it
+          // explicitly instead of relying on the mode-sensitive splitSettings.
+          const globalSettings={},personalSettings={};
+          for(const [key,value] of Object.entries(app))(GLOBAL_SETTING_KEYS.has(key)?globalSettings:personalSettings)[key]=value;
+          await target.put('settings',{key:'app',value:personalSettings});
+          for(const key of ['favourites','practiceTime']){
+            const saved=await db.get('settings',key);
+            if(saved)await target.put('settings',saved);
+          }
+          // Copy personal localStorage preferences only after confirming each
+          // one. A storage failure aborts before any source data is cleared.
+          const migratedLocal=[];
+          for(const key of PERSONAL_LOCAL_KEYS){
+            const saved=localStorage.getItem(key);
+            if(saved===null)continue;
+            const migratedKey=`${PROFILE_DB_PREFIX}${id}:${key}`;
+            localStorage.setItem(migratedKey,saved);
+            if(localStorage.getItem(migratedKey)!==saved)throw new Error(`Could not migrate ${key}.`);
+            migratedLocal.push(key);
+          }
+          target.close();
+          const value={version:1,multiUser:true,profiles:[{id,name}]};
+          // The copy above is committed and verified, so the handover is one
+          // atomic main-database transaction: install the registry, keep only
+          // shared MIDI settings and remove the personal originals. A failure
+          // leaves the single-user data untouched.
+          const tx=db.transaction([...migratedStores,'settings'],'readwrite');
+          for(const store of migratedStores)await tx.objectStore(store).clear();
+          await tx.objectStore('settings').put({key:'app',value:globalSettings});
+          for(const key of ['favourites','practiceTime'])await tx.objectStore('settings').delete(key);
+          await tx.objectStore('settings').put({key:PROFILE_REGISTRY_KEY,value});
+          await tx.done;
+          handedOver=true;
+          profiles.registry=value;profiles.multiUser=true;writeProfileMirror(value);
+          profiles.activeId=id;writeSessionProfile(id);
+          for(const key of migratedLocal){try{localStorage.removeItem(key);}catch{/* keep the duplicate rather than lose it */}}
+          return registrySnapshot(value);
+        }catch(error){
+          try{target.close();}catch{/* already closed */}
+          if(!handedOver){
+            // The source is untouched; discard the unreferenced partial copy.
+            try{await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`);}catch{/* retry later */}
+          }
+          throw error;
+        }
+      });
+    }finally{release();}
+  });
+}
+async function addProfile(name){
+  const current=await registry();
+  if(!current?.multiUser)return null;
+  const id=newProfileId();
+  const db=await profileDb(id);db.close();
+  await saveRegistry({...current,profiles:[...current.profiles,{id,name}]});
+  return loadProfileRegistry();
+}
+async function renameProfile(id,name){
+  const current=await registry();
+  if(!current?.multiUser)return null;
+  await saveRegistry({...current,profiles:current.profiles.map(profile=>profile.id===id?{...profile,name}:profile)});
+  return loadProfileRegistry();
+}
+function deleteProfile(id){
+  return runProfileTransition(async()=>{
+    const current=await registry();
+    if(!current?.multiUser||!current.profiles.some(profile=>profile.id===id))return registrySnapshot(current);
+    if(current.profiles.length<=1)throw new Error('The last player cannot be deleted.');
+    const release=await beginProfileHandover();
+    try{
+      return await withProfileLock('exclusive',async()=>{
+        const latest=await registry();
+        if(!latest?.multiUser||!latest.profiles.some(profile=>profile.id===id))return registrySnapshot(latest);
+        if(latest.profiles.length<=1)throw new Error('The last player cannot be deleted.');
+        const wasActive=profiles.activeId===id;
+        // Release this tab's connection first so the database can actually be
+        // removed. The registry and preferences stay untouched until the real
+        // deletion result is known.
+        if(wasActive&&profileDbPromise){
+          try{(await profileDbPromise).close();}catch{/* already closed */}
+          profileDbPromise=null;
+        }
+        try{
+          await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`,()=>{finalizeDeletedProfile(id);});
+        }catch(error){
+          // Keep the active player usable after a blocked/failed deletion. The
+          // native request stays pending and is finalised if it later succeeds.
+          if(wasActive){
+            profileDbPromise=profileDb(id);
+            try{await profileDbPromise;}catch{profileDbPromise=null;}
+          }
+          throw error;
+        }
+        try{for(const key of PERSONAL_LOCAL_KEYS)localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);}catch{/* Storage is optional. */}
+        await saveRegistry({...latest,profiles:latest.profiles.filter(profile=>profile.id!==id)});
+        if(wasActive){profiles.activeId=null;writeSessionProfile(null);}
+        return loadProfileRegistry();
+      });
+    }finally{release();}
+  });
+}
+
 window.rudiment={
   bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,savedLibraryFilters,saveLibraryFilters,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
   ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,originProvisional:audio.activeRun?.originProvisional??false,originSource:audio.activeRun?.originSource??null,originPerformanceMs:audio.activeRun?.runPerformance??null,originAudioTime:audio.activeRun?.originAudioTime??null,originCorrectionMs:audio.activeRun?.originCorrectionMs??0,originCorrectionResidualMs:audio.activeRun?.originCorrectionResidualMs??null,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat})),referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
   setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done,handoff)=>audio.start(options,frame,done,handoff),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:(now)=>audio.activeRun?audibleBeat(audio.activeRun,now):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),pauseAudio:()=>audio.stop(true),startCalibration:()=>audio.calibration(),stopCalibration:()=>audio.stopCalibration(),
   renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,fetchBundledMidi,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
-  saveSession,loadSessions:()=>all('sessions'),loadSessionPage,sessionLoadStats:()=>({...sessionLoadStats}),loadSessionDetail,clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings,loadSettings,saveProfile:profile=>put('profiles',profile),loadProfiles:()=>all('profiles'),resetLocalSetup:async()=>{await queueSettingsWrite(async()=>{const db=await dbPromise,tx=db.transaction(['settings','profiles'],'readwrite');await tx.objectStore('settings').delete('app');await tx.objectStore('profiles').clear();await tx.done;});localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);localStorage.removeItem('rudiment-onboarding-skipped');},
-  saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>(async()=>{const db=await dbPromise;return db.get('imports',hash);})(),loadSavedImport,deleteImport:hash=>(async()=>{const db=await dbPromise;return db.delete('imports',hash);})(),saveLastImport,loadFavourites,saveFavourites,exportHistory
+  saveSession,loadSessions:()=>all('sessions'),loadSessionPage,sessionLoadStats:()=>({...sessionLoadStats}),loadSessionDetail,clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings,loadSettings,saveProfile:async profile=>{const db=await dbPromise;return db.put('profiles',profile);},loadProfiles:async()=>{const db=await dbPromise;return db.getAll('profiles');},loadProfileRegistry,selectProfile,switchUser,enableMultiUser,addProfile,renameProfile,deleteProfile,
+  resetLocalSetup:async()=>{await queueSettingsWrite(async()=>{const db=await dbPromise,tx=db.transaction(['settings','profiles'],'readwrite');await tx.objectStore('settings').delete('app');await tx.objectStore('profiles').clear();await tx.done;if(profiles.multiUser&&profiles.activeId&&profileDbPromise){try{await writeStore(profileDbPromise,'settings',store=>store.delete('app'));}catch{/* optional */}}});localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);try{localStorage.removeItem(personalLocalKey('rudiment-onboarding-skipped'));localStorage.removeItem(personalLocalKey('rudiment-visualisation'));localStorage.removeItem(personalLocalKey('rudiment-notation-theme'));localStorage.removeItem(personalLocalKey('rudiment-library-filters'));}catch{/* Storage is optional. */}},
+  saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>withDataStore('imports','readonly',store=>store.get(hash)),loadSavedImport,deleteImport:hash=>withDataStore('imports','readwrite',store=>store.delete(hash)),saveLastImport,loadFavourites,saveFavourites,exportHistory
 };

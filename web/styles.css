@@ -661,6 +661,12 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .app :is(.drawer-head,.stats-modal-header,.summary-header,.summary-card) :is(h2,h3){font-family:var(--font-ui)}
 .metronome-popover .inline-select button,.start-button small{font-family:var(--font-ui)}
 .transport :is(.start-button,.adaptive-button,.restart-button){font-family:var(--font-ui)!important}
+/* #393: a visible, touch-friendly hint that the double activation exists.
+   It appears only while the loaded exercise differs from its defaults, so the
+   transport stays uncluttered in the normal configuration. */
+.restart-defaults-visible{display:none;margin-top:3px;max-width:100%;font:700 8px/1.1 var(--font-ui);letter-spacing:.02em;text-align:center;color:inherit;opacity:.82}
+.restart-button.exercise-modified .restart-defaults-visible{display:block}
+@media(max-width:700px){.restart-defaults-visible{font-size:7px;line-height:1.05}}
 .bar-selection-popover label,.metronome-popover .tempo-field,.bar-selection-popover small{color:var(--muted-raised)}
 .bar-selection-popover button:active,.transport .restart-button:active{filter:brightness(.93)}
 .bar-selection-popover button:disabled,.transport button:disabled{cursor:not-allowed;opacity:.6}
@@ -913,3 +919,27 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 
 .warm-up-result-note{margin:0 0 12px;padding:10px 14px;border:1px solid #394b43;border-radius:10px;background:#1b2521;color:#c5ddd2;font-size:12px}
 
+
+/* Issue 391: blocking local-player picker and profile management. Reuses the
+   onboarding surface language so it reads as part of Rudiment, not a modal. */
+.player-picker{position:fixed;z-index:60;inset:0;display:grid;place-items:center;padding:24px;background:var(--bg);overflow:auto}
+.player-picker-card{width:min(680px,100%);max-height:calc(100dvh - 48px);overflow:auto;padding:28px;border:1px solid #35443c;border-radius:18px;background:#151b18;box-shadow:0 30px 90px #0008;text-align:center}
+.player-picker-card h1{margin:8px 0 10px;font:700 32px Manrope,sans-serif;color:var(--ink)}
+.player-picker-intro{margin:0 auto 22px;max-width:520px;color:#aeb8b3;font-size:13px;line-height:1.6}
+.player-picker-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.player-card{display:flex;flex-direction:column;align-items:center;gap:10px;min-height:150px;padding:18px 14px;border:1px solid var(--line);border-radius:14px;background:#161d1a;color:var(--ink);font:700 15px Manrope,sans-serif;transition:border-color .15s,background .15s,transform .1s}
+.player-card:hover{border-color:var(--teal);background:var(--teal-dark)}
+.player-card:active{transform:scale(.98)}
+.player-card:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.player-avatar{display:grid;place-items:center;width:72px;height:72px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#2c4a40,#16241f 70%);border:1px solid #3d5a4f;color:var(--teal)}
+.player-name{max-width:100%;overflow-wrap:anywhere}
+.player-settings-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.player-settings-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid #2e3d36;border-radius:9px;background:#151b18}
+.player-settings-list li.active{border-color:var(--teal)}
+.player-settings-name{display:flex;align-items:center;gap:7px;min-width:0;color:#dce7e1;font-size:12px}
+.player-settings-name strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.player-settings-name small{color:var(--teal);font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.player-settings-actions{display:flex;gap:6px;flex:0 0 auto}
+.profile-name-field{display:flex;flex-direction:column;gap:7px;margin:16px 0 4px;color:#aab5af;font-size:11px}
+#profile-name-input{width:100%;height:42px;padding:0 11px;color:#e8ece9;background:#0f1412;border:1px solid #303a35;border-radius:9px;font-size:14px}
+@media(max-width:560px){.player-picker{padding:14px}.player-picker-card{padding:20px}.player-picker-card h1{font-size:26px}.player-picker-grid{grid-template-columns:1fr 1fr}.player-card{min-height:128px}.player-avatar{width:58px;height:58px}}
