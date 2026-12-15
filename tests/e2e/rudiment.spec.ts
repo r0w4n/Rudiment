@@ -2327,6 +2327,13 @@ test('multiple MIDI inputs remain silent until one device is selected', async ({
   });
   await expect(page.locator('#onboarding .diagnostics')).toContainText('velocity 101');
   await expect(page.locator('#onboarding .diagnostics')).not.toContainText('velocity 91');
+  // Changing the device in setup persists it, and setup returns to the normal
+  // practice workspace instead of leaving a parallel configuration flow open.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('rudiment-midi-input'))).toBe('kit-b');
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.locator('main.app')).not.toHaveAttribute('inert', '');
+  await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
 });
 
 test('previously authorised sole MIDI input reconnects automatically', async ({ page }) => {
