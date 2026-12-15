@@ -38,17 +38,67 @@ each appearing exactly once:
 
 | Stage ID                  | Title        | Contents (practice order) |
 | ------------------------- | ------------ | ------------------------- |
-| `foundations-beginner`    | Foundations  | Singles across subdivisions, doubles from eighths to sixteenths (the sixteenth-note doubles bridge before the combined transition), the singles→doubles transition, the canonical `single-paradiddle`, eight-on-a-hand, kick coordination, accent displacement, basic grooves, beginner warm-up. |
-| `foundations-intermediate`| Developing   | Triplets, kick at speed, accent displacement sixteenths, accent/ghost control, moving-kick and fill grooves, then the structured pyramids (including beginner-labelled pyramids as consolidation and the intermediate full pyramids as bridges) and the intermediate warm-up. |
+| `foundations-beginner`    | Foundations  | Singles across subdivisions, doubles from eighths to sixteenths (the sixteenth-note doubles bridge before the combined transition), the singles→doubles transition, accent displacement, the canonical `single-paradiddle`, eight-on-a-hand, kick coordination, basic grooves, beginner warm-up. |
+| `foundations-intermediate`| Developing   | The beginner subdivision pyramid as a recap of known subdivisions, triplets, kick at speed, accent displacement sixteenths, accent/ghost control, moving-kick and fill grooves, then the remaining structured pyramids (including the intermediate full pyramids as bridges) and the intermediate warm-up. |
 | `foundations-advanced`    | Advanced     | The three Advanced-labelled capstones: advanced subdivision pyramid, advanced coordination pyramid, advanced warm-up. |
 
 Ordering is pedagogical, **not** a sort by manifest difficulty: grooves sit
 where they are musically introduced, beginner-labelled pyramids act as
-intermediate-stage consolidation, and the advanced stage contains only
-Advanced-labelled entries. The intermediate-labelled `f06_doubles_sixteenths`
-sits in the beginner stage deliberately: it consolidates RRLL sticking at
-sixteenth-note density before `w09_singles_to_doubles` combines both changes.
-Catalogue difficulty is independent of pathway placement.
+consolidation, and the advanced stage contains only Advanced-labelled entries.
+The intermediate-labelled `f06_doubles_sixteenths` sits in the beginner stage
+deliberately: it consolidates RRLL sticking at sixteenth-note density before
+`w09_singles_to_doubles` combines both changes. Catalogue difficulty is
+independent of pathway placement.
+
+### Curriculum review (issue #355)
+
+The pathway was reviewed exercise by exercise against the actual MIDI note
+patterns and sticking text annotations (not titles or tags). Skills were
+tracked independently: subdivision (quarters/eighths/triplets/sixteenths/32nds),
+sticking (alternating singles, RRLL doubles, paradiddles, long same-hand runs),
+accent and ghost dynamics, instrument changes, hand/foot coordination,
+simultaneous hits, groove/fill complexity and endurance.
+
+Two ordering corrections came out of the review:
+
+- **Accent control before the accented paradiddle.** `single-paradiddle` is the
+  first exercise in the path whose MIDI is accented (110 on the first note of
+  each group against 80 taps), yet the accent-focused `f11` came later. `f11`
+  now directly precedes it, so the accent/tap contrast is introduced before it
+  is read inside a rudiment; `f12`/`f13` still extend it at sixteenth and ghost
+  dynamics later.
+- **The beginner subdivision pyramid before triplets.**
+  `w03_beginner_subdivision_pyramid` contains only quarter, eighth and
+  sixteenth bars. It now opens the Developing stage as a recap of already
+  learned subdivisions, before `f03_singles_triplets` introduces triplets and
+  the later `w04_full_subdivision_pyramid` combines them.
+
+Other transitions were checked and deliberately left alone:
+
+- `w09_singles_to_doubles` combines a subdivision and a sticking change, but
+  both sides were already introduced separately (`f02`/`f04` singles and
+  `f05`/`f06` doubles); combining known skills is the point of the exercise.
+- `w01_eight_on_a_hand` introduces sustained same-hand runs only after
+  alternating singles and RRLL doubles; `w02_hand_count_pyramid` then extends
+  that endurance. They are different dimensions, so the later pyramid is not
+  required to be strictly harder.
+- Kick coordination ramps through `f07`→`f08`→`f09`/`f10`, and the groove/fill
+  vocabulary through `f14`→`f15`→`f16`→`f17`; toms first appear in `f17`'s fill,
+  which is the only simple tom context in the non-PAS catalogue.
+- The remaining pyramid ladder interleaves subdivision and coordination on
+  purpose (`w02`, `w06`, `w04`, `w07`, after the opening `w03` recap);
+  revisiting an easier exercise after a harder one is consolidation, not a
+  regression.
+- In the advanced stage `w05` introduces 32nd notes hands-only before `w08`
+  adds pedal hi-hat, and `w12` consolidates everything. Pedal hi-hat has no
+  earlier non-PAS exercise to reuse, so it stays an advanced-stage introduction
+  rather than being duplicated into a speculative bridge.
+- The pathway contains no notated rests on its main voices. That is a real
+  library-wide gap, but no existing non-PAS exercise can serve as a bridge and
+  adding a new catalogue asset is a larger change than this bounded review
+  warrants; it is recorded here instead of being silently invented.
+
+The `f06` sixteenth-note doubles bridge from #354 is preserved unchanged.
 
 ### `pas-40` — "PAS 40"
 
@@ -141,14 +191,16 @@ scoring engine or the results view itself:
 
 ## Tests
 
-`cargo test -p rudiment-web --locked learning_paths` (15 tests) covers:
+`cargo test -p rudiment-web --locked learning_paths` (18 tests) covers:
 catalogue validation and no duplicate steps, Foundations stage order and full
 non-PAS coverage, the sixteenth-note doubles bridge's stage and order before
-the singles→doubles transition, PAS 40 exactly-40 in `pas_learning_order` with
-official numbering preserved, initial user, 0/1/2/3-star boundary, recommendation
-position with later attempts, weaker subsequent performances, all-complete,
-unknown path/retired IDs, missing/aborted/stale-version/foreign records, and
-shared-exercise identity across paths.
+the singles→doubles transition, accent control before the accented paradiddle,
+the beginner subdivision pyramid before triplets, PAS 40 exactly-40 in
+`pas_learning_order` with official numbering preserved, initial user, 0/1/2/3-star
+boundary, recommendation position with later attempts, weaker subsequent
+performances, all-complete, unknown path/retired IDs,
+missing/aborted/stale-version/foreign records, and shared-exercise identity
+across paths.
 
 `npx playwright test tests/e2e/learning-paths.spec.ts` additionally covers the
 integrated journey (issue 167): path-initiated performance shows path context
