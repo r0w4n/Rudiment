@@ -120,7 +120,7 @@ test('without opting out, dismissal is session-only and preferences persist', as
   await expect(page.locator('#notation svg')).toBeVisible();
 });
 
-test('settings keeps notation theme and manual MIDI configuration reachable without onboarding', async ({ page }) => {
+test('settings reopens the setup page for MIDI configuration and returns to practice', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('rudiment-onboarding-skipped', 'true');
     Object.defineProperty(navigator, 'requestMIDIAccess', {
@@ -133,15 +133,16 @@ test('settings keeps notation theme and manual MIDI configuration reachable with
   await page.getByRole('button', { name: 'Open settings' }).click();
   await expect(page.getByRole('dialog', { name: 'Sound & drums' })).toBeVisible();
   await expect(page.getByLabel('Dark notation')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Reopen setup page' })).toHaveCount(0);
 
-  // Manual MIDI configuration stays reachable from Settings.
+  // The Settings entry navigates to the existing setup page rather than a
+  // separate MIDI selection popup.
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  const dialog = page.getByRole('dialog', { name: /MIDI connection/i });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Continue without MIDI' }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Sound & drums' })).toBeHidden();
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await expect(page.locator('.onboarding .midi-state')).toBeVisible();
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
 });
 
 test('a previously configured available kit skips onboarding automatically', async ({ page }) => {

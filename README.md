@@ -83,14 +83,15 @@ drive it:
 
 1. Connect the module to your computer with a USB MIDI cable, or pair it over
    Bluetooth MIDI in your operating system.
-2. Open **Settings → MIDI connection setup…** (the connection setup is also
-   offered during first-run onboarding). If your browser asks permission to
-   use MIDI, allow it so Rudiment can see your kit.
+2. Open **Settings → MIDI connection setup…**, which returns you to the
+   startup setup page (also offered during first-run onboarding). If your
+   browser asks permission to use MIDI, allow it so Rudiment can see your kit.
 3. Choose your module from the available inputs. Rudiment remembers your
    selection, restores it on your next visit, listens for device changes, and
    the explicit Connect control remains the first-use permission gesture and
    recovery path.
-4. Or choose **Continue without MIDI** and use the keyboard demo input.
+4. Or choose **Enter practice workspace** without MIDI and use the keyboard
+   demo input.
 
 ### 4. Map your pads (MIDI Learn and calibration)
 

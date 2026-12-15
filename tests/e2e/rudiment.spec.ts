@@ -1206,7 +1206,7 @@ test('non-contiguous selected bars play in score order and accept the first hit 
     Object.assign(window,{__sequenceInput:input});
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Sequence Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Sequence Kit · connected');
   // The in-page recorder samples the hidden #playhead line's data-bar, which
   // mirrors only while the opt-in perfCounters channel is enabled.
   await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
@@ -2189,12 +2189,11 @@ test('simulated Web MIDI preserves message details and filters non-attacks', asy
   const audioDiagnostics = () => page.evaluate(() =>
     (window as unknown as { rudiment: { audioDiagnostics(): { contextState: string; sampleLayers: number; snareStarts: number } } }).rudiment.audioDiagnostics()
   );
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Acceptance Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Acceptance Kit · connected');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByRole('button', { name: 'Retry connection' }).click();
-  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#onboarding').getByRole('button', { name: 'Retry connection' }).click();
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await expect.poll(async () => (await audioDiagnostics()).contextState).toBe('running');
   await expect.poll(async () => (await audioDiagnostics()).sampleLayers).toBe(4);
   await page.getByRole('button', { name: 'Stats' }).click();
@@ -2205,14 +2204,14 @@ test('simulated Web MIDI preserves message details and filters non-attacks', asy
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
+  await page.locator('#onboarding').getByText('MIDI diagnostics').click();
   const startsBeforeLow = (await audioDiagnostics()).snareStarts;
   await page.evaluate(() => {
     const input = (window as unknown as { __rudimentFakeInput: { dispatch(data: number[],timestamp?:number): void } }).__rudimentFakeInput;
     input.dispatch([0x99, 38, 1],1234.567);
   });
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('1234.567 ms');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('velocity 1');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('1234.567 ms');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('velocity 1');
   await expect.poll(async () => (await audioDiagnostics()).snareStarts).toBe(startsBeforeLow + 1);
   const startsAfterLow = startsBeforeLow + 1;
   await page.evaluate(() => {
@@ -2223,40 +2222,41 @@ test('simulated Web MIDI preserves message details and filters non-attacks', asy
   await page.waitForTimeout(60);
   expect((await audioDiagnostics()).snareStarts).toBe(startsAfterLow);
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99,38,100]));
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('note_on');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('note_off');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('cc');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText(/153,\s*38,\s*100/);
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('note_on');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('note_off');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('cc');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText(/153,\s*38,\s*100/);
   await expect(page.locator('.live-assessment')).toHaveCount(0);
   // Cancelling MIDI Learn must disarm it: the next ordinary hit cannot
   // silently rewrite the pad mapping (issue 310).
   await page.getByRole('button', { name: 'Learn snare' }).click();
-  await expect(page.locator('#midi-connection-modal').getByText('Hit your snare now…')).toBeVisible();
-  await page.locator('#midi-modal-close').click();
+  await expect(page.locator('#onboarding').getByText('Hit your snare now…')).toBeVisible();
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 40, 112]));
+  await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toHaveCount(0);
-  await expect(page.locator('#midi-connection-modal').getByText('Quick MIDI Learn')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('snare · note 40, channel 10')).toHaveCount(0);
+  await expect(page.locator('#onboarding').getByText('Quick MIDI Learn')).toBeVisible();
   await page.getByRole('button', { name: 'Learn snare' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 40, 112]));
-  await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('snare · note 40, channel 10')).toBeVisible();
   await page.getByRole('button', { name: 'Learn kick' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 60, 108]));
-  await expect(page.locator('#midi-connection-modal').getByText('kick · note 60, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('kick · note 60, channel 10')).toBeVisible();
   await page.getByRole('button', { name: 'Learn open hi-hat' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 61, 106]));
-  await expect(page.locator('#midi-connection-modal').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
   await page.waitForTimeout(400);
   await page.evaluate(() => (window as unknown as { __rudimentFakeAccess: { disconnect(): void } }).__rudimentFakeAccess.disconnect());
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Drums disconnected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Drums disconnected');
   await page.evaluate(() => (window as unknown as { __rudimentFakeAccess: { reconnect(): void } }).__rudimentFakeAccess.reconnect());
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Acceptance Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Acceptance Kit · connected');
   await page.reload();
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toBeVisible();
-  await expect(page.locator('#midi-connection-modal').getByText('kick · note 60, channel 10')).toBeVisible();
-  await expect(page.locator('#midi-connection-modal').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('snare · note 40, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('kick · note 60, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
 });
 
 test('MIDI monitoring does not generate a substitute snare when sample decoding stalls', async ({ page }) => {
@@ -2276,12 +2276,11 @@ test('MIDI monitoring does not generate a substitute snare when sample decoding 
     Object.assign(window,{__rudimentMidiWebInput:input});
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('MIDIWeb Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('MIDIWeb Kit · connected');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button',{name:'Open MIDI connection setup'}).click();
-  await page.locator('#midi-connection-modal').getByRole('button',{name:'Retry connection'}).click();
-  await page.getByRole('button',{name:'Continue without MIDI'}).click();
-  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.locator('#onboarding').getByRole('button',{name:'Retry connection'}).click();
+  await page.getByRole('button',{name:'Enter practice workspace'}).click();
   await page.evaluate(()=>(window as unknown as {__rudimentMidiWebInput:{dispatch(data:number[]):void}}).__rudimentMidiWebInput.dispatch([0x99,38,96]));
   await page.waitForTimeout(100);
   const diagnostics=await page.evaluate(()=>(window as any).rudiment.audioDiagnostics());
@@ -2312,22 +2311,22 @@ test('multiple MIDI inputs remain silent until one device is selected', async ({
     Object.assign(window, { __rudimentMidiInputs: { first, second } });
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Choose a MIDI input');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Choose a MIDI input');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
+  await page.locator('#onboarding').getByText('MIDI diagnostics').click();
   await page.evaluate(() => {
     const { first, second } = (window as any).__rudimentMidiInputs;
     first.dispatch([0x99, 38, 90]); second.dispatch([0x99, 38, 100]);
   });
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('No MIDI messages received yet.');
-  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-b');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('No MIDI messages received yet.');
+  await page.locator('#onboarding').getByLabel('Input device').selectOption('kit-b');
   await page.evaluate(() => {
     const { first, second } = (window as any).__rudimentMidiInputs;
     first.dispatch([0x99, 38, 91]); second.dispatch([0x99, 38, 101]);
   });
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('velocity 101');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).not.toContainText('velocity 91');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('velocity 101');
+  await expect(page.locator('#onboarding .diagnostics')).not.toContainText('velocity 91');
 });
 
 test('previously authorised sole MIDI input reconnects automatically', async ({ page }) => {
@@ -2339,7 +2338,7 @@ test('previously authorised sole MIDI input reconnects automatically', async ({ 
     localStorage.setItem('rudiment-midi-input',input.id);
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Returning Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Returning Kit · connected');
   await expect(page.locator('.mode-segment')).toHaveCount(0);
   await expect(page.getByLabel('Select bars')).toBeVisible();
 });
@@ -2356,18 +2355,18 @@ test('last selected MIDI input reconnects automatically when several inputs are 
     Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Choose a MIDI input');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Choose a MIDI input');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-b');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
+  await page.locator('#onboarding').getByLabel('Input device').selectOption('kit-b');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit B · connected');
   await page.reload();
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit B · connected');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-a');
+  await page.locator('#onboarding').getByLabel('Input device').selectOption('kit-a');
   await page.reload();
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit A · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit A · connected');
 });
 
 test('remembered MIDI input reconnects when the browser changes its port id', async ({ page }) => {
@@ -2384,7 +2383,7 @@ test('remembered MIDI input reconnects when the browser changes its port id', as
     localStorage.setItem('rudiment-midi-input-identity',JSON.stringify({name:'Stage Drums',manufacturer:'Acme'}));
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Stage Drums · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Stage Drums · connected');
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('new-browser-id');
 });
 
@@ -2398,10 +2397,10 @@ test('auto-connect selects a sole MIDI input even when a different input was rem
     localStorage.setItem('rudiment-midi-input-identity',JSON.stringify({name:'Stage Drums',manufacturer:'Acme'}));
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Other Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Other Kit · connected');
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('other-kit');
   await page.reload();
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Other Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Other Kit · connected');
 });
 
 test('multiple MIDI inputs wait for a selection when the remembered input is unavailable', async ({ page }) => {
@@ -2418,7 +2417,7 @@ test('multiple MIDI inputs wait for a selection when the remembered input is una
     localStorage.setItem('rudiment-midi-input-identity',JSON.stringify({name:'Stage Drums',manufacturer:'Acme'}));
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Choose a MIDI input');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Choose a MIDI input');
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('remembered-kit');
 });
 
@@ -2434,9 +2433,9 @@ test('a sole MIDI input plugged in after startup connects automatically', async 
     Object.assign(window,{__lateMidiAccess:access});
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('No MIDI drums detected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('No MIDI drums detected');
   await page.evaluate(()=>(window as any).__lateMidiAccess.connect());
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Late Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Late Kit · connected');
 });
 
 test('MIDI hotplug selects the remaining input and pauses only when the selected input disconnects', async ({ page }) => {
@@ -2462,26 +2461,25 @@ test('MIDI hotplug selects the remaining input and pauses only when the selected
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-b');
-  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
-  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.locator('#onboarding').getByLabel('Input device').selectOption('kit-b');
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect(page.getByRole('button',{name:'Pause'})).toBeVisible();
   await page.evaluate(()=>{const {first,access}=(window as any).__hotplug;access.change(first,false);});
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit B · connected');
   await expect(page.getByRole('button',{name:'Pause'})).toBeVisible();
   await page.evaluate(()=>{const {first,access}=(window as any).__hotplug;access.change(first,true);});
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit B · connected');
   await page.evaluate(()=>{const {second,access}=(window as any).__hotplug;access.change(second,false);});
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit A · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit A · connected');
   await expect(page.getByRole('button',{name:'Resume'})).toBeVisible();
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('kit-a');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
+  await page.locator('#onboarding').getByText('MIDI diagnostics').click();
   await page.evaluate(()=>{const {first,second}=(window as any).__hotplug;first.dispatch([0x99,38,77]);second.dispatch([0x99,38,88]);});
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('velocity 77');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).not.toContainText('velocity 88');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('velocity 77');
+  await expect(page.locator('#onboarding .diagnostics')).not.toContainText('velocity 88');
 });
 
 test('past unplayed notes become missed while future notes stay neutral and the playhead interpolates continuously', async ({ page }) => {
@@ -3964,15 +3962,15 @@ test('permission denial and narrow layout remain usable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   // A denied permission is a deliberate refusal: the app does not nag with
-  // the startup modal every session, but the setup stays available.
+  // the startup setup page every session, but the setup stays available.
   await page.clock.fastForward(3_100);
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toHaveCount(0);
+  await expect(page.locator('#onboarding')).toBeHidden();
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('MIDI error · Permission denied by user');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('MIDI error · Permission denied by user');
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toBeVisible();
-  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toHaveCount(0);
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
+  await expect(page.locator('#onboarding')).toBeHidden();
   await expect(page.getByRole('button',{name:'Connect / rescan MIDI'})).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play snare hit' })).toHaveCount(0);
