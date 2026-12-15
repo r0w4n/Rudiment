@@ -8212,6 +8212,16 @@ fn App() -> impl IntoView {
             }
         })
     };
+    // Issue 393: the visible "Double-tap for defaults" hint appears only while
+    // the exercise differs from its defaults, and the accessible name must
+    // include that visible text while it is shown (WCAG 2.5.3).
+    let restart_shows_defaults_hint = move || {
+        (bpm.get() - default_bpm.get()).abs() > f64::EPSILON
+            || !selected_bars.get().is_empty()
+            || loops.get() != 1
+            || repeat_bar_until_good.get()
+            || repeat_tolerance.get() != RepeatTolerance::Standard
+    };
     let request_exercise_reset_for_keys = request_exercise_reset.clone();
     // The view closure is Send, so it can only capture Send handles: keep the
     // Rc callbacks in StoredValues (the established pattern for the
@@ -10595,7 +10605,7 @@ fn App() -> impl IntoView {
             </section>
             <section class="practice-controls">
               <div class="transport">
-                <button id="restart-button" class=move || { if (bpm.get() - default_bpm.get()).abs() > f64::EPSILON || !selected_bars.get().is_empty() || loops.get() != 1 || repeat_bar_until_good.get() || repeat_tolerance.get() != RepeatTolerance::Standard {"restart-button exercise-modified"} else {"restart-button"} } type="button" aria-label="Restart practice" aria-describedby="restart-defaults-hint" title="Restart practice. Double-tap, or press Shift+R, to restore exercise defaults" on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap for defaults"</small><span id="restart-defaults-hint" class="sr-only">"Double-tap to restore exercise defaults, or press Shift+R."</span></button>
+                <button id="restart-button" class=move || { if restart_shows_defaults_hint() {"restart-button exercise-modified"} else {"restart-button"} } type="button" aria-label=move || if restart_shows_defaults_hint() {"Restart practice. Double-tap for defaults"} else {"Restart practice"} aria-describedby="restart-defaults-hint" title="Restart practice. Double-tap, or press Shift+R, to restore exercise defaults" on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap for defaults"</small><span id="restart-defaults-hint" class="sr-only">"Double-tap to restore exercise defaults, or press Shift+R."</span></button>
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
               // The adaptive status replaces the timing key while an adaptive
