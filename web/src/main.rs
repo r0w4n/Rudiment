@@ -8679,6 +8679,7 @@ fn App() -> impl IntoView {
     *adaptive_advance_holder.borrow_mut() = Some(adaptive_advance);
 
     let start_for_hit = start_new_run.clone();
+    let resume_for_hit = resume_run.clone();
     let scoring_for_hit = scoring_engine.clone();
     let drain_for_hit = drain_slot.clone();
     let pending_launch_for_hit = pending_launch.clone();
@@ -8775,15 +8776,25 @@ fn App() -> impl IntoView {
             if settings_open.get_untracked() || context_popup.get_untracked().is_some() {
                 return;
             }
-            if matches!(phase.get_untracked().as_str(), "idle" | "complete") {
+            let phase_now = phase.get_untracked();
+            // Changing the loop configuration during playback pauses into the
+            // same ready state as a bar-selection change: the Play button then
+            // restarts the selected bars. A drum hit must start that run too,
+            // through the same resume path, while a plain pause keeps its
+            // existing resume-only behaviour.
+            let ready_after_settings = phase_now == "paused" && selection_changed.get_untracked();
+            if matches!(phase_now.as_str(), "idle" | "complete") || ready_after_settings {
                 input_mode.set(source);
-                start_for_hit(ExecutionStart::resolve(
-                    CountIn::from_stored(count_in.get_untracked()),
-                    false,
-                ));
+                if ready_after_settings {
+                    resume_for_hit();
+                } else {
+                    start_for_hit(ExecutionStart::resolve(
+                        CountIn::from_stored(count_in.get_untracked()),
+                        false,
+                    ));
+                }
                 return;
             }
-            let phase_now = phase.get_untracked();
             let event = ObservedHit {
                 timestamp_ms: timestamp,
                 instrument,
