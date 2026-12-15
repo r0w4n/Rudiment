@@ -11,10 +11,13 @@ const FOUNDATIONS: [&str; 3] = [
     "f04_singles_sixteenths",
 ];
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WarmUpPlan {
     pub exercise_ids: Vec<String>,
     pub bpm: u32,
+    /// Hardest level in the assembled plan, recorded with each completed
+    /// session so later comparisons can tell when the material changed.
+    pub difficulty: String,
 }
 
 fn level(difficulty: Difficulty) -> u8 {
@@ -102,6 +105,17 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
             entry.id.as_str(),
         )
     });
+    let difficulty = match chosen
+        .iter()
+        .map(|entry| level(entry.difficulty))
+        .max()
+        .unwrap_or(0)
+    {
+        0 => "Beginner",
+        1 => "Intermediate",
+        _ => "Advanced",
+    }
+    .to_string();
     let mut exercise_ids = chosen
         .iter()
         .map(|entry| entry.id.clone())
@@ -117,7 +131,11 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
         .collect::<Vec<_>>();
     tempos.sort_unstable();
     let bpm = tempos.get(tempos.len() / 2).copied().unwrap_or(60);
-    WarmUpPlan { exercise_ids, bpm }
+    WarmUpPlan {
+        exercise_ids,
+        bpm,
+        difficulty,
+    }
 }
 
 #[cfg(test)]
