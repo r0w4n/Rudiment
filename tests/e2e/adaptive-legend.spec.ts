@@ -83,6 +83,45 @@ test('the restored timing key keeps its meaning and fits beside the start button
   }
 });
 
+test('every timing key marker stays the same plain dot without status glyphs', async ({ page }) => {
+  await page.goto('/');
+  for (const size of [
+    { name: 'desktop', width: 1440, height: 900 },
+    { name: 'tablet-landscape', width: 1024, height: 768 },
+  ]) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    const markers = legend(page).locator('i');
+    await expect(markers, `${size.name}: one marker per status`).toHaveCount(5);
+    const shapes = await markers.evaluateAll((elements) =>
+      elements.map((element) => {
+        const style = getComputedStyle(element);
+        const bounds = element.getBoundingClientRect();
+        return {
+          borderRadius: style.borderRadius,
+          clipPath: style.clipPath,
+          width: bounds.width,
+          height: bounds.height,
+          text: element.textContent,
+          before: getComputedStyle(element, '::before').content,
+          after: getComputedStyle(element, '::after').content,
+        };
+      }),
+    );
+    for (const [index, shape] of shapes.entries()) {
+      expect(shape.borderRadius, `${size.name}: marker ${index} is a circular dot`).toBe('50%');
+      expect(shape.clipPath, `${size.name}: marker ${index} has no glyph silhouette`).toBe('none');
+      expect(shape.width, `${size.name}: marker ${index} is square`).toBe(shape.height);
+      expect(shape.text, `${size.name}: marker ${index} carries no glyph text`).toBe('');
+      expect(shape.before, `${size.name}: marker ${index} has no ::before glyph`).toBe('none');
+      expect(shape.after, `${size.name}: marker ${index} has no ::after glyph`).toBe('none');
+    }
+    expect(
+      new Set(shapes.map((shape) => `${shape.width}x${shape.height}`)).size,
+      `${size.name}: every marker has the same dot size`,
+    ).toBe(1);
+  }
+});
+
 test('an active adaptive session swaps the key for live status and leaving restores the key', async ({
   page,
 }) => {
