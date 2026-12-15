@@ -1628,4 +1628,167 @@ mod tests {
         assert_eq!(session.stage(), TrialStage::Reassess);
         assert_eq!(session.current_metronome(), MetronomeSupport::Click);
     }
+
+    /// Automated counterpart of the manual eighth-to-sixteenth trial: drives
+    /// sixteenth-note-density material through the whole focused cycle.
+    ///
+    /// This is policy evidence, not the manual real-device trial recorded in
+    /// `docs/adaptive-learning-controller.md`. It cannot establish audio
+    /// latency or how the transition feels to play.
+    #[test]
+    fn eighth_to_sixteenth_transition_runs_support_tempo_and_reassessment() {
+        // 60 BPM sixteenths are 250 ms apart; 45% of that is 112.5 ms.
+        const CAP_MS: f64 = 112.5;
+        let conditions = PracticeConditions::new(60.0, MetronomeSupport::Click, 60.0, CAP_MS);
+        let mut session = TrialSession::start(
+            TrialAcceptanceCriteria::default(),
+            BarRange::new(2, 3),
+            conditions,
+            restoration(),
+            Some(50.0),
+        )
+        .unwrap()
+        .with_tempo_progression(TempoProgressionConfig::default())
+        .unwrap()
+        .with_support(SupportProgressionConfig {
+            sustained_difficulty_attempts: 1,
+            ..SupportProgressionConfig::default()
+        })
+        .unwrap();
+        assert_eq!(
+            session.current_bpm(),
+            45.0,
+            "a low baseline starts below the original target"
+        );
+
+        let observation_at = |attempt: u64,
+                              bpm: f64,
+                              metronome: MetronomeSupport,
+                              tolerance_ms: f64,
+                              perfect: usize,
+                              early: usize,
+                              missed: usize| {
+            let expected = perfect + early + missed;
+            let mut observation = AttemptObservation::new(
+                attempt,
+                "exercise",
+                vec![2, 3],
+                PracticeConditions::new(bpm, metronome, tolerance_ms, CAP_MS),
+            );
+            observation.canonical = CanonicalAttemptResult {
+                expected,
+                perfect,
+                early,
+                missed,
+                ..CanonicalAttemptResult::default()
+            };
+            observation.bars = vec![BarObservation {
+                bar: 2,
+                expected,
+                perfect,
+                good: 0,
+                early,
+                late: 0,
+                missed,
+                extra: 0,
+                wrong_instrument: 0,
+                matched_errors_ms: vec![10.0; perfect + early],
+            }];
+            observation
+        };
+
+        assert!(matches!(
+            session.observe(&observation_at(
+                1,
+                45.0,
+                MetronomeSupport::Click,
+                60.0,
+                4,
+                0,
+                0
+            )),
+            TrialEvent::Familiarising { .. }
+        ));
+
+        // Sustained sixteenth-note difficulty adds the metronome first.
+        let TrialEvent::SupportChanged { change } = session.observe(&observation_at(
+            2,
+            45.0,
+            MetronomeSupport::Click,
+            60.0,
+            7,
+            2,
+            1,
+        )) else {
+            panic!("expected metronome support to be added");
+        };
+        assert_eq!(change.dimension, SupportDimension::Metronome);
+        assert_eq!(change.to.metronome, MetronomeSupport::Subdivision);
+
+        // Then attributable timing evidence widens the practice-only window.
+        let TrialEvent::SupportChanged { change } = session.observe(&observation_at(
+            3,
+            45.0,
+            MetronomeSupport::Subdivision,
+            60.0,
+            7,
+            2,
+            1,
+        )) else {
+            panic!("expected the practice window to widen");
+        };
+        assert_eq!(change.dimension, SupportDimension::PracticeTolerance);
+        assert_eq!(change.to.tolerance_ms, 68.0);
+
+        let mut attempt = 4;
+        let mut tempo_steps = Vec::new();
+        let mut tightened = false;
+        let mut metronome_removed = false;
+        loop {
+            let metronome = session.current_metronome();
+            let tolerance = session.hold().requested_ms();
+            let bpm = session.current_bpm();
+            let event = session.observe(&observation_at(
+                attempt, bpm, metronome, tolerance, 10, 0, 0,
+            ));
+            attempt += 1;
+            match event {
+                TrialEvent::SupportChanged { change } => match change.dimension {
+                    SupportDimension::PracticeTolerance => {
+                        tightened = true;
+                        assert_eq!(change.to.tolerance_ms, 60.0);
+                    }
+                    SupportDimension::Metronome => {
+                        metronome_removed = true;
+                        assert_eq!(change.to.metronome, MetronomeSupport::Click);
+                    }
+                },
+                TrialEvent::TempoAdvanced {
+                    from_bpm, to_bpm, ..
+                } => {
+                    tempo_steps.push((from_bpm, to_bpm));
+                }
+                TrialEvent::Competent { .. } => break,
+                _ => {}
+            }
+            assert!(attempt < 40, "trial did not reach competence");
+        }
+        assert!(tightened, "the intended precision was restored");
+        assert!(metronome_removed, "extra metronome support was removed");
+        assert_eq!(
+            tempo_steps,
+            vec![(45.0, 50.0), (50.0, 55.0), (55.0, 60.0)],
+            "tempo only advanced after support was back at the intended conditions"
+        );
+        assert_eq!(session.stage(), TrialStage::Reassess);
+        assert_eq!(session.current_bpm(), 60.0);
+
+        let mut reassessment =
+            observation_at(attempt, 60.0, MetronomeSupport::Click, 60.0, 9, 0, 1);
+        reassessment.performed_bars = vec![0, 1, 2, 3];
+        let TrialEvent::Reassessed(result) = session.observe(&reassessment) else {
+            panic!("expected the full-context reassessment");
+        };
+        assert_eq!(result.verdict, ReassessmentVerdict::Improved);
+    }
 }
