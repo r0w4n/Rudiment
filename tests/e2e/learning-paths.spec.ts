@@ -64,7 +64,7 @@ async function seedScoredSteps(page: import('@playwright/test').Page, entries: A
 
 // The first eleven Foundations steps in path order (issue 165 definitions,
 // including the sixteenth-note doubles bridge before the singles→doubles
-// transition).
+// transition and accent control before the accented paradiddle).
 const COMPLETED_FOUNDATIONS_STEPS = [
   'f01_singles_quarters',
   'f02_singles_eighths',
@@ -72,11 +72,11 @@ const COMPLETED_FOUNDATIONS_STEPS = [
   'f05_doubles_eighths',
   'f06_doubles_sixteenths',
   'w09_singles_to_doubles',
+  'f11_accent_displacement_eighths',
   'single-paradiddle',
   'w01_eight_on_a_hand',
   'f07_singles_kick_quarters',
   'f08_singles_kick_eighths',
-  'f11_accent_displacement_eighths',
 ];
 
 // Seeds scored performances (3 gold stars each) before the app opens the
