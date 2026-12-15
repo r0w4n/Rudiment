@@ -108,6 +108,10 @@ pub struct TrialRestoration {
     /// Metronome support that was in effect before the trial. Support changes
     /// inside the trial are practice-only and are undone on exit.
     pub metronome: MetronomeSupport,
+    /// Exact metronome subdivision steps in effect before the trial. The
+    /// support level only says "subdivision"; this preserves whether it was
+    /// eighth or sixteenth notes so exit restores the original setting.
+    pub subdivision: u8,
 }
 
 /// Where the trial currently is.
@@ -838,6 +842,7 @@ mod tests {
             tolerance_ms: 60.0,
             bpm: 60.0,
             metronome: MetronomeSupport::Click,
+            subdivision: 1,
         }
     }
 
@@ -1248,6 +1253,7 @@ mod tests {
                 tolerance_ms: 60.0,
                 bpm: 60.0,
                 metronome: MetronomeSupport::Click,
+                subdivision: 1,
             },
             Some(70.0),
         )
@@ -1267,6 +1273,7 @@ mod tests {
                 tolerance_ms: 60.0,
                 bpm: 60.0,
                 metronome: MetronomeSupport::Click,
+                subdivision: 1,
             }
         );
     }
@@ -1556,6 +1563,37 @@ mod tests {
                 "tempo advanced while support was elevated: {event:?}"
             );
         }
+    }
+
+    #[test]
+    fn an_attempt_at_stale_support_is_recorded_but_not_counted() {
+        let mut session = support_session();
+        session.observe(&clean(1));
+        let TrialEvent::SupportChanged { change } = session.observe(&observation(2, 2, 4)) else {
+            panic!("expected a support change");
+        };
+        assert_eq!(change.to.metronome, MetronomeSupport::Subdivision);
+        // A successor already in flight can still have run with the old click.
+        // Its observation records those actual conditions, and the changed
+        // support makes it incomparable instead of counting it as mastery at
+        // the easier conditions.
+        let event = session.observe(&observation_with_metronome(
+            3,
+            MetronomeSupport::Click,
+            4,
+            4,
+        ));
+        assert!(matches!(event, TrialEvent::NotComparable { .. }));
+        assert!(!session.attempts().last().unwrap().comparable);
+        // At the support now in effect the attempt is assessed normally.
+        let event = session.observe(&observation_with_metronome(
+            4,
+            MetronomeSupport::Subdivision,
+            4,
+            4,
+        ));
+        assert!(!matches!(event, TrialEvent::NotComparable { .. }));
+        assert!(session.attempts().last().unwrap().comparable);
     }
 
     #[test]

@@ -82,6 +82,9 @@ struct DrainLedger {
     /// Musical completion of the attempt that owns this ledger. Scoring may
     /// settle after this boundary; the decision waits for both.
     completion: ExecutionCompletion,
+    /// Metronome conditions the owning attempt launched with. The successor may
+    /// already play different support, so the drain must not borrow its state.
+    metronome: MetronomeSupport,
     /// Event ids of the judgements this ledger merged into the running
     /// successor's projection while it drained (issue 278 A). They are the
     /// outgoing attempt's settled tail feedback; once its summary is
@@ -3419,6 +3422,18 @@ fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> MetronomeSup
     }
 }
 
+/// The metronome conditions an attempt actually ran with.
+///
+/// A drained attempt keeps the value captured at its own launch; support
+/// applied while its seamless successor is already playing must not be
+/// attributed to it. An ordinary attempt uses its own launched conditions.
+fn attempt_metronome_support(
+    drained: Option<MetronomeSupport>,
+    launched: MetronomeSupport,
+) -> MetronomeSupport {
+    drained.unwrap_or(launched)
+}
+
 /// Maps timeline beats back to source bars for diagnosis.
 ///
 /// `expected_beat` is a timeline beat from the expanded sequence, not a source
@@ -3644,7 +3659,12 @@ fn restore_trial_settings(
     repeat_bar_until_good.set(restored.repeat_until_good);
     precision_tolerance.set(restored.tolerance_ms);
     bpm.set(restored.bpm);
-    apply_metronome_support(restored.metronome, metronome, subdivision);
+    restore_metronome_support(
+        restored.metronome,
+        restored.subdivision,
+        metronome,
+        subdivision,
+    );
 }
 
 /// #365: map a practice-support level onto the existing metronome controls.
@@ -3667,6 +3687,22 @@ fn apply_metronome_support(
             subdivision.set(2);
         }
     }
+}
+
+/// Restore the exact metronome settings a trial interrupted.
+///
+/// [`apply_metronome_support`] describes a support *level* for the next
+/// attempt, where any subdivision above a click is equivalent. Leaving the
+/// trial is different: the learner's own subdivision (for example sixteenth
+/// notes) must come back exactly, together with whether the click was on.
+fn restore_metronome_support(
+    support: MetronomeSupport,
+    subdivision_steps: u8,
+    metronome: RwSignal<bool>,
+    subdivision: RwSignal<u8>,
+) {
+    metronome.set(support != MetronomeSupport::Off);
+    subdivision.set(subdivision_steps.max(1));
 }
 
 /// #362: the practice-only tolerance at an attempt boundary.
@@ -4839,6 +4875,16 @@ fn App() -> impl IntoView {
     let timeline_beat = RwSignal::new(-1.0);
     let run_start_ms = RwSignal::new(0.0);
     let paused_run_start_ms = RwSignal::new(None::<f64>);
+    // Metronome conditions captured when the current run was launched. The
+    // click is scheduled at launch, so an attempt must be observed with what
+    // it actually played even if support changes while it is still running.
+    let run_metronome = Rc::new(Cell::new(diagnosis_metronome_support(
+        metronome.get_untracked(),
+        subdivision.get_untracked(),
+    )));
+    // A retained attempt's launch-time metronome, set just before its drained
+    // summary is handed to the advance callback.
+    let drained_metronome: Rc<Cell<Option<MetronomeSupport>>> = Rc::new(Cell::new(None));
     // Monotonic launch token for transport callbacks. Each launch owns a
     // generation, and a frame or done callback that outlives its run (a
     // deferred scoring tick flushed during teardown, or a transport callback
@@ -5913,7 +5959,12 @@ fn App() -> impl IntoView {
                     repeat_bar_until_good.set(restored.repeat_until_good);
                     bpm.set(restored.bpm);
                     precision_tolerance.set(restored.tolerance_ms);
-                    apply_metronome_support(restored.metronome, metronome, subdivision);
+                    restore_metronome_support(
+                        restored.metronome,
+                        restored.subdivision,
+                        metronome,
+                        subdivision,
+                    );
                     trial_precision_hold.set(None);
                     trial_prompt.set(Some(TrialPrompt::Reassessed {
                         range,
@@ -5948,6 +5999,7 @@ fn App() -> impl IntoView {
         })
     };
     let trial_observe_for_finish = trial_observe_boundary.clone();
+    let run_metronome_for_finish = run_metronome.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
         set_practice_active(false);
         phase.set("finishing".into());
@@ -6007,10 +6059,9 @@ fn App() -> impl IntoView {
                 let current_bpm = bpm.get_untracked();
                 let conditions = PracticeConditions {
                     bpm: current_bpm,
-                    metronome: diagnosis_metronome_support(
-                        metronome.get_untracked(),
-                        subdivision.get_untracked(),
-                    ),
+                    // What this attempt actually launched with, not a support
+                    // change applied while it was still playing.
+                    metronome: run_metronome_for_finish.get(),
                     practice_tolerance_ms: precision_tolerance.get_untracked(),
                     context_cap_ms: context_cap_ms(
                         &current_exercise.hits,
@@ -6197,6 +6248,8 @@ fn App() -> impl IntoView {
     let precision_last_bpm_for_launch = precision_last_attempt_bpm.clone();
     let filler_sequence_slot_for_launch = filler_sequence_slot.clone();
     let filler_active_for_launch = placeholder_is_filler.clone();
+    let run_metronome_for_launch = run_metronome.clone();
+    let drained_metronome_for_launch = drained_metronome.clone();
     let launch_run: LaunchRun = {
         let finish_run = finish_run.clone();
         let frame_holder = frame_holder.clone();
@@ -6323,6 +6376,12 @@ fn App() -> impl IntoView {
                 .is_some_and(|session| session.stage() != TrialStage::Finished);
             let continuation_candidate =
                 adaptive_session_for_launch.get_untracked() || trial_owns_transport;
+            // The click for this run is scheduled from these values, so keep
+            // them with the run for honest attempt observations.
+            run_metronome_for_launch.set(diagnosis_metronome_support(
+                metronome.get_untracked(),
+                subdivision.get_untracked(),
+            ));
             let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
@@ -6336,6 +6395,7 @@ fn App() -> impl IntoView {
             let advance_holder_for_drain = adaptive_advance_holder_for_launch.clone();
             let trial_for_drain = trial_session_for_launch.clone();
             let trial_advance_for_drain = trial_advance_holder_for_launch.clone();
+            let drained_metronome_for_drain = drained_metronome_for_launch.clone();
             // One presenter clone per run: the frame and done closures own it
             // for the lifetime of the run.
             let presenter_frame = presenter_frame.clone();
@@ -6439,6 +6499,7 @@ fn App() -> impl IntoView {
                             match ledger.scorer.finish() {
                                 Ok(summary) => {
                                     let drained_ids = std::mem::take(&mut ledger.settled_event_ids);
+                                    let drained_metronome = ledger.metronome;
                                     drop(ledger);
                                     let trial_owns_drain =
                                         trial_for_drain.borrow().as_ref().is_some_and(|session| {
@@ -6450,6 +6511,10 @@ fn App() -> impl IntoView {
                                         advance_holder_for_drain.borrow().as_ref().cloned()
                                     };
                                     if let Some(advance) = advance {
+                                        if trial_owns_drain {
+                                            drained_metronome_for_drain
+                                                .set(Some(drained_metronome));
+                                        }
                                         advance(summary, true);
                                     }
                                     // A completed session stops the transport; no
@@ -6991,6 +7056,8 @@ fn App() -> impl IntoView {
             let drain_for_handoff = drain_slot_for_handoff.clone();
             let launch_for_handoff = launch_holder.clone();
             let run_start_ms_for_handoff = run_start_ms;
+            let run_metronome_for_handoff = run_metronome_for_launch.clone();
+            let drained_metronome_for_handoff = drained_metronome_for_launch.clone();
             let adaptive_controller_for_handoff = adaptive_controller_for_handoff.clone();
             let pending_launch_for_handoff = pending_launch_for_handoff.clone();
             let start_holder_for_handoff = start_holder_for_handoff.clone();
@@ -7122,6 +7189,7 @@ fn App() -> impl IntoView {
                         let stalled_ledger = drain_for_handoff.borrow_mut().take();
                         if let Some(mut ledger) = stalled_ledger {
                             if ledger.scorer.unsettled_expected() == 0 {
+                                let drained_metronome = ledger.metronome;
                                 match ledger.scorer.finish() {
                                     Ok(summary) => {
                                         let advance = if trial_handoff {
@@ -7130,6 +7198,10 @@ fn App() -> impl IntoView {
                                             advance_holder_for_handoff.borrow().as_ref().cloned()
                                         };
                                         if let Some(advance) = advance {
+                                            if trial_handoff {
+                                                drained_metronome_for_handoff
+                                                    .set(Some(drained_metronome));
+                                            }
                                             advance(summary, true);
                                         }
                                     }
@@ -7175,6 +7247,7 @@ fn App() -> impl IntoView {
                             sequence: drain_sequence_for_handoff.clone(),
                             scorer,
                             completion: repetition.completion(),
+                            metronome: run_metronome_for_handoff.get(),
                             settled_event_ids: Vec::new(),
                         });
                         // An assessment placeholder is the one-bar filler;
@@ -7734,7 +7807,12 @@ fn App() -> impl IntoView {
         let placeholder_stage = trial_placeholder_stage.clone();
         let pending = trial_pending.clone();
         let start = start_new_run.clone();
+        let run_metronome = run_metronome.clone();
+        let drained_metronome = drained_metronome.clone();
         Rc::new(move |summary, placeholder_running| {
+            // Consume any retained-attempt conditions first so an early return
+            // can never leave them to be attributed to a later attempt.
+            let drained_metronome = drained_metronome.take();
             let current_exercise = exercise.get_untracked();
             let sequence = bar_sequence.get_untracked();
             let bars = sequence.bars();
@@ -7758,10 +7836,9 @@ fn App() -> impl IntoView {
             }
             let conditions = PracticeConditions {
                 bpm: current_bpm,
-                metronome: diagnosis_metronome_support(
-                    metronome.get_untracked(),
-                    subdivision.get_untracked(),
-                ),
+                // A drained attempt is observed with the metronome it
+                // launched with, not support applied while its successor runs.
+                metronome: attempt_metronome_support(drained_metronome, run_metronome.get()),
                 practice_tolerance_ms: precision_tolerance.get_untracked(),
                 context_cap_ms: cap,
                 canonical: CanonicalWindows {
@@ -9819,6 +9896,7 @@ fn App() -> impl IntoView {
                         tolerance_ms: tolerance,
                         bpm: current_bpm,
                         metronome: conditions.metronome,
+                        subdivision: subdivision.get_untracked(),
                       },
                       baseline,
                     )
@@ -9981,7 +10059,12 @@ fn App() -> impl IntoView {
                       repeat_bar_until_good.set(restored.repeat_until_good);
                       precision_tolerance.set(restored.tolerance_ms);
                       bpm.set(restored.bpm);
-                      apply_metronome_support(restored.metronome, metronome, subdivision);
+                      restore_metronome_support(
+                        restored.metronome,
+                        restored.subdivision,
+                        metronome,
+                        subdivision,
+                      );
                       if phase.get_untracked() == "paused" {
                         selection_changed.set(true);
                       }
@@ -14112,6 +14195,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_drained_attempt_keeps_its_launch_time_metronome() {
+        // A seamless successor may already play new support when the previous
+        // attempt's scoring tail drains. The drained attempt is observed with
+        // what it launched with; an ordinary attempt uses its own launch.
+        assert_eq!(
+            attempt_metronome_support(Some(MetronomeSupport::Click), MetronomeSupport::Subdivision,),
+            MetronomeSupport::Click
+        );
+        assert_eq!(
+            attempt_metronome_support(None, MetronomeSupport::Subdivision),
+            MetronomeSupport::Subdivision
+        );
+    }
+
     fn diagnosis_summary(fail_bar_one: bool) -> SessionSummary {
         let results = (0..4)
             .map(|bar| {
@@ -14325,6 +14423,7 @@ mod tests {
                 tolerance_ms: 60.0,
                 bpm: 60.0,
                 metronome: MetronomeSupport::Click,
+                subdivision: 1,
             },
             selected_bars,
             loops,
@@ -14340,6 +14439,40 @@ mod tests {
         assert_eq!(loops.get_untracked(), 2);
         assert!(repeat.get_untracked());
         assert_eq!(tolerance.get_untracked(), 60.0);
+    }
+
+    #[test]
+    fn cancelling_a_focused_trial_restores_the_exact_subdivision() {
+        // The support level only distinguishes "some subdivision" from a
+        // click. Leaving the trial must put back the learner's exact
+        // subdivision (here sixteenth notes), not collapse it to eighths.
+        let selected_bars = RwSignal::new(vec![2, 3]);
+        let loops = RwSignal::new(1u8);
+        let repeat = RwSignal::new(false);
+        let tolerance = RwSignal::new(40.0);
+        let bpm = RwSignal::new(45.0);
+        let metronome = RwSignal::new(true);
+        let subdivision = RwSignal::new(2u8);
+        restore_trial_settings(
+            TrialRestoration {
+                selection: vec![0, 1, 2, 3],
+                loops: 2,
+                repeat_until_good: true,
+                tolerance_ms: 60.0,
+                bpm: 60.0,
+                metronome: MetronomeSupport::Subdivision,
+                subdivision: 4,
+            },
+            selected_bars,
+            loops,
+            repeat,
+            tolerance,
+            bpm,
+            metronome,
+            subdivision,
+        );
+        assert!(metronome.get_untracked());
+        assert_eq!(subdivision.get_untracked(), 4);
     }
 
     #[test]
@@ -14393,6 +14526,7 @@ mod tests {
                 tolerance_ms: 60.0,
                 bpm: 60.0,
                 metronome: MetronomeSupport::Click,
+                subdivision: 1,
             },
             baseline,
         )
