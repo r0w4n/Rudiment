@@ -123,9 +123,10 @@ fn foundations_stages() -> Vec<LearningStageDefinition> {
             title: "Foundations",
             // Beginner fundamentals in playing order: singles across
             // subdivisions, doubles from eighths to sixteenths, then the
-            // singles→doubles transition, canonical sticking, kick
-            // coordination, accents, musical grooves and a warm-up to
-            // consolidate the stage.
+            // singles→doubles transition, accent control, canonical sticking,
+            // kick coordination, musical grooves and a warm-up to consolidate
+            // the stage. Accents are introduced before `single-paradiddle`,
+            // whose notation already accents the first note of each group.
             exercise_ids: vec![
                 "f01_singles_quarters",
                 "f02_singles_eighths",
@@ -133,11 +134,11 @@ fn foundations_stages() -> Vec<LearningStageDefinition> {
                 "f05_doubles_eighths",
                 "f06_doubles_sixteenths",
                 "w09_singles_to_doubles",
+                "f11_accent_displacement_eighths",
                 "single-paradiddle",
                 "w01_eight_on_a_hand",
                 "f07_singles_kick_quarters",
                 "f08_singles_kick_eighths",
-                "f11_accent_displacement_eighths",
                 "f14_basic_groove_quarters",
                 "f15_basic_groove_eighths",
                 "w10_beginner_warmup",
@@ -149,8 +150,12 @@ fn foundations_stages() -> Vec<LearningStageDefinition> {
             // New subdivisions (triplets), kick and accent control at speed,
             // groove vocabulary, then structured pyramids (including the
             // beginner-labelled pyramids as consolidation and the intermediate
-            // bridge pyramids) and the intermediate warm-up.
+            // bridge pyramids) and the intermediate warm-up. The beginner
+            // subdivision pyramid contains no triplets, so it opens the stage
+            // as a recap of the subdivisions already learned before triplets
+            // are introduced.
             exercise_ids: vec![
+                "w03_beginner_subdivision_pyramid",
                 "f03_singles_triplets",
                 "f09_singles_kick_triplets",
                 "f10_singles_kick_sixteenths",
@@ -158,7 +163,6 @@ fn foundations_stages() -> Vec<LearningStageDefinition> {
                 "f13_accent_ghost_control",
                 "f16_basic_groove_moving_kick",
                 "f17_groove_and_fill",
-                "w03_beginner_subdivision_pyramid",
                 "w02_hand_count_pyramid",
                 "w06_beginner_coordination_pyramid",
                 "w04_full_subdivision_pyramid",
@@ -570,6 +574,34 @@ mod tests {
                 .exercise_id,
             "w09_singles_to_doubles"
         );
+    }
+
+    #[test]
+    fn foundations_introduces_skills_before_the_exercises_that_combine_them() {
+        let steps = path_steps(FOUNDATIONS_ID).unwrap();
+        let position = |exercise_id: &str| {
+            steps
+                .iter()
+                .position(|step| step.exercise_id == exercise_id)
+                .unwrap_or_else(|| panic!("{exercise_id} missing from Foundations"))
+        };
+
+        // `single-paradiddle` is the first exercise whose MIDI is accented
+        // (110 on the first note of each group against 80 taps), so accent
+        // control is introduced with `f11` *before* the accented paradiddle
+        // rather than only being visited afterwards.
+        assert!(
+            position("f11_accent_displacement_eighths") < position("single-paradiddle"),
+            "accent control precedes the first accented exercise"
+        );
+
+        // The beginner subdivision pyramid only contains quarter, eighth and
+        // sixteenth bars. It recaps the subdivisions already learned in the
+        // beginner stage before `f03` introduces triplets, and long before the
+        // full pyramid combines triplets with everything else.
+        let beginner_subdivision = position("w03_beginner_subdivision_pyramid");
+        assert!(beginner_subdivision < position("f03_singles_triplets"));
+        assert!(beginner_subdivision < position("w04_full_subdivision_pyramid"));
     }
 
     #[test]
