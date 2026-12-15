@@ -12,6 +12,7 @@
     "tests/e2e/metronome-tempo-display.spec.ts",
     "tests/e2e/metronome-default-tempo.spec.ts",
     "tests/e2e/adaptive-continuity.spec.ts",
+    "tests/e2e/diagnosis-repetition.spec.ts",
     "tests/e2e/learning-paths.spec.ts",
     "tests/e2e/adaptive-handoff-dense.spec.ts",
     "tests/e2e/adaptive-count-in.spec.ts",
