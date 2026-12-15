@@ -197,8 +197,13 @@ test('deleting a migrated player removes their database and leaves no personal c
   await page.locator('#profile-dialog').getByRole('button', { name: 'Add player', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Rename Sam' })).toBeVisible();
 
+  // Deleting the active player reloads into the remaining single user, so wait
+  // for that navigation before reading the databases again.
+  const deleteReload = page.waitForEvent('load');
   await page.getByRole('button', { name: 'Delete Rowan' }).click();
   await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
+  await deleteReload;
+  await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
   await expect
     .poll(async () => (await page.evaluate(() => indexedDB.databases())).map(database => database.name))
     .not.toContain(`rudiment-profile-${rowanId}`);
@@ -214,6 +219,10 @@ onboardingTest('the player picker is shown before the app on a fresh launch with
     settings: { latencyMs: 7 },
     registry: registry([['a', 'Rowan'], ['b', 'Sam']]),
   });
+  // The registry is only meaningful for players whose database exists; the
+  // startup reconciliation prunes an entry whose database is gone.
+  await seedDatabase(page, 'rudiment-profile-a', {});
+  await seedDatabase(page, 'rudiment-profile-b', {});
   await mockReadyMidi(page);
   await page.goto('/');
 
@@ -233,6 +242,8 @@ onboardingTest('MIDI setup precedes the picker when no kit is ready', async ({ p
     settings: { latencyMs: 7 },
     registry: registry([['a', 'Rowan'], ['b', 'Sam']]),
   });
+  await seedDatabase(page, 'rudiment-profile-a', {});
+  await seedDatabase(page, 'rudiment-profile-b', {});
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: () => new Promise(() => {}) });
   });
@@ -292,6 +303,44 @@ test('switch user returns to the blocking picker and does not attribute the sess
   await expect.poll(async () => currentTempo(page)).toBe('130');
 });
 
+test('switching waits for a pending session save and keeps it with the outgoing player', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', {
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
+  });
+  await seedDatabase(page, 'rudiment-profile-a', { settings: { bpm: 90 } });
+  await seedDatabase(page, 'rudiment-profile-b', { settings: { bpm: 130 } });
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan' }).click();
+  await expect.poll(async () => currentTempo(page)).toBe('90');
+
+  // Start a history write and switch immediately: the outgoing write must
+  // settle in Rowan's database before Sam's data is loaded, never after.
+  const switched = page.waitForEvent('load');
+  await page
+    .evaluate(async () => {
+      const rudiment = (
+        window as unknown as { rudiment: Record<string, (...args: unknown[]) => Promise<unknown>> }
+      ).rudiment;
+      void rudiment.saveSession({ id: 'pending-session', bpm: 90, summary: { score: 88 } });
+      await rudiment.selectProfile('b');
+    })
+    .catch(() => {
+      // The switch replaces the page, so the evaluation can be torn down
+      // before it resolves.
+    });
+  await switched;
+  await expect.poll(async () => currentTempo(page)).toBe('130');
+  expect(((await readStore(page, 'rudiment-profile-a', 'sessions')) as { id: string }[]).map(session => session.id)).toEqual([
+    'pending-session',
+  ]);
+  expect(await readStore(page, 'rudiment-profile-b', 'sessions')).toHaveLength(0);
+});
+
 test('profiles can be added, renamed and deleted without affecting the others or MIDI settings', async ({ page }) => {
   await seedDatabase(page, 'rudiment', {
     settings: { latencyMs: 9 },
@@ -329,4 +378,124 @@ test('profiles can be added, renamed and deleted without affecting the others or
   expect(databases).toContain('rudiment-profile-a');
   expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(9);
   expect((await readSettings(page, 'rudiment-profile-a'))?.value?.bpm).toBe(101);
+});
+
+test('enabling multi-user settles pending writes and concurrent attempts create one profile', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', { settings: { latencyMs: 6 } });
+  await mockReadyMidi(page);
+  await page.goto('/');
+
+  await page.evaluate(async () => {
+    const rudiment = (window as unknown as { rudiment: Record<string, (...args: unknown[]) => Promise<unknown>> })
+      .rudiment;
+    // A settings autosave is still pending when migration starts, and two
+    // enable attempts race: both the pending personal data and a single
+    // profile must survive.
+    const write = rudiment.saveSettings({ bpm: 123, latencyMs: 6, metronome: false });
+    const first = rudiment.enableMultiUser('Rowan');
+    const second = rudiment.enableMultiUser('Sam');
+    await Promise.all([write, first, second]);
+  });
+
+  const saved = (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as
+    { value?: { profiles: { id: string; name: string }[] } } | undefined;
+  expect(saved?.value?.profiles).toHaveLength(1);
+  expect(saved?.value?.profiles[0].name).toBe('Rowan');
+  const profileDb = (await page.evaluate(() => indexedDB.databases())).find((database) =>
+    database.name?.startsWith('rudiment-profile-'),
+  )?.name;
+  expect(profileDb).toBeTruthy();
+  expect((await readSettings(page, profileDb!))?.value).toMatchObject({ bpm: 123, metronome: false });
+  expect((await readSettings(page, 'rudiment'))?.value).toEqual({ latencyMs: 6 });
+});
+
+test('a blocked deletion keeps the player until the request can finish', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', {
+    settings: { latencyMs: 9 },
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
+  });
+  await seedDatabase(page, 'rudiment-profile-a', { settings: { bpm: 101 } });
+  await seedDatabase(page, 'rudiment-profile-b', { settings: { bpm: 120 } });
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan' }).click();
+  await expect.poll(async () => currentTempo(page)).toBe('101');
+
+  // Hold the other player's database open so the native delete is blocked.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('rudiment-profile-b');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          (window as unknown as { blockingProfileDb: IDBDatabase }).blockingProfileDb = request.result;
+          resolve();
+        };
+      }),
+  );
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('button', { name: 'Delete Sam' }).click();
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
+  await expect(page.locator('#players-settings .error-row')).toContainText('Close Rudiment in other tabs');
+  expect(
+    (
+      (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as { value?: { profiles: { id: string }[] } }
+    ).value?.profiles.map((profile) => profile.id),
+  ).toEqual(['a', 'b']);
+
+  // Releasing the connection lets the already-requested deletion finish, so
+  // the registry must not keep an orphaned player entry.
+  await page.evaluate(() => (window as unknown as { blockingProfileDb: IDBDatabase }).blockingProfileDb.close());
+  await expect
+    .poll(async () =>
+      (
+        (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as { value?: { profiles: { id: string }[] } }
+      ).value?.profiles.map((profile) => profile.id),
+    )
+    .toEqual(['a']);
+  expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(9);
+  expect((await readSettings(page, 'rudiment-profile-a'))?.value?.bpm).toBe(101);
+});
+
+test('profile mutations return the runtime registry, including after deleting the active player', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', {
+    settings: { latencyMs: 4 },
+    registry: registry([['a', 'Rowan']]),
+  });
+  await seedDatabase(page, 'rudiment-profile-a', { settings: { bpm: 101 } });
+  await skipOnboardingForProfiles(page, ['a']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+
+  const result = await page.evaluate(async () => {
+    const rudiment = (
+      window as unknown as {
+        rudiment: Record<
+          string,
+          (
+            ...args: unknown[]
+          ) => Promise<{ profiles: { id: string; name: string }[]; activeId: string | null; needsSelection: boolean }>
+        >;
+      }
+    ).rudiment;
+    const sam = await rudiment.addProfile('Sam');
+    const alex = await rudiment.addProfile('Alex');
+    const renamed = await rudiment.renameProfile('a', 'Rowan R.');
+    const deleted = await rudiment.deleteProfile('a');
+    return { sam, alex, renamed, deleted };
+  });
+
+  expect(result.sam.activeId).toBe('a');
+  expect(result.alex.activeId).toBe('a');
+  expect(result.renamed.profiles.find((profile) => profile.id === 'a')?.name).toBe('Rowan R.');
+  // Two players remain, so the deleted active player leaves no active choice.
+  expect(result.deleted.activeId).toBeNull();
+  expect(result.deleted.needsSelection).toBe(true);
+  expect(result.deleted.profiles).toHaveLength(2);
+  expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(4);
 });
