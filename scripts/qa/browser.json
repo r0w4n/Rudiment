@@ -42,6 +42,7 @@
     "tests/e2e/keyboard-kit.spec.ts",
     "tests/e2e/learning-path-announcement.spec.ts",
     "tests/e2e/result-best-stars.spec.ts",
-    "tests/e2e/sticking-system-clearance.spec.ts"
+    "tests/e2e/sticking-system-clearance.spec.ts",
+    "tests/e2e/player-profiles.spec.ts"
   ]
 }
