@@ -132,18 +132,29 @@ test('players is the first settings section in single-user and multi-user setups
   await expect(sections.first().getByRole('button', { name: 'Enable multi-user' })).toBeVisible();
   await page.locator('#settings-close').click();
 
-  // Multi-user: switching and managing players stays at the top and usable.
+  // Multi-user: Settings keeps the switch-user entry point, while adding,
+  // renaming and deleting live in the chooser itself.
   await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
   await seedDatabase(page, 'rudiment-profile-a', {});
   await seedDatabase(page, 'rudiment-profile-b', {});
   await skipOnboardingForProfiles(page, ['a', 'b']);
   await mockReadyMidi(page);
   await page.goto('/');
-  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan', exact: true }).click();
   await page.getByRole('button', { name: 'Open settings' }).click();
   await expect(sections.first()).toHaveAttribute('id', 'players-settings');
   await expect(sections.first().getByRole('button', { name: 'Switch user' })).toBeVisible();
-  await expect(sections.first().getByRole('button', { name: 'Add player' })).toBeVisible();
+  await expect(sections.first().getByRole('button', { name: 'Add player' })).toHaveCount(0);
+  await expect(sections.first().getByRole('button', { name: 'Rename Rowan' })).toHaveCount(0);
+  await expect(sections.first().getByRole('button', { name: 'Delete Sam' })).toHaveCount(0);
+
+  // The Settings entry point reopens the chooser, where management lives.
+  await sections.first().getByRole('button', { name: 'Switch user' }).click();
+  const picker = page.locator('#profile-picker');
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole('button', { name: '+ Add user' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Rename Rowan' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Delete Sam' })).toBeVisible();
 });
 
 test('existing single-user data migrates into the first profile and MIDI settings stay global', async ({ page }) => {
@@ -218,15 +229,16 @@ test('deleting a migrated player removes their database and leaves no personal c
 
   // A second player keeps the installation usable after the deletion.
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.getByRole('button', { name: 'Add player' }).click();
+  await page.getByRole('button', { name: 'Switch user' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: '+ Add user' }).click();
   await page.locator('#profile-name-input').fill('Sam');
   await page.locator('#profile-dialog').getByRole('button', { name: 'Add player', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Rename Sam' })).toBeVisible();
+  await expect(page.locator('#profile-picker').getByRole('button', { name: 'Rename Sam' })).toBeVisible();
 
   // Deleting the active player reloads into the remaining single user, so wait
   // for that navigation before reading the databases again.
   const deleteReload = page.waitForEvent('load');
-  await page.getByRole('button', { name: 'Delete Rowan' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Delete Rowan' }).click();
   await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
   await deleteReload;
   await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
@@ -258,8 +270,8 @@ onboardingTest('the player picker is shown before the app on a fresh launch with
   const picker = page.locator('#profile-picker');
   await expect(picker).toBeVisible();
   await expect(page.locator('#onboarding')).toBeHidden();
-  await expect(picker.getByRole('button', { name: 'Rowan' })).toBeVisible();
-  await expect(picker.getByRole('button', { name: 'Sam' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Rowan', exact: true })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Sam', exact: true })).toBeVisible();
   expect(await page.locator('main.app').evaluate(element => (element as HTMLElement).inert)).toBe(true);
 });
 
@@ -296,7 +308,7 @@ test('selecting a player loads only that player data and survives a reload', asy
   await mockReadyMidi(page);
   await page.goto('/');
 
-  await page.locator('#profile-picker').getByRole('button', { name: 'Sam' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Sam', exact: true }).click();
   await expect.poll(async () => currentTempo(page)).toBe('144');
   expect(await readStore(page, 'rudiment-profile-a', 'sessions')).toHaveLength(1);
   expect(await readStore(page, 'rudiment-profile-b', 'sessions')).toHaveLength(1);
@@ -307,7 +319,7 @@ test('selecting a player loads only that player data and survives a reload', asy
   // persisted data.
   await page.reload();
   await expect(page.locator('#profile-picker')).toBeVisible();
-  await page.locator('#profile-picker').getByRole('button', { name: 'Sam' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Sam', exact: true }).click();
   await expect.poll(async () => currentTempo(page)).toBe('144');
   expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(7);
 });
@@ -321,13 +333,13 @@ test('switch user returns to the blocking picker and does not attribute the sess
   await skipOnboardingForProfiles(page, ['a', 'b']);
   await mockReadyMidi(page);
   await page.goto('/');
-  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan', exact: true }).click();
   await expect.poll(async () => currentTempo(page)).toBe('90');
 
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Switch user' }).click();
   await expect(page.locator('#profile-picker')).toBeVisible();
-  await page.locator('#profile-picker').getByRole('button', { name: 'Sam' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Sam', exact: true }).click();
   await expect.poll(async () => currentTempo(page)).toBe('130');
 });
 
@@ -343,7 +355,7 @@ test('switching waits for a pending session save and keeps it with the outgoing 
   await skipOnboardingForProfiles(page, ['a', 'b']);
   await mockReadyMidi(page);
   await page.goto('/');
-  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan', exact: true }).click();
   await expect.poll(async () => currentTempo(page)).toBe('90');
 
   // Start a history write and switch immediately: the outgoing write must
@@ -380,25 +392,27 @@ test('profiles can be added, renamed and deleted without affecting the others or
   await page.goto('/');
 
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.getByRole('button', { name: 'Add player' }).click();
+  await page.getByRole('button', { name: 'Switch user' }).click();
+  const picker = page.locator('#profile-picker');
+  await picker.getByRole('button', { name: '+ Add user' }).click();
   await page.locator('#profile-name-input').fill('Sam');
   await page.locator('#profile-dialog').getByRole('button', { name: 'Add player', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Rename Sam' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Rename Sam' })).toBeVisible();
   const afterAdd = (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as
     | { value?: { profiles: { id: string; name: string }[] } }
     | undefined;
   const samId = afterAdd?.value?.profiles.find(profile => profile.name === 'Sam')?.id;
   expect(samId).toBeTruthy();
 
-  await page.getByRole('button', { name: 'Rename Sam' }).click();
+  await picker.getByRole('button', { name: 'Rename Sam' }).click();
   await page.locator('#profile-name-input').fill('Sammy');
   await page.locator('#profile-dialog').getByRole('button', { name: 'Save name' }).click();
-  await expect(page.getByRole('button', { name: 'Rename Sammy' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Rename Sammy' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Delete Sammy' }).click();
+  await picker.getByRole('button', { name: 'Delete Sammy' }).click();
   await expect(page.locator('#profile-dialog')).toContainText('permanently removes');
   await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
-  await expect(page.getByRole('button', { name: 'Rename Sammy' })).toHaveCount(0);
+  await expect(picker.getByRole('button', { name: 'Rename Sammy' })).toHaveCount(0);
 
   // Deletion really removed the player's database rather than only hiding it.
   const databases = (await page.evaluate(() => indexedDB.databases())).map(database => database.name);
@@ -450,7 +464,7 @@ test('a blocked deletion keeps the player until the request can finish', async (
   await skipOnboardingForProfiles(page, ['a', 'b']);
   await mockReadyMidi(page);
   await page.goto('/');
-  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan', exact: true }).click();
   await expect.poll(async () => currentTempo(page)).toBe('101');
 
   // Hold the other player's database open so the native delete is blocked.
@@ -467,9 +481,10 @@ test('a blocked deletion keeps the player until the request can finish', async (
   );
 
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.getByRole('button', { name: 'Delete Sam' }).click();
+  await page.getByRole('button', { name: 'Switch user' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Delete Sam' }).click();
   await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
-  await expect(page.locator('#players-settings .error-row')).toContainText('Close Rudiment in other tabs');
+  await expect(page.locator('#profile-picker .error-row')).toContainText('Close Rudiment in other tabs');
   expect(
     (
       (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as { value?: { profiles: { id: string }[] } }
@@ -526,4 +541,137 @@ test('profile mutations return the runtime registry, including after deleting th
   expect(result.deleted.needsSelection).toBe(true);
   expect(result.deleted.profiles).toHaveLength(2);
   expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(4);
+});
+
+test('the chooser manages players in place: cancellation, refresh and immediate selection', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment-profile-a', {});
+  await seedDatabase(page, 'rudiment-profile-b', {});
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+  const picker = page.locator('#profile-picker');
+  await expect(picker).toBeVisible();
+
+  // Cancelling each dialog leaves the chooser and the registry unchanged.
+  await picker.getByRole('button', { name: '+ Add user' }).click();
+  await page.locator('#profile-name-input').fill('Alex');
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(picker.getByRole('button', { name: 'Alex', exact: true })).toHaveCount(0);
+  await expect(picker.getByRole('button', { name: '+ Add user' })).toBeVisible();
+
+  await picker.getByRole('button', { name: 'Rename Rowan' }).click();
+  await page.locator('#profile-name-input').fill('Nope');
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(picker.getByRole('button', { name: 'Rename Rowan' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Rename Nope' })).toHaveCount(0);
+
+  await picker.getByRole('button', { name: 'Delete Sam' }).click();
+  await expect(page.locator('#profile-dialog')).toContainText('permanently removes');
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(picker.getByRole('button', { name: 'Delete Sam' })).toBeVisible();
+
+  // A newly added player appears immediately and can be chosen without
+  // opening Settings; the selection persists across the reload.
+  await picker.getByRole('button', { name: '+ Add user' }).click();
+  await page.locator('#profile-name-input').fill('Alex');
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Add player', exact: true }).click();
+  const alexCard = picker.getByRole('button', { name: 'Alex', exact: true });
+  await expect(alexCard).toBeVisible();
+  const alexId = (
+    (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as {
+      value?: { profiles: { id: string; name: string }[] };
+    }
+  ).value?.profiles.find(profile => profile.name === 'Alex')?.id;
+  expect(alexId).toBeTruthy();
+  // Opt the new player out of first-run onboarding so the reload lands on the
+  // workspace and proves the chooser routed to that player.
+  await page.evaluate(id => localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true'), alexId);
+  await alexCard.click();
+  await expect(picker).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
+});
+
+test('deleting from the startup chooser keeps the remaining player rehydrated', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment-profile-a', {
+    settings: { bpm: 88 },
+    settingsEntries: [{ key: 'favourites', value: { builtin: ['rudiment-single-stroke'], personal: [] } }],
+  });
+  await seedDatabase(page, 'rudiment-profile-b', {});
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+  const picker = page.locator('#profile-picker');
+  await expect(picker).toBeVisible();
+
+  // No player is selected at startup. Deleting one must not advertise the
+  // remaining player as active before their settings, favourites and
+  // onboarding have been reloaded: the chooser keeps blocking instead.
+  await picker.getByRole('button', { name: 'Delete Sam' }).click();
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
+  await expect(picker.getByRole('button', { name: 'Back to practice' })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Rowan', exact: true }).click();
+  await expect(picker).toBeHidden();
+
+  // Selecting the remaining player rehydrates their personal state.
+  await expect.poll(async () => currentTempo(page)).toBe('88');
+  const favourites = await page.evaluate(async () => {
+    const rudiment = (window as unknown as { rudiment: { loadFavourites: () => Promise<unknown> } }).rudiment;
+    return rudiment.loadFavourites();
+  });
+  expect(favourites).toEqual({ builtin: ['rudiment-single-stroke'], personal: [] });
+
+  // A later personal save must carry the loaded settings rather than
+  // overwriting them with startup defaults.
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page
+    .locator('#settings-dialog label.toggle-row', { hasText: 'Automatically show session statistics' })
+    .getByRole('checkbox')
+    .click();
+  await page.locator('#settings-close').click();
+  await expect.poll(async () => (await readSettings(page, 'rudiment-profile-a'))?.value?.bpm).toBe(88);
+  expect(await readStore(page, 'rudiment-profile-a', 'settings', 'favourites')).toEqual({
+    key: 'favourites',
+    value: { builtin: ['rudiment-single-stroke'], personal: [] },
+  });
+
+  // A session saved from the workspace lands in the remaining player's
+  // database instead of being silently dropped.
+  await page.evaluate(async () => {
+    const rudiment = (window as unknown as { rudiment: { saveSession: (record: unknown) => Promise<void> } })
+      .rudiment;
+    await rudiment.saveSession({ id: 'after-delete', endedAt: 1, summary: { score: 80 } });
+  });
+  await expect
+    .poll(async () =>
+      ((await readStore(page, 'rudiment-profile-a', 'sessions')) as { id: string }[]).map(session => session.id),
+    )
+    .toEqual(['after-delete']);
+});
+
+test('the last player cannot be deleted and the chooser closes back to practice', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', {
+    settings: { latencyMs: 3 },
+    registry: registry([['a', 'Rowan']]),
+  });
+  await seedDatabase(page, 'rudiment-profile-a', { settings: { bpm: 96 } });
+  await skipOnboardingForProfiles(page, ['a']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+
+  // One player needs no chooser at startup, but Settings can reopen it.
+  const picker = page.locator('#profile-picker');
+  await expect(picker).toBeHidden();
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('button', { name: 'Switch user' }).click();
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Delete Rowan' })).toBeDisabled();
+  await expect(picker.getByRole('button', { name: 'Back to practice' })).toBeVisible();
+
+  await picker.getByRole('button', { name: 'Back to practice' }).click();
+  await expect(picker).toBeHidden();
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await expect(page.getByRole('button', { name: 'Switch user' })).toBeVisible();
+  expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(3);
 });
