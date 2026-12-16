@@ -4602,11 +4602,7 @@ fn TempoSlider(
           title=move || format!("Set tempo to the exercise default of {:.0} BPM", default_bpm.get())
           on:click=move |_|{reset_default(default_bpm.get_untracked());save_default();}
         >
-          {move || if at_default(){
-            format!("Default: {:.0} BPM (current)", default_bpm.get())
-          }else{
-            format!("Default: {:.0} BPM", default_bpm.get())
-          }}
+          {move || format!("Default: {:.0} BPM", default_bpm.get())}
         </button>
       </div>
     }
