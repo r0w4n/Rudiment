@@ -558,6 +558,11 @@ fn default_tempo_of(exercise: &Exercise) -> f64 {
 }
 
 const RESULT_DISMISS_GRACE_MS: f64 = 500.0;
+/// Issue 393: two activations of Reset within this window are one deliberate
+/// double gesture (opening the full-exercise confirmation) rather than two
+/// independent restarts. The first activation is deferred until the window
+/// expires so a double gesture never starts playback in between.
+const RESTART_DOUBLE_ACTIVATION_MS: i32 = 400;
 /// The monotonic deadline after which a drum hit may dismiss a freshly opened
 /// result modal. The grace keeps the hit that completed the run from being
 /// read as a dismissal of its own result.
@@ -3702,6 +3707,44 @@ fn restore_trial_settings(
     );
 }
 
+/// #393: discard the focused trial when the whole exercise is restored.
+///
+/// A full reset supersedes the trial: applying its [`TrialRestoration`] would
+/// put the pre-trial tempo, selection and loops back and silently undo the
+/// reset. Only the exact metronome support the trial interrupted is restored,
+/// together with the autonomous precision tolerance the trial had frozen.
+#[allow(clippy::too_many_arguments)]
+fn discard_trial_for_exercise_reset(
+    trial_session: &Rc<RefCell<Option<TrialSession>>>,
+    trial_pending: &Rc<RefCell<Option<ExecutionStart>>>,
+    trial_placeholder_stage: &Rc<Cell<Option<TrialStage>>>,
+    trial_prompt: RwSignal<Option<TrialPrompt>>,
+    trial_precision_hold: RwSignal<Option<f64>>,
+    precision_tolerance: RwSignal<f64>,
+    precision_tracker: &Rc<RefCell<PrecisionTracker>>,
+    metronome: RwSignal<bool>,
+    subdivision: RwSignal<u8>,
+) {
+    if let Some(mut session) = trial_session.borrow_mut().take() {
+        let restored = session.cancel();
+        // Deliberately ignore restored tempo/selection/loops: the full reset
+        // already installed the exercise defaults. Support is presentation
+        // state the reset does not otherwise own, so put the learner's own
+        // metronome back exactly.
+        restore_metronome_support(
+            restored.metronome,
+            restored.subdivision,
+            metronome,
+            subdivision,
+        );
+    }
+    trial_pending.borrow_mut().take();
+    trial_placeholder_stage.set(None);
+    trial_prompt.set(None);
+    trial_precision_hold.set(None);
+    precision_tolerance.set(precision_tracker.borrow().tolerance_ms());
+}
+
 /// #365: map a practice-support level onto the existing metronome controls.
 ///
 /// This is presentation integration only: the click itself is still scheduled
@@ -4074,6 +4117,31 @@ fn restore_settings_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| document.get_element_by_id("settings-trigger"))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = button.focus();
+    }
+}
+
+fn focus_reset_exercise_cancel() {
+    let callback = Closure::once_into_js(|| {
+        if let Some(button) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.get_element_by_id("reset-exercise-cancel"))
+            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = button.focus();
+        }
+    });
+    if let Some(window) = web_sys::window() {
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
+}
+
+fn restore_restart_focus() {
+    if let Some(button) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id("restart-button"))
         .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
     {
         let _ = button.focus();
@@ -4987,6 +5055,10 @@ fn App() -> impl IntoView {
     let pending_import_delete = RwSignal::new(None::<(String, String)>);
     let pending_clear_history = RwSignal::new(false);
     let pending_reset_settings = RwSignal::new(false);
+    // Issue 393: a rapid double activation of Reset asks whether to restore the
+    // loaded exercise's own configuration. The dialog is only a request: no
+    // full-reset change is applied until it is confirmed.
+    let pending_exercise_reset = RwSignal::new(false);
     // One unified list: a compact source filter replaces the former tabs.
     // Filter selections are restored from local storage before the derived
     // memos are created, so a reload reopens the library already filtered.
@@ -7952,6 +8024,171 @@ fn App() -> impl IntoView {
         ));
     });
 
+    // Issue 393: Reset keeps its single-press restart behaviour, while a rapid
+    // second activation opens a confirmation to restore the loaded exercise's
+    // own configuration. From idle, the first activation waits for the
+    // double-activation window so the gesture never starts playback (or a
+    // count-in) in between. While a run is already in flight, Reset stays
+    // immediate as established: the window only decides whether a second
+    // activation upgrades to the confirmation.
+    let pending_restart_timer: Rc<Cell<Option<i32>>> = Rc::new(Cell::new(None));
+    let cancel_restart_timer: Rc<dyn Fn()> = {
+        let pending = pending_restart_timer.clone();
+        Rc::new(move || {
+            if let Some(handle) = pending.take()
+                && let Some(window) = web_sys::window()
+            {
+                window.clear_timeout_with_handle(handle);
+            }
+        })
+    };
+    let close_exercise_reset: Rc<dyn Fn()> = Rc::new(move || {
+        pending_exercise_reset.set(false);
+        restore_restart_focus();
+    });
+    let request_exercise_reset: Rc<dyn Fn()> = {
+        let cancel = cancel_restart_timer.clone();
+        Rc::new(move || {
+            cancel();
+            pending_exercise_reset.set(true);
+            focus_reset_exercise_cancel();
+        })
+    };
+    let confirm_exercise_reset: Rc<dyn Fn()> = {
+        let reset_transport = reset_run.clone();
+        let cancel_path = cancel_path_advance.clone();
+        let controller = adaptive_controller.clone();
+        let filler = filler_sequence_slot.clone();
+        let placeholder = placeholder_is_filler.clone();
+        let save = save_current_settings.clone();
+        let close = close_exercise_reset.clone();
+        let trial_session = trial_session.clone();
+        let trial_pending = trial_pending.clone();
+        let trial_placeholder_stage = trial_placeholder_stage.clone();
+        let precision = precision_tracker.clone();
+        Rc::new(move || {
+            // Drop a pending pathway advancement first: its countdown must not
+            // replace the exercise we just restored.
+            cancel_path();
+            // Reuse the established reset lifecycle for the transport, scoring
+            // ledger, playhead and transient attempt feedback.
+            reset_transport();
+            // A focused trial owns the practice-only tolerance and would
+            // restore its pre-trial tempo, selection and loops on exit or on
+            // the next boundary, undoing this reset. Discard it (including a
+            // deferred launch) without applying that restoration.
+            discard_trial_for_exercise_reset(
+                &trial_session,
+                &trial_pending,
+                &trial_placeholder_stage,
+                trial_prompt,
+                trial_precision_hold,
+                precision_tolerance,
+                &precision,
+                metronome,
+                subdivision,
+            );
+            // Keep the Adaptive mode selection, but drop the transient session
+            // so stale remediation scope, tempo or a queued launch cannot
+            // immediately reapply the settings just cleared. Persistent
+            // adaptive settings and pathway progress are untouched.
+            adaptive_session_active.set(false);
+            adaptive_bars.set(None);
+            adaptive_status.set(None);
+            adaptive_splash.set(None);
+            controller.borrow_mut().take();
+            filler.borrow_mut().take();
+            placeholder.set(false);
+            adaptive_original_bpm.set(default_bpm.get_untracked());
+            adaptive_original_loops.set(1);
+            // The loaded exercise's own metadata is the only tempo source, so
+            // built-in and imported MIDI both resolve their original value.
+            bpm.set(default_bpm.get_untracked());
+            selected_bars.set(vec![]);
+            loops.set(1);
+            repeat_bar_until_good.set(false);
+            repeat_tolerance.set(RepeatTolerance::Standard);
+            visible_loop_index.set(0);
+            selection_changed.set(false);
+            app_mode.set(if adaptive_mode.get_untracked() {
+                AppMode::Practice
+            } else {
+                AppMode::Performance
+            });
+            save();
+            close();
+        })
+    };
+    let restart_activation: Rc<dyn Fn()> = {
+        let pending = pending_restart_timer.clone();
+        let restart = restart_run.clone();
+        let request = request_exercise_reset.clone();
+        Rc::new(move || {
+            if pending_exercise_reset.get_untracked() {
+                return;
+            }
+            let Some(window) = web_sys::window() else {
+                restart();
+                return;
+            };
+            if let Some(handle) = pending.take() {
+                window.clear_timeout_with_handle(handle);
+                request();
+                return;
+            }
+            // Only the idle first activation is deferred: it is the one that
+            // would otherwise start a count-in before a double gesture opens
+            // the confirmation. An active run keeps the immediate restart.
+            let idle = phase.get_untracked() == "idle";
+            let pending_for_timeout = pending.clone();
+            let restart_for_timeout = restart.clone();
+            let callback = Closure::once_into_js(move || {
+                let scheduled = pending_for_timeout.get().is_some();
+                pending_for_timeout.set(None);
+                // A newer activation or a run started inside the window
+                // supersedes this deferred restart: relaunching here would
+                // reset it and start a second count-in over the user's start.
+                if scheduled
+                    && idle
+                    && !pending_exercise_reset.get_untracked()
+                    && phase.get_untracked() == "idle"
+                {
+                    restart_for_timeout();
+                }
+            });
+            if !idle {
+                restart();
+            }
+            match window.set_timeout_with_callback_and_timeout_and_arguments_0(
+                callback.unchecked_ref(),
+                RESTART_DOUBLE_ACTIVATION_MS,
+            ) {
+                Ok(handle) => pending.set(Some(handle)),
+                Err(_) => {
+                    if idle {
+                        restart();
+                    }
+                }
+            }
+        })
+    };
+    // Issue 393: the visible "Double-tap for defaults" hint appears only while
+    // the exercise differs from its defaults, and the accessible name must
+    // include that visible text while it is shown (WCAG 2.5.3).
+    let restart_shows_defaults_hint = move || {
+        (bpm.get() - default_bpm.get()).abs() > f64::EPSILON
+            || !selected_bars.get().is_empty()
+            || loops.get() != 1
+            || repeat_bar_until_good.get()
+            || repeat_tolerance.get() != RepeatTolerance::Standard
+    };
+    let request_exercise_reset_for_keys = request_exercise_reset.clone();
+    // The view closure is Send, so it can only capture Send handles: keep the
+    // Rc callbacks in StoredValues (the established pattern for the
+    // calibration actions) and resolve them inside the event handlers.
+    let close_exercise_reset_view = StoredValue::new_local(close_exercise_reset.clone());
+    let confirm_exercise_reset_view = StoredValue::new_local(confirm_exercise_reset.clone());
+
     let adaptive_advance = {
         let start = start_new_run.clone();
         let controller = adaptive_controller.clone();
@@ -9605,7 +9842,13 @@ fn App() -> impl IntoView {
             }
             "r" => {
                 event.prevent_default();
-                key_reset_run();
+                if event.shift_key() {
+                    // Issue 393: an explicit keyboard route to the full reset,
+                    // so the double gesture is never the only way to reach it.
+                    request_exercise_reset_for_keys();
+                } else {
+                    key_reset_run();
+                }
             }
             // Every other key with a kit binding is a demo drum strike; keys
             // without one are left to the browser and any focused control.
@@ -10333,7 +10576,7 @@ fn App() -> impl IntoView {
             </section>
             <section class="practice-controls">
               <div class="transport">
-                <button class="restart-button" type="button" aria-label="Restart practice" title="Restart practice" on:click={let restart=restart_run.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span></button>
+                <button id="restart-button" class=move || { if restart_shows_defaults_hint() {"restart-button exercise-modified"} else {"restart-button"} } type="button" aria-label=move || if restart_shows_defaults_hint() {"Restart practice. Double-tap for defaults"} else {"Restart practice"} aria-describedby="restart-defaults-hint" title="Restart practice. Double-tap, or press Shift+R, to restore exercise defaults" on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap for defaults"</small><span id="restart-defaults-hint" class="sr-only">"Double-tap to restore exercise defaults, or press Shift+R."</span></button>
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
               // The adaptive status replaces the timing key while an adaptive
@@ -10354,6 +10597,26 @@ fn App() -> impl IntoView {
               </div>
             </section>
           </section>
+
+            <Show when=move || pending_exercise_reset.get()>
+              <div class="delete-confirm-backdrop" on:click=move |_|{let cancel=close_exercise_reset_view.get_value();cancel();}>
+                <section id="reset-exercise-dialog" class="delete-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reset-exercise-title" aria-describedby="reset-exercise-description" on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
+                  match event.key().as_str(){
+                    "Escape"=>{event.prevent_default();event.stop_propagation();let cancel=close_exercise_reset_view.get_value();cancel();},
+                    "Tab"=>{trap_dialog_tab(&event,"#reset-exercise-dialog");},
+                    _=>{event.stop_propagation();},
+                  }
+                }>
+                  <span class="eyebrow">"EXERCISE RESET"</span>
+                  <h2 id="reset-exercise-title">"Reset exercise to defaults?"</h2>
+                  <p id="reset-exercise-description">"Restore the original tempo, select all bars and reset looping. Your saved scores and learning progress will be kept."</p>
+                  <div class="delete-confirm-actions">
+                    <button id="reset-exercise-cancel" on:click=move |_|{let cancel=close_exercise_reset_view.get_value();cancel();}>"Cancel"</button>
+                    <button id="reset-exercise-confirm" class="delete-confirm-danger" on:click=move |_|{let confirm=confirm_exercise_reset_view.get_value();confirm();}>"Reset exercise"</button>
+                  </div>
+                </section>
+              </div>
+            </Show>
 
             <div class=move || if library_open.get(){"stats-backdrop library-backdrop"}else{"stats-backdrop library-backdrop hidden"} on:click=move |_|{pending_import_delete.set(None);library_open.set(false);restore_library_focus();}>
               <section id="midi-library-dialog" class="stats-modal library-modal" role="dialog" aria-modal="true" aria-labelledby="midi-library-title" inert=move || pending_import_delete.get().is_some() on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
@@ -14593,6 +14856,72 @@ mod tests {
             metronome,
             subdivision,
         );
+        assert!(metronome.get_untracked());
+        assert_eq!(subdivision.get_untracked(), 4);
+    }
+
+    #[test]
+    fn full_reset_discards_the_focused_trial_without_restoring_its_context() {
+        // #393: confirming a full reset while a focused trial runs must not
+        // leave the trial alive to restore its pre-trial tempo, selection and
+        // loops on Exit or at the next boundary.
+        let conditions = PracticeConditions::new(45.0, MetronomeSupport::Off, 30.0, 80.0);
+        let session = TrialSession::start(
+            TrialAcceptanceCriteria::default(),
+            BarRange::new(1, 2),
+            conditions,
+            TrialRestoration {
+                selection: vec![0, 1, 2, 3],
+                loops: 2,
+                repeat_until_good: true,
+                tolerance_ms: 55.0,
+                bpm: 60.0,
+                metronome: MetronomeSupport::Subdivision,
+                subdivision: 4,
+            },
+            Some(75.0),
+        )
+        .unwrap();
+        let trial_session = Rc::new(RefCell::new(Some(session)));
+        let trial_pending = Rc::new(RefCell::new(Some(ExecutionStart::resolve(
+            CountIn::Off,
+            false,
+        ))));
+        let trial_placeholder_stage = Rc::new(Cell::new(Some(TrialStage::Focus)));
+        let trial_prompt = RwSignal::new(Some(TrialPrompt::Practising {
+            range: BarRange::new(1, 2),
+            clean_streak: 1,
+            required: 3,
+            note: "focused".into(),
+        }));
+        let trial_precision_hold = RwSignal::new(Some(30.0));
+        let precision_tolerance = RwSignal::new(30.0);
+        let precision_tracker = Rc::new(RefCell::new(PrecisionTracker::new()));
+        let tracker_tolerance = precision_tracker.borrow().tolerance_ms();
+        let metronome = RwSignal::new(false);
+        let subdivision = RwSignal::new(1u8);
+
+        discard_trial_for_exercise_reset(
+            &trial_session,
+            &trial_pending,
+            &trial_placeholder_stage,
+            trial_prompt,
+            trial_precision_hold,
+            precision_tolerance,
+            &precision_tracker,
+            metronome,
+            subdivision,
+        );
+
+        assert!(trial_session.borrow().is_none());
+        assert!(trial_pending.borrow().is_none());
+        assert_eq!(trial_placeholder_stage.get(), None);
+        assert!(trial_prompt.get_untracked().is_none());
+        assert!(trial_precision_hold.get_untracked().is_none());
+        // The trial's frozen tolerance is released to the autonomous tracker,
+        // not to the pre-trial value it would have restored on a normal exit.
+        assert_eq!(precision_tolerance.get_untracked(), tracker_tolerance);
+        // Exact support the trial interrupted comes back.
         assert!(metronome.get_untracked());
         assert_eq!(subdivision.get_untracked(), 4);
     }
