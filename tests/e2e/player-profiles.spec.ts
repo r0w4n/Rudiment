@@ -587,6 +587,38 @@ test('the chooser manages players in place: cancellation, refresh and immediate 
   await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
 });
 
+test('deleting from the startup chooser leaves the remaining player able to save', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment-profile-a', {});
+  await seedDatabase(page, 'rudiment-profile-b', {});
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+  const picker = page.locator('#profile-picker');
+  await expect(picker).toBeVisible();
+
+  // No player is selected at startup. Deleting one must not advertise the
+  // remaining player as active without opening their database.
+  await picker.getByRole('button', { name: 'Delete Sam' }).click();
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
+  await expect(picker.getByRole('button', { name: 'Back to practice' })).toBeVisible();
+  await picker.getByRole('button', { name: 'Back to practice' }).click();
+  await expect(picker).toBeHidden();
+
+  // A session saved from the workspace must land in the remaining player's
+  // database instead of being silently dropped.
+  await page.evaluate(async () => {
+    const rudiment = (window as unknown as { rudiment: { saveSession: (record: unknown) => Promise<void> } })
+      .rudiment;
+    await rudiment.saveSession({ id: 'after-delete', endedAt: 1, summary: { score: 80 } });
+  });
+  await expect
+    .poll(async () =>
+      ((await readStore(page, 'rudiment-profile-a', 'sessions')) as { id: string }[]).map(session => session.id),
+    )
+    .toEqual(['after-delete']);
+});
+
 test('the last player cannot be deleted and the chooser closes back to practice', async ({ page }) => {
   await seedDatabase(page, 'rudiment', {
     settings: { latencyMs: 3 },

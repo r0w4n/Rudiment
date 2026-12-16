@@ -3002,9 +3002,11 @@ function downloadJson(value,name){downloadText(value,name,'application/json');}
 // `needsSelection` are runtime state the Rust UI also deserialises.
 function registrySnapshot(value){
   const list=value?.profiles||[];
-  let activeId=profiles.activeId;
-  if(value?.multiUser&&list.length===1)activeId=list[0].id;
-  return {multiUser:Boolean(value?.multiUser),profiles:list.map(({id,name})=>({id,name})),activeId:activeId||null,needsSelection:Boolean(value?.multiUser)&&list.length>1&&!activeId};
+  // activeId is runtime state: report only a player the bridge has actually
+  // loaded. Inferring one for a lone profile would let the UI close the picker
+  // while personal writes still have no database to land in.
+  const activeId=profiles.activeId||null;
+  return {multiUser:Boolean(value?.multiUser),profiles:list.map(({id,name})=>({id,name})),activeId,needsSelection:Boolean(value?.multiUser)&&list.length>1&&!activeId};
 }
 async function loadProfileRegistry(){
   await profiles.ready;
@@ -3207,8 +3209,20 @@ function deleteProfile(id){
           throw error;
         }
         try{for(const key of PERSONAL_LOCAL_KEYS)localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);}catch{/* Storage is optional. */}
-        await saveRegistry({...latest,profiles:latest.profiles.filter(profile=>profile.id!==id)});
+        const remaining=latest.profiles.filter(profile=>profile.id!==id);
+        await saveRegistry({...latest,profiles:remaining});
         if(wasActive){profiles.activeId=null;writeSessionProfile(null);}
+        // One player left means there is nothing to choose, exactly like
+        // startup: load that player so Back is only offered when personal
+        // writes have a real database. Otherwise the chooser keeps blocking
+        // until a card is selected.
+        if(!profiles.activeId&&remaining.length===1){
+          try{
+            profiles.activeId=remaining[0].id;
+            profileDbPromise=profileDb(remaining[0].id);
+            await profileDbPromise;
+          }catch{profiles.activeId=null;profileDbPromise=null;}
+        }
         return loadProfileRegistry();
       });
     }finally{release();}
