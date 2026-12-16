@@ -123,6 +123,29 @@ const registry = (names: [string, string][]) => ({
   profiles: names.map(([id, name]) => ({ id, name })),
 });
 
+test('players is the first settings section in single-user and multi-user setups', async ({ page }) => {
+  // Single-user: the section that can enable multi-user still leads the menu.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const sections = page.locator('#settings-dialog .drawer-scroll > section');
+  await expect(sections.first()).toHaveAttribute('id', 'players-settings');
+  await expect(sections.first().getByRole('button', { name: 'Enable multi-user' })).toBeVisible();
+  await page.locator('#settings-close').click();
+
+  // Multi-user: switching and managing players stays at the top and usable.
+  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment-profile-a', {});
+  await seedDatabase(page, 'rudiment-profile-b', {});
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan' }).click();
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await expect(sections.first()).toHaveAttribute('id', 'players-settings');
+  await expect(sections.first().getByRole('button', { name: 'Switch user' })).toBeVisible();
+  await expect(sections.first().getByRole('button', { name: 'Add player' })).toBeVisible();
+});
+
 test('existing single-user data migrates into the first profile and MIDI settings stay global', async ({ page }) => {
   await seedDatabase(page, 'rudiment', {
     settings: { bpm: 111, latencyMs: 12, snareNote: 40, metronome: true },
