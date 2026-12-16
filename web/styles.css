@@ -170,23 +170,10 @@
 .delete-confirm-actions button{min-width:96px;min-height:42px;padding:0 16px;border:1px solid #3a4741;border-radius:10px;background:#202722;color:#d5ddd9;font-size:12px;font-weight:800}
 .delete-confirm-actions .delete-confirm-danger{border-color:#814b45;background:#7d3029;color:#fff4f1}
 .delete-confirm-actions .delete-confirm-danger:hover{border-color:#a7655e;background:#923b33}
-/* The MIDI connection modal is the startup surface for MIDI setup. It
-   reuses the shared MIDI configuration component with the settings drawer
-   and follows the same dark dialog chrome as the other modals. */
-.midi-modal-backdrop{position:fixed;z-index:45;inset:0;display:grid;place-items:center;padding:20px;background:#060807d9;overflow:auto}
-.midi-modal{width:min(480px,100%);max-height:calc(100dvh - 40px);overflow:auto;padding:24px;border:1px solid #35443c;border-radius:18px;background:#151b18;box-shadow:0 30px 90px #0008}
-.midi-modal-head{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px}
-.midi-modal-head h2{margin:4px 0 0;font:700 24px Manrope,sans-serif}
-.midi-modal-head button{width:38px;height:38px;border:1px solid var(--line);border-radius:10px;background:#1d2420;color:#d4ddd8;font-size:24px}
-.midi-modal-head button:hover{background:#242d28}
-.midi-modal-instructions{margin:0 0 14px;color:#aeb8b3;font-size:12px;line-height:1.6}
+/* MIDI configuration on the startup setup page. */
 .midi-config{display:grid;gap:12px}
 .midi-config .midi-retry{justify-self:start;min-height:36px;padding:7px 12px;border:1px solid #39453f;border-radius:9px;background:#1b211e;color:#c2cbc6;font-size:11px}
 .midi-config .midi-retry:hover{background:#222b27;border-color:#56665e}
-.midi-modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:22px}
-.midi-modal-actions button{min-width:160px;min-height:42px;padding:0 16px;border:1px solid #3a4741;border-radius:10px;background:#202722;color:#d5ddd9;font-size:12px;font-weight:800}
-.midi-modal-actions button:hover{background:#28302b}
-@media(max-width:480px){.midi-modal-backdrop{padding:12px}.midi-modal{padding:18px}.midi-modal-actions button{min-width:0;flex:1}}
 /* Dedicated first-run onboarding page (#34). A full-page setup screen shown
    from the first paint; the practice workspace stays inert behind it. */
 .onboarding{position:fixed;z-index:60;inset:0;display:grid;place-items:center;padding:24px;background:var(--bg);overflow:auto}
