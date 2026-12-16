@@ -97,9 +97,9 @@ async function importMidiAt120(page: Page) {
 test('metronome settings show the exercise default separately from the current tempo', async ({ page }) => {
   await page.goto('/');
   const { slider, bpmInput, defaultReset, defaultTick } = await openMetronomePopover(page);
-  // The startup exercise defaults to 60 BPM and the current tempo matches it,
-  // so the label must state the match explicitly.
-  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+  // The startup exercise defaults to 60 BPM. The label always shows that
+  // default, whether or not the current tempo matches it.
+  await expect(defaultReset).toHaveText('Default: 60 BPM');
   await expect(defaultTick).toBeVisible();
 
   await setTempoViaInput(page, bpmInput, '90');
@@ -135,7 +135,7 @@ test('the default control restores the exact default and neighbours stay selecta
   await defaultReset.click();
   await expect(slider).toHaveValue('60');
   await expect(bpmInput).toHaveValue('60');
-  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+  await expect(defaultReset).toHaveText('Default: 60 BPM');
 
   // Clicking the label is a full reset, not a snap that traps neighbours:
   // adjacent 1 BPM values must remain reachable from the restored default.
@@ -164,7 +164,7 @@ test('the default tempo control keeps its button appearance in both states', asy
   });
 
   // At the default: still a real button, not a plain label.
-  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+  await expect(defaultReset).toHaveText('Default: 60 BPM');
   await expect(page.locator('#metronome-popover').getByRole('button', { name: /Default: 60 BPM/ })).toBeVisible();
   const atDefault = await readControl();
 
@@ -190,11 +190,11 @@ test('the default tempo control keeps its button appearance in both states', asy
   await defaultReset.focus();
   await page.keyboard.press('Enter');
   await expect(slider).toHaveValue('60');
-  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+  await expect(defaultReset).toHaveText('Default: 60 BPM');
   await page.keyboard.press('Enter');
   await expect(slider).toHaveValue('60');
   await expect(bpmInput).toHaveValue('60');
-  await expect(defaultReset).toHaveText('Default: 60 BPM (current)');
+  await expect(defaultReset).toHaveText('Default: 60 BPM');
 });
 
 test('switching exercises updates the default marker and label, including imported MIDI', async ({ page }) => {
@@ -202,9 +202,9 @@ test('switching exercises updates the default marker and label, including import
   await page.goto('/');
   await importMidiAt120(page);
   const { slider, bpmInput, defaultReset } = await openMetronomePopover(page);
-  // A newly imported piece loads at its own tempo, so current and default
-  // start out matching and are labelled accordingly.
-  await expect(defaultReset).toHaveText('Default: 120 BPM (current)');
+  // A newly imported piece loads at its own tempo, which the label always
+  // shows as the default.
+  await expect(defaultReset).toHaveText('Default: 120 BPM');
   await expectTickAtRatio(page, slider, 120);
 
   await setTempoViaInput(page, bpmInput, '90');
@@ -212,7 +212,7 @@ test('switching exercises updates the default marker and label, including import
   await defaultReset.click();
   await expect(slider).toHaveValue('120');
   await expect(bpmInput).toHaveValue('120');
-  await expect(defaultReset).toHaveText('Default: 120 BPM (current)');
+  await expect(defaultReset).toHaveText('Default: 120 BPM');
 
   // Loading a built-in piece with a different own tempo updates the default
   // again; the tempo is derived from the exercise, never from the practice
@@ -221,10 +221,9 @@ test('switching exercises updates the default marker and label, including import
     (window as unknown as { rudiment: { loadBundledFromLibrary: (...args: unknown[]) => Promise<void> } })
       .rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas20_flam.mid', 'Flam'));
   // Loading an exercise closes the metronome pop-up; reopen it and check the
-  // freshly derived default. The built-in piece loads at its own tempo, so
-  // current and default match.
+  // freshly derived default.
   let reopened = await openMetronomePopover(page);
-  await expect(reopened.defaultReset).toHaveText('Default: 60 BPM (current)');
+  await expect(reopened.defaultReset).toHaveText('Default: 60 BPM');
   await expect(reopened.slider).toHaveValue('60');
   await expectTickAtRatio(page, reopened.slider, 60);
 });
