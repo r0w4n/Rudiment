@@ -149,7 +149,7 @@ test('players is the first settings section in single-user and multi-user setups
   await sections.first().getByRole('button', { name: 'Switch user' }).click();
   const picker = page.locator('#profile-picker');
   await expect(picker).toBeVisible();
-  await expect(picker.getByRole('button', { name: '+ Add user' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Add player' })).toBeVisible();
   await expect(picker.getByRole('button', { name: 'Rename Rowan' })).toBeVisible();
   await expect(picker.getByRole('button', { name: 'Delete Sam' })).toBeVisible();
 });
@@ -227,7 +227,7 @@ test('deleting a migrated player removes their database and leaves no personal c
   // A second player keeps the installation usable after the deletion.
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Switch user' }).click();
-  await page.locator('#profile-picker').getByRole('button', { name: '+ Add user' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Add player' }).click();
   await page.locator('#profile-name-input').fill('Sam');
   await page.locator('#profile-dialog').getByRole('button', { name: 'Add player', exact: true }).click();
   await expect(page.locator('#profile-picker').getByRole('button', { name: 'Rename Sam' })).toBeVisible();
@@ -389,7 +389,7 @@ test('profiles can be added, renamed and deleted without affecting the others or
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Switch user' }).click();
   const picker = page.locator('#profile-picker');
-  await picker.getByRole('button', { name: '+ Add user' }).click();
+  await picker.getByRole('button', { name: 'Add player' }).click();
   await page.locator('#profile-name-input').fill('Sam');
   await page.locator('#profile-dialog').getByRole('button', { name: 'Add player', exact: true }).click();
   await expect(picker.getByRole('button', { name: 'Rename Sam' })).toBeVisible();
@@ -549,11 +549,11 @@ test('the chooser manages players in place: cancellation, refresh and immediate 
   await expect(picker).toBeVisible();
 
   // Cancelling each dialog leaves the chooser and the registry unchanged.
-  await picker.getByRole('button', { name: '+ Add user' }).click();
+  await picker.getByRole('button', { name: 'Add player' }).click();
   await page.locator('#profile-name-input').fill('Alex');
   await page.locator('#profile-dialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(picker.getByRole('button', { name: 'Alex', exact: true })).toHaveCount(0);
-  await expect(picker.getByRole('button', { name: '+ Add user' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Add player' })).toBeVisible();
 
   await picker.getByRole('button', { name: 'Rename Rowan' }).click();
   await page.locator('#profile-name-input').fill('Nope');
@@ -568,7 +568,7 @@ test('the chooser manages players in place: cancellation, refresh and immediate 
 
   // A newly added player appears immediately and can be chosen without
   // opening Settings; the selection persists across the reload.
-  await picker.getByRole('button', { name: '+ Add user' }).click();
+  await picker.getByRole('button', { name: 'Add player' }).click();
   await page.locator('#profile-name-input').fill('Alex');
   await page.locator('#profile-dialog').getByRole('button', { name: 'Add player', exact: true }).click();
   const alexCard = picker.getByRole('button', { name: 'Alex', exact: true });
@@ -645,7 +645,7 @@ test('deleting from the startup chooser keeps the remaining player rehydrated', 
     .toEqual(['after-delete']);
 });
 
-test('the last player cannot be deleted and the chooser closes back to practice', async ({ page }) => {
+test('the last player cannot be deleted and selecting the player returns to practice', async ({ page }) => {
   await seedDatabase(page, 'rudiment', {
     settings: { latencyMs: 3 },
     registry: registry([['a', 'Rowan']]),
@@ -662,11 +662,48 @@ test('the last player cannot be deleted and the chooser closes back to practice'
   await page.getByRole('button', { name: 'Switch user' }).click();
   await expect(picker).toBeVisible();
   await expect(picker.getByRole('button', { name: 'Delete Rowan' })).toBeDisabled();
-  await expect(picker.getByRole('button', { name: 'Back to practice' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Back to practice' })).toHaveCount(0);
 
-  await picker.getByRole('button', { name: 'Back to practice' }).click();
+  // Selecting the player is the route back to practice; no separate Back
+  // button remains.
+  await picker.locator('.player-card', { hasText: 'Rowan' }).click();
   await expect(picker).toBeHidden();
   await page.getByRole('button', { name: 'Open settings' }).click();
   await expect(page.getByRole('button', { name: 'Switch user' })).toBeVisible();
   expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(3);
+});
+
+test('player tiles, add tile and management icons stay usable on mobile and desktop', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment-profile-a', {});
+  await seedDatabase(page, 'rudiment-profile-b', {});
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+  const picker = page.locator('#profile-picker');
+  await expect(picker).toBeVisible();
+
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    const rowan = picker.getByRole('button', { name: 'Rowan', exact: true });
+    const rename = picker.getByRole('button', { name: 'Rename Rowan' });
+    const remove = picker.getByRole('button', { name: 'Delete Sam' });
+    const add = picker.getByRole('button', { name: 'Add player' });
+    await expect(rowan).toBeVisible();
+    await expect(rename).toBeVisible();
+    await expect(remove).toBeVisible();
+    await expect(add).toBeVisible();
+
+    // Icon-only controls keep a full touch target at both sizes.
+    for (const control of [rename, remove]) {
+      const box = await control.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+
+    // The add tile matches the player tiles in the same responsive grid.
+    const playerBox = await rowan.boundingBox();
+    const addBox = await add.boundingBox();
+    expect(Math.abs((playerBox?.width ?? 0) - (addBox?.width ?? 0))).toBeLessThan(2);
+  }
 });
