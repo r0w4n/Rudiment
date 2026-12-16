@@ -6,8 +6,8 @@ import type { Page } from '@playwright/test';
 // stores directly so they exercise the startup ordering and isolation rules
 // without depending on a long UI setup sequence.
 
-const DB_VERSION = 4;
-const STORES = ['sessions', 'sessionDetails', 'settings', 'imports', 'profiles', 'warmUpSessions'];
+const DB_VERSION = 3;
+const STORES = ['sessions', 'sessionDetails', 'settings', 'imports', 'profiles'];
 
 type Seed = {
   settings?: Record<string, unknown>;
@@ -16,7 +16,6 @@ type Seed = {
   sessions?: Record<string, unknown>[];
   sessionDetails?: Record<string, unknown>[];
   imports?: Record<string, unknown>[];
-  warmUpSessions?: Record<string, unknown>[];
 };
 
 async function seedDatabase(page: Page, name: string, seed: Seed) {
@@ -31,7 +30,6 @@ async function seedDatabase(page: Page, name: string, seed: Seed) {
         if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
         if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
         if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
-        if (!db.objectStoreNames.contains('warmUpSessions')) db.createObjectStore('warmUpSessions', { keyPath: 'id' });
       };
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
@@ -43,7 +41,6 @@ async function seedDatabase(page: Page, name: string, seed: Seed) {
         for (const record of seed.sessions ?? []) tx.objectStore('sessions').put(record);
         for (const record of seed.sessionDetails ?? []) tx.objectStore('sessionDetails').put(record);
         for (const record of seed.imports ?? []) tx.objectStore('imports').put(record);
-        for (const record of seed.warmUpSessions ?? []) tx.objectStore('warmUpSessions').put(record);
         tx.oncomplete = () => { db.close(); resolve(); };
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error);
@@ -290,8 +287,8 @@ test('selecting a player loads only that player data and survives a reload', asy
     settings: { latencyMs: 7 },
     registry: registry([['a', 'Rowan'], ['b', 'Sam']]),
   });
-  await seedDatabase(page, 'rudiment-profile-b', { settings: { bpm: 144 }, sessions: [{ id: 'sam-session', endedAt: 2, score: 77 }], warmUpSessions: [{ id: 'sam-warm-up', endedAt: '2026-01-02T00:00:00Z', score: 77, bpm: 144, difficulty: 'Intermediate', exerciseIds: ['f01_singles_quarters'] }] });
-  await seedDatabase(page, 'rudiment-profile-a', { settings: { bpm: 88 }, sessions: [{ id: 'rowan-session', endedAt: 1, score: 99 }], warmUpSessions: [{ id: 'rowan-warm-up', endedAt: '2026-01-01T00:00:00Z', score: 99, bpm: 88, difficulty: 'Beginner', exerciseIds: ['f02_singles_eighths'] }] });
+  await seedDatabase(page, 'rudiment-profile-b', { settings: { bpm: 144 }, sessions: [{ id: 'sam-session', endedAt: 2, score: 77 }], settingsEntries: [{ key: 'warmUpSessions', value: [{ id: 'sam-warm-up', endedAt: '2026-01-02T00:00:00Z', score: 77, bpm: 144, difficulty: 'Intermediate', exerciseIds: ['f01_singles_quarters'] }] }] });
+  await seedDatabase(page, 'rudiment-profile-a', { settings: { bpm: 88 }, sessions: [{ id: 'rowan-session', endedAt: 1, score: 99 }], settingsEntries: [{ key: 'warmUpSessions', value: [{ id: 'rowan-warm-up', endedAt: '2026-01-01T00:00:00Z', score: 99, bpm: 88, difficulty: 'Beginner', exerciseIds: ['f02_singles_eighths'] }] }] });
   await skipOnboardingForProfiles(page, ['a', 'b']);
   await mockReadyMidi(page);
   await page.goto('/');
@@ -300,8 +297,10 @@ test('selecting a player loads only that player data and survives a reload', asy
   await expect.poll(async () => currentTempo(page)).toBe('144');
   expect(await readStore(page, 'rudiment-profile-a', 'sessions')).toHaveLength(1);
   expect(await readStore(page, 'rudiment-profile-b', 'sessions')).toHaveLength(1);
-  expect(await readStore(page, 'rudiment-profile-a', 'warmUpSessions')).toHaveLength(1);
-  expect(await readStore(page, 'rudiment-profile-b', 'warmUpSessions')).toHaveLength(1);
+  const warmUpHistory = async (database: string) =>
+    ((await readStore(page, database, 'settings', 'warmUpSessions')) as { value?: unknown[] } | undefined)?.value;
+  expect(await warmUpHistory('rudiment-profile-a')).toHaveLength(1);
+  expect(await warmUpHistory('rudiment-profile-b')).toHaveLength(1);
 
   // A fresh launch asks again, and choosing the same player restores the same
   // persisted data.
@@ -409,7 +408,7 @@ test('profiles can be added, renamed and deleted without affecting the others or
 });
 
 test('enabling multi-user settles pending writes and concurrent attempts create one profile', async ({ page }) => {
-  await seedDatabase(page, 'rudiment', { settings: { latencyMs: 6 } });
+  await seedDatabase(page, 'rudiment', { settings: { latencyMs: 6 }, settingsEntries: [{ key: 'warmUpSessions', value: [{ id: 'legacy-warm-up', endedAt: '2026-01-01T00:00:00Z', score: 42, bpm: 90, difficulty: 'Beginner', exerciseIds: ['f01_singles_quarters'] }] }] });
   await mockReadyMidi(page);
   await page.goto('/');
 
@@ -434,6 +433,8 @@ test('enabling multi-user settles pending writes and concurrent attempts create 
   )?.name;
   expect(profileDb).toBeTruthy();
   expect((await readSettings(page, profileDb!))?.value).toMatchObject({ bpm: 123, metronome: false });
+  expect(((await readStore(page, profileDb!, 'settings', 'warmUpSessions')) as { value?: { id: string }[] }).value?.map((record) => record.id)).toEqual(['legacy-warm-up']);
+  expect(await readStore(page, 'rudiment', 'settings', 'warmUpSessions')).toBeUndefined();
   expect((await readSettings(page, 'rudiment'))?.value).toEqual({ latencyMs: 6 });
 });
 

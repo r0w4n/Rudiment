@@ -11796,7 +11796,7 @@ fn App() -> impl IntoView {
                          <button class="delete-confirm-danger" on:click=move |_|{
                            pending_clear_history.set(false);
                            let promise=clear_history();
-                           spawn_local(async move{match JsFuture::from(promise).await{Ok(_)=>{history.set(vec![]);incomplete_history.set(0);practice_time_ms.set(Some(0.0));},Err(error)=>import_error.set(Some(format!("History could not be cleared: {error:?}")))}});
+                           spawn_local(async move{match JsFuture::from(promise).await{Ok(_)=>{history.set(vec![]);incomplete_history.set(0);warm_up_sessions.set(vec![]);practice_time_ms.set(Some(0.0));},Err(error)=>import_error.set(Some(format!("History could not be cleared: {error:?}")))}});
                          }>"Clear history"</button>
                        </div>
                      </section>

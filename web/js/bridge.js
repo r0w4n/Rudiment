@@ -8,7 +8,7 @@ import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './se
 import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-in-origin.mjs';
 
 const DB_NAME = 'rudiment';
-const DB_VERSION = 4;
+const DB_VERSION = 3;
 const STICKING_PLACEMENT = AnnotationVerticalJustify.BOTTOM;
 const SYSTEM_MARK_BASELINE_CLEARANCE = 24;
 const bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
@@ -47,9 +47,6 @@ function upgradeStores(db) {
   if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
   if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
   if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
-  // Warm-up history stays separate from ordinary sessions so generated
-  // warm-ups never reach exercise high scores, mastery or learning paths.
-  if (!db.objectStoreNames.contains('warmUpSessions')) db.createObjectStore('warmUpSessions', { keyPath: 'id' });
 }
 // The `rudiment` database always owns installation-wide data: the MIDI device
 // profiles and, in multi-user mode, the MIDI settings plus the profile
@@ -321,13 +318,30 @@ function saveSession(record) {
 async function loadSessionDetail(id) {
   return withDataStore('sessionDetails', 'readonly', store => store.get(id));
 }
-// Warm-up history is a compact, separate record: the same per-profile database
-// scoping applies, but nothing here is joined into exercise history or stats.
+// Warm-up history is a compact list kept in the existing per-profile settings
+// store. It uses the same persistence and profile scoping as other personal
+// data, but nothing here is joined into exercise history, high scores or
+// mastery. Writes share the serialised settings queue so concurrent saves
+// cannot commit an older snapshot over a newer one.
+const WARM_UP_SESSIONS_KEY = 'warmUpSessions';
 function saveWarmUpSession(record) {
-  return put('warmUpSessions', record);
+  const gate = profileTransitionGate;
+  return trackPersonalWrite(queueSettingsWrite(async () => {
+    await waitForProfileTransition(gate);
+    const promise = await dataDb();
+    if (!promise) return;
+    const db = await promise, tx = db.transaction('settings', 'readwrite');
+    const stored = (await tx.store.get(WARM_UP_SESSIONS_KEY))?.value || [];
+    const records = stored.filter(item => item.id !== record.id);
+    records.push(record);
+    records.sort((left, right) =>
+      String(left.endedAt).localeCompare(String(right.endedAt)) || String(left.id).localeCompare(String(right.id)));
+    await tx.store.put({ key: WARM_UP_SESSIONS_KEY, value: records });
+    await tx.done;
+  }));
 }
-function loadWarmUpSessions() {
-  return all('warmUpSessions');
+async function loadWarmUpSessions() {
+  return (await withDataStore('settings', 'readonly', store => store.get(WARM_UP_SESSIONS_KEY)))?.value || [];
 }
 // Startup reads sessions in key-ordered pages instead of getAll, so a legacy
 // record that still carries its per-hit detail inline is deserialised one page
@@ -396,7 +410,7 @@ const practiceTime={
   start(){if(this.since!==null)return;this.since=performance.now();this.timer=setInterval(()=>this.checkpoint(),30000);},
   stop(){if(this.since===null)return;this.checkpoint();this.since=null;clearInterval(this.timer);this.timer=null;},
   async read(){if(this.since!==null)this.checkpoint();await this.writes;if(this.error)throw this.error;const promise=await dataDb();if(!promise)return 0;return Number((await (await promise).get('settings','practiceTime'))?.value)||0;},
-  async clearHistory(){this.stop();await this.writes;if(this.error)throw this.error;const promise=await dataDb();if(!promise)return;const db=await promise,tx=db.transaction(['sessions','sessionDetails','warmUpSessions','settings'],'readwrite');await tx.objectStore('sessions').clear();await tx.objectStore('sessionDetails').clear();await tx.objectStore('warmUpSessions').clear();await tx.objectStore('settings').delete('practiceTime');await tx.done;}
+  async clearHistory(){this.stop();await this.writes;if(this.error)throw this.error;const promise=await dataDb();if(!promise)return;const db=await promise,tx=db.transaction(['sessions','sessionDetails','settings'],'readwrite');await tx.objectStore('sessions').clear();await tx.objectStore('sessionDetails').clear();await tx.objectStore('settings').delete(WARM_UP_SESSIONS_KEY);await tx.objectStore('settings').delete('practiceTime');await tx.done;}
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')practiceTime.stop();});
 window.addEventListener('pagehide',()=>practiceTime.stop());
@@ -3119,7 +3133,7 @@ function enableMultiUser(name){
         const db=await dbPromise;
         const id=newProfileId();
         const target=await profileDb(id);
-        const migratedStores=['sessions','sessionDetails','warmUpSessions','imports'];
+        const migratedStores=['sessions','sessionDetails','imports'];
         let handedOver=false;
         try{
           for(const store of migratedStores)await copyStore(db,target,store);
@@ -3129,7 +3143,7 @@ function enableMultiUser(name){
           const globalSettings={},personalSettings={};
           for(const [key,value] of Object.entries(app))(GLOBAL_SETTING_KEYS.has(key)?globalSettings:personalSettings)[key]=value;
           await target.put('settings',{key:'app',value:personalSettings});
-          for(const key of ['favourites','practiceTime']){
+          for(const key of ['favourites','practiceTime',WARM_UP_SESSIONS_KEY]){
             const saved=await db.get('settings',key);
             if(saved)await target.put('settings',saved);
           }
@@ -3153,7 +3167,7 @@ function enableMultiUser(name){
           const tx=db.transaction([...migratedStores,'settings'],'readwrite');
           for(const store of migratedStores)await tx.objectStore(store).clear();
           await tx.objectStore('settings').put({key:'app',value:globalSettings});
-          for(const key of ['favourites','practiceTime'])await tx.objectStore('settings').delete(key);
+          for(const key of ['favourites','practiceTime',WARM_UP_SESSIONS_KEY])await tx.objectStore('settings').delete(key);
           await tx.objectStore('settings').put({key:PROFILE_REGISTRY_KEY,value});
           await tx.done;
           handedOver=true;
