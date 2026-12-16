@@ -83,14 +83,15 @@ drive it:
 
 1. Connect the module to your computer with a USB MIDI cable, or pair it over
    Bluetooth MIDI in your operating system.
-2. Open **Settings → MIDI connection setup…** (the connection setup is also
-   offered during first-run onboarding). If your browser asks permission to
-   use MIDI, allow it so Rudiment can see your kit.
+2. Open **Settings → MIDI connection setup…**, which returns you to the
+   startup setup page (also offered during first-run onboarding). If your
+   browser asks permission to use MIDI, allow it so Rudiment can see your kit.
 3. Choose your module from the available inputs. Rudiment remembers your
    selection, restores it on your next visit, listens for device changes, and
    the explicit Connect control remains the first-use permission gesture and
    recovery path.
-4. Or choose **Continue without MIDI** and use the keyboard demo input.
+4. Or choose **Enter practice workspace** without MIDI and use the keyboard
+   demo input.
 
 ### 4. Map your pads (MIDI Learn and calibration)
 
@@ -102,7 +103,8 @@ as fallbacks, and learned mappings persist on your device.
 
 If your hits feel consistently early or late, use the guided latency
 calibration in the **Latency calibration** section of the startup MIDI setup
-page (shown during first-run onboarding; reset local settings to revisit it).
+page (shown during first-run onboarding; reopen it from **Settings → MIDI
+connection setup**).
 Rudiment plays a four-beat
 count-in, then twelve clicks at 80 BPM: your first two strikes are practice
 and don't count, then ten beats are measured. Strike your snare (or press

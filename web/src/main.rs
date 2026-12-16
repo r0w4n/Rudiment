@@ -2028,17 +2028,6 @@ struct MidiPort {
     connection: String,
 }
 
-/// A MIDI connection counts as established only when the selected port is
-/// physically present and open. This single predicate decides whether a
-/// MIDI-dependent activity (like mapping) reopens the connection modal.
-fn midi_connection_ready(ports: &[MidiPort], selected: Option<&str>) -> bool {
-    selected.is_some_and(|id| {
-        ports
-            .iter()
-            .any(|port| port.id == id && port.state == "connected" && port.connection == "open")
-    })
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct MidiEnvelope {
@@ -4517,6 +4506,32 @@ fn focus_settings_close() {
     }
 }
 
+/// Restore Settings focus after the workspace leaves its inert state; focusing
+/// while the setup page is still open would target an inert subtree and fail.
+fn restore_settings_focus_deferred() {
+    let callback = Closure::once_into_js(restore_settings_focus);
+    if let Some(window) = web_sys::window() {
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
+}
+
+/// Moving from the Settings drawer to the setup page drops focus from the
+/// clicked control, so place it on the setup heading once the page is shown.
+fn focus_onboarding_heading() {
+    let callback = Closure::once_into_js(|| {
+        if let Some(heading) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.get_element_by_id("onboarding-title"))
+            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = heading.focus();
+        }
+    });
+    if let Some(window) = web_sys::window() {
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
+}
+
 fn restore_result_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -4532,21 +4547,6 @@ fn focus_result_close() {
         if let Some(button) = web_sys::window()
             .and_then(|window| window.document())
             .and_then(|document| document.get_element_by_id("result-modal-close"))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = button.focus();
-        }
-    });
-    if let Some(window) = web_sys::window() {
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    }
-}
-
-fn focus_midi_modal_close() {
-    let callback = Closure::once_into_js(|| {
-        if let Some(button) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id("midi-modal-close"))
             .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
         {
             let _ = button.focus();
@@ -4790,19 +4790,16 @@ fn CalibrationSection(
     }
 }
 
-/// A pending MIDI Learn target belongs to the surface that armed it. Closing
-/// either the MIDI modal or onboarding must disarm it so a later ordinary hit
-/// cannot silently rewrite a mapping (issue 310). Each flag pair is
-/// `(modal open, onboarding open)`.
-fn midi_learn_disarmed_by_close(previous: (bool, bool), current: (bool, bool)) -> bool {
-    (previous.0 && !current.0) || (previous.1 && !current.1)
+/// A pending MIDI Learn target belongs to the setup surface that armed it.
+/// Closing setup must disarm it so a later ordinary hit cannot silently
+/// rewrite a mapping (issue 310).
+fn midi_learn_disarmed_by_close(previous: bool, current: bool) -> bool {
+    previous && !current
 }
 
-/// The one MIDI configuration surface, shared by first-run onboarding and the
-/// MIDI connection modal so settings cannot drift apart. It renders the
-/// connection state, device selection, pad mapping and diagnostics, and can
-/// retry the connection. Attempting a MIDI-dependent activity (pad mapping)
-/// without a connected kit reopens the connection modal.
+/// The one MIDI configuration surface on the startup setup page. It renders
+/// the connection state, device selection, pad mapping and diagnostics, and
+/// can retry the connection.
 #[component]
 fn MidiConfigSection(
     midi_status: RwSignal<String>,
@@ -4816,12 +4813,11 @@ fn MidiConfigSection(
     diagnostics_ring: Rc<RefCell<VecDeque<DiagnosticSample>>>,
     diagnostics_observers: RwSignal<usize>,
     surface_open: RwSignal<bool>,
-    midi_modal_open: RwSignal<bool>,
     connect: Rc<dyn Fn()>,
 ) -> impl IntoView {
     let connect_retry = connect.clone();
     // This section's diagnostics view only observes while its containing
-    // surface (settings drawer or MIDI modal) is open and the diagnostics
+    // surface (the startup setup page) is open and the diagnostics
     // disclosure is expanded. The shared observer count gates the reactive
     // publication in the MIDI callback; when observation starts, the visible
     // list is seeded from the bounded non-reactive ring so reopening shows the
@@ -4878,10 +4874,6 @@ fn MidiConfigSection(
                   <span>{move || midi_bindings.get().iter().find(|binding|binding.instrument==instrument).map(|binding|format!("{} · note {}, channel {}",instrument_label(instrument),binding.note,binding.channel)).unwrap_or_else(||format!("{} · General MIDI",instrument_label(instrument)))}</span>
                   <button aria-label=format!("Learn {}",instrument_label(instrument)) on:click=move |_|{
                     midi_learn.set(Some(instrument));
-                    if !midi_connection_ready(&midi_ports.get_untracked(),selected_midi.get_untracked().as_deref()){
-                      midi_modal_open.set(true);
-                      focus_midi_modal_close();
-                    }
                   }>{move || if midi_learn.get()==Some(instrument){"Listening…"}else{"Learn"}}</button>
                 </div>
               }
@@ -5808,6 +5800,11 @@ fn App() -> impl IntoView {
     // again" is checked; otherwise the dismissal is session-only.
     let onboarding_open = RwSignal::new(!saved_onboarding_skip());
     let onboarding_skip = RwSignal::new(saved_onboarding_skip());
+    // Issue 441: setup opened from Settings is a deliberate MIDI configuration
+    // visit, not the startup gate. The startup auto-dismiss must not close it on
+    // a MIDI state event (Retry connection, hotplug); the user leaves it
+    // explicitly. The marker clears whenever setup closes.
+    let onboarding_from_settings = RwSignal::new(false);
     // Issue 391: while the player picker is deciding startup, per-profile
     // onboarding is deferred. Only shared MIDI readiness gates the picker, and
     // this records a deliberate "continue without MIDI" for the launch.
@@ -5857,8 +5854,8 @@ fn App() -> impl IntoView {
         }
     });
     // MIDI diagnostics publication state. The reactive list only publishes
-    // while some diagnostics view actually observes (its settings drawer or
-    // MIDI modal is open AND its "MIDI diagnostics" disclosure is expanded);
+    // while some diagnostics view actually observes (the setup page is open
+    // AND its "MIDI diagnostics" disclosure is expanded);
     // otherwise raw messages are retained in a bounded non-reactive ring so
     // hidden views cost no formatting, reactive publication or DOM mutation.
     // A visible list is republished at a bounded rate with stable keys.
@@ -5874,29 +5871,22 @@ fn App() -> impl IntoView {
     let midi_learn = RwSignal::new(None::<Instrument>);
     let midi_bindings = RwSignal::new(default_midi_bindings());
     let midi_profiles = RwSignal::new(Vec::<SavedMidiProfile>::new());
-    // Manual MIDI connection modal. It only opens on demand: from the settings
-    // drawer's "MIDI connection setup…" control or when a MIDI-dependent
-    // activity (pad mapping) needs a connected kit. The automatic three-second
-    // startup modal is retired; first-run setup now lives on the onboarding
-    // page.
-    let midi_modal_open = RwSignal::new(false);
-    // MIDI Learn is a one-shot mode owned by an open MIDI surface. Disarm it
-    // whenever that surface closes (Escape, close, continue, or leaving
-    // onboarding) so the next ordinary hit is scored normally instead of
-    // silently remapping a pad (issue 310).
-    let midi_learn_surfaces = Rc::new(Cell::new((
-        midi_modal_open.get_untracked(),
-        onboarding_open.get_untracked(),
-    )));
+    // MIDI Learn is a one-shot mode owned by the setup surface. Disarm it
+    // whenever setup closes so the next ordinary hit is scored normally
+    // instead of silently remapping a pad (issue 310).
+    let midi_learn_surface_open = Rc::new(Cell::new(onboarding_open.get_untracked()));
     Effect::new({
-        let midi_learn_surfaces = midi_learn_surfaces.clone();
+        let midi_learn_surface_open = midi_learn_surface_open.clone();
         move |_| {
-            let current = (midi_modal_open.get(), onboarding_open.get());
-            let previous = midi_learn_surfaces.get();
+            let current = onboarding_open.get();
+            let previous = midi_learn_surface_open.get();
             if midi_learn_disarmed_by_close(previous, current) {
                 midi_learn.set(None);
             }
-            midi_learn_surfaces.set(current);
+            midi_learn_surface_open.set(current);
+            if !current {
+                onboarding_from_settings.set(false);
+            }
         }
     });
     // Wrapper version reported by the bridge so diagnostics can record exactly
@@ -9747,6 +9737,7 @@ fn App() -> impl IntoView {
                 // auto-dismiss: the surface stays until the user finishes
                 // or deliberately leaves it (issue 286).
                 if onboarding_open.get_untracked()
+                    && !onboarding_from_settings.get_untracked()
                     && calibration_stage.get_untracked() == CalibrationStage::Idle
                     && event.error.is_none()
                     && event.selected_id.is_some()
@@ -10791,6 +10782,7 @@ fn App() -> impl IntoView {
     // Entering the practice workspace closes onboarding for this session. The
     // opt-out is persisted only when "Don't show me this again" is checked.
     let enter_practice: Rc<dyn Fn()> = Rc::new(move || {
+        let from_settings = onboarding_from_settings.get_untracked();
         warm_up_request.update(|request| *request += 1);
         warm_up_loading.set(false);
         warm_up_offer.set(false);
@@ -10801,6 +10793,11 @@ fn App() -> impl IntoView {
         // for this launch; the player's own onboarding runs after selection.
         startup_setup_dismissed.set(true);
         onboarding_open.set(false);
+        // Setup opened from Settings is a round trip: return keyboard focus to
+        // the control that opened it instead of leaving it on the document.
+        if from_settings {
+            restore_settings_focus_deferred();
+        }
     });
     let enter_practice_action = enter_practice.clone();
     let start_warm_up_onboarding = StoredValue::new_local(start_warm_up.clone());
@@ -10822,7 +10819,7 @@ fn App() -> impl IntoView {
       <section id="onboarding" class=move || if onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
         <div class="onboarding-card">
           <span class="eyebrow">"WELCOME TO RUDIMENT"</span>
-          <h1 id="onboarding-title">"Let's get you set up."</h1>
+          <h1 id="onboarding-title" tabindex="-1">"Let's get you set up."</h1>
           <p class="onboarding-intro">"Pick how you want the music displayed and connect your drum kit if you have one. You can always change these settings in the Settings drawer."</p>
           <fieldset class="onboarding-display">
             <legend>"Practice display"</legend>
@@ -10840,7 +10837,7 @@ fn App() -> impl IntoView {
           <section class="onboarding-midi">
             <h2>"MIDI drums"</h2>
             <p class="help">"Optional. Connect your kit now, or continue without MIDI and use keyboard or demo input. If your browser asks to use MIDI, allow it so Rudiment can see your drums."</p>
-            <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=onboarding_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
+            <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=onboarding_open connect=connect_action.clone()/>
           </section>
           // Issue 286: the guided calibration surface for startup setup.
           // It is optional — keyboard users and returning profiles go
@@ -11753,7 +11750,7 @@ fn App() -> impl IntoView {
               <label class="toggle-row"><span>"Dark notation"<small>"Use the dark score theme for written notation."</small></span><input type="checkbox" aria-label="Dark notation" prop:checked=move || notation_dark.get() on:change=move |event|{let dark=event_target_checked(&event);notation_dark.set(dark);save_notation_theme(dark);}/></label>
             </section>
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
-            <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label><div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{midi_modal_open.set(true);focus_midi_modal_close();}>"MIDI connection setup…"</button></div></section>
+            <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label><div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{onboarding_from_settings.set(true);settings_open.set(false);onboarding_open.set(true);focus_onboarding_heading();}>"MIDI connection setup…"</button></div></section>
             <section><h3>"Adaptive training"</h3>
               <p class="help">"Adaptive training assesses the whole exercise uninterrupted: accuracy above 80% repeats the assessment, exactly 100% raises the tempo and lower accuracy starts guided bar practice with a proportional tempo reduction. Three failed bar attempts lower the tempo by five BPM. Select it with the Adaptive toggle in the transport controls; while the toggle is on, Start and Restart run adaptive sessions, and switching it off returns to normal practice without stopping playback."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
@@ -11875,35 +11872,6 @@ fn App() -> impl IntoView {
                     }
                   })}
                 </aside><button class=move || if settings_open.get(){"drawer-backdrop"}else{"drawer-backdrop hidden"} aria-label="Close settings" tabindex="-1" on:click=move |_|{settings_open.set(false);restore_settings_focus();}></button>
-                  <div class=move || if midi_modal_open.get(){"midi-modal-backdrop"}else{"midi-modal-backdrop hidden"}>
-                    <section
-                      id="midi-connection-modal"
-                      class="midi-modal"
-                      role="dialog"
-                      aria-modal="true"
-                      aria-labelledby="midi-modal-title"
-                      aria-hidden=move || (!midi_modal_open.get()).to_string()
-                      inert=move || !midi_modal_open.get()
-                      on:click=|event|event.stop_propagation()
-                      on:keydown=move |event:web_sys::KeyboardEvent|{
-                        match event.key().as_str(){
-                          "Escape"=>{event.prevent_default();midi_modal_open.set(false);},
-                          "Tab"=>trap_dialog_tab(&event,"#midi-connection-modal"),
-                          _=>{},
-                        }
-                      }
-                    >
-                      <div class="midi-modal-head">
-                        <div><span class="eyebrow">"MIDI DRUMS"</span><h2 id="midi-modal-title">"MIDI connection"</h2></div>
-                        <button id="midi-modal-close" aria-label="Close MIDI connection setup" on:click=move |_|{midi_modal_open.set(false);}><X size=22/></button>
-                      </div>
-                      <p class="midi-modal-instructions">"Connect your drum module with a USB MIDI cable, or pair it over Bluetooth MIDI in your system settings, then choose it below. If your browser asks to use MIDI, allow it so Rudiment can see your kit."</p>
-                      <MidiConfigSection midi_status=midi_status midi_ports=midi_ports selected_midi=selected_midi midi_learn=midi_learn midi_bindings=midi_bindings diagnostics=diagnostics stamp_audit=stamp_audit midi_wrapper_version=midi_wrapper_version diagnostics_ring=diagnostics_ring.clone() diagnostics_observers=diagnostics_observers surface_open=midi_modal_open midi_modal_open=midi_modal_open connect=connect_action.clone()/>
-                      <div class="midi-modal-actions">
-                        <button id="midi-modal-continue" on:click=move |_|{midi_modal_open.set(false);}>"Continue without MIDI"</button>
-                      </div>
-                    </section>
-                  </div>
       </main>
     }
 }
@@ -12052,46 +12020,15 @@ mod tests {
     use rudiment_core::practice::loop_label;
     use rudiment_core::{Hand, PerformanceAward};
 
-    fn port(id: &str, state: &str, connection: &str) -> MidiPort {
-        MidiPort {
-            id: id.into(),
-            name: id.into(),
-            manufacturer: "Test".into(),
-            state: state.into(),
-            connection: connection.into(),
-        }
-    }
-
-    #[test]
-    fn midi_connection_requires_a_connected_selected_port() {
-        let ports = vec![port("kit", "connected", "open")];
-        assert!(midi_connection_ready(&ports, Some("kit")));
-        // Nothing selected, a selection that disappeared, a pending port and
-        // a closed connection all mean MIDI is not ready yet.
-        assert!(!midi_connection_ready(&ports, None));
-        assert!(!midi_connection_ready(&ports, Some("other")));
-        assert!(!midi_connection_ready(
-            &[port("kit", "disconnected", "pending")],
-            Some("kit")
-        ));
-        assert!(!midi_connection_ready(
-            &[port("kit", "connected", "closed")],
-            Some("kit")
-        ));
-    }
-
     #[test]
     fn midi_learn_is_disarmed_only_when_its_surface_closes() {
-        // Closing the modal disarms even while onboarding stays open, so a
-        // later hit cannot silently change the mapping (issue 310).
-        assert!(midi_learn_disarmed_by_close((true, true), (false, true)));
-        // Leaving onboarding disarms an armed onboarding learn target.
-        assert!(midi_learn_disarmed_by_close((false, true), (false, false)));
-        // Opening a surface, keeping it open, or opening the modal over
-        // onboarding must not cancel a pending target.
-        assert!(!midi_learn_disarmed_by_close((false, false), (true, false)));
-        assert!(!midi_learn_disarmed_by_close((true, false), (true, false)));
-        assert!(!midi_learn_disarmed_by_close((false, true), (true, true)));
+        // Leaving setup disarms an armed learn target, so a later hit cannot
+        // silently change the mapping (issue 310).
+        assert!(midi_learn_disarmed_by_close(true, false));
+        // Opening setup or keeping it open must not cancel a pending target.
+        assert!(!midi_learn_disarmed_by_close(false, true));
+        assert!(!midi_learn_disarmed_by_close(true, true));
+        assert!(!midi_learn_disarmed_by_close(false, false));
     }
 
     #[test]
