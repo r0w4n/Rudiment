@@ -198,6 +198,8 @@ test('finishing a warm-up preserves saved source achievement and pathway state',
   const chart = resultDialog.locator('.progress-chart');
   await expect(chart).toBeVisible();
   await expect(chart.locator('.progress-point')).toHaveCount(1);
+  await expect(chart.locator('.progress-session-tick')).toHaveCount(1);
+  await expect(chart.locator('.progress-session-label')).toHaveCount(0);
   await expect(chart.locator('.progress-point.latest')).toHaveCount(1);
   expect(await page.evaluate(async () => (window as any).rudiment.loadSessions())).toEqual(savedBefore);
   expect((await page.evaluate(() => (window as any).rudiment.loadSettings())).activePathway).toBe('foundations');
