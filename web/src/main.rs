@@ -3627,6 +3627,7 @@ impl ContinuousRepetitionDiagnosis {
 struct DiagnosisPromptSignals<'a> {
     prompt: &'a RwSignal<Option<DiagnosisRecommendation>>,
     dismissed: &'a RwSignal<Option<String>>,
+    run_dismissed: &'a RwSignal<Option<String>>,
 }
 
 /// Record settled repetition summaries as independent diagnosis attempts.
@@ -3660,8 +3661,11 @@ fn record_repetition_summaries(
         if let DiagnosisOutcome::Recommendation(recommendation) =
             policy.observe(&state, &observation, PracticeMode::Practice)
         {
-            let key = diagnosis_prompt_key(&recommendation);
-            if signals.dismissed.get_untracked().as_deref() == Some(key.as_str()) {
+            if diagnosis_prompt_suppressed(
+                &recommendation,
+                signals.dismissed.get_untracked().as_deref(),
+                signals.run_dismissed.get_untracked().as_deref(),
+            ) {
                 policy.choose(DiagnosisChoice::Dismiss, &recommendation);
             } else {
                 signals.prompt.set(Some(recommendation));
@@ -3820,10 +3824,30 @@ fn diagnosis_observation(
 /// while changed or worsening evidence produces a new key.
 fn diagnosis_prompt_key(recommendation: &DiagnosisRecommendation) -> String {
     let evidence = &recommendation.evidence;
+    format!(
+        "{}|{}|{}|{}|{}",
+        diagnosis_recommendation_identity(recommendation),
+        evidence.failing_attempts,
+        evidence.failed_required,
+        evidence.wrong_instrument,
+        evidence.extra,
+    )
+}
+
+/// The part of a recommendation's identity that does not grow with every
+/// further failing repetition: exercise, suggested section and the conditions
+/// the evidence was performed under.
+///
+/// During one continuous loop run the evidence counts increase monotonically
+/// while the weakness itself is unchanged. Dismissal is therefore remembered
+/// by this stable identity for the rest of the run, so dismissing a suggestion
+/// and continuing to loop does not bring it straight back.
+fn diagnosis_recommendation_identity(recommendation: &DiagnosisRecommendation) -> String {
+    let evidence = &recommendation.evidence;
     let conditions = evidence.conditions;
     let canonical = conditions.canonical;
     format!(
-        "{}|{}|{}|{:.6}|{}|{:.9}|{:.9}|{:.6}|{:.6}|{:.6}|{}|{}|{}|{}",
+        "{}|{}|{}|{:.6}|{}|{:.9}|{:.9}|{:.6}|{:.6}|{:.6}",
         evidence.exercise,
         recommendation.range.start,
         recommendation.range.end,
@@ -3834,11 +3858,21 @@ fn diagnosis_prompt_key(recommendation: &DiagnosisRecommendation) -> String {
         canonical.perfect_ms,
         canonical.good_ms,
         canonical.match_ms,
-        evidence.failing_attempts,
-        evidence.failed_required,
-        evidence.wrong_instrument,
-        evidence.extra,
     )
+}
+
+/// Whether a surfaced recommendation is already dismissed.
+///
+/// The persisted key suppresses the exact evidence across reloads. The
+/// run-scoped identity additionally suppresses the same section and conditions
+/// while a continuous loop keeps producing more of the same evidence.
+fn diagnosis_prompt_suppressed(
+    recommendation: &DiagnosisRecommendation,
+    persisted: Option<&str>,
+    run_dismissed: Option<&str>,
+) -> bool {
+    persisted == Some(diagnosis_prompt_key(recommendation).as_str())
+        || run_dismissed == Some(diagnosis_recommendation_identity(recommendation).as_str())
 }
 
 /// #362: what a settled focused-trial attempt should do with the running
@@ -5061,6 +5095,11 @@ fn App() -> impl IntoView {
     let diagnosis_prompt = RwSignal::new(None::<DiagnosisRecommendation>);
     // Persisted dismissal identity; unchanged evidence never re-prompts.
     let diagnosis_dismissed_key = RwSignal::new(None::<String>);
+    // Run-scoped dismissal identity: while a continuous loop keeps producing
+    // the same weakness, monotonically growing evidence counts must not
+    // re-surface a prompt the learner already dismissed. It is cleared when a
+    // new run starts, so a later run can still reconsider changed evidence.
+    let diagnosis_run_dismissed = RwSignal::new(None::<String>);
     // #362 focused-repetition trial: one bounded cycle that owns the
     // practice-only tolerance while it runs. `trial_precision_hold` freezes the
     // existing autonomous precision adjustments; the session records the
@@ -6408,6 +6447,7 @@ fn App() -> impl IntoView {
                         &DiagnosisPromptSignals {
                             prompt: &diagnosis_prompt,
                             dismissed: &diagnosis_dismissed_key,
+                            run_dismissed: &diagnosis_run_dismissed,
                         },
                         &context,
                         &summaries,
@@ -6453,10 +6493,11 @@ fn App() -> impl IntoView {
                         let mut policy = diagnosis_policy_for_finish.borrow_mut();
                         let outcome = policy.observe(&state, &observation, PracticeMode::Practice);
                         if let DiagnosisOutcome::Recommendation(recommendation) = outcome {
-                            let key = diagnosis_prompt_key(&recommendation);
-                            if diagnosis_dismissed_key.get_untracked().as_deref()
-                                == Some(key.as_str())
-                            {
+                            if diagnosis_prompt_suppressed(
+                                &recommendation,
+                                diagnosis_dismissed_key.get_untracked().as_deref(),
+                                diagnosis_run_dismissed.get_untracked().as_deref(),
+                            ) {
                                 policy.choose(DiagnosisChoice::Dismiss, &recommendation);
                             } else {
                                 diagnosis_prompt.set(Some(recommendation));
@@ -6615,6 +6656,7 @@ fn App() -> impl IntoView {
         let diagnosis_attempt_for_launch = diagnosis_attempt.clone();
         let diagnosis_prompt_for_launch = diagnosis_prompt;
         let diagnosis_dismissed_for_launch = diagnosis_dismissed_key;
+        let diagnosis_run_dismissed_for_launch = diagnosis_run_dismissed;
         let trial_session_for_launch_diagnosis = trial_session_for_launch.clone();
         let trial_begin_for_launch = trial_begin_holder.clone();
         let pending_trial_for_launch = pending_trial_recommendation.clone();
@@ -7229,6 +7271,7 @@ fn App() -> impl IntoView {
                                     &DiagnosisPromptSignals {
                                         prompt: &diagnosis_prompt_for_launch,
                                         dismissed: &diagnosis_dismissed_for_launch,
+                                        run_dismissed: &diagnosis_run_dismissed_for_launch,
                                     },
                                     &tracker.context,
                                     &summaries,
@@ -7406,6 +7449,7 @@ fn App() -> impl IntoView {
                                             &DiagnosisPromptSignals {
                                                 prompt: &diagnosis_prompt_for_launch,
                                                 dismissed: &diagnosis_dismissed_for_launch,
+                                                run_dismissed: &diagnosis_run_dismissed_for_launch,
                                             },
                                             &tracker.context,
                                             &remaining,
@@ -8194,6 +8238,9 @@ fn App() -> impl IntoView {
         let trial_session_for_start = trial_session.clone();
         let trial_pending_for_start = trial_pending.clone();
         Rc::new(move |execution: ExecutionStart| {
+            // A new run starts with a fresh dismissal scope; the previous run's
+            // suppressed section must not silence this one.
+            diagnosis_run_dismissed.set(None);
             // Any start path, including a drum hit, supersedes an entry offer
             // and an unfinished warm-up preparation.
             warm_up_request.update(|request| *request += 1);
@@ -10574,6 +10621,8 @@ fn App() -> impl IntoView {
                     pending_view.get_value().borrow_mut().take();
                     policy.borrow_mut().choose(DiagnosisChoice::Dismiss, &recommendation);
                     diagnosis_dismissed_key.set(Some(diagnosis_prompt_key(&recommendation)));
+                    diagnosis_run_dismissed
+                        .set(Some(diagnosis_recommendation_identity(&recommendation)));
                     diagnosis_prompt.set(None);
                     save();
                   }
@@ -15049,6 +15098,143 @@ mod tests {
         let recommendation =
             recommendation.expect("four finite loops should establish persistent weakness");
         assert_eq!(recommendation.range, BarRange::new(0, 0));
+    }
+
+    fn observe_looped_summaries(
+        context: &RepetitionDiagnosisContext,
+        state: &mut LearningState,
+        policy: &mut DiagnosisPolicy,
+        attempt_offset: u64,
+        summaries: &[SessionSummary],
+    ) -> Vec<DiagnosisOutcome> {
+        summaries
+            .iter()
+            .enumerate()
+            .map(|(index, summary)| {
+                let observation = context.observation(attempt_offset + index as u64 + 1, summary);
+                state.record(&observation, 0);
+                policy.observe(state, &observation, PracticeMode::Practice)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn clean_looped_repetitions_never_suggest_focused_practice() {
+        // Four clean repetitions: enough comparable attempts, but no weakness.
+        let results = (0..4)
+            .flat_map(|repetition| {
+                let base = repetition as f64 * 4.0;
+                [
+                    diagnosis_hit(Some(base), Judgement::Perfect, Some(1.0)),
+                    diagnosis_hit(Some(base + 1.0), Judgement::Perfect, Some(-1.0)),
+                ]
+            })
+            .collect::<Vec<_>>();
+        let summary = diagnosis_summary_of(results);
+        let context = repetition_context(2);
+        let summaries = (0..4)
+            .map(|repetition| context.summary_for(&summary, repetition, 4))
+            .collect::<Vec<_>>();
+        let mut state = LearningState::new(16);
+        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
+        let outcomes = observe_looped_summaries(&context, &mut state, &mut policy, 0, &summaries);
+        assert!(
+            outcomes
+                .iter()
+                .all(|outcome| !matches!(outcome, DiagnosisOutcome::Recommendation(_))),
+            "clean repetitions must not diagnose: {outcomes:?}"
+        );
+    }
+
+    #[test]
+    fn too_few_looped_repetitions_stay_below_the_evidence_threshold() {
+        // Three failing repetitions are still one warm-up plus only two
+        // assessed attempts, one short of the policy's default requirement.
+        let results = (0..3)
+            .flat_map(|repetition| {
+                let base = repetition as f64 * 4.0;
+                [
+                    diagnosis_hit(Some(base), Judgement::Missed, None),
+                    diagnosis_hit(Some(base + 1.0), Judgement::Missed, None),
+                ]
+            })
+            .collect::<Vec<_>>();
+        let summary = diagnosis_summary_of(results);
+        let context = repetition_context(2);
+        let summaries = (0..3)
+            .map(|repetition| context.summary_for(&summary, repetition, 3))
+            .collect::<Vec<_>>();
+        let mut state = LearningState::new(16);
+        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
+        let outcomes = observe_looped_summaries(&context, &mut state, &mut policy, 0, &summaries);
+        assert!(
+            outcomes
+                .iter()
+                .all(|outcome| !matches!(outcome, DiagnosisOutcome::Recommendation(_))),
+            "insufficient repetitions must not diagnose: {outcomes:?}"
+        );
+        assert!(matches!(
+            outcomes.last(),
+            Some(DiagnosisOutcome::InsufficientEvidence { .. })
+        ));
+    }
+
+    #[test]
+    fn changed_conditions_do_not_pool_repetition_evidence() {
+        let failing = diagnosis_summary_of(vec![
+            diagnosis_hit(Some(0.0), Judgement::Missed, None),
+            diagnosis_hit(Some(1.0), Judgement::Missed, None),
+        ]);
+        let context = repetition_context(2);
+        let summaries = (0..4).map(|_| failing.clone()).collect::<Vec<_>>();
+        let mut state = LearningState::new(16);
+        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
+        let outcomes = observe_looped_summaries(&context, &mut state, &mut policy, 0, &summaries);
+        assert!(
+            outcomes
+                .iter()
+                .any(|outcome| matches!(outcome, DiagnosisOutcome::Recommendation(_))),
+            "the first run should establish persistent weakness: {outcomes:?}"
+        );
+
+        // A tempo change makes the new repetition incomparable with the first
+        // run, so it starts a fresh warm-up instead of inheriting a prompt.
+        let mut faster = repetition_context(2);
+        faster.conditions =
+            PracticeConditions::new(75.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 80.0);
+        faster.bpm = 75.0;
+        let outcomes = observe_looped_summaries(&faster, &mut state, &mut policy, 4, &[failing]);
+        assert_eq!(outcomes, vec![DiagnosisOutcome::WarmingUp { remaining: 1 }]);
+    }
+
+    #[test]
+    fn dismissal_identity_ignores_monotonic_evidence_counts() {
+        let failing = diagnosis_summary_of(vec![
+            diagnosis_hit(Some(0.0), Judgement::Missed, None),
+            diagnosis_hit(Some(1.0), Judgement::Missed, None),
+        ]);
+        let context = repetition_context(2);
+        let summaries = (0..5).map(|_| failing.clone()).collect::<Vec<_>>();
+        let mut state = LearningState::new(16);
+        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
+        let outcomes = observe_looped_summaries(&context, &mut state, &mut policy, 0, &summaries);
+        let recommendations = outcomes
+            .iter()
+            .filter_map(|outcome| match outcome {
+                DiagnosisOutcome::Recommendation(recommendation) => Some(recommendation),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let (first, later) = (
+            recommendations.first().expect("first recommendation"),
+            recommendations.last().expect("later recommendation"),
+        );
+        // The exact evidence digest changes as the weakness continues...
+        assert_ne!(diagnosis_prompt_key(first), diagnosis_prompt_key(later));
+        // ...but the stable identity does not, so a dismissal still holds.
+        let identity = diagnosis_recommendation_identity(first);
+        assert_eq!(identity, diagnosis_recommendation_identity(later));
+        assert!(diagnosis_prompt_suppressed(later, None, Some(&identity)));
     }
 
     #[test]

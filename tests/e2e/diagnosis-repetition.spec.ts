@@ -61,6 +61,13 @@ test('infinite looping surfaces a suggestion without stopping the transport', as
   await suggestion(page).getByRole('button', { name: 'Dismiss' }).click();
   await expect(suggestion(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  // Keep looping for several more repetitions. The evidence counts grow with
+  // every failing repetition, but the dismissed section and conditions are
+  // unchanged, so the suggestion must stay away instead of returning after one
+  // repetition.
+  await page.waitForTimeout(4_000);
+  await expect(suggestion(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
 
 test('accepting during infinite looping enters focused practice at a boundary', async ({
