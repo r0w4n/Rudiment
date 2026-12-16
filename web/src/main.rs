@@ -1319,8 +1319,6 @@ extern "C" {
     fn load_profile_registry() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = selectProfile)]
     fn select_profile(id: &str) -> Promise;
-    #[wasm_bindgen(js_namespace = rudiment, js_name = switchUser)]
-    fn switch_user() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = enableMultiUser)]
     fn enable_multi_user(name: &str) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = addProfile)]
@@ -1376,7 +1374,7 @@ struct ProfileRegistry {
     needs_selection: bool,
 }
 
-/// Which profile dialog the Settings drawer is showing.
+/// Which profile dialog the player chooser or Settings is showing.
 #[derive(Debug, Clone, PartialEq)]
 enum ProfilePrompt {
     Enable,
@@ -5743,6 +5741,12 @@ fn App() -> impl IntoView {
     // required; no single player's stored onboarding preference is consulted.
     Effect::new(move |_| {
         if !profile_picker_open.get() {
+            return;
+        }
+        // Reopening the chooser from Settings happens while a player is already
+        // active, so it is a management visit, not the startup selection: do
+        // not force the shared MIDI setup page over it.
+        if profile_registry.get().active_id.is_some() {
             return;
         }
         let selected = selected_midi.get();
@@ -10723,24 +10727,49 @@ fn App() -> impl IntoView {
           </Show>
         </div>
       </section>
-      // Issue 391: a blocking full-screen player picker. It is shown after MIDI
-      // setup is resolved and before the workspace whenever several local
-      // players exist and none has been chosen for this launch.
+      // Issue 391/454: the full-screen player chooser is both the blocking
+      // startup page and the place where players are managed. Settings only
+      // reopens it, so adding, renaming or deleting never requires Settings.
       <section id="profile-picker" class=move || if profile_picker_open.get() && !onboarding_open.get() {"player-picker"}else{"player-picker hidden"} role="dialog" aria-modal="true" aria-labelledby="profile-picker-title">
         <div class="player-picker-card">
           <span class="eyebrow">"LOCAL PLAYERS"</span>
           <h1 id="profile-picker-title">"Who's playing?"</h1>
           <p class="player-picker-intro">"Choose your profile to load your own practice history, progress and settings. MIDI setup is shared by everyone on this device."</p>
           <div class="player-picker-grid">
-            {move || profile_registry.get().profiles.into_iter().map(|profile| {
-              let id=profile.id;
-              view!{
-                <button class="player-card" type="button" on:click=move |_|{let id=id.clone();spawn_local(async move{match JsFuture::from(select_profile(&id)).await{Ok(value)=>{if value.as_bool()!=Some(true){profile_error.set(Some("That player is no longer available.".into()));}},Err(error)=>{profile_error.set(Some(format!("Player could not be opened: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}}});}>
-                  <span class="player-avatar" aria-hidden="true"><UserRound size=36/></span>
-                  <span class="player-name">{profile.name}</span>
-                </button>
-              }
-            }).collect_view()}
+            {move || {
+              let registry=profile_registry.get();
+              let active=registry.active_id;
+              // The last remaining player keeps the installation's data;
+              // deleting it would leave no personal database at all.
+              let can_delete=registry.profiles.len()>1;
+              registry.profiles.into_iter().map(|profile| {
+                let id=profile.id.clone();
+                let select_id=id.clone();
+                let rename=profile.clone();
+                let delete=profile.clone();
+                let name=profile.name.clone();
+                let is_active=active.as_deref()==Some(id.as_str());
+                view!{
+                  <div class="player-entry" data-player-id=id>
+                    <button class="player-card" type="button" on:click=move |_|{let id=select_id.clone();spawn_local(async move{match JsFuture::from(select_profile(&id)).await{Ok(value)=>{if value.as_bool()!=Some(true){profile_error.set(Some("That player is no longer available.".into()));}},Err(error)=>{profile_error.set(Some(format!("Player could not be opened: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}}});}>
+                      <span class="player-avatar" aria-hidden="true"><UserRound size=36/></span>
+                      <span class="player-name">{name.clone()}</span>
+                      {is_active.then(||view!{<span class="player-active">"Playing now"</span>})}
+                    </button>
+                    <div class="player-manage" role="group" aria-label=format!("Manage {name}")>
+                      <button type="button" aria-label=format!("Rename {name}") on:click=move |_|{profile_error.set(None);profile_name.set(rename.name.clone());profile_prompt.set(Some(ProfilePrompt::Rename(rename.clone())));}>"Rename"</button>
+                      <button type="button" class="danger" disabled=!can_delete title=if can_delete{""}else{"The last player cannot be deleted."} aria-label=format!("Delete {name}") on:click=move |_|{profile_error.set(None);profile_prompt.set(Some(ProfilePrompt::Delete(delete.clone())));}>"Delete"</button>
+                    </div>
+                  </div>
+                }
+              }).collect_view()
+            }}
+          </div>
+          <div class="player-picker-actions">
+            <button id="add-player" type="button" on:click=move |_|{profile_error.set(None);profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Add));}>"+ Add user"</button>
+            {move || profile_registry.get().active_id.is_some().then(|| view!{
+              <button id="close-player-picker" type="button" on:click=move |_|{profile_error.set(None);profile_prompt.set(None);profile_picker_open.set(false);}>"Back to practice"</button>
+            })}
           </div>
           {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
         </div>
@@ -11577,31 +11606,11 @@ fn App() -> impl IntoView {
                     <button id="enable-multi-user" on:click=move |_|{profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Enable));}>"Enable multi-user"</button>
                   }.into_any()
                 } else {
-                  let active=registry.active_id.clone();
-                  // The last remaining player keeps the installation's data;
-                  // deleting it would leave no personal database at all.
-                  let can_delete=registry.profiles.len()>1;
+                  let active_name=registry.active_id.as_deref().and_then(|id|registry.profiles.iter().find(|profile|profile.id==id)).map(|profile|profile.name.clone());
                   view!{
-                    <p class="help">"Each player has separate progress, settings and history. MIDI configuration is shared by everyone."</p>
-                    <ul class="player-settings-list">
-                      {registry.profiles.into_iter().map(|profile| {
-                        let rename=profile.clone();let delete=profile.clone();
-                        let is_active=active.as_deref()==Some(profile.id.as_str());
-                        let name=profile.name.clone();
-                        view!{
-                          <li class=if is_active{"active"}else{""}>
-                            <span class="player-settings-name"><UserRound size=18/><strong>{name.clone()}</strong>{is_active.then(||view!{<small>"Playing now"</small>})}</span>
-                            <span class="player-settings-actions">
-                              <button aria-label=format!("Rename {name}") on:click=move |_|{profile_name.set(rename.name.clone());profile_prompt.set(Some(ProfilePrompt::Rename(rename.clone())));}>"Rename"</button>
-                              <button class="danger" disabled=!can_delete aria-label=format!("Delete {name}") on:click=move |_|{profile_prompt.set(Some(ProfilePrompt::Delete(delete.clone())));}>"Delete"</button>
-                            </span>
-                          </li>
-                        }
-                      }).collect_view()}
-                    </ul>
+                    <p class="help">{match active_name{Some(name)=>format!("Playing as {name}. "),None=>String::new()}}"Each player has separate progress, settings and history. MIDI configuration is shared by everyone. Add, rename or delete players from the player chooser."</p>
                     <div class="button-row">
-                      <button id="add-player" on:click=move |_|{profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Add));}>"Add player"</button>
-                      <button id="switch-user" on:click=move |_|{spawn_local(async move{if let Err(error)=JsFuture::from(switch_user()).await{profile_error.set(Some(format!("Player could not be switched: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});}>"Switch user"</button>
+                      <button id="switch-user" on:click=move |_|{profile_error.set(None);profile_prompt.set(None);settings_open.set(false);profile_picker_open.set(true);}>"Switch user"</button>
                     </div>
                   }.into_any()
                 }
@@ -11680,61 +11689,66 @@ fn App() -> impl IntoView {
                      </section>
                    </div>
                  })}
-                  {move || profile_prompt.get().map(|prompt| {
-                    let (title, description, confirm, danger, needs_name) = match &prompt {
-                      ProfilePrompt::Enable => ("Enable multi-user".to_string(), "Name the player who is already using Rudiment. Their existing progress and settings move into this profile. You can add more players afterwards.".to_string(), "Enable".to_string(), false, true),
-                      ProfilePrompt::Add => ("Add player".to_string(), "The new player starts with their own empty progress and settings. MIDI setup stays shared.".to_string(), "Add player".to_string(), false, true),
-                      ProfilePrompt::Rename(profile) => (format!("Rename {}", profile.name), "Renaming keeps all of this player's progress and settings.".to_string(), "Save name".to_string(), false, true),
-                      ProfilePrompt::Delete(profile) => (format!("Delete {}?", profile.name), "This permanently removes this player's personal progress, statistics, scores, favourites and settings from this device. Other players and the shared MIDI setup are not affected. This cannot be undone.".to_string(), "Delete player".to_string(), true, false),
-                    };
-                    let prompt_for_confirm=prompt.clone();
-                    view!{
-                      <div class="delete-confirm-backdrop" on:click=move |_|{profile_prompt.set(None);}>
-                        <section id="profile-dialog" class="delete-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-dialog-title" on:click=|event|event.stop_propagation()>
-                          <span class="eyebrow">"PLAYERS"</span>
-                          <h2 id="profile-dialog-title">{title}</h2>
-                          <p>{description}</p>
-                          {if needs_name { view!{<label class="profile-name-field">"Name"<input id="profile-name-input" type="text" maxlength="40" prop:value=move || profile_name.get() on:input=move |event|profile_name.set(event_target_value(&event))/></label>}.into_any() } else { ().into_any() }}
-                          <div class="delete-confirm-actions">
-                            <button on:click=move |_|{profile_prompt.set(None);}>"Cancel"</button>
-                            <button class=if danger{"delete-confirm-danger"}else{""} disabled=move || profile_busy.get() on:click=move |_|{
-                              let prompt=prompt_for_confirm.clone();
-                              let name=profile_name.get_untracked().trim().to_string();
-                              if needs_name && name.is_empty() { profile_error.set(Some("Enter a player name.".into())); return; }
-                              profile_busy.set(true);
-                              let promise=match &prompt {
-                                ProfilePrompt::Enable=>enable_multi_user(&name),
-                                ProfilePrompt::Add=>add_profile(&name),
-                                ProfilePrompt::Rename(profile)=>rename_profile(&profile.id,&name),
-                                ProfilePrompt::Delete(profile)=>delete_profile(&profile.id),
-                              };
-                              spawn_local(async move {
-                                match JsFuture::from(promise).await {
-                                  Ok(value)=>{
-                                    profile_busy.set(false);profile_prompt.set(None);
-                                    match prompt {
-                                      ProfilePrompt::Enable=>{if let Some(window)=web_sys::window(){let _=window.location().reload();}},
-                                      ProfilePrompt::Delete(profile)=>{
-                                        if profile_registry.get_untracked().active_id.as_deref()==Some(profile.id.as_str()){
-                                          if let Some(window)=web_sys::window(){let _=window.location().reload();}
-                                        }else if let Ok(registry)=serde_wasm_bindgen::from_value::<ProfileRegistry>(value){
-                                          profile_registry.set(registry);
-                                        }
-                                      }
-                                      _=>{if let Ok(registry)=serde_wasm_bindgen::from_value::<ProfileRegistry>(value){if profile_picker_open.get_untracked()!=registry.needs_selection{profile_picker_open.set(registry.needs_selection);}profile_registry.set(registry);}}
-                                    }
-                                  }
-                                  Err(error)=>{profile_busy.set(false);profile_error.set(Some(format!("Player update failed: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}
-                                }
-                              });
-                            }>{confirm}</button>
-                          </div>
-                        </section>
-                      </div>
-                    }
-                  })}
                 </aside><button class=move || if settings_open.get(){"drawer-backdrop"}else{"drawer-backdrop hidden"} aria-label="Close settings" tabindex="-1" on:click=move |_|{settings_open.set(false);restore_settings_focus();}></button>
       </main>
+      // Issue 454: the shared profile dialog lives outside the workspace and
+      // Settings so it stays usable while the player chooser is the open page.
+      {move || profile_prompt.get().map(|prompt| {
+        let (title, description, confirm, danger, needs_name) = match &prompt {
+          ProfilePrompt::Enable => ("Enable multi-user".to_string(), "Name the player who is already using Rudiment. Their existing progress and settings move into this profile. You can add more players afterwards.".to_string(), "Enable".to_string(), false, true),
+          ProfilePrompt::Add => ("Add player".to_string(), "The new player starts with their own empty progress and settings. MIDI setup stays shared.".to_string(), "Add player".to_string(), false, true),
+          ProfilePrompt::Rename(profile) => (format!("Rename {}", profile.name), "Renaming keeps all of this player's progress and settings.".to_string(), "Save name".to_string(), false, true),
+          ProfilePrompt::Delete(profile) => (format!("Delete {}?", profile.name), "This permanently removes this player's personal progress, statistics, scores, favourites and settings from this device. Other players and the shared MIDI setup are not affected. This cannot be undone.".to_string(), "Delete player".to_string(), true, false),
+        };
+        let prompt_for_confirm=prompt.clone();
+        view!{
+          <div class="delete-confirm-backdrop profile-dialog-backdrop" on:click=move |_|{profile_prompt.set(None);}>
+            <section id="profile-dialog" class="delete-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-dialog-title" on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{match event.key().as_str(){"Escape"=>{event.prevent_default();profile_prompt.set(None);},"Tab"=>trap_dialog_tab(&event,"#profile-dialog"),_=>{}}}>
+              <span class="eyebrow">"PLAYERS"</span>
+              <h2 id="profile-dialog-title">{title}</h2>
+              <p>{description}</p>
+              {if needs_name { view!{<label class="profile-name-field">"Name"<input id="profile-name-input" type="text" maxlength="40" prop:value=move || profile_name.get() on:input=move |event|profile_name.set(event_target_value(&event))/></label>}.into_any() } else { ().into_any() }}
+              <div class="delete-confirm-actions">
+                <button on:click=move |_|{profile_prompt.set(None);}>"Cancel"</button>
+                <button class=if danger{"delete-confirm-danger"}else{""} disabled=move || profile_busy.get() on:click=move |_|{
+                  let prompt=prompt_for_confirm.clone();
+                  let name=profile_name.get_untracked().trim().to_string();
+                  if needs_name && name.is_empty() { profile_error.set(Some("Enter a player name.".into())); return; }
+                  profile_busy.set(true);
+                  let promise=match &prompt {
+                    ProfilePrompt::Enable=>enable_multi_user(&name),
+                    ProfilePrompt::Add=>add_profile(&name),
+                    ProfilePrompt::Rename(profile)=>rename_profile(&profile.id,&name),
+                    ProfilePrompt::Delete(profile)=>delete_profile(&profile.id),
+                  };
+                  spawn_local(async move {
+                    match JsFuture::from(promise).await {
+                      Ok(value)=>{
+                        profile_busy.set(false);profile_prompt.set(None);
+                        match prompt {
+                          ProfilePrompt::Enable=>{if let Some(window)=web_sys::window(){let _=window.location().reload();}},
+                          ProfilePrompt::Delete(profile)=>{
+                            if profile_registry.get_untracked().active_id.as_deref()==Some(profile.id.as_str()){
+                              if let Some(window)=web_sys::window(){let _=window.location().reload();}
+                            }else if let Ok(registry)=serde_wasm_bindgen::from_value::<ProfileRegistry>(value){
+                              profile_registry.set(registry);
+                            }
+                          }
+                          // Adding or renaming refreshes the open chooser in
+                          // place; it must not close just because an active
+                          // profile still exists.
+                          _=>{if let Ok(registry)=serde_wasm_bindgen::from_value::<ProfileRegistry>(value){profile_registry.set(registry);}}
+                        }
+                      }
+                      Err(error)=>{profile_busy.set(false);profile_error.set(Some(format!("Player update failed: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}
+                    }
+                  });
+                }>{confirm}</button>
+              </div>
+            </section>
+          </div>
+        }
+      })}
     }
 }
 
