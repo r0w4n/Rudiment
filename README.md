@@ -103,7 +103,8 @@ as fallbacks, and learned mappings persist on your device.
 
 If your hits feel consistently early or late, use the guided latency
 calibration in the **Latency calibration** section of the startup MIDI setup
-page (shown during first-run onboarding; reset local settings to revisit it).
+page (shown during first-run onboarding; reopen it from **Settings → MIDI
+connection setup**).
 Rudiment plays a four-beat
 count-in, then twelve clicks at 80 BPM: your first two strikes are practice
 and don't count, then ten beats are measured. Strike your snare (or press

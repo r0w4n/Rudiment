@@ -139,9 +139,12 @@ test('settings reopens the setup page for MIDI configuration and returns to prac
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
   await expect(page.getByRole('dialog', { name: 'Sound & drums' })).toBeHidden();
   await expect(page.locator('#onboarding')).toBeVisible();
+  await expect(page.locator('#onboarding-title')).toBeFocused();
   await expect(page.locator('.onboarding .midi-state')).toBeVisible();
   await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await expect(page.locator('#onboarding')).toBeHidden();
+  // The round trip returns focus to the control that opened setup.
+  await expect(page.getByRole('button', { name: 'Open settings' })).toBeFocused();
   await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
 });
 

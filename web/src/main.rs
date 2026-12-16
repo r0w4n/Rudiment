@@ -4410,6 +4410,32 @@ fn focus_settings_close() {
     }
 }
 
+/// Restore Settings focus after the workspace leaves its inert state; focusing
+/// while the setup page is still open would target an inert subtree and fail.
+fn restore_settings_focus_deferred() {
+    let callback = Closure::once_into_js(restore_settings_focus);
+    if let Some(window) = web_sys::window() {
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
+}
+
+/// Moving from the Settings drawer to the setup page drops focus from the
+/// clicked control, so place it on the setup heading once the page is shown.
+fn focus_onboarding_heading() {
+    let callback = Closure::once_into_js(|| {
+        if let Some(heading) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.get_element_by_id("onboarding-title"))
+            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = heading.focus();
+        }
+    });
+    if let Some(window) = web_sys::window() {
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
+}
+
 fn restore_result_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -10619,6 +10645,7 @@ fn App() -> impl IntoView {
     // Entering the practice workspace closes onboarding for this session. The
     // opt-out is persisted only when "Don't show me this again" is checked.
     let enter_practice: Rc<dyn Fn()> = Rc::new(move || {
+        let from_settings = onboarding_from_settings.get_untracked();
         warm_up_request.update(|request| *request += 1);
         warm_up_loading.set(false);
         warm_up_offer.set(false);
@@ -10629,6 +10656,11 @@ fn App() -> impl IntoView {
         // for this launch; the player's own onboarding runs after selection.
         startup_setup_dismissed.set(true);
         onboarding_open.set(false);
+        // Setup opened from Settings is a round trip: return keyboard focus to
+        // the control that opened it instead of leaving it on the document.
+        if from_settings {
+            restore_settings_focus_deferred();
+        }
     });
     let enter_practice_action = enter_practice.clone();
     let start_warm_up_onboarding = StoredValue::new_local(start_warm_up.clone());
@@ -10650,7 +10682,7 @@ fn App() -> impl IntoView {
       <section id="onboarding" class=move || if onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
         <div class="onboarding-card">
           <span class="eyebrow">"WELCOME TO RUDIMENT"</span>
-          <h1 id="onboarding-title">"Let's get you set up."</h1>
+          <h1 id="onboarding-title" tabindex="-1">"Let's get you set up."</h1>
           <p class="onboarding-intro">"Pick how you want the music displayed and connect your drum kit if you have one. You can always change these settings in the Settings drawer."</p>
           <fieldset class="onboarding-display">
             <legend>"Practice display"</legend>
@@ -11580,7 +11612,7 @@ fn App() -> impl IntoView {
               <label class="toggle-row"><span>"Dark notation"<small>"Use the dark score theme for written notation."</small></span><input type="checkbox" aria-label="Dark notation" prop:checked=move || notation_dark.get() on:change=move |event|{let dark=event_target_checked(&event);notation_dark.set(dark);save_notation_theme(dark);}/></label>
             </section>
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
-            <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label><div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{onboarding_from_settings.set(true);settings_open.set(false);onboarding_open.set(true);}>"MIDI connection setup…"</button></div></section>
+            <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label><div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{onboarding_from_settings.set(true);settings_open.set(false);onboarding_open.set(true);focus_onboarding_heading();}>"MIDI connection setup…"</button></div></section>
             <section><h3>"Adaptive training"</h3>
               <p class="help">"Adaptive training assesses the whole exercise uninterrupted: accuracy above 80% repeats the assessment, exactly 100% raises the tempo and lower accuracy starts guided bar practice with a proportional tempo reduction. Three failed bar attempts lower the tempo by five BPM. Select it with the Adaptive toggle in the transport controls; while the toggle is on, Start and Restart run adaptive sessions, and switching it off returns to normal practice without stopping playback."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
