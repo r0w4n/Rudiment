@@ -4887,7 +4887,7 @@ fn MetronomeSharedFields(
     let save_subdivision = save.clone();
     let save_timbre = save.clone();
     view! {
-      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_stored(event_target_value(&event).parse().unwrap_or(1)).stored());save_count();}><option value="0">"Off"</option><option value="3">"Half a bar"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
+      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_stored(event_target_value(&event).parse().unwrap_or(1)).stored());save_count();}><option value="0">"Off"</option><option value="3" aria-label="Half a bar">"½"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
       <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(Subdivision::from_stored(event_target_value(&event).parse().unwrap_or(1)).steps());save_subdivision();}><option value="1">"Quarter notes"</option><option value="2">"Eighth notes"</option><option value="4">"Sixteenth notes"</option></select></label>
       <label class="metronome-timbre">"Click timbre"<div class="inline-select"><select prop:value=move || timbre.get() on:change=move |event|{timbre.set(event_target_value(&event));save_timbre();}><option value="woodblock">"Warm woodblock"</option><option value="crisp">"Crisp click"</option><option value="cowbell">"Cowbell"</option></select><button type="button" on:click=move |_|{
         error.set(None);
