@@ -683,9 +683,10 @@ test('player tiles, add tile and management icons stay usable on mobile and desk
   const picker = page.locator('#profile-picker');
   await expect(picker).toBeVisible();
 
-  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+  const viewports = [{ width: 390, height: 844 }, { width: 1280, height: 800 }];
+  for (const [index, viewport] of viewports.entries()) {
     await page.setViewportSize(viewport);
-    const rowan = picker.getByRole('button', { name: 'Rowan', exact: true });
+    const rowan = picker.getByRole('button', { name: /^Rowan/ });
     const rename = picker.getByRole('button', { name: 'Rename Rowan' });
     const remove = picker.getByRole('button', { name: 'Delete Sam' });
     const add = picker.getByRole('button', { name: 'Add player' });
@@ -705,5 +706,31 @@ test('player tiles, add tile and management icons stay usable on mobile and desk
     const playerBox = await rowan.boundingBox();
     const addBox = await add.boundingBox();
     expect(Math.abs((playerBox?.width ?? 0) - (addBox?.width ?? 0))).toBeLessThan(2);
+
+    // The same tile layout supports the full management flow at this size.
+    await add.click();
+    await page.locator('#profile-name-input').fill(`Alex ${index}`);
+    await page.locator('#profile-dialog').getByRole('button', { name: 'Add player', exact: true }).click();
+    await expect(picker.getByRole('button', { name: `Alex ${index}`, exact: true })).toBeVisible();
+
+    await picker.getByRole('button', { name: `Rename Alex ${index}` }).click();
+    await page.locator('#profile-name-input').fill(`Alex Renamed ${index}`);
+    await page.locator('#profile-dialog').getByRole('button', { name: 'Save name' }).click();
+    const renamed = picker.getByRole('button', { name: `Alex Renamed ${index}`, exact: true });
+    await expect(renamed).toBeVisible();
+
+    await picker.getByRole('button', { name: `Delete Alex Renamed ${index}` }).click();
+    await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
+    await expect(renamed).toHaveCount(0);
+
+    // Selecting a player leaves the chooser and returns to practice.
+    await rowan.click();
+    await expect(picker).toBeHidden();
+
+    if (index < viewports.length - 1) {
+      await page.getByRole('button', { name: 'Open settings' }).click();
+      await page.getByRole('button', { name: 'Switch user' }).click();
+      await expect(picker).toBeVisible();
+    }
   }
 });
