@@ -479,7 +479,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .progress-grid line{stroke:#2a3932;stroke-width:1}.progress-grid text{fill:#78877f;font:9px Manrope,sans-serif;text-anchor:end}
 .progress-line{fill:none;stroke:#55d8b8;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .progress-point{fill:#55d8b8}.progress-point.latest{stroke:#d8fff5;stroke-width:2}
-.progress-session-label{fill:#75837c;font:8px Manrope,sans-serif;text-anchor:middle}
+.progress-session-tick{stroke:#405148;stroke-width:1}
 .progress-axis-label{fill:#75837c;font:8px Manrope,sans-serif;text-anchor:middle}
 .progress-latest-label rect{fill:#1c6453}.progress-latest-label text{fill:#c9fff1;font:800 9px Manrope,sans-serif;text-anchor:middle}
 .summary-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:2px}
