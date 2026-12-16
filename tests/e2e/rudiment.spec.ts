@@ -849,6 +849,8 @@ test('historical progress includes every earlier session of the same exercise',a
     await expect(result.locator('.progress-point')).toHaveCount(expected.length);
     expect(await result.locator('.progress-point').evaluateAll(points=>points.map(point=>Number(point.getAttribute('data-score'))))).toEqual(expected);
     await expect(result.locator('.progress-point.latest')).toHaveAttribute('data-score',String(score));
+    await expect(result.locator('.progress-session-tick')).toHaveCount(expected.length);
+    await expect(result.locator('.progress-session-label')).toHaveCount(0);
     await result.getByRole('button',{name:'Back to history'}).click();
   }
 });
@@ -1385,6 +1387,8 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
   expect(resultColours[4]).toBe('rgb(255, 112, 104)'); // Contrast-adjusted red on the chart track.
   await expect(resultDialog.locator('.progress-chart')).toBeVisible();
   await expect(resultDialog.locator('.progress-point')).toHaveCount(1);
+  await expect(resultDialog.locator('.progress-session-tick')).toHaveCount(1);
+  await expect(resultDialog.locator('.progress-session-label')).toHaveCount(0);
   await expect(resultDialog.getByText(/Average offset|Mean absolute error|Timing variability|Focus for next time/i)).toHaveCount(0);
   const resultModalLayout=await resultDialog.evaluate(element=>({clientWidth:element.clientWidth,scrollWidth:element.scrollWidth,overflow:getComputedStyle(element).overflow}));
   expect(resultModalLayout.scrollWidth).toBeLessThanOrEqual(resultModalLayout.clientWidth);
@@ -1538,6 +1542,8 @@ test('progress chart uses persisted scores for the same exercise and tempo',asyn
   });
   const resultDialog=page.getByRole('dialog',{name:'Session Complete'});
   await expect(resultDialog.locator('.progress-point')).toHaveCount(4);
+  await expect(resultDialog.locator('.progress-session-tick')).toHaveCount(4);
+  await expect(resultDialog.locator('.progress-session-label')).toHaveCount(0);
   await expect(resultDialog.locator('.progress-line')).toHaveAttribute('points',/\s/);
   await expect(resultDialog.locator('.progress-point.latest')).toHaveCount(1);
   const currentScore=Number(await resultDialog.locator('.summary-score strong').textContent());
