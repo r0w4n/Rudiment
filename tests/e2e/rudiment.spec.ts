@@ -1710,7 +1710,7 @@ test('a drum hit starts the selected bars after changing loops during playback',
   });
   const hit=()=>page.evaluate(()=>(window as unknown as {__issue442Input:{dispatch(data:number[]):void}}).__issue442Input.dispatch([0x99,38,108]));
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Issue 442 Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Issue 442 Kit · connected');
   await setTempo(page,'120');
   await page.getByRole('button',{name:'Open settings'}).click();
   await setCountIn(page,'0');
