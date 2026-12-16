@@ -587,9 +587,12 @@ test('the chooser manages players in place: cancellation, refresh and immediate 
   await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
 });
 
-test('deleting from the startup chooser leaves the remaining player able to save', async ({ page }) => {
+test('deleting from the startup chooser keeps the remaining player rehydrated', async ({ page }) => {
   await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
-  await seedDatabase(page, 'rudiment-profile-a', {});
+  await seedDatabase(page, 'rudiment-profile-a', {
+    settings: { bpm: 88 },
+    settingsEntries: [{ key: 'favourites', value: { builtin: ['rudiment-single-stroke'], personal: [] } }],
+  });
   await seedDatabase(page, 'rudiment-profile-b', {});
   await skipOnboardingForProfiles(page, ['a', 'b']);
   await mockReadyMidi(page);
@@ -598,14 +601,37 @@ test('deleting from the startup chooser leaves the remaining player able to save
   await expect(picker).toBeVisible();
 
   // No player is selected at startup. Deleting one must not advertise the
-  // remaining player as active without opening their database.
+  // remaining player as active before their settings, favourites and
+  // onboarding have been reloaded: the chooser keeps blocking instead.
   await picker.getByRole('button', { name: 'Delete Sam' }).click();
   await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
-  await expect(picker.getByRole('button', { name: 'Back to practice' })).toBeVisible();
-  await picker.getByRole('button', { name: 'Back to practice' }).click();
+  await expect(picker.getByRole('button', { name: 'Back to practice' })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Rowan', exact: true }).click();
   await expect(picker).toBeHidden();
 
-  // A session saved from the workspace must land in the remaining player's
+  // Selecting the remaining player rehydrates their personal state.
+  await expect.poll(async () => currentTempo(page)).toBe('88');
+  const favourites = await page.evaluate(async () => {
+    const rudiment = (window as unknown as { rudiment: { loadFavourites: () => Promise<unknown> } }).rudiment;
+    return rudiment.loadFavourites();
+  });
+  expect(favourites).toEqual({ builtin: ['rudiment-single-stroke'], personal: [] });
+
+  // A later personal save must carry the loaded settings rather than
+  // overwriting them with startup defaults.
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page
+    .locator('#settings-dialog label.toggle-row', { hasText: 'Automatically show session statistics' })
+    .getByRole('checkbox')
+    .click();
+  await page.locator('#settings-close').click();
+  await expect.poll(async () => (await readSettings(page, 'rudiment-profile-a'))?.value?.bpm).toBe(88);
+  expect(await readStore(page, 'rudiment-profile-a', 'settings', 'favourites')).toEqual({
+    key: 'favourites',
+    value: { builtin: ['rudiment-single-stroke'], personal: [] },
+  });
+
+  // A session saved from the workspace lands in the remaining player's
   // database instead of being silently dropped.
   await page.evaluate(async () => {
     const rudiment = (window as unknown as { rudiment: { saveSession: (record: unknown) => Promise<void> } })

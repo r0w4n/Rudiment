@@ -3212,17 +3212,11 @@ function deleteProfile(id){
         const remaining=latest.profiles.filter(profile=>profile.id!==id);
         await saveRegistry({...latest,profiles:remaining});
         if(wasActive){profiles.activeId=null;writeSessionProfile(null);}
-        // One player left means there is nothing to choose, exactly like
-        // startup: load that player so Back is only offered when personal
-        // writes have a real database. Otherwise the chooser keeps blocking
-        // until a card is selected.
-        if(!profiles.activeId&&remaining.length===1){
-          try{
-            profiles.activeId=remaining[0].id;
-            profileDbPromise=profileDb(remaining[0].id);
-            await profileDbPromise;
-          }catch{profiles.activeId=null;profileDbPromise=null;}
-        }
+        // Never activate a player here without reloading: settings,
+        // favourites and onboarding were already read for the previous state,
+        // so a later save would overwrite the remaining player's data. The
+        // chooser keeps blocking until a card is selected (selectProfile
+        // reloads), even when only one player is left.
         return loadProfileRegistry();
       });
     }finally{release();}
