@@ -145,6 +145,53 @@ test('settings reopens the setup page for MIDI configuration and returns to prac
   await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
 });
 
+test('setup opened from settings stays open through a MIDI state event', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('rudiment-midi-input', 'returning-kit');
+    const input = {
+      id: 'returning-kit',
+      name: 'Returning Kit',
+      manufacturer: 'Test',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+  });
+
+  await page.goto('/');
+  // The configured kit is available, so the startup gate closes as usual.
+  await expect(page.locator('#onboarding')).toBeHidden();
+
+  // Reopening setup from Settings is a deliberate configuration visit. A MIDI
+  // state event (Retry connection reports the configured input) must not
+  // dismiss it the way the startup auto-dismiss does.
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await page.locator('#onboarding').getByRole('button', { name: 'Retry connection' }).click();
+  await expect(page.locator('#onboarding')).toBeVisible();
+
+  // Only the explicit action returns to practice.
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+});
+
 test('a previously configured available kit skips onboarding automatically', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('rudiment-midi-input', 'returning-kit');
