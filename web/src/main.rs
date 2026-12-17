@@ -1,8 +1,8 @@
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
-    ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Play, RotateCcw, Route,
-    Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
+    ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Pencil, Play, Plus, RotateCcw,
+    Route, Settings as SettingsIcon, Star, Trash, TrendingUp, UserRound, X,
 };
 use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
@@ -10752,24 +10752,24 @@ fn App() -> impl IntoView {
                 view!{
                   <div class="player-entry" data-player-id=id>
                     <button class="player-card" type="button" on:click=move |_|{let id=select_id.clone();spawn_local(async move{match JsFuture::from(select_profile(&id)).await{Ok(value)=>{if value.as_bool()!=Some(true){profile_error.set(Some("That player is no longer available.".into()));}},Err(error)=>{profile_error.set(Some(format!("Player could not be opened: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}}});}>
-                      <span class="player-avatar" aria-hidden="true"><UserRound size=36/></span>
+                      <span class="player-avatar" aria-hidden="true"><UserRound size=44/></span>
                       <span class="player-name">{name.clone()}</span>
                       {is_active.then(||view!{<span class="player-active">"Playing now"</span>})}
                     </button>
                     <div class="player-manage" role="group" aria-label=format!("Manage {name}")>
-                      <button type="button" aria-label=format!("Rename {name}") on:click=move |_|{profile_error.set(None);profile_name.set(rename.name.clone());profile_prompt.set(Some(ProfilePrompt::Rename(rename.clone())));}>"Rename"</button>
-                      <button type="button" class="danger" disabled=!can_delete title=if can_delete{""}else{"The last player cannot be deleted."} aria-label=format!("Delete {name}") on:click=move |_|{profile_error.set(None);profile_prompt.set(Some(ProfilePrompt::Delete(delete.clone())));}>"Delete"</button>
+                      <button type="button" class="player-manage-button player-edit" aria-label=format!("Rename {name}") on:click=move |_|{profile_error.set(None);profile_name.set(rename.name.clone());profile_prompt.set(Some(ProfilePrompt::Rename(rename.clone())));}><Pencil size=18/></button>
+                      <button type="button" class="player-manage-button player-delete danger" disabled=!can_delete title=if can_delete{""}else{"The last player cannot be deleted."} aria-label=format!("Delete {name}") on:click=move |_|{profile_error.set(None);profile_prompt.set(Some(ProfilePrompt::Delete(delete.clone())));}><Trash size=18/></button>
                     </div>
                   </div>
                 }
               }).collect_view()
             }}
-          </div>
-          <div class="player-picker-actions">
-            <button id="add-player" type="button" on:click=move |_|{profile_error.set(None);profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Add));}>"+ Add user"</button>
-            {move || profile_registry.get().active_id.is_some().then(|| view!{
-              <button id="close-player-picker" type="button" on:click=move |_|{profile_error.set(None);profile_prompt.set(None);profile_picker_open.set(false);}>"Back to practice"</button>
-            })}
+            <div class="player-entry player-entry-add">
+              <button id="add-player" class="player-card player-card-add" type="button" on:click=move |_|{profile_error.set(None);profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Add));}>
+                <span class="player-avatar player-avatar-add" aria-hidden="true"><Plus size=44/></span>
+                <span class="player-name">"Add player"</span>
+              </button>
+            </div>
           </div>
           {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
         </div>
