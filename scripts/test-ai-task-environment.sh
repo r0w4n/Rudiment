@@ -56,6 +56,14 @@ grep -qF 'group: ai-ci-remediation-' "$router"
 ! grep -Eq 'auth_pr_for_commit|quiesce_checks|commits/\$\{sha\}/pulls|actions/workflows/\$\{AI_TASK_WORKFLOW\}|gh api|jq ' "$router"
 # The router never runs PR code, pushes branches, or merges.
 ! grep -Eq 'git push|gh pr merge|gh pr (review|checkout)' "$router"
+# Keep both task callers aligned. The router's separate evaluation job does
+# not implement repairs and receives no registration exception, so check the
+# exact job block rather than the whole file.
+registration="      qa_registration_paths: '[\"scripts/qa/browser.json\",\"scripts/qa/accessibility.json\",\"scripts/qa/unit.json\"]'"
+ai_task_job="$(sed -n '/^  ai-task:$/,/^  [a-z][a-z_-]*:$/p' "$caller" | sed '$d')"
+grep -Fxq "$registration" <<<"$ai_task_job"
+close_green_job="$(sed -n '/^  close_green_episode:$/,/^  [a-z][a-z_-]*:$/p' "$router" | sed '$d')"
+grep -Fxq "$registration" <<<"$close_green_job"
 # Green episode closure and the review wakeup stay wired to Central.
 grep -q 'remediation_event: checks-passed' "$router"
 grep -q 'needs.evaluate.outputs.green_pr' "$router"
@@ -95,8 +103,11 @@ security="$root/.github/workflows/security.yml"
 quality_triggers="$(sed -n '/^on:$/,/^permissions:$/p' "$quality")"
 code_and_unit="$(sed -n '/^  code-and-unit:$/,/^  browser-and-accessibility:$/p' "$quality")"
 grep -q '^  pull_request:$' <<<"$quality_triggers"
+grep -q '^  workflow_dispatch:$' <<<"$quality_triggers"
+grep -q '^  schedule:$' <<<"$quality_triggers"
 ! grep -Eq '^[[:space:]]+paths(-ignore)?:' <<<"$quality_triggers"
 grep -q 'name: Code quality, unit tests, and build' <<<"$code_and_unit"
+grep -q 'name: Browser correctness and accessibility' "$quality"
 grep -q "cargo-audit: 'true'" <<<"$code_and_unit"
 grep -q 'run: npm run qa:security$' <<<"$code_and_unit"
 grep -q "cron: '17 6 \* \* \*'" "$security"
@@ -203,3 +214,8 @@ if [ -n "${AI_REQUIRED_CHECKS:-}" ]; then
   jq -e 'type == "array" and length > 0 and (unique | length) == length' <<<"${AI_REQUIRED_CHECKS}" >/dev/null
 fi
 echo 'PASS: shared delivery configuration is owned once and follows native default-branch metadata'
+
+# Experimental Agentic Workflow definitions are retired from the delivery
+# surface (#128); their sources and evidence live in Central.
+test -z "$(find "$root/.github/workflows" -maxdepth 1 -name 'gh-aw-*' -print -quit)"
+echo 'PASS: experimental Agentic Workflow definitions are retired from the delivery surface'

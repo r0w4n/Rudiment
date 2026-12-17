@@ -17,7 +17,7 @@
 
 ## Architecture and generated assets
 
-- `crates/core/src/lib.rs` is the web-independent MIDI/timing/scoring domain; `web/src/main.rs` is the Leptos/WASM UI and practice state. `web/js/bridge.js` handles Web MIDI, Tone.js audio, VexFlow notation and IndexedDB. Tone.Transport is the authoritative musical clock; rendering must not become a second scheduler.
+- `crates/core` is the web-independent MIDI/timing/scoring domain; `web/src/main.rs` is the Leptos/WASM UI and practice state. `web/js/bridge.js` handles Web MIDI, Tone.js audio, VexFlow notation and IndexedDB. Tone.Transport is the authoritative musical clock; rendering must not become a second scheduler.
 
 - Edit `web/js/bridge.js`, not the generated `web/public/bridge.js`. `npm run build` regenerates fixtures and bundles the bridge before Trunk writes `dist/`; `npm run dev` does the same and watches sources into `web/dist/` (port 5173, override with `RUDIMENT_PORT`).
 
@@ -25,13 +25,69 @@
 
 - GitHub Pages builds with `--public-url "./"`; preserve relative asset paths so the app also works under a repository subpath.
 
+## Core engine architecture and orchestration boundaries
+
+These are architectural contracts for the incremental engine refactoring
+(#360, #356, #358, #359) and adaptive learning work (#357, #361–#365).
+Preserve them as the refactoring proceeds; do not assume all target
+capabilities or module boundaries are already implemented.
+
+- **Scoring engine:** maintain one authoritative implementation of hit
+  matching, timing judgements, canonical scoring and performance evidence.
+  Reuse it across practice modes and learning pathways. Keep practice-only
+  timing feedback separate from canonical scores, stars and history; derive
+  it from authoritative observations through the existing precision mechanisms
+  and preserve matching and safety bounds. Practice tolerance must never
+  change canonical matching or scoring; mastery and progression are policy.
+- **Practice execution engine:** provide reusable, independently configurable
+  primitives for bar selection, sequencing, repetition, tempo, metronome
+  subdivision and count-in. Own the execution of explicit requests at
+  musically safe boundaries, not the pedagogical decision to make them.
+  Separate count-in configuration from the explicit choice to use it on a
+  transition; preserve seamless handoffs. Keep execution state authoritative
+  and avoid duplicate playback, scheduling or repetition mechanisms. Actual
+  browser audio scheduling and transport integration stay in the platform
+  layer. Distinguish execution completion from settled scoring evidence.
+- **Adaptive learning controller and policy:** consume authoritative scoring
+  evidence and practice context; own learning observations, state and
+  pedagogical decisions. Keep the policy in an independently editable and
+  testable Rust module, separate from reusable learning mechanisms, learning
+  state and runtime integration. Express decisions as explicit requests to
+  the existing engine and practice-feedback interfaces; do not reimplement
+  scoring, transport, scheduling or playback. The application coordinates
+  observation assembly, decision application, session lifecycle and history;
+  consume settled results with actual practice conditions, not merely a
+  playback-completion event. Keep precision tolerance ownership mutually
+  exclusive during migration.
+
+The scoring and practice execution engines must not depend on adaptive
+learning or any particular teaching strategy. Manual practice, performance
+mode, structured pathways and adaptive policies reuse the same relevant
+engine capabilities. Keep Rust responsible for domain and execution rules,
+JavaScript responsible for browser/library integration, and Tone.Transport
+the single authoritative musical clock. Do not introduce parallel engines,
+competing authoritative state or a second autonomous difficulty controller.
+
+Protect these responsibility and dependency boundaries, not incidental file
+locations or current teaching parameters. Evolve learning strategies through
+bounded increments, deterministic tests and practical learner feedback.
+Do not introduce speculative frameworks or generic policy runtimes without
+a demonstrated need. Preserve existing capabilities until their replacements
+are validated; retire superseded mechanisms through an explicit safe cutover.
+
+Any proposed departure from these architectural contracts requires an explicit
+rationale, impact assessment, relevant validation and owner approval before
+adoption. Do not silently remove or weaken these constraints as part of
+unrelated work. Ordinary policy changes within the contracts remain iterative
+and do not require a new architectural decision.
+
 ## Presentation architecture and rendering boundaries
 
 The application separates musical domain logic, renderer-independent presentation state and visual rendering. Preserve this separation when implementing the MIDI highway or changing existing notation.
 
 ### Domain and application state
 
-- `crates/core/src/lib.rs` owns web-independent MIDI exercise data, expected hits, timing, instrument classification and scoring.
+- `crates/core` owns web-independent MIDI exercise data, expected hits, timing, instrument classification and scoring.
 
 - `web/src/main.rs` owns Leptos application/practice state and connects it to the browser bridge.
 
@@ -97,6 +153,8 @@ When modifying the controller/host or adding a renderer:
 ## Quality-assurance workflow
 
 For UI changes, consult `RUDIMENT_STYLE_GUIDE.md`; its screenshot-derived measurements and colours are approximate, so preserve intentional, accessible implementation tokens rather than replacing them solely to match estimates.
+
+When adding tests, append each exact path to the appropriate `tests` array in `scripts/qa/browser.json`, `scripts/qa/accessibility.json` or `scripts/qa/unit.json` in the same change. Preserve existing entries and order. Run `node --test tests/unit/test-coverage-policy.test.mjs` before handover. See `QA.md` for diagnostics and exclusions.
 
 After meaningful changes, run the relevant shared QA entry points before describing work as verified:
 

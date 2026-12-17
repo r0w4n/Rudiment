@@ -83,14 +83,15 @@ drive it:
 
 1. Connect the module to your computer with a USB MIDI cable, or pair it over
    Bluetooth MIDI in your operating system.
-2. Open **Settings → MIDI connection setup…** (the connection setup is also
-   offered during first-run onboarding). If your browser asks permission to
-   use MIDI, allow it so Rudiment can see your kit.
+2. Open **Settings → MIDI connection setup…**, which returns you to the
+   startup setup page (also offered during first-run onboarding). If your
+   browser asks permission to use MIDI, allow it so Rudiment can see your kit.
 3. Choose your module from the available inputs. Rudiment remembers your
    selection, restores it on your next visit, listens for device changes, and
    the explicit Connect control remains the first-use permission gesture and
    recovery path.
-4. Or choose **Continue without MIDI** and use the keyboard demo input.
+4. Or choose **Enter practice workspace** without MIDI and use the keyboard
+   demo input.
 
 ### 4. Map your pads (MIDI Learn and calibration)
 
@@ -101,8 +102,10 @@ crash, ride), then hit that pad. Unchanged General MIDI notes remain available
 as fallbacks, and learned mappings persist on your device.
 
 If your hits feel consistently early or late, use the guided latency
-calibration in the **Latency calibration** section of the metronome popover
-(also offered during first-run setup). Rudiment plays a four-beat
+calibration in the **Latency calibration** section of the startup MIDI setup
+page (shown during first-run onboarding; reopen it from **Settings → MIDI
+connection setup**).
+Rudiment plays a four-beat
 count-in, then twelve clicks at 80 BPM: your first two strikes are practice
 and don't count, then ten beats are measured. Strike your snare (or press
 <kbd>J</kbd>) on each click — the click is the timing reference. Rudiment
@@ -272,6 +275,105 @@ domain (MIDI parsing, timing, instrument classification and scoring) lives in
 `crates/core`, and `web/js/bridge.js` is a narrow browser adapter for Tone.js
 audio, the Web MIDI API, VexFlow notation and IndexedDB. Tone.Transport is the
 sole musical clock; scoring and the playhead share its timeline.
+
+#### Core engine architecture and orchestration boundaries
+
+**Target logical architecture (incremental refactoring).** The diagram
+describes responsibility and data flow, not the current module layout or
+direct function calls. Manual practice, performance and structured pathways
+reuse the application and shared engines; adaptive learning is an optional
+consumer, not a dependency of either engine.
+
+```mermaid
+flowchart TD
+    User["Manual practice / performance"]
+    Path["Structured learning pathways"]
+    subgraph App["Rust application integration"]
+        Runtime["Practice session coordination"]
+        History["Saved canonical performance history"]
+    end
+    subgraph Learn["Adaptive learning controller (target)"]
+        Session["Learning state and reusable mechanisms"]
+        Policy["Independent Rust learning policy"]
+        Session -->|"Evidence and context"| Policy
+    end
+    subgraph Core["Shared Rust musical capabilities"]
+        Execution["Practice execution engine (target extraction)"]
+        Score["Canonical scoring engine"]
+        Precision["Practice-only precision mechanisms"]
+    end
+    subgraph Browser["Browser integration"]
+        Input["MIDI / keyboard input integration"]
+        Audio["Tone.js audio and transport adapter"]
+        Clock["Tone.Transport: sole musical clock"]
+        Display["Notation / highway and live feedback"]
+        Clock --> Audio
+    end
+    User --> Runtime
+    Path -->|"Exercise selection"| Runtime
+    History -->|"Saved results"| Path
+    Runtime -->|"Settled attempt evidence + actual conditions"| Session
+    Policy -->|"Validated learning decisions via controller"| Runtime
+    Runtime -->|"Selection, repeats, tempo, click, count-in choice"| Execution
+    Execution -->|"Execution state and sequence"| Runtime
+    Runtime -->|"Expected events, timestamped hits, event-time advancement"| Score
+    Score -->|"Canonical results / settled evidence"| Runtime
+    Runtime -->|"Canonical saved performance records"| History
+    Runtime -->|"Practice tolerance and canonical hit evidence"| Precision
+    Precision -->|"Bounded practice-only feedback"| Runtime
+    Runtime -->|"Playback requests"| Audio
+    Audio -->|"Transport timing / completion events"| Runtime
+    Input -->|"Observed hits"| Runtime
+    Runtime -->|"Presentation state and feedback"| Display
+```
+
+The arrows represent conceptual requests and data flow through authoritative
+interfaces; they are not source dependencies. In particular, the learning
+policy requests practice-only tolerance changes through the application
+and precision ownership boundary, **not** changes to canonical scoring.
+Persistence is an application concern using the existing IndexedDB adapter.
+
+- **Scoring engine:** authoritative hit matching, canonical timing
+  judgements, scores, performance ratings and settled evidence. It does not
+  determine learner mastery or progression.
+- **Practice execution engine:** independently configurable primitives for
+  supported bar selection, sequencing, repetition, tempo, metronome
+  subdivision and count-in. It owns platform-independent execution rules
+  and state transitions; the application and browser adapter retain actual
+  transport integration and audio scheduling. Count-in configuration is
+  independent of whether a particular transition uses a count-in.
+- **Adaptive learning controller and policy:** records comparable settled
+  attempts and their actual practice conditions, maintains learning state
+  and composes reusable learning mechanisms. Its independently editable Rust
+  policy returns explicit decisions for the application to validate and apply
+  through the appropriate interfaces. Playback completion alone is not
+  scoring settlement.
+- **Practice-only precision:** uses authoritative hit evidence, bounded
+  tolerance and context safety caps to project practice feedback. Preserve
+  canonical matching, scores, awards and history. During migration, only
+  one authority may control practice tolerance per session.
+
+**Implementation status and traceability**
+
+| Responsibility | Existing code / planned change |
+| --- | --- |
+| Scoring | [Core domain](crates/core/src/lib.rs), including `IncrementalScorer` and canonical results; [#360](https://github.com/r0w4n/Rudiment/issues/360) extracts the scorer into its own module ([PR #387](https://github.com/r0w4n/Rudiment/pull/387)). |
+| Practice execution | [Application coordination](web/src/main.rs) and [browser bridge](web/js/bridge.js); shared core extraction and integration are defined by [#356](https://github.com/r0w4n/Rudiment/issues/356), [#358](https://github.com/r0w4n/Rudiment/issues/358) and [#359](https://github.com/r0w4n/Rudiment/issues/359). |
+| Precision | [Existing precision mechanisms](crates/core/src/precision.rs); the application uses `project_judgement` for practice feedback and the existing tracker can autonomously adjust tolerance. Explicit ownership/hold and later policy-controlled progression are required by [#362](https://github.com/r0w4n/Rudiment/issues/362) and [#365](https://github.com/r0w4n/Rudiment/issues/365). |
+| Adaptive learning | The existing [adaptive controller](crates/core/src/adaptive.rs) remains in use until safe cutover. [#357](https://github.com/r0w4n/Rudiment/issues/357) / [PR #386](https://github.com/r0w4n/Rudiment/pull/386) defines the new observation, state, mechanisms, policy and session contract; the prototype is not runtime integration. User-facing implementation proceeds through [#361](https://github.com/r0w4n/Rudiment/issues/361) to [#365](https://github.com/r0w4n/Rudiment/issues/365). |
+| Structured pathways | [Learning pathways](web/src/learning_paths.rs) select exercises and evaluate saved performance history using canonical ratings; they do not implement a second scorer or transport. |
+
+The agreed learning strategy is to observe ordinary practice, diagnose
+persistent difficulty from comparable attempts, offer targeted help, repeat
+a musically meaningful section under stable conditions, build confidence
+and competence, then reintegrate and reassess in the original context.
+Pattern/transition recognition and independent tempo, precision and
+metronome support progression are incremental policy capabilities, not
+responsibilities of the shared engines.
+
+See [AGENTS.md](AGENTS.md#core-engine-architecture-and-orchestration-boundaries)
+for the binding ownership and dependency contracts. Keep learning strategies
+and parameters free to evolve through evidence and practical feedback.
 
 Useful documentation:
 

@@ -45,7 +45,7 @@
 //!   (`pas_learning_order`) instead of duplicating its 40 IDs, so the learning
 //!   sequence can never drift from the library.
 
-use rudiment_core::{SCORING_VERSION, performance_rating};
+use rudiment_core::SCORING_VERSION;
 
 use crate::{BuiltinRudiment, Difficulty, SessionRecord, builtin_catalogue, exercise_hash_matches};
 
@@ -122,20 +122,23 @@ fn foundations_stages() -> Vec<LearningStageDefinition> {
             id: "foundations-beginner",
             title: "Foundations",
             // Beginner fundamentals in playing order: singles across
-            // subdivisions, first doubles, canonical sticking, then kick
-            // coordination, accents, musical grooves and a warm-up to
-            // consolidate the stage.
+            // subdivisions, doubles from eighths to sixteenths, then the
+            // singles→doubles transition, accent control, canonical sticking,
+            // kick coordination, musical grooves and a warm-up to consolidate
+            // the stage. Accents are introduced before `single-paradiddle`,
+            // whose notation already accents the first note of each group.
             exercise_ids: vec![
                 "f01_singles_quarters",
                 "f02_singles_eighths",
                 "f04_singles_sixteenths",
                 "f05_doubles_eighths",
+                "f06_doubles_sixteenths",
                 "w09_singles_to_doubles",
+                "f11_accent_displacement_eighths",
                 "single-paradiddle",
                 "w01_eight_on_a_hand",
                 "f07_singles_kick_quarters",
                 "f08_singles_kick_eighths",
-                "f11_accent_displacement_eighths",
                 "f14_basic_groove_quarters",
                 "f15_basic_groove_eighths",
                 "w10_beginner_warmup",
@@ -144,20 +147,22 @@ fn foundations_stages() -> Vec<LearningStageDefinition> {
         LearningStageDefinition {
             id: "foundations-intermediate",
             title: "Developing",
-            // New subdivisions (triplets, sixteenth doubles), kick and accent
-            // control at speed, groove vocabulary, then structured pyramids
-            // (including the beginner-labelled pyramids as consolidation and
-            // the intermediate bridge pyramids) and the intermediate warm-up.
+            // New subdivisions (triplets), kick and accent control at speed,
+            // groove vocabulary, then structured pyramids (including the
+            // beginner-labelled pyramids as consolidation and the intermediate
+            // bridge pyramids) and the intermediate warm-up. The beginner
+            // subdivision pyramid contains no triplets, so it opens the stage
+            // as a recap of the subdivisions already learned before triplets
+            // are introduced.
             exercise_ids: vec![
+                "w03_beginner_subdivision_pyramid",
                 "f03_singles_triplets",
-                "f06_doubles_sixteenths",
                 "f09_singles_kick_triplets",
                 "f10_singles_kick_sixteenths",
                 "f12_accent_displacement_sixteenths",
                 "f13_accent_ghost_control",
                 "f16_basic_groove_moving_kick",
                 "f17_groove_and_fill",
-                "w03_beginner_subdivision_pyramid",
                 "w02_hand_count_pyramid",
                 "w06_beginner_coordination_pyramid",
                 "w04_full_subdivision_pyramid",
@@ -281,53 +286,65 @@ pub fn path_steps(path_id: &str) -> Option<Vec<PathStep>> {
     Some(steps)
 }
 
+/// Whether a saved session is eligible for a persistent best-ever rating.
+///
+/// Star and high-score semantics are scoring-version scoped, so only scored
+/// performances under the current version count; retired versions are not
+/// comparable. Shared by the path and best-achievement selectors so the rule
+/// exists once.
+pub fn eligible_for_best(session: &SessionRecord) -> bool {
+    session.scoring_version == SCORING_VERSION && session.summary.score.is_some()
+}
+
+/// One logical exercise identity across saved sessions.
+///
+/// A non-empty content hash is authoritative (including the legacy paradiddle
+/// alias handled by [`exercise_hash_matches`]); records without one fall back
+/// to the stable exercise ID. Empty identities never match.
+pub fn same_exercise(left: &SessionRecord, right: &SessionRecord) -> bool {
+    if !left.exercise_hash.is_empty() && !right.exercise_hash.is_empty() {
+        exercise_hash_matches(&left.exercise_hash, &right.exercise_hash)
+    } else {
+        !left.exercise_id.is_empty() && left.exercise_id == right.exercise_id
+    }
+}
+
 /// Does one saved session belong to a built-in exercise?
 ///
 /// Canonical records carry the manifest's stable `exercise_id`; legacy records
 /// (recorded before the identity unification, or via imports of the same
 /// catalogued asset) may instead only carry the catalogued content hash,
-/// including the paradiddle legacy-hash alias.
-fn record_matches_builtin(session: &SessionRecord, entry: &BuiltinRudiment) -> bool {
+/// including the paradiddle legacy-hash alias. Catalogue matching therefore
+/// accepts either identity, deliberately more permissively than
+/// [`same_exercise`] compares two saved sessions.
+pub(crate) fn record_matches_builtin(session: &SessionRecord, entry: &BuiltinRudiment) -> bool {
     session.exercise_id == entry.id || exercise_hash_matches(&session.exercise_hash, &entry.sha256)
+}
+
+/// Best-ever gold stars across the saved history for a built-in exercise, or
+/// `None` when no eligible scored performance exists.
+fn best_scored_stars(exercise_id: &str, history: &[SessionRecord]) -> Option<u8> {
+    let entry = catalogue_entry(exercise_id)?;
+    history
+        .iter()
+        .filter(|session| eligible_for_best(session))
+        .filter(|session| record_matches_builtin(session, entry))
+        .map(|session| session.stars())
+        .max()
 }
 
 /// Best-ever gold stars (0–3) across the saved history for a built-in
 /// exercise. Missing, empty or corrupt history contributes 0 stars.
 pub fn best_gold_stars(exercise_id: &str, history: &[SessionRecord]) -> u8 {
-    let Some(entry) = catalogue_entry(exercise_id) else {
-        return 0;
-    };
-    history
-        .iter()
-        .filter(|session| session.scoring_version == SCORING_VERSION)
-        .filter(|session| record_matches_builtin(session, entry))
-        .filter(|session| session.summary.score.is_some())
-        .map(|session| performance_rating(&session.summary).stars)
-        .max()
-        .unwrap_or(0)
-}
-
-/// Whether an exercise has ever produced a scored saved performance.
-fn attempted(exercise_id: &str, history: &[SessionRecord]) -> bool {
-    let Some(entry) = catalogue_entry(exercise_id) else {
-        return false;
-    };
-    history.iter().any(|session| {
-        session.scoring_version == SCORING_VERSION
-            && record_matches_builtin(session, entry)
-            && session.summary.score.is_some()
-    })
+    best_scored_stars(exercise_id, history).unwrap_or(0)
 }
 
 /// Status of one resolved step against the saved history.
 pub fn step_status(step: &PathStep, history: &[SessionRecord]) -> StepStatus {
-    let best_stars = best_gold_stars(step.exercise_id, history);
-    if best_stars >= 3 {
-        StepStatus::Completed
-    } else if attempted(step.exercise_id, history) {
-        StepStatus::Attempted { best_stars }
-    } else {
-        StepStatus::Unattempted
+    match best_scored_stars(step.exercise_id, history) {
+        Some(stars) if stars >= 3 => StepStatus::Completed,
+        Some(best_stars) => StepStatus::Attempted { best_stars },
+        None => StepStatus::Unattempted,
     }
 }
 
@@ -375,7 +392,7 @@ pub fn path_complete(path_id: &str, history: &[SessionRecord]) -> bool {
 mod tests {
     use super::*;
     use crate::CANONICAL_PARADIDDLE_HASH;
-    use rudiment_core::SessionSummary;
+    use rudiment_core::{SessionSummary, performance_rating};
 
     fn summary(score: f64) -> SessionSummary {
         SessionSummary {
@@ -410,6 +427,7 @@ mod tests {
             latency_ms: 0.0,
             summary: summary(score),
             observed: vec![],
+            aggregates: None,
             schema_version: 1,
             mode: crate::AppMode::Performance,
         }
@@ -504,6 +522,86 @@ mod tests {
                 Difficulty::Advanced
             );
         }
+    }
+
+    #[test]
+    fn foundations_practises_sixteenth_doubles_before_the_singles_to_doubles_transition() {
+        let steps = path_steps(FOUNDATIONS_ID).unwrap();
+        let position = |exercise_id: &str| {
+            steps
+                .iter()
+                .position(|step| step.exercise_id == exercise_id)
+                .unwrap_or_else(|| panic!("{exercise_id} missing from Foundations"))
+        };
+        // One new dimension at a time: singles across subdivisions, then
+        // doubles from eighths to sixteenths, then the combined transition.
+        let eighth_singles = position("f02_singles_eighths");
+        let sixteenth_singles = position("f04_singles_sixteenths");
+        let eighth_doubles = position("f05_doubles_eighths");
+        let sixteenth_doubles = position("f06_doubles_sixteenths");
+        let transition = position("w09_singles_to_doubles");
+        assert!(eighth_singles < sixteenth_singles);
+        assert!(sixteenth_singles < eighth_doubles);
+        assert_eq!(sixteenth_doubles, eighth_doubles + 1);
+        assert_eq!(transition, sixteenth_doubles + 1);
+        assert_eq!(steps[sixteenth_doubles].stage_id, "foundations-beginner");
+
+        // Moving a step between stages never changes exercise identity, so a
+        // saved achievement still counts at the bridge's new position.
+        let bridge_completed = vec![record("saved", "f06_doubles_sixteenths", 99.0)];
+        assert_eq!(
+            step_status(&steps[sixteenth_doubles], &bridge_completed),
+            StepStatus::Completed
+        );
+
+        // An incomplete bridge is recommended in order, and completing it
+        // advances to the singles→doubles transition.
+        let mut history: Vec<SessionRecord> = steps[..sixteenth_doubles]
+            .iter()
+            .enumerate()
+            .map(|(index, step)| record(&format!("r{index}"), step.exercise_id, 99.0))
+            .collect();
+        assert_eq!(
+            next_recommended_step(FOUNDATIONS_ID, &history)
+                .unwrap()
+                .exercise_id,
+            "f06_doubles_sixteenths"
+        );
+        history.push(record("bridge", "f06_doubles_sixteenths", 99.0));
+        assert_eq!(
+            next_recommended_step(FOUNDATIONS_ID, &history)
+                .unwrap()
+                .exercise_id,
+            "w09_singles_to_doubles"
+        );
+    }
+
+    #[test]
+    fn foundations_introduces_skills_before_the_exercises_that_combine_them() {
+        let steps = path_steps(FOUNDATIONS_ID).unwrap();
+        let position = |exercise_id: &str| {
+            steps
+                .iter()
+                .position(|step| step.exercise_id == exercise_id)
+                .unwrap_or_else(|| panic!("{exercise_id} missing from Foundations"))
+        };
+
+        // `single-paradiddle` is the first exercise whose MIDI is accented
+        // (110 on the first note of each group against 80 taps), so accent
+        // control is introduced with `f11` *before* the accented paradiddle
+        // rather than only being visited afterwards.
+        assert!(
+            position("f11_accent_displacement_eighths") < position("single-paradiddle"),
+            "accent control precedes the first accented exercise"
+        );
+
+        // The beginner subdivision pyramid only contains quarter, eighth and
+        // sixteenth bars. It recaps the subdivisions already learned in the
+        // beginner stage before `f03` introduces triplets, and long before the
+        // full pyramid combines triplets with everything else.
+        let beginner_subdivision = position("w03_beginner_subdivision_pyramid");
+        assert!(beginner_subdivision < position("f03_singles_triplets"));
+        assert!(beginner_subdivision < position("w04_full_subdivision_pyramid"));
     }
 
     #[test]
@@ -605,6 +703,45 @@ mod tests {
         assert_eq!(stars_for_score(55.0), 1);
         assert_eq!(stars_for_score(80.0), 2);
         assert_eq!(stars_for_score(99.0), 3);
+    }
+
+    #[test]
+    fn session_identity_prefers_hash_and_falls_back_to_exercise_id() {
+        let mut left = record("left", "exercise-a", 80.0);
+        let mut right = record("right", "exercise-b", 80.0);
+        left.exercise_hash = "shared-content".into();
+        right.exercise_hash = "shared-content".into();
+        assert!(same_exercise(&left, &right), "matching hashes win");
+        right.exercise_hash.clear();
+        assert!(
+            !same_exercise(&left, &right),
+            "a missing hash falls back to the differing exercise id"
+        );
+        right.exercise_id = left.exercise_id.clone();
+        assert!(same_exercise(&left, &right), "matching ids match");
+        left.exercise_id.clear();
+        right.exercise_id.clear();
+        assert!(
+            !same_exercise(&left, &right),
+            "empty identities never match"
+        );
+    }
+
+    #[test]
+    fn best_rating_eligibility_is_scored_and_current_version_only() {
+        let mut session = record("r1", "f01_singles_quarters", 80.0);
+        assert!(eligible_for_best(&session));
+        session.summary.score = None;
+        assert!(
+            !eligible_for_best(&session),
+            "unscored sessions are excluded"
+        );
+        session.summary.score = Some(80.0);
+        session.scoring_version = "v3".into();
+        assert!(
+            !eligible_for_best(&session),
+            "retired scoring versions are not comparable"
+        );
     }
 
     #[test]

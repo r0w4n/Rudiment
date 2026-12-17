@@ -62,18 +62,21 @@ async function seedScoredSteps(page: import('@playwright/test').Page, entries: A
   }, entries);
 }
 
-// The first ten Foundations steps in path order (issue 165 definitions).
+// The first eleven Foundations steps in path order (issue 165 definitions,
+// including the sixteenth-note doubles bridge before the singles→doubles
+// transition and accent control before the accented paradiddle).
 const COMPLETED_FOUNDATIONS_STEPS = [
   'f01_singles_quarters',
   'f02_singles_eighths',
   'f04_singles_sixteenths',
   'f05_doubles_eighths',
+  'f06_doubles_sixteenths',
   'w09_singles_to_doubles',
+  'f11_accent_displacement_eighths',
   'single-paradiddle',
   'w01_eight_on_a_hand',
   'f07_singles_kick_quarters',
   'f08_singles_kick_eighths',
-  'f11_accent_displacement_eighths',
 ];
 
 // Seeds scored performances (3 gold stars each) before the app opens the
@@ -212,9 +215,9 @@ test('opening a path selects, highlights and scrolls the first sub-three-star st
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
 
-  // The overview reads real progress from the seeded history (10 of 30 done).
+  // The overview reads real progress from the seeded history (11 of 30 done).
   const modal = await openLearningPaths(page);
-  await expect(modal.getByText('10 of 30 completed · 33% complete')).toBeVisible();
+  await expect(modal.getByText('11 of 30 completed · 37% complete')).toBeVisible();
   await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
 
   const recommended = page.locator('.learning-path-step.recommended');
@@ -317,6 +320,7 @@ test('a fully completed path shows an all-complete state with a replay option an
 // countdown; results below three stars keep the context and the established
 // retry controls without any next-exercise action or automatic advancement.
 test('a path-initiated performance adds path context, and only a three-star result offers progression', async ({ page }) => {
+  test.setTimeout(90_000);
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -346,7 +350,9 @@ test('a path-initiated performance adds path context, and only a three-star resu
     }
   });
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
-  await expect(resultDialog).toBeVisible({ timeout: 15000 });
+  // The eight-bar transport was still advancing at the old deadline when
+  // the full browser suite ran with five workers.
+  await expect(resultDialog).toBeVisible({ timeout: 30_000 });
 
   // Unobtrusive path context beside the untouched result cards: the path
   // name and the refreshed best stars and overall progress.
@@ -513,7 +519,7 @@ test('entering a pathway highlights the trigger, survives practice and reload, a
   await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeVisible();
   await expect(list).toBeVisible();
   await expect(page.locator('.learning-path-step.recommended')).toContainText('Basic groove - quarters');
-  await expect(page.locator('.learning-path-progress').first()).toContainText('10 of 30 completed · 33% complete');
+  await expect(page.locator('.learning-path-progress').first()).toContainText('11 of 30 completed · 37% complete');
 });
 
 // Issue 180: the roadmap marks the exercise currently loaded in the workspace
@@ -569,7 +575,7 @@ test('the roadmap shows the current exercise, and exiting clears the context but
     .toBe(COMPLETED_FOUNDATIONS_STEPS.length);
   await trigger.click();
   await expect(modal).toBeVisible();
-  await expect(modal.getByText('10 of 30 completed · 33% complete')).toBeVisible();
+  await expect(modal.getByText('11 of 30 completed · 37% complete')).toBeVisible();
   await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
   await expect(page.locator('.learning-path-step.recommended')).toContainText('Basic groove - quarters');
   await expect(modal.getByRole('button', { name: 'Exit Pathway · Foundations → Advanced' })).toBeVisible();

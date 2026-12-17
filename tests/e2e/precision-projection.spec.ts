@@ -1,6 +1,10 @@
 import type { Page } from '@playwright/test';
 import { test, expect, setCountIn, setLatencyOffset} from './fixtures';
 
+// These precision checks start from a fresh profile so the startup MIDI
+// setup's calibration surface is available (issue 345).
+test.use({ skipOnboarding: false });
+
 // Issue 209: adaptive timing precision is a practice-only projection of the
 // fixed canonical scoring. With Adaptive Learning enabled the visible
 // feedback collapses Perfect/Good into one combined Good category for
@@ -10,7 +14,6 @@ import { test, expect, setCountIn, setLatencyOffset} from './fixtures';
 // web/src/main.rs); these specs verify the visible mapping and the
 // mode-switch behaviour in the real app with precisely aligned MIDI input.
 
-const firstNote = (page: Page) => page.locator('.score-note[data-beat="1"]');
 const perfectFeedback = (page: Page) => page.locator('.score-note[data-judgement="perfect"]');
 
 async function installMidiKit(page: Page) {
@@ -70,9 +73,10 @@ async function installAlignedInput(page: Page) {
 }
 
 async function disableCountIn(page: Page) {
+  await setLatencyOffset(page, '150');
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await page.getByRole('button', { name: 'Open settings' }).click();
   await setCountIn(page, '0');
-  await setLatencyOffset(page, '150');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
@@ -87,15 +91,22 @@ test('adaptive mode shows the combined Good projection and standard practice kee
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(() => page.evaluate(() => Math.abs((window as unknown as { __beatError?: number }).__beatError ?? 1)))
     .toBeLessThan(.035);
-  await expect(firstNote(page)).toHaveAttribute('data-judgement', 'perfect');
-  await expect(perfectFeedback(page).first()).toBeVisible();
+  // Individual metronome callbacks can shift a hit within the Good window
+  // under parallel browser load. Use a confirmed Perfect hit to verify the
+  // projection of the same canonical judgement across mode switches.
+  const perfectNote = perfectFeedback(page).first();
+  await expect(perfectNote).toBeVisible();
+  const beat = await perfectNote.getAttribute('data-beat');
+  const bar = await perfectNote.getAttribute('data-score-bar');
+  const assessedNote = page.locator(`.score-note[data-score-bar="${bar}"][data-beat="${beat}"]`);
+  await expect(assessedNote).toHaveAttribute('data-judgement', 'perfect');
 
   // Adaptive Learning on (the practice-only projection applies to the same
   // matched hits without changing their canonical judgements): the same
   // ~0 ms in-window hits collapse Perfect/Good into the single visible Good.
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await expect(page.locator('.adaptive-button')).toHaveAttribute('aria-pressed', 'true');
-  await expect(firstNote(page)).toHaveAttribute('data-judgement', 'good');
+  await expect(assessedNote).toHaveAttribute('data-judgement', 'good');
   await expect(perfectFeedback(page)).toHaveCount(0);
 
   // Leaving adaptive training mid-session restores the canonical judgement
@@ -103,7 +114,7 @@ test('adaptive mode shows the combined Good projection and standard practice kee
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await expect(page.locator('.adaptive-button')).toHaveAttribute('aria-pressed', 'false');
   await expect(perfectFeedback(page).first()).toBeVisible();
-  await expect(firstNote(page)).toHaveAttribute('data-judgement', 'perfect');
+  await expect(assessedNote).toHaveAttribute('data-judgement', 'perfect');
 
   await page.getByRole('button', { name: /Pause/ }).click();
 });

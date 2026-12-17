@@ -172,6 +172,41 @@ test("the first exercise bar's downbeat lights the accent dot after the count-in
   expect(seamDelta).toBeLessThan(4500);
 });
 
+test('half-bar count-in lasts half a bar and hands over to the score downbeat', async ({ page }) => {
+  // The half-bar option is the final half of the count-in bar: in 4/4 it
+  // lights dots 2 and 3, then the score's downbeat lights the accent dot 0.
+  // The seam is two beats at 60 BPM, half the one-bar count-in.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '3');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
+  await page.getByLabel('Close metronome settings').click();
+  await page.evaluate(() => {
+    const timeline: Array<{ at: number; dot: number }> = [];
+    (window as any).__halfBarLightEvents = timeline;
+    const dots = document.querySelector('.visual-metronome-beats') as HTMLElement;
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        const dot = record.target as HTMLElement;
+        if (dot.classList.contains('current')) {
+          timeline.push({ at: performance.now(), dot: [...(dot.parentElement as HTMLElement).children].indexOf(dot) });
+        }
+      }
+    });
+    observer.observe(dots, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  });
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await page.waitForFunction(() => ((window as any).__halfBarLightEvents as unknown[]).length >= 4, undefined, { timeout: 12000 });
+  const events = await page.evaluate(() => (window as any).__halfBarLightEvents) as Array<{ at: number; dot: number }>;
+  expect(events.slice(0, 2).map(event => event.dot), 'half a bar lights the last two beats of the bar').toEqual([2, 3]);
+  expect(events[2].dot, 'the score downbeat follows the half-bar count-in').toBe(0);
+  const seamDelta = events[2].at - events[0].at;
+  expect(seamDelta).toBeGreaterThan(1700);
+  expect(seamDelta).toBeLessThan(2300);
+});
+
 test('the BPM label keeps its active colour through count-in and playback', async ({ page }) => {
   const label = page.locator('.visual-metronome-label');
   const trigger = page.locator('#visual-metronome');

@@ -21,10 +21,17 @@ test('fresh profile shows onboarding immediately without waiting for MIDI', asyn
   // resolves and the workspace stays inert behind it.
   await expect(page.locator('#onboarding')).toBeVisible();
   await expect(page.locator('#onboarding-title')).toHaveText("Let's get you set up.");
-  await expect(page.locator('.onboarding-actions button')).toHaveCount(1);
-  await expect(page.locator('.onboarding-actions button')).toHaveText('Enter practice workspace');
+  await expect(page.locator('.onboarding-actions button')).toHaveCount(2);
+  await expect(page.locator('#onboarding-warm-up')).toHaveText('Start personalised warm-up');
+  await expect(page.locator('#onboarding-enter')).toHaveText('Enter practice workspace');
   await expect(page.locator('main.app')).toHaveAttribute('inert', '');
   await expect(page.locator('.onboarding .midi-state')).toContainText('Checking for MIDI drums');
+  // Latency calibration is owned by startup setup (issue 345).
+  const calibration = page.locator('.onboarding-calibration');
+  await expect(calibration).toBeVisible();
+  await expect(calibration.getByRole('heading', { name: 'Latency calibration' })).toBeVisible();
+  await expect(calibration.getByRole('button', { name: 'Start guided calibration' })).toBeVisible();
+  await expect(calibration.getByLabel('Manual offset')).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as any).__midiRequests)).toBe(1);
   // The startup modal timer is retired: no MIDI connection dialog surfaces.
   await page.clock.fastForward(10_000);
@@ -113,7 +120,7 @@ test('without opting out, dismissal is session-only and preferences persist', as
   await expect(page.locator('#notation svg')).toBeVisible();
 });
 
-test('settings keeps notation theme and manual MIDI configuration reachable without onboarding', async ({ page }) => {
+test('settings reopens the setup page for MIDI configuration and returns to practice', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('rudiment-onboarding-skipped', 'true');
     Object.defineProperty(navigator, 'requestMIDIAccess', {
@@ -126,15 +133,66 @@ test('settings keeps notation theme and manual MIDI configuration reachable with
   await page.getByRole('button', { name: 'Open settings' }).click();
   await expect(page.getByRole('dialog', { name: 'Sound & drums' })).toBeVisible();
   await expect(page.getByLabel('Dark notation')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Reopen setup page' })).toHaveCount(0);
 
-  // Manual MIDI configuration stays reachable from Settings.
+  // The Settings entry navigates to the existing setup page rather than a
+  // separate MIDI selection popup.
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  const dialog = page.getByRole('dialog', { name: /MIDI connection/i });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Continue without MIDI' }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Sound & drums' })).toBeHidden();
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await expect(page.locator('#onboarding-title')).toBeFocused();
+  await expect(page.locator('.onboarding .midi-state')).toBeVisible();
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await expect(page.locator('#onboarding')).toBeHidden();
+  // The round trip returns focus to the control that opened setup.
+  await expect(page.getByRole('button', { name: 'Open settings' })).toBeFocused();
+  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+});
+
+test('setup opened from settings stays open through a MIDI state event', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('rudiment-midi-input', 'returning-kit');
+    const input = {
+      id: 'returning-kit',
+      name: 'Returning Kit',
+      manufacturer: 'Test',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+  });
+
+  await page.goto('/');
+  // The configured kit is available, so the startup gate closes as usual.
+  await expect(page.locator('#onboarding')).toBeHidden();
+
+  // Reopening setup from Settings is a deliberate configuration visit. A MIDI
+  // state event (Retry connection reports the configured input) must not
+  // dismiss it the way the startup auto-dismiss does.
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await page.locator('#onboarding').getByRole('button', { name: 'Retry connection' }).click();
+  await expect(page.locator('#onboarding')).toBeVisible();
+
+  // Only the explicit action returns to practice.
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
 });
 
 test('a previously configured available kit skips onboarding automatically', async ({ page }) => {

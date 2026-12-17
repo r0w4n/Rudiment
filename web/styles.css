@@ -170,23 +170,10 @@
 .delete-confirm-actions button{min-width:96px;min-height:42px;padding:0 16px;border:1px solid #3a4741;border-radius:10px;background:#202722;color:#d5ddd9;font-size:12px;font-weight:800}
 .delete-confirm-actions .delete-confirm-danger{border-color:#814b45;background:#7d3029;color:#fff4f1}
 .delete-confirm-actions .delete-confirm-danger:hover{border-color:#a7655e;background:#923b33}
-/* The MIDI connection modal is the startup surface for MIDI setup. It
-   reuses the shared MIDI configuration component with the settings drawer
-   and follows the same dark dialog chrome as the other modals. */
-.midi-modal-backdrop{position:fixed;z-index:45;inset:0;display:grid;place-items:center;padding:20px;background:#060807d9;overflow:auto}
-.midi-modal{width:min(480px,100%);max-height:calc(100dvh - 40px);overflow:auto;padding:24px;border:1px solid #35443c;border-radius:18px;background:#151b18;box-shadow:0 30px 90px #0008}
-.midi-modal-head{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px}
-.midi-modal-head h2{margin:4px 0 0;font:700 24px Manrope,sans-serif}
-.midi-modal-head button{width:38px;height:38px;border:1px solid var(--line);border-radius:10px;background:#1d2420;color:#d4ddd8;font-size:24px}
-.midi-modal-head button:hover{background:#242d28}
-.midi-modal-instructions{margin:0 0 14px;color:#aeb8b3;font-size:12px;line-height:1.6}
+/* MIDI configuration on the startup setup page. */
 .midi-config{display:grid;gap:12px}
 .midi-config .midi-retry{justify-self:start;min-height:36px;padding:7px 12px;border:1px solid #39453f;border-radius:9px;background:#1b211e;color:#c2cbc6;font-size:11px}
 .midi-config .midi-retry:hover{background:#222b27;border-color:#56665e}
-.midi-modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:22px}
-.midi-modal-actions button{min-width:160px;min-height:42px;padding:0 16px;border:1px solid #3a4741;border-radius:10px;background:#202722;color:#d5ddd9;font-size:12px;font-weight:800}
-.midi-modal-actions button:hover{background:#28302b}
-@media(max-width:480px){.midi-modal-backdrop{padding:12px}.midi-modal{padding:18px}.midi-modal-actions button{min-width:0;flex:1}}
 /* Dedicated first-run onboarding page (#34). A full-page setup screen shown
    from the first paint; the practice workspace stays inert behind it. */
 .onboarding{position:fixed;z-index:60;inset:0;display:grid;place-items:center;padding:24px;background:var(--bg);overflow:auto}
@@ -217,6 +204,14 @@
 .onboarding-actions button:hover{background:#28302b}
 .onboarding-actions button.primary{border-color:var(--teal);background:var(--teal);color:#0c1512}
 .onboarding-actions button.primary:hover{background:#84dcc9}
+.onboarding-actions button:disabled{opacity:.55;cursor:wait}
+.onboarding-warm-up-error{margin:12px 0 0;padding:10px 12px;border:1px solid #b66b62;border-radius:9px;background:#492b2b;color:#ffe3df;font-size:12px;line-height:1.5}
+.warm-up-offer{position:absolute;z-index:6;left:16px;bottom:36px;max-width:calc(100% - 32px);display:flex;align-items:center;justify-content:center;gap:12px;min-height:48px;padding:6px 12px;border:1px solid #394b43;border-radius:10px;background:#1b2521f2;color:#eef4f0;font-size:12px;box-shadow:0 10px 30px #0008}
+.warm-up-offer button{min-height:34px;padding:4px 12px;border:1px solid #394b43;border-radius:8px;background:#24312b;color:#eef4f0;font-weight:700}
+.warm-up-offer button:first-of-type{border-color:var(--teal);background:var(--teal);color:#0c1512}
+.warm-up-offer button:disabled{opacity:.55;cursor:wait}
+@media(max-width:560px){.warm-up-offer{flex-wrap:wrap;gap:6px;text-align:center}.warm-up-offer span{width:100%}}
+@media(max-height:240px){.warm-up-offer{bottom:6px;min-height:0;gap:4px;padding:2px 4px}.warm-up-offer span{display:none}.warm-up-offer button{min-height:28px;padding:2px 8px}}
 @media(max-width:560px){.onboarding{padding:14px}.onboarding-card{padding:20px}.onboarding-card h1{font-size:24px}.onboarding-display-options{grid-template-columns:1fr}}
 @media(max-width:480px){.delete-confirm-backdrop{padding:12px}.delete-confirm-dialog{padding:20px}.delete-confirm-actions{display:grid;grid-template-columns:1fr 1fr}.delete-confirm-actions button{min-width:0}}
 .library-empty-state{grid-column:1/-1;min-height:220px;display:grid;place-content:center;gap:7px;text-align:center;color:#94a19a}
@@ -439,8 +434,13 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .summary-stars{display:flex;gap:12px;margin-top:8px;color:#f6bd51}
 .summary-stars.mastery{color:#f4f6f5}
 .summary-stars svg{width:38px;height:38px;filter:none}
+.summary-run{display:flex;flex-direction:column;align-items:center;margin-top:10px}
+.summary-run-stars{display:flex;gap:12px;margin-top:5px;color:#f6bd51}
+.summary-run-stars.mastery{color:#f4f6f5}
+.summary-run-stars svg{width:30px;height:30px;filter:none}
 .summary-best{display:flex;flex-direction:column;align-items:center;margin-top:8px}
 .summary-best-label{color:#8b9992;font:800 10px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.summary-run-label{color:#8b9992;font:800 10px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
 .summary-best .summary-stars{margin-top:5px}
 .summary-best-score{margin-top:5px;color:#8b9992;font:700 11px Manrope,sans-serif;font-variant-numeric:tabular-nums}
 .summary-classification{margin-top:6px;color:#eef2ef;font:800 20px Manrope,sans-serif}
@@ -457,13 +457,16 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .breakdown-row>em i{display:block;height:100%;border-radius:inherit;background:currentColor}
 .breakdown-row.perfect{color:var(--feedback-perfect)}.breakdown-row.good{color:var(--feedback-good)}.breakdown-row.early{color:var(--feedback-early)}.breakdown-row.late{color:var(--feedback-late)}.breakdown-row.missed{color:var(--feedback-missed-chart)}
 .breakdown-row.perfect>span i{background:var(--feedback-perfect)}.breakdown-row.good>span i{background:var(--feedback-good)}.breakdown-row.early>span i{background:var(--feedback-early)}.breakdown-row.late>span i{background:var(--feedback-late)}.breakdown-row.missed>span i{background:var(--feedback-missed-chart)}
+.timing-diagnostics{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;padding-top:10px;border-top:1px solid #2a3932;color:#a8b6af;font:600 11px Manrope,sans-serif}
+.timing-diagnostics span{display:inline-flex;align-items:baseline;gap:6px}
+.timing-diagnostics strong{color:#8b9992;font:800 9px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
 .progress-card{padding:14px 20px 10px}
 .progress-card>p{margin:5px 0 4px;color:#829089;font-size:11px}
 .progress-chart{display:block;width:100%;height:170px;overflow:visible}
 .progress-grid line{stroke:#2a3932;stroke-width:1}.progress-grid text{fill:#78877f;font:9px Manrope,sans-serif;text-anchor:end}
 .progress-line{fill:none;stroke:#55d8b8;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .progress-point{fill:#55d8b8}.progress-point.latest{stroke:#d8fff5;stroke-width:2}
-.progress-session-label{fill:#75837c;font:8px Manrope,sans-serif;text-anchor:middle}
+.progress-session-tick{stroke:#405148;stroke-width:1}
 .progress-axis-label{fill:#75837c;font:8px Manrope,sans-serif;text-anchor:middle}
 .progress-latest-label rect{fill:#1c6453}.progress-latest-label text{fill:#c9fff1;font:800 9px Manrope,sans-serif;text-anchor:middle}
 .summary-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:2px}
@@ -493,6 +496,16 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-summary-card{padding:18px 14px}.summary-score strong{font-size:52px}
   .breakdown-card{padding:16px 14px}.breakdown-row{grid-template-columns:minmax(0,1fr) auto;gap:5px 10px}.breakdown-row>strong{text-align:right}.breakdown-row>em{grid-column:1}.breakdown-row>b{grid-column:2}
 }
+/* Short desktop viewports: keep the header and actions fixed while the added
+   run/best and timing detail still fit without scrolling the summary. */
+@media(max-height:760px){
+  .summary-content{gap:10px}
+  .score-summary-card{padding-block:12px}
+  .summary-run{flex-direction:row;align-items:baseline;gap:8px;margin-top:6px}
+  .summary-run-stars{margin-top:0}
+  .progress-card{padding:10px 20px 8px}
+  .progress-chart{height:150px}
+}
 
 #midi-library-trigger{grid-area:library}
 #stats-trigger{grid-area:stats}
@@ -519,10 +532,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    auto-placement pairs the remaining half-width fields, so markup order is
    unchanged. The header gets `order:-2` so the `order:-1` tempo section stays
    the first control while the title/close row keeps the top of the panel. */
-.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help,.metronome-popover .metronome-enabled,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume,.metronome-popover .metronome-latency{grid-column:1/-1}
-.metronome-latency{margin-top:4px;padding-top:8px;border-top:1px solid var(--line)}
-.metronome-latency summary{padding:4px 0;color:var(--muted-raised);font:700 10px Manrope;cursor:pointer}
-.metronome-latency[open] summary{margin-bottom:8px}
+.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help,.metronome-popover .metronome-enabled,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{grid-column:1/-1}
 .metronome-popover .bar-selection-popover-head{margin:0;order:-2}
 .metronome-popover>label,.metronome-popover>.tempo-field{min-width:0;margin:0}
 .metronome-popover .metronome-enabled{align-self:end;min-height:34px}
@@ -558,10 +568,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    trigger, which then intercepts the trigger's own clicks. */
 @media(max-height:600px){
   .metronome-popover{padding:2px 8px 34px;gap:1px}
-  .metronome-popover:has(.metronome-latency[open]){max-height:calc(100dvh - 63px);overflow-y:auto;overscroll-behavior:contain}
   .metronome-popover .metronome-count-in,.metronome-popover .metronome-subdivision,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{gap:1px}
-  .metronome-popover .metronome-latency{margin-top:0;padding-top:1px}
-  .metronome-popover .metronome-latency summary{padding:0;line-height:1.1;font-size:9px}
   .metronome-popover select{height:26px}
   .metronome-popover .metronome-enabled{min-height:26px}
   .metronome-popover .bar-selection-close{min-height:22px}
@@ -581,10 +588,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    block above. */
 .metronome-popover.metronome-compact{
   padding:2px 8px 34px;gap:1px}
-.metronome-popover.metronome-compact:has(.metronome-latency[open]){max-height:calc(100dvh - 63px);overflow-y:auto;overscroll-behavior:contain}
 .metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:1px}
-.metronome-compact .metronome-latency{margin-top:0;padding-top:1px}
-.metronome-compact .metronome-latency summary{padding:0;line-height:1.1;font-size:9px}
 .metronome-compact select{height:26px}
 .metronome-compact .metronome-enabled{min-height:26px}
 .metronome-compact .bar-selection-close{min-height:22px}
@@ -609,10 +613,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .tempo-slider-wrap{position:relative;display:grid;row-gap:4px;min-width:0;margin:0;padding-top:10px}
 .tempo-default-tick{position:absolute;top:0;left:calc(var(--tempo-thumb-w,18px)/2 + var(--tempo-default-ratio,0)*(100% - var(--tempo-thumb-w,18px)));width:2px;height:9px;transform:translateX(-50%);background:var(--teal);pointer-events:none}
 .tempo-default-tick::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border:4px solid transparent;border-top:5px solid var(--teal);border-bottom:0}
-.tempo-default-reset{justify-self:center;min-height:26px;padding:2px 8px;border:0;border-radius:var(--radius-control);background:transparent;color:inherit;font-family:var(--font-ui);font-size:10px;font-weight:700;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
-.tempo-default-reset.is-at-default{text-decoration:none}
+/* #425: the default tempo control is a button in both states. Only its
+   colour changes when the current tempo already matches the default, so its
+   role, hit area and layout stay consistent instead of turning into a link. */
+.tempo-default-reset{justify-self:center;min-height:26px;padding:2px 10px;border:1px solid var(--border-raised-soft);border-radius:var(--radius-control);background:var(--surface-raised);color:var(--ink-raised);font-family:var(--font-ui);font-size:10px;font-weight:700;text-decoration:none;cursor:pointer}
+.tempo-default-reset:hover{background:var(--surface-raised-input);border-color:var(--border-raised)}
+.tempo-default-reset.is-at-default{background:var(--teal-dark);border-color:var(--teal);color:var(--accent-raised)}
 .metronome-tempo .tempo-default-reset{color:var(--accent-raised)}
-.metronome-tempo .tempo-default-reset.is-at-default{background:var(--teal);color:#09241d}
+.metronome-tempo .tempo-default-reset.is-at-default{background:var(--teal-dark);color:var(--accent-raised)}
 .tempo-default-reset:focus-visible{outline:2px solid var(--accent-raised);outline-offset:2px}
 .tempo-value input{width:4ch;min-width:24px;min-height:24px;padding:0;border:0;background:transparent;color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums;text-align:center;appearance:textfield;-moz-appearance:textfield}
 .tempo-value input::selection{background:var(--teal);color:#09241d}
@@ -640,6 +648,12 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .app :is(.drawer-head,.stats-modal-header,.summary-header,.summary-card) :is(h2,h3){font-family:var(--font-ui)}
 .metronome-popover .inline-select button,.start-button small{font-family:var(--font-ui)}
 .transport :is(.start-button,.adaptive-button,.restart-button){font-family:var(--font-ui)!important}
+/* #393: a visible, touch-friendly hint that the double activation exists.
+   It appears only while the loaded exercise differs from its defaults, so the
+   transport stays uncluttered in the normal configuration. */
+.restart-defaults-visible{display:none;margin-top:3px;max-width:100%;font:700 8px/1.1 var(--font-ui);letter-spacing:.02em;text-align:center;color:inherit;opacity:.82}
+.restart-button.exercise-modified .restart-defaults-visible{display:block}
+@media(max-width:700px){.restart-defaults-visible{font-size:7px;line-height:1.05}}
 .bar-selection-popover label,.metronome-popover .tempo-field,.bar-selection-popover small{color:var(--muted-raised)}
 .bar-selection-popover button:active,.transport .restart-button:active{filter:brightness(.93)}
 .bar-selection-popover button:disabled,.transport button:disabled{cursor:not-allowed;opacity:.6}
@@ -782,6 +796,17 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .adaptive-splash-heading{font:800 15px var(--font-ui);letter-spacing:.02em;color:#7ff0da}
 .adaptive-splash-detail{font:500 12px/1.45 var(--font-ui);color:#aebbb5}
 @keyframes adaptive-splash-in{from{opacity:0}to{opacity:1}}
+/* #361: dismissible practice diagnosis. A quiet inline card, never a modal,
+   and it offers no automated cycle before that slice exists. */
+.diagnosis-prompt{display:grid;gap:8px;margin:8px 0;padding:12px 14px;border:1px solid #31423a;border-left:3px solid var(--teal);border-radius:12px;background:#17221e;color:#e6efea}
+.diagnosis-heading{font:800 13px var(--font-ui);letter-spacing:.02em;color:#7ff0da}
+.diagnosis-explanation{font:500 12px/1.45 var(--font-ui);color:#aebbb5}
+.diagnosis-actions{display:flex;flex-wrap:wrap;gap:8px}
+.diagnosis-actions button{min-height:34px;padding:0 12px;border:1px solid #3a4741;border-radius:9px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800}
+.diagnosis-actions button:hover{border-color:#53665d;background:#222d28}
+.diagnosis-actions button.primary{border-color:var(--teal);background:linear-gradient(180deg,#82dbc7,#62c4ae);color:#09241d}
+.diagnosis-actions button.primary:hover{background:linear-gradient(180deg,#93e4d1,#6fd0ba)}
+@media(max-width:700px){.diagnosis-prompt{margin:6px 0;padding:10px}.diagnosis-actions button{flex:1 1 auto}}
 
 .drawer-scroll a.wide-button{display:inline-block;box-sizing:border-box;min-height:36px;border:1px solid #39453f;color:#c2cbc6;background:#1b211e;border-radius:9px;padding:9px 10px;font-size:11px;text-decoration:none;text-align:center}.drawer-scroll a.wide-button:hover{background:#222b27;border-color:#56665e}
 .playhead-debug-hud{position:fixed;left:10px;bottom:10px;z-index:40;max-width:70vw;padding:6px 9px;border-radius:8px;background:#101513d9;color:#cfe3da;font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;pointer-events:none}.playhead-debug-hud:empty{display:none}
@@ -790,7 +815,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    display theme toggle lives in Settings, and the timing key is shared by
    notation and highway without renderer-specific overrides. */
 .score-card{grid-template-rows:50px minmax(0,1fr) auto 30px}
-.score-meta{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;height:50px;min-height:50px;padding:0 16px 0 20px}
+/* Equal flexible side tracks keep the metronome centred on the full toolbar,
+   independent of how wide the right-hand action group is. Symmetric padding
+   makes that centre match the toolbar's own centre exactly. */
+.score-meta{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;height:50px;min-height:50px;padding:0 16px}
 .score-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:6px;min-width:0;overflow:visible;white-space:normal}
 .score-actions .stats-trigger{width:44px;height:44px;flex:none}
 .score-meta>div.metronome-context{grid-column:2;grid-row:1;justify-self:center;display:flex;align-items:center;gap:6px;position:relative;z-index:20;overflow:visible;white-space:normal}
@@ -822,7 +850,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .library-current-file .file-warnings{margin:0;padding:8px 10px 8px 24px;border-radius:8px;background:#3b3020;color:#f3d3a4;font-size:10px;line-height:1.45}
 @media(max-width:700px){
   .score-card{grid-template-rows:auto minmax(0,1fr) auto 30px}
-  .score-meta{height:52px;min-height:52px;padding:4px 8px;gap:6px}
+  .score-meta{height:52px;min-height:52px;padding:4px 8px;gap:6px;grid-template-columns:auto minmax(0,1fr) auto}
   .score-actions{gap:4px}
   .score-actions .stats-trigger{width:44px;height:44px}
   .score-meta>div.metronome-context{grid-column:2;justify-self:start}
@@ -854,3 +882,53 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   .score-meta{height:50px;min-height:50px}
 }
 
+/* Timing feedback is never colour-only. The legend keeps one plain filled
+   dot for every judgement - distinct glyphs implied matching marks in the
+   notation and highway - and relies on each entry's text label instead. The
+   notation halo and highway note keep their outline patterns, which only
+   restyle nodes the renderers already update per judgement; no extra
+   per-frame work is introduced. tests/e2e/adaptive-legend.spec.ts guards the
+   uniform legend marker so status-specific shapes cannot return. */
+
+.score-note .vf-notehead[data-judgement=good] .judgement-halo{fill:none;stroke:#6dcc8b;stroke-width:2;opacity:1}
+.score-note .vf-notehead[data-judgement=early] .judgement-halo{fill-opacity:.26;stroke:#df772d;stroke-width:2;stroke-dasharray:3 2;opacity:1}
+.score-note .vf-notehead[data-judgement=late] .judgement-halo{fill-opacity:.26;stroke:#8c5bc1;stroke-width:2;stroke-dasharray:1 2;stroke-linecap:round;opacity:1}
+
+.highway-note[data-judgement=good] rect{fill-opacity:.32;stroke-width:2}
+.highway-note[data-judgement=early] rect{fill-opacity:.55;stroke-width:2;stroke-dasharray:4 2}
+.highway-note[data-judgement=late] rect{fill-opacity:.55;stroke-width:2;stroke-dasharray:1 3;stroke-linecap:round}
+
+.summary-stars>span{display:inline-flex}
+
+.warm-up-result-note{margin:0 0 12px;padding:10px 14px;border:1px solid #394b43;border-radius:10px;background:#1b2521;color:#c5ddd2;font-size:12px}
+
+
+/* Issue 391: blocking local-player picker and profile management. Reuses the
+   onboarding surface language so it reads as part of Rudiment, not a modal. */
+.player-picker{position:fixed;z-index:60;inset:0;display:grid;place-items:center;padding:24px;background:var(--bg);overflow:auto}
+.player-picker-card{width:min(680px,100%);max-height:calc(100dvh - 48px);overflow:auto;padding:28px;border:1px solid #35443c;border-radius:18px;background:#151b18;box-shadow:0 30px 90px #0008;text-align:center}
+.player-picker-card h1{margin:8px 0 10px;font:700 32px Manrope,sans-serif;color:var(--ink)}
+.player-picker-intro{margin:0 auto 22px;max-width:520px;color:#aeb8b3;font-size:13px;line-height:1.6}
+.player-picker-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.player-entry{position:relative;display:flex;flex-direction:column;min-width:0}
+.player-card{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:184px;padding:54px 16px 22px;border:1px solid var(--line);border-radius:16px;background:#161d1a;color:var(--ink);font:700 15px Manrope,sans-serif;transition:border-color .15s,background .15s,transform .1s}
+.player-card:hover{border-color:var(--teal);background:var(--teal-dark)}
+.player-card:active{transform:scale(.98)}
+.player-card:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.player-avatar{display:grid;place-items:center;width:88px;height:88px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#2c4a40,#16241f 70%);border:1px solid #3d5a4f;color:var(--teal)}
+.player-name{max-width:100%;overflow-wrap:anywhere}
+.player-active{color:var(--teal);font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.player-manage{position:absolute;z-index:1;top:9px;left:9px;right:9px;display:flex;justify-content:space-between;pointer-events:none}
+.player-manage-button{pointer-events:auto;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #31423a;border-radius:11px;background:#131a17e6;color:#aeb8b3;transition:border-color .15s,background .15s,color .15s}
+.player-manage-button:hover{border-color:#4a5f55;background:#1b2521;color:#dce7e1}
+.player-manage-button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.player-manage-button.danger{color:#ef968e;border-color:#5f3733}
+.player-manage-button.danger:hover{border-color:#a7655e;background:#2a1a18}
+.player-manage-button:disabled{opacity:.45;cursor:not-allowed}
+.player-card-add{border-style:dashed;border-color:#3d5a4f;background:#131a17;color:#c2cbc6}
+.player-card-add:hover{border-color:var(--teal);background:var(--teal-dark);color:var(--ink)}
+.player-avatar-add{background:#131a17;border-style:dashed;color:var(--teal)}
+.profile-dialog-backdrop{z-index:80}
+.profile-name-field{display:flex;flex-direction:column;gap:7px;margin:16px 0 4px;color:#aab5af;font-size:11px}
+#profile-name-input{width:100%;height:42px;padding:0 11px;color:#e8ece9;background:#0f1412;border:1px solid #303a35;border-radius:9px;font-size:14px}
+@media(max-width:560px){.player-picker{padding:14px}.player-picker-card{padding:20px}.player-picker-card h1{font-size:26px}.player-picker-grid{grid-template-columns:1fr 1fr;gap:10px}.player-card{min-height:156px;padding:52px 10px 18px}.player-avatar{width:68px;height:68px}.player-manage{top:7px;left:7px;right:7px}}

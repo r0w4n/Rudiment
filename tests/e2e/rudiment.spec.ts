@@ -1,4 +1,4 @@
-import { expandDiagnostics, expandLibraryFilters, FILTERS_TOGGLE_NAME, test, expect, setCountIn, openLatencyCalibration} from './fixtures';
+import { expandDiagnostics, expandLibraryFilters, FILTERS_TOGGLE_NAME, test, onboardingTest, expect, setCountIn, openLatencyCalibration} from './fixtures';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -849,6 +849,8 @@ test('historical progress includes every earlier session of the same exercise',a
     await expect(result.locator('.progress-point')).toHaveCount(expected.length);
     expect(await result.locator('.progress-point').evaluateAll(points=>points.map(point=>Number(point.getAttribute('data-score'))))).toEqual(expected);
     await expect(result.locator('.progress-point.latest')).toHaveAttribute('data-score',String(score));
+    await expect(result.locator('.progress-session-tick')).toHaveCount(expected.length);
+    await expect(result.locator('.progress-session-label')).toHaveCount(0);
     await result.getByRole('button',{name:'Back to history'}).click();
   }
 });
@@ -1075,7 +1077,7 @@ test('practice time persists active playback but excludes pauses and settings', 
   await expect(page.locator('.practice-time-card strong')).toHaveText('0 minutes');
 });
 
-test('guided keyboard calibration flow: practice exclusion, extras, misses and apply',async({page})=>{
+onboardingTest('guided keyboard calibration flow: practice exclusion, extras, misses and apply',async({page})=>{
   await page.goto('/');
   await openLatencyCalibration(page);
   // Two practice cues and eight measured cues share an instant; the final
@@ -1103,10 +1105,11 @@ test('guided keyboard calibration flow: practice exclusion, extras, misses and a
   await expect(page.locator('.cal-result')).toContainText('From 8 of 10 measured beats · 2 missed · 0 rejected as outliers · 4 uncounted extra hits');
   await page.getByRole('button',{name:'Apply offset'}).click();
   await expect(page.locator('.cal-value')).toHaveText(/\+[1-9]\d+ ms/);
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await expect(page.getByRole('button',{name:/Start performance/})).toBeVisible();
 });
 
-test('inconsistent calibration runs cannot overwrite the previous offset',async({page})=>{
+onboardingTest('inconsistent calibration runs cannot overwrite the previous offset',async({page})=>{
   await page.goto('/');
   await openLatencyCalibration(page);
   await page.getByLabel('Manual offset').fill('-150');
@@ -1205,7 +1208,7 @@ test('non-contiguous selected bars play in score order and accept the first hit 
     Object.assign(window,{__sequenceInput:input});
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Sequence Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Sequence Kit · connected');
   // The in-page recorder samples the hidden #playhead line's data-bar, which
   // mirrors only while the opt-in perfCounters channel is enabled.
   await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
@@ -1384,6 +1387,8 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
   expect(resultColours[4]).toBe('rgb(255, 112, 104)'); // Contrast-adjusted red on the chart track.
   await expect(resultDialog.locator('.progress-chart')).toBeVisible();
   await expect(resultDialog.locator('.progress-point')).toHaveCount(1);
+  await expect(resultDialog.locator('.progress-session-tick')).toHaveCount(1);
+  await expect(resultDialog.locator('.progress-session-label')).toHaveCount(0);
   await expect(resultDialog.getByText(/Average offset|Mean absolute error|Timing variability|Focus for next time/i)).toHaveCount(0);
   const resultModalLayout=await resultDialog.evaluate(element=>({clientWidth:element.clientWidth,scrollWidth:element.scrollWidth,overflow:getComputedStyle(element).overflow}));
   expect(resultModalLayout.scrollWidth).toBeLessThanOrEqual(resultModalLayout.clientWidth);
@@ -1509,7 +1514,8 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
 test('progress chart uses persisted scores for the same exercise and tempo',async({page})=>{
   await page.goto('/');
   await page.evaluate(async()=>new Promise<void>((resolve,reject)=>{
-    const request=indexedDB.open('rudiment',2);
+    const request=indexedDB.open('rudiment');
+    request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains('sessions'))request.result.createObjectStore('sessions',{keyPath:'id'});};
     request.onerror=()=>reject(request.error);
     request.onsuccess=()=>{
       const db=request.result,transaction=db.transaction('sessions','readwrite'),store=transaction.objectStore('sessions');
@@ -1536,11 +1542,128 @@ test('progress chart uses persisted scores for the same exercise and tempo',asyn
   });
   const resultDialog=page.getByRole('dialog',{name:'Session Complete'});
   await expect(resultDialog.locator('.progress-point')).toHaveCount(4);
+  await expect(resultDialog.locator('.progress-session-tick')).toHaveCount(4);
+  await expect(resultDialog.locator('.progress-session-label')).toHaveCount(0);
   await expect(resultDialog.locator('.progress-line')).toHaveAttribute('points',/\s/);
   await expect(resultDialog.locator('.progress-point.latest')).toHaveCount(1);
   const currentScore=Number(await resultDialog.locator('.summary-score strong').textContent());
   if(currentScore>67)await expect(resultDialog.locator('.new-high-score')).toBeVisible();
   else await expect(resultDialog.locator('.new-high-score')).toBeHidden();
+});
+
+test('an existing version 2 database upgrades to version 3 and keeps its sessions',async({page})=>{
+  await page.addInitScript(()=>{
+    const request=indexedDB.open('rudiment',2);
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      if(!db.objectStoreNames.contains('sessions'))db.createObjectStore('sessions',{keyPath:'id'});
+      if(!db.objectStoreNames.contains('settings'))db.createObjectStore('settings',{keyPath:'key'});
+      if(!db.objectStoreNames.contains('imports'))db.createObjectStore('imports',{keyPath:'hash'});
+      if(!db.objectStoreNames.contains('profiles'))db.createObjectStore('profiles',{keyPath:'id'});
+    };
+    request.onsuccess=()=>{
+      const db=request.result,transaction=db.transaction('sessions','readwrite');
+      transaction.objectStore('sessions').put({
+        id:'legacy-v2',endedAt:'2026-11-10T18:00:00Z',exerciseId:'single-paradiddle',exerciseTitle:'Single Paradiddle',exerciseHash:'builtin-paradiddle-v1',bpm:120,inputMode:'demo',scoringVersion:'v4',toleranceMs:60,latencyMs:0,
+        summary:{score:73,matched:32,expected:32,missed:0,extras:0,wrong_instrument:0,mean_abs_error_ms:20,signed_mean_error_ms:0,timing_consistency_ms:10,scoring_version:'v4',results:[{expected_id:'a'}]},
+        observed:[{timestamp_ms:10}],schemaVersion:1,mode:'performance'
+      });
+      transaction.oncomplete=()=>db.close();
+    };
+  });
+  await page.goto('/');
+  const stored=await page.evaluate(async()=>{
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+      const request=indexedDB.open('rudiment');
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>resolve(request.result);
+    });
+    const version=db.version,stores=Array.from(db.objectStoreNames);
+    const sessions=await new Promise<any[]>((resolve,reject)=>{
+      const request=db.transaction('sessions','readonly').objectStore('sessions').getAll();
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>resolve(request.result);
+    });
+    db.close();
+    return {version,stores,sessions};
+  });
+  expect(stored.version).toBe(3);
+  expect(stored.stores).toContain('sessionDetails');
+  const legacy=stored.sessions.find(session=>session.id==='legacy-v2');
+  expect(legacy?.observed).toEqual([{timestamp_ms:10}]);
+  expect(legacy?.summary.results).toEqual([{expected_id:'a'}]);
+  await expect.poll(()=>page.evaluate(async()=>(await (window as any).rudiment.loadSessions()).some((session:any)=>session.id==='legacy-v2'&&session.summary.score===73))).toBe(true);
+});
+
+test('startup pages 1,000 mixed sessions and bounds legacy inline detail',async({page})=>{
+  const legacy=500,compact=500,hitsPerLegacy=40;
+  await page.addInitScript(({legacy,compact,hitsPerLegacy})=>{
+    const observed=Array.from({length:hitsPerLegacy},(_,index)=>({timestamp_ms:1000+index*10}));
+    const results=Array.from({length:hitsPerLegacy},(_,index)=>({expected_id:`note-${index}`}));
+    const base=(index:number):any=>({
+      id:`session-${String(index).padStart(4,'0')}`,endedAt:new Date(Date.UTC(2026,0,1,0,0,index)).toISOString(),
+      exerciseId:'single-paradiddle',exerciseTitle:'Single Paradiddle',exerciseHash:'builtin-paradiddle-v1',bpm:120,inputMode:'demo',scoringVersion:'v4',toleranceMs:60,latencyMs:0,
+      summary:{score:90,matched:hitsPerLegacy,expected:hitsPerLegacy,missed:0,extras:0,wrong_instrument:0,mean_abs_error_ms:20,signed_mean_error_ms:0,timing_consistency_ms:10,scoring_version:'v4',results:[]},
+      observed:[],schemaVersion:2,mode:'performance'
+    });
+    const request=indexedDB.open('rudiment',2);
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      if(!db.objectStoreNames.contains('sessions'))db.createObjectStore('sessions',{keyPath:'id'});
+      if(!db.objectStoreNames.contains('settings'))db.createObjectStore('settings',{keyPath:'key'});
+      if(!db.objectStoreNames.contains('imports'))db.createObjectStore('imports',{keyPath:'hash'});
+      if(!db.objectStoreNames.contains('profiles'))db.createObjectStore('profiles',{keyPath:'id'});
+    };
+    request.onsuccess=()=>{
+      const db=request.result,transaction=db.transaction('sessions','readwrite'),store=transaction.objectStore('sessions');
+      for(let index=0;index<legacy;index++){
+        const record=base(index);
+        record.observed=observed;
+        record.summary.results=results;
+        store.put(record);
+      }
+      for(let index=legacy;index<legacy+compact;index++){
+        const record=base(index);
+        record.aggregates={perfect:30,good:10,early:0,late:0,mastery:false,stars:3};
+        store.put(record);
+      }
+      transaction.oncomplete=()=>db.close();
+    };
+  },{legacy,compact,hitsPerLegacy});
+  await page.goto('/');
+  await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.sessionLoadStats().finished),{timeout:30000}).toBe(true);
+  const stats=await page.evaluate(()=>(window as any).rudiment.sessionLoadStats());
+  expect(stats.records).toBe(legacy+compact);
+  // Startup never materialises more than one page of raw records (20).
+  expect(stats.peakRecords).toBeLessThanOrEqual(20);
+  const totalDetailBytes=legacy*hitsPerLegacy*(525+377);
+  expect(stats.detailBytes).toBe(totalDetailBytes);
+  expect(stats.peakDetailBytes*10).toBeLessThan(totalDetailBytes);
+  const evidence=await page.evaluate(async()=>{
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+      const request=indexedDB.open('rudiment');
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>resolve(request.result);
+    });
+    const sessions=await new Promise<any[]>((resolve,reject)=>{
+      const request=db.transaction('sessions','readonly').objectStore('sessions').getAll();
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>resolve(request.result);
+    });
+    db.close();
+    let retainedCompactBytes=0,legacyInlineRecords=0;
+    for(const record of sessions){
+      const {observed,summary,...rest}=record;
+      retainedCompactBytes+=JSON.stringify({...rest,observed:[],summary:{...summary,results:[]}}).length;
+      if((observed?.length??0)>0||(summary?.results?.length??0)>0)legacyInlineRecords+=1;
+    }
+    return {retainedCompactBytes,legacyInlineRecords};
+  });
+  // Retained history is compact even though legacy records stay inline in the
+  // store (their detail is preserved, not deleted).
+  expect(evidence.legacyInlineRecords).toBe(legacy);
+  expect(evidence.retainedCompactBytes).toBeLessThan(4*1024*1024);
+  console.log(`issue 380 startup: ${stats.records} sessions, peak ${stats.peakRecords} records / ${stats.peakDetailBytes} detail B of ${stats.detailBytes} B, retained compact ${evidence.retainedCompactBytes} B`);
 });
 
 test('one drum hit dismisses results and a second hit starts the next run',async({page})=>{
@@ -1581,6 +1704,40 @@ test('a drum hit starts practice from idle',async({page})=>{
   await expect(page.locator('.result-backdrop')).toBeHidden();
   await page.getByRole('button',{name:/Restart/}).click();
   await expect(page.locator('.feedback-strip')).toHaveCount(0);
+});
+
+test('a drum hit starts the selected bars after changing loops during playback',async({page})=>{
+  await page.addInitScript(()=>{
+    const input={id:'issue-442-kit',name:'Issue 442 Kit',manufacturer:'Rudiment',type:'input',state:'connected',connection:'open',onmidimessage:null as null|((event:unknown)=>void),onstatechange:null,open:async()=>input,close:async()=>input,addEventListener:()=>{},removeEventListener:()=>{},dispatch:(data:number[],timestamp=performance.now())=>input.onmidimessage?.({data:new Uint8Array(data),timeStamp:timestamp})};
+    const access={inputs:new Map([[input.id,input]]),outputs:new Map(),sysexEnabled:false,onstatechange:null,addEventListener:()=>{},removeEventListener:()=>{}};
+    Object.defineProperty(navigator,'requestMIDIAccess',{configurable:true,value:async()=>access});
+    Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
+    Object.assign(window,{__issue442Input:input});
+  });
+  const hit=()=>page.evaluate(()=>(window as unknown as {__issue442Input:{dispatch(data:number[]):void}}).__issue442Input.dispatch([0x99,38,108]));
+  await page.goto('/');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Issue 442 Kit · connected');
+  await setTempo(page,'120');
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await setCountIn(page,'0');
+  await page.getByRole('button',{name:'Close settings'}).first().click();
+  // The existing normal drum-hit start from idle stays intact.
+  await hit();
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  // Opening the loop settings during playback pauses into the ready state.
+  await page.locator('#loop-control-trigger').click();
+  await expect(page.getByRole('button',{name:'Resume'})).toBeVisible();
+  // A hit while the loop dialog is open must not start playback.
+  await hit();
+  await expect(page.getByRole('button',{name:/Pause/})).toHaveCount(0);
+  await page.getByRole('button',{name:'2 LOOPS',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Start selected bars'})).toBeVisible();
+  // Returning to the exercise, a drum hit starts the changed loop config
+  // through the same path as the on-screen Play button.
+  await hit();
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  await expect(page.locator('#loop-control-trigger')).toHaveText('1/2 LOOPS');
+  await page.getByRole('button',{name:/Pause/}).click();
 });
 
 test('held keyboard auto-repeat is not recorded as evenly spaced drum strikes',async({page})=>{
@@ -2072,12 +2229,11 @@ test('simulated Web MIDI preserves message details and filters non-attacks', asy
   const audioDiagnostics = () => page.evaluate(() =>
     (window as unknown as { rudiment: { audioDiagnostics(): { contextState: string; sampleLayers: number; snareStarts: number } } }).rudiment.audioDiagnostics()
   );
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Acceptance Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Acceptance Kit · connected');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByRole('button', { name: 'Retry connection' }).click();
-  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#onboarding').getByRole('button', { name: 'Retry connection' }).click();
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await expect.poll(async () => (await audioDiagnostics()).contextState).toBe('running');
   await expect.poll(async () => (await audioDiagnostics()).sampleLayers).toBe(4);
   await page.getByRole('button', { name: 'Stats' }).click();
@@ -2088,14 +2244,14 @@ test('simulated Web MIDI preserves message details and filters non-attacks', asy
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
+  await page.locator('#onboarding').getByText('MIDI diagnostics').click();
   const startsBeforeLow = (await audioDiagnostics()).snareStarts;
   await page.evaluate(() => {
     const input = (window as unknown as { __rudimentFakeInput: { dispatch(data: number[],timestamp?:number): void } }).__rudimentFakeInput;
     input.dispatch([0x99, 38, 1],1234.567);
   });
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('1234.567 ms');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('velocity 1');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('1234.567 ms');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('velocity 1');
   await expect.poll(async () => (await audioDiagnostics()).snareStarts).toBe(startsBeforeLow + 1);
   const startsAfterLow = startsBeforeLow + 1;
   await page.evaluate(() => {
@@ -2106,40 +2262,41 @@ test('simulated Web MIDI preserves message details and filters non-attacks', asy
   await page.waitForTimeout(60);
   expect((await audioDiagnostics()).snareStarts).toBe(startsAfterLow);
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99,38,100]));
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('note_on');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('note_off');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('cc');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText(/153,\s*38,\s*100/);
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('note_on');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('note_off');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('cc');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText(/153,\s*38,\s*100/);
   await expect(page.locator('.live-assessment')).toHaveCount(0);
   // Cancelling MIDI Learn must disarm it: the next ordinary hit cannot
   // silently rewrite the pad mapping (issue 310).
   await page.getByRole('button', { name: 'Learn snare' }).click();
-  await expect(page.locator('#midi-connection-modal').getByText('Hit your snare now…')).toBeVisible();
-  await page.locator('#midi-modal-close').click();
+  await expect(page.locator('#onboarding').getByText('Hit your snare now…')).toBeVisible();
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 40, 112]));
+  await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toHaveCount(0);
-  await expect(page.locator('#midi-connection-modal').getByText('Quick MIDI Learn')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('snare · note 40, channel 10')).toHaveCount(0);
+  await expect(page.locator('#onboarding').getByText('Quick MIDI Learn')).toBeVisible();
   await page.getByRole('button', { name: 'Learn snare' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 40, 112]));
-  await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('snare · note 40, channel 10')).toBeVisible();
   await page.getByRole('button', { name: 'Learn kick' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 60, 108]));
-  await expect(page.locator('#midi-connection-modal').getByText('kick · note 60, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('kick · note 60, channel 10')).toBeVisible();
   await page.getByRole('button', { name: 'Learn open hi-hat' }).click();
   await page.evaluate(() => (window as unknown as { __rudimentFakeInput: { dispatch(data: number[]): void } }).__rudimentFakeInput.dispatch([0x99, 61, 106]));
-  await expect(page.locator('#midi-connection-modal').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
   await page.waitForTimeout(400);
   await page.evaluate(() => (window as unknown as { __rudimentFakeAccess: { disconnect(): void } }).__rudimentFakeAccess.disconnect());
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Drums disconnected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Drums disconnected');
   await page.evaluate(() => (window as unknown as { __rudimentFakeAccess: { reconnect(): void } }).__rudimentFakeAccess.reconnect());
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Acceptance Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Acceptance Kit · connected');
   await page.reload();
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await expect(page.locator('#midi-connection-modal').getByText('snare · note 40, channel 10')).toBeVisible();
-  await expect(page.locator('#midi-connection-modal').getByText('kick · note 60, channel 10')).toBeVisible();
-  await expect(page.locator('#midi-connection-modal').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('snare · note 40, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('kick · note 60, channel 10')).toBeVisible();
+  await expect(page.locator('#onboarding').getByText('open hi-hat · note 61, channel 10')).toBeVisible();
 });
 
 test('MIDI monitoring does not generate a substitute snare when sample decoding stalls', async ({ page }) => {
@@ -2159,12 +2316,11 @@ test('MIDI monitoring does not generate a substitute snare when sample decoding 
     Object.assign(window,{__rudimentMidiWebInput:input});
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('MIDIWeb Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('MIDIWeb Kit · connected');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button',{name:'Open MIDI connection setup'}).click();
-  await page.locator('#midi-connection-modal').getByRole('button',{name:'Retry connection'}).click();
-  await page.getByRole('button',{name:'Continue without MIDI'}).click();
-  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.locator('#onboarding').getByRole('button',{name:'Retry connection'}).click();
+  await page.getByRole('button',{name:'Enter practice workspace'}).click();
   await page.evaluate(()=>(window as unknown as {__rudimentMidiWebInput:{dispatch(data:number[]):void}}).__rudimentMidiWebInput.dispatch([0x99,38,96]));
   await page.waitForTimeout(100);
   const diagnostics=await page.evaluate(()=>(window as any).rudiment.audioDiagnostics());
@@ -2195,22 +2351,29 @@ test('multiple MIDI inputs remain silent until one device is selected', async ({
     Object.assign(window, { __rudimentMidiInputs: { first, second } });
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Choose a MIDI input');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Choose a MIDI input');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
+  await page.locator('#onboarding').getByText('MIDI diagnostics').click();
   await page.evaluate(() => {
     const { first, second } = (window as any).__rudimentMidiInputs;
     first.dispatch([0x99, 38, 90]); second.dispatch([0x99, 38, 100]);
   });
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('No MIDI messages received yet.');
-  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-b');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('No MIDI messages received yet.');
+  await page.locator('#onboarding').getByLabel('Input device').selectOption('kit-b');
   await page.evaluate(() => {
     const { first, second } = (window as any).__rudimentMidiInputs;
     first.dispatch([0x99, 38, 91]); second.dispatch([0x99, 38, 101]);
   });
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('velocity 101');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).not.toContainText('velocity 91');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('velocity 101');
+  await expect(page.locator('#onboarding .diagnostics')).not.toContainText('velocity 91');
+  // Changing the device in setup persists it, and setup returns to the normal
+  // practice workspace instead of leaving a parallel configuration flow open.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('rudiment-midi-input'))).toBe('kit-b');
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.locator('main.app')).not.toHaveAttribute('inert', '');
+  await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
 });
 
 test('previously authorised sole MIDI input reconnects automatically', async ({ page }) => {
@@ -2222,7 +2385,7 @@ test('previously authorised sole MIDI input reconnects automatically', async ({ 
     localStorage.setItem('rudiment-midi-input',input.id);
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Returning Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Returning Kit · connected');
   await expect(page.locator('.mode-segment')).toHaveCount(0);
   await expect(page.getByLabel('Select bars')).toBeVisible();
 });
@@ -2239,18 +2402,18 @@ test('last selected MIDI input reconnects automatically when several inputs are 
     Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted',onchange:null})}});
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Choose a MIDI input');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Choose a MIDI input');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-b');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
+  await page.locator('#onboarding').getByLabel('Input device').selectOption('kit-b');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit B · connected');
   await page.reload();
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit B · connected');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-a');
+  await page.locator('#onboarding').getByLabel('Input device').selectOption('kit-a');
   await page.reload();
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit A · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit A · connected');
 });
 
 test('remembered MIDI input reconnects when the browser changes its port id', async ({ page }) => {
@@ -2267,7 +2430,7 @@ test('remembered MIDI input reconnects when the browser changes its port id', as
     localStorage.setItem('rudiment-midi-input-identity',JSON.stringify({name:'Stage Drums',manufacturer:'Acme'}));
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Stage Drums · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Stage Drums · connected');
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('new-browser-id');
 });
 
@@ -2281,10 +2444,10 @@ test('auto-connect selects a sole MIDI input even when a different input was rem
     localStorage.setItem('rudiment-midi-input-identity',JSON.stringify({name:'Stage Drums',manufacturer:'Acme'}));
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Other Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Other Kit · connected');
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('other-kit');
   await page.reload();
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Other Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Other Kit · connected');
 });
 
 test('multiple MIDI inputs wait for a selection when the remembered input is unavailable', async ({ page }) => {
@@ -2301,7 +2464,7 @@ test('multiple MIDI inputs wait for a selection when the remembered input is una
     localStorage.setItem('rudiment-midi-input-identity',JSON.stringify({name:'Stage Drums',manufacturer:'Acme'}));
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Choose a MIDI input');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Choose a MIDI input');
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('remembered-kit');
 });
 
@@ -2317,9 +2480,9 @@ test('a sole MIDI input plugged in after startup connects automatically', async 
     Object.assign(window,{__lateMidiAccess:access});
   });
   await page.goto('/');
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('No MIDI drums detected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('No MIDI drums detected');
   await page.evaluate(()=>(window as any).__lateMidiAccess.connect());
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Late Kit · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Late Kit · connected');
 });
 
 test('MIDI hotplug selects the remaining input and pauses only when the selected input disconnects', async ({ page }) => {
@@ -2345,26 +2508,25 @@ test('MIDI hotplug selects the remaining input and pauses only when the selected
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByLabel('Input device').selectOption('kit-b');
-  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
-  await page.getByRole('button',{name:'Close settings'}).first().click();
+  await page.locator('#onboarding').getByLabel('Input device').selectOption('kit-b');
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
   await page.getByRole('button',{name:/Start practice/}).click();
   await expect(page.getByRole('button',{name:'Pause'})).toBeVisible();
   await page.evaluate(()=>{const {first,access}=(window as any).__hotplug;access.change(first,false);});
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit B · connected');
   await expect(page.getByRole('button',{name:'Pause'})).toBeVisible();
   await page.evaluate(()=>{const {first,access}=(window as any).__hotplug;access.change(first,true);});
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit B · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit B · connected');
   await page.evaluate(()=>{const {second,access}=(window as any).__hotplug;access.change(second,false);});
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('Kit A · connected');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Kit A · connected');
   await expect(page.getByRole('button',{name:'Resume'})).toBeVisible();
   expect(await page.evaluate(()=>localStorage.getItem('rudiment-midi-input'))).toBe('kit-a');
   await page.getByRole('button',{name:'Open settings'}).click();
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await page.locator('#midi-connection-modal').getByText('MIDI diagnostics').click();
+  await page.locator('#onboarding').getByText('MIDI diagnostics').click();
   await page.evaluate(()=>{const {first,second}=(window as any).__hotplug;first.dispatch([0x99,38,77]);second.dispatch([0x99,38,88]);});
-  await expect(page.locator('#midi-connection-modal .diagnostics')).toContainText('velocity 77');
-  await expect(page.locator('#midi-connection-modal .diagnostics')).not.toContainText('velocity 88');
+  await expect(page.locator('#onboarding .diagnostics')).toContainText('velocity 77');
+  await expect(page.locator('#onboarding .diagnostics')).not.toContainText('velocity 88');
 });
 
 test('past unplayed notes become missed while future notes stay neutral and the playhead interpolates continuously', async ({ page }) => {
@@ -2391,16 +2553,85 @@ test('past unplayed notes become missed while future notes stay neutral and the 
   expect(await page.locator('#notation').evaluate(element=>getComputedStyle(element).scrollbarWidth)).toBe('none');
   expect(await page.locator('#notation').evaluate(element=>getComputedStyle(element,'::-webkit-scrollbar').display)).toBe('none');
   await page.waitForTimeout(350);
-  const missed = await page.locator('.score-note[data-judgement="missed"]').count();
-  expect(missed).toBeGreaterThan(0);
-  expect(missed).toBeLessThan(32);
-  expect(await page.locator('.score-note:not([data-judgement])').count()).toBeGreaterThan(0);
+  // Tie the judged states to the playhead instead of only counting them: a
+  // missed note must be behind the playhead and a neutral note ahead of it, so
+  // a projection that froze or ran ahead cannot satisfy both.
+  const noteState=await page.evaluate(()=>{
+    const playheadBeat=Number(document.querySelector('#playhead')?.getAttribute('data-beat'));
+    return {playheadBeat,notes:Array.from(document.querySelectorAll<SVGElement>('.score-note')).map(note=>({beat:Number(note.dataset.beat),judgement:note.dataset.judgement??null}))};
+  });
+  const missedNotes=noteState.notes.filter(note=>note.judgement==='missed');
+  const pendingNotes=noteState.notes.filter(note=>note.judgement===null);
+  expect(missedNotes.length).toBeGreaterThan(0);
+  expect(missedNotes.length).toBeLessThan(noteState.notes.length);
+  expect(missedNotes.every(note=>note.beat<noteState.playheadBeat)).toBe(true);
+  expect(pendingNotes.some(note=>note.beat>noteState.playheadBeat)).toBe(true);
   expect(await page.locator('#notation').evaluate(element=>element.scrollLeft)).toBe(0);
-  const frameStats=await page.evaluate(()=>new Promise<{median:number,p95:number}>(resolve=>{const deltas:number[]=[];let previous=performance.now();const sample=(now:number)=>{deltas.push(now-previous);previous=now;if(deltas.length<40)requestAnimationFrame(sample);else{const sorted=[...deltas.slice(1)].sort((a,b)=>a-b);resolve({median:sorted[Math.floor(sorted.length*.5)],p95:sorted[Math.floor(sorted.length*.95)]});}};requestAnimationFrame(sample);}));
-  expect(frameStats.median).toBeLessThan(20);expect(frameStats.p95).toBeLessThan(40);
-  await page.getByRole('button',{name:/Pause/}).click();const paused=await page.locator('#playhead').getAttribute('data-x');await page.waitForTimeout(120);expect(await page.locator('#playhead').getAttribute('data-x')).toBe(paused);
+  // Sample the diagnostic mirror over consecutive animation frames. These
+  // assertions describe the projected positions, not how quickly the runner
+  // services frames: the musical position always advances, x advances within a
+  // bar, and pixels-per-beat stays constant there, so a frozen, rewinding or
+  // snapped projection is rejected while a slow runner is not. Frame pacing
+  // itself is measured by the performance suite.
+  const motion=await page.evaluate(()=>new Promise<Array<{x:number,beat:number,bar:number}>>(resolve=>{
+    const samples:Array<{x:number,beat:number,bar:number}>=[];
+    const line=document.querySelector('#playhead');
+    const tick=()=>{
+      samples.push({x:Number(line?.getAttribute('data-x')),beat:Number(line?.getAttribute('data-beat')),bar:Number(line?.getAttribute('data-bar'))});
+      if(samples.length<16)requestAnimationFrame(tick);else resolve(samples);
+    };
+    requestAnimationFrame(tick);
+  }));
+  const projectionFault=(samples:typeof motion)=>{
+    // A loaded runner can service two sampling frames between playhead
+    // commits, repeating the position; that is pacing, not a projection
+    // fault. Drop consecutive repeats before judging the sequence itself.
+    const distinct=samples.filter((sample,index)=>index===0||sample.beat!==samples[index-1].beat||sample.x!==samples[index-1].x);
+    const steps=distinct.slice(1).map((sample,index)=>({beat:sample.beat-distinct[index].beat,x:sample.x-distinct[index].x,bar:distinct[index].bar,sameBar:sample.bar===distinct[index].bar}));
+    // The musical position always advances; x advances within a bar. A system
+    // row wrap legitimately restarts x at the left margin of the next row.
+    if(steps.length<3||steps.some(step=>!(step.beat>0))||steps.some(step=>step.sameBar&&!(step.x>0)))return true;
+    // Pixels-per-beat is a property of each bar's layout, so compare slopes
+    // within a bar. Bars can have different widths, and a sampling window that
+    // crosses a bar boundary must not look like a projection fault.
+    const slopesByBar=new Map<number,number[]>();
+    for(const step of steps)if(step.sameBar){const slopes=slopesByBar.get(step.bar)??[];slopes.push(step.x/step.beat);slopesByBar.set(step.bar,slopes);}
+    const groups=[...slopesByBar.values()].filter(slopes=>slopes.length>=2);
+    return groups.length===0||groups.some(slopes=>{const mean=slopes.reduce((sum,value)=>sum+value,0)/slopes.length;return !Number.isFinite(mean)||slopes.some(slope=>Math.abs(slope-mean)>mean*.05);});
+  };
+  expect(projectionFault(motion)).toBe(false);
+  // The same predicate rejects a projection whose x stops following the
+  // musical position, so the check above is discriminating rather than vacuous.
+  const midpoint=motion[Math.floor(motion.length/2)];
+  expect(projectionFault(motion.map((sample,index)=>index>=motion.length/2?{...sample,x:midpoint.x}:sample))).toBe(true);
+  await page.getByRole('button',{name:/Pause/}).click();
+  await expect(page.getByRole('button',{name:/Resume/})).toBeVisible();
+  const samplePlayhead=()=>page.evaluate(()=>new Promise<Array<{x:number,row:number,beat:number}>>(resolve=>{
+    const values:Array<{x:number,row:number,beat:number}>=[];
+    const line=document.querySelector('#playhead');
+    const tick=()=>{
+      values.push({x:Number(line?.getAttribute('data-x')),row:Number(line?.getAttribute('data-row')),beat:Number(line?.getAttribute('data-beat'))});
+      if(values.length<8)requestAnimationFrame(tick);else resolve(values);
+    };
+    requestAnimationFrame(tick);
+  }));
+  const pausedSamples=await samplePlayhead();
+  // While paused every sampled frame must report the same position.
+  expect(new Set(pausedSamples.map(sample=>JSON.stringify(sample))).size,JSON.stringify(pausedSamples)).toBe(1);
+  const paused=pausedSamples[0];
   await page.getByRole('button',{name:/Resume/}).click();
-  await expect.poll(()=>page.locator('#playhead').getAttribute('data-x')).not.toBe(paused);
+  await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
+  const resumed=await samplePlayhead();
+  // x restarts at the left margin when the system row wraps, so judge x only
+  // within a row; the musical position spans rows and must keep advancing.
+  expect(resumed.slice(1).every((sample,index)=>sample.row!==resumed[index].row||sample.x>=resumed[index].x),JSON.stringify({paused,resumed})).toBe(true);
+  const resumedBeats=resumed.map(sample=>sample.beat);
+  // A loop restart is the only legitimate backward step; it is a whole-loop
+  // jump, not the fractional re-anchor a resume may do.
+  const loopRestart=resumedBeats.some((beat,index)=>index>0&&beat<resumedBeats[index-1]-1);
+  expect(resumedBeats.slice(1).every((beat,index)=>beat>=resumedBeats[index])||loopRestart,JSON.stringify({paused,resumed})).toBe(true);
+  expect(new Set(resumed.map(sample=>`${sample.row}:${sample.x}`)).size,JSON.stringify(resumed)).toBeGreaterThan(1);
+  if(!loopRestart)expect(resumedBeats.at(-1),JSON.stringify({paused,resumed})).toBeGreaterThan(paused.beat);
   await expect(page.locator('#playhead')).toHaveClass(/visible/);
 });
 
@@ -3778,15 +4009,15 @@ test('permission denial and narrow layout remain usable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   // A denied permission is a deliberate refusal: the app does not nag with
-  // the startup modal every session, but the setup stays available.
+  // the startup setup page every session, but the setup stays available.
   await page.clock.fastForward(3_100);
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toHaveCount(0);
+  await expect(page.locator('#onboarding')).toBeHidden();
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await expect(page.locator('#midi-connection-modal .midi-state')).toContainText('MIDI error · Permission denied by user');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('MIDI error · Permission denied by user');
   await page.getByRole('button', { name: 'Open MIDI connection setup' }).click();
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toBeVisible();
-  await page.getByRole('button', { name: 'Continue without MIDI' }).click();
-  await expect(page.getByRole('dialog', { name: /MIDI connection/i })).toHaveCount(0);
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
+  await expect(page.locator('#onboarding')).toBeHidden();
   await expect(page.getByRole('button',{name:'Connect / rescan MIDI'})).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play snare hit' })).toHaveCount(0);

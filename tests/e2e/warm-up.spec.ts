@@ -1,0 +1,240 @@
+import type { Page } from '@playwright/test';
+import { expect, onboardingTest, setCountIn, test } from './fixtures';
+
+// Installs a Web MIDI drum kit whose input can be driven from the test, so a
+// warm-up completion is dismissed by the same hit path a physical kit uses.
+async function installMidiInput(page: Page) {
+  await page.addInitScript(() => {
+    const input = {
+      id: 'warm-up-result-kit',
+      name: 'Warm-up result kit',
+      manufacturer: 'Rudiment',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatch: (data: number[]) =>
+        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+    Object.assign(window, { __warmUpResultInput: input });
+  });
+}
+
+onboardingTest('a new player can generate one foundational warm-up from startup', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
+  await page.locator('#onboarding-warm-up').click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
+  await expect(page.locator('#notation svg')).toBeVisible();
+  await expect(page.locator('#bar-selection-current')).toContainText('/ 10');
+  expect(await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length)).toBe(0);
+});
+
+onboardingTest('a failed onboarding warm-up shows an error and still allows ordinary practice', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
+  await page.route('**/public/exercises/rudiments/*.mid', (route) =>
+    route.fulfill({ status: 503, body: 'Unavailable' }),
+  );
+  await page.locator('#onboarding-warm-up').click();
+  await expect(page.locator('#onboarding [role="alert"]')).toContainText('Warm-up could not load');
+  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
+  await page.locator('#onboarding-enter').click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
+});
+
+test('a returning player can skip the optional warm-up', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#workspace-warm-up')).toBeVisible();
+  await page.locator('#workspace-skip-warm-up').click();
+  await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
+  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
+});
+
+test('starting normal practice dismisses the warm-up offer', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#workspace-warm-up')).toBeVisible();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
+  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
+});
+
+test('a MIDI drum-started run cancels an unfinished warm-up preparation', async ({ page }) => {
+  await page.addInitScript(() => {
+    const input = {
+      id: 'warm-up-kit',
+      name: 'Warm-up Kit',
+      manufacturer: 'Rudiment',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatch: (data: number[]) =>
+        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+    Object.assign(window, { __warmUpInput: input });
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => typeof (window as any).__warmUpInput?.onmidimessage === 'function');
+  await expect(page.locator('#workspace-warm-up')).toBeEnabled();
+  let releaseFetch!: () => void;
+  let reportFetch!: () => void;
+  const heldFetch = new Promise<void>((resolve) => { releaseFetch = resolve; });
+  const fetchStarted = new Promise<void>((resolve) => { reportFetch = resolve; });
+  await page.route('**/public/exercises/rudiments/*.mid', async (route) => {
+    reportFetch();
+    await heldFetch;
+    await route.continue();
+  });
+  await page.locator('#workspace-warm-up').click();
+  await fetchStarted;
+  await expect(page.locator('#workspace-warm-up')).toHaveText('Preparing…');
+  await page.evaluate(() => (window as any).__warmUpInput.dispatch([0x99, 38, 100]));
+  await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  const finalSource = page.waitForResponse((response) => response.url().endsWith('/f04_singles_sixteenths.mid'));
+  releaseFetch();
+  await finalSource;
+  // Let the final fetch and its async assembly continuation settle before
+  // checking that the ordinary run was not replaced.
+  await page.waitForTimeout(250);
+  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+});
+
+test('finishing a warm-up preserves saved source achievement and pathway state', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await (window as any).rudiment.saveSession({
+      id: 'warm-up-source-achievement',
+      endedAt: '2026-01-01T00:00:00Z',
+      exerciseId: 'f01_singles_quarters',
+      exerciseTitle: 'Singles - quarters',
+      exerciseHash: '',
+      bpm: 72,
+      inputMode: 'demo',
+      scoringVersion: 'v4',
+      toleranceMs: 35,
+      latencyMs: 0,
+      summary: {
+        score: 99,
+        matched: 16,
+        expected: 16,
+        missed: 0,
+        extras: 0,
+        wrong_instrument: 0,
+        mean_abs_error_ms: null,
+        signed_mean_error_ms: null,
+        timing_consistency_ms: null,
+        scoring_version: 'v4',
+        results: [],
+      },
+      observed: [],
+      schemaVersion: 1,
+      mode: 'performance',
+    });
+  });
+  await page.reload();
+  await expect(page.locator('#workspace-warm-up')).toBeEnabled();
+  const paths = page.getByRole('dialog', { name: 'Learning paths' });
+  await page.locator('#learning-paths-trigger').click();
+  await paths.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  await page.keyboard.press('Escape');
+  await expect(paths).toBeHidden();
+  await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSettings())).activePathway).toBe('foundations');
+  const savedBefore = await page.evaluate(async () => (window as any).rudiment.loadSessions());
+  expect(savedBefore).toHaveLength(1);
+  await page.locator('#workspace-warm-up').click();
+  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
+  await setCountIn(page, '0');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
+  await expect(resultDialog).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.warm-up-result-note')).toBeVisible();
+  await expect(page.locator('.summary-best')).toBeHidden();
+  // The warm-up reuses the performance feedback chart with only this run's
+  // transient score, even though no warm-up session is saved.
+  const chart = resultDialog.locator('.progress-chart');
+  await expect(chart).toBeVisible();
+  await expect(chart.locator('.progress-point')).toHaveCount(1);
+  await expect(chart.locator('.progress-session-tick')).toHaveCount(1);
+  await expect(chart.locator('.progress-session-label')).toHaveCount(0);
+  await expect(chart.locator('.progress-point.latest')).toHaveCount(1);
+  expect(await page.evaluate(async () => (window as any).rudiment.loadSessions())).toEqual(savedBefore);
+  expect((await page.evaluate(() => (window as any).rudiment.loadSettings())).activePathway).toBe('foundations');
+  // Performing again clears the completed run before the next one starts, so
+  // the chart cannot show stale data from the warm-up just finished.
+  await resultDialog.getByRole('button', { name: 'Perform again' }).click();
+  await expect(page.locator('.progress-chart')).toHaveCount(0);
+});
+
+test('a MIDI drum hit dismisses a completed warm-up and the next hit continues', async ({ page }) => {
+  await installMidiInput(page);
+  await page.goto('/');
+  await page.waitForFunction(
+    () => typeof (window as any).__warmUpResultInput?.onmidimessage === 'function',
+  );
+  await expect(page.locator('#workspace-warm-up')).toBeEnabled();
+  await page.locator('#workspace-warm-up').click();
+  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
+  await setCountIn(page, '0');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  const result = page.getByRole('dialog', { name: 'Session Complete' });
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  // The hit that completed the run is inside the dismiss grace, so wait it out
+  // before sending the deliberate dismissal hit.
+  await page.waitForTimeout(550);
+  await page.evaluate(() => (window as any).__warmUpResultInput.dispatch([0x99, 38, 100]));
+  await expect(page.locator('.result-backdrop')).toBeHidden();
+  await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
+  // One hit performs exactly one action: it neither scores nor starts the next
+  // warm-up performance.
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+  await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__warmUpResultInput.dispatch([0x99, 38, 100]));
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+});

@@ -30,7 +30,21 @@ Each command is unattended and returns non-zero when a mandatory check fails, a 
 
 Browser and accessibility tests start their own production-build server on an OS-assigned loopback port. Direct Playwright runs reuse a verified production build when the recorded fingerprint still matches, and rebuild from current source otherwise. QA runs reuse a build only when the recorded source fingerprint and built output hashes still match; a build-input edit, an untracked build-input addition, a tracked deletion, or an altered compiled asset fails before the server starts. Test-only files (tests/, documentation, CI configuration, QA tooling) do not participate in the fingerprint, so they never force a rebuild. `npm run build` writes the fingerprint only after a successful Trunk build; the Pages job records it after its Pages-relative build.
 
-The PR browser gate runs an explicit list of `tests/e2e/` suites (40 spec files after the issue-305 reconciliation; see `scripts/qa/suites.mjs`), and the axe accessibility suite runs as its own check. `scripts/qa/suites.mjs` is the single manifest for gated browser suites, the accessibility suite, temporary exclusions and JavaScript unit files; `tests/unit/test-coverage-policy.test.mjs` reconciles it with files collected from `tests/e2e/` and `tests/unit/`, so an unclassified suite fails the unit gate instead of silently missing CI. `adaptive-remediation-focus.spec.ts` remains temporarily excluded because the adaptive focus bar is not cleared when a session moves to whole-piece consolidation; the exclusion names the owning adaptive follow-up (#307/#311) and must be removed by that issue. Underscore-prefixed files (for example `_pause-resume-repro.spec.ts`) are diagnostic repro scripts excluded from default collection by `playwright.config.ts`. `docs/pr-check-test-audit.md` records the full PR-check/test inventory, the measured gate extensions, and every remaining exclusion.
+### Registering tests
+
+Append the exact repository-relative test path to the appropriate version 1 JSON file. Keep existing entries in order.
+
+| Gate                  | Manifest                        |
+| --------------------- | ------------------------------- |
+| Browser correctness   | `scripts/qa/browser.json`       |
+| Accessibility (axe)   | `scripts/qa/accessibility.json` |
+| JavaScript unit tests | `scripts/qa/unit.json`          |
+
+Each file contains only `{"version": 1, "tests": [...]}`. Both Central task callers declare these files in `qa_registration_paths`. This lets Central validate an additive, task-related registration during remediation even when the original PR omitted the manifest. Changes to the runner, diagnostics and exclusions remain outside that exception.
+
+Run `node --test tests/unit/test-coverage-policy.test.mjs` to reconcile the lists with the files in `tests/e2e/` and `tests/unit/`. The loader in `scripts/qa/suites.mjs` keeps temporary exclusions separate. Underscore-prefixed `_*.spec.ts` diagnostics remain excluded by Playwright. See `docs/pr-check-test-audit.md` for the historical audit.
+
+### Browser execution
 
 Playwright runs fully parallel: tests within a single spec file (notably `tests/e2e/rudiment.spec.ts`) are distributed across the default worker count (half the CPU cores, two workers on four-vCPU CI runners). Do not reintroduce per-file sequential execution, and keep timing-sensitive audio/timing assertions tolerant of modest CPU contention; if a parallelism-induced flake appears, isolate that test rather than disabling workers globally. The QA runner streams each subprocess's output live to the console while still writing the same text to `quality-results/logs/<check>.log`, so long browser runs remain observable in CI and failure diagnostics are preserved.
 
@@ -70,7 +84,7 @@ The fast suite enforces required metrics, sample minima, matching scenario workl
 
 ## GitHub Actions and reports
 
-- `quality.yml`: pull-request and nightly dependency security, code, unit, build, browser, and accessibility gates. The required code-and-unit check includes both npm and RustSec audits, even when lockfiles are unchanged.
+- `quality.yml`: pull-request and nightly dependency security, code, unit, build, browser, and accessibility gates. The required code-and-unit check includes both npm and RustSec audits, even when lockfiles are unchanged. For PRs, browser and accessibility QA skip only when the full base/head diff contains approved documentation paths, approved workflow or automation-test paths, or a mix of those, and any edit to `quality.yml` is confined to its trigger or validation-eligibility sections. Documentation is an explicit allowlist in `scripts/qa/browser-scope.mjs`: the named repository-level Markdown documents plus Markdown and common image files under `docs/`. Markdown elsewhere (for example fixture READMEs or files under `web/`), non-documentation files under `docs/`, and any browser job, setup, command, application, test, dependency, build configuration, unknown, or ambiguous change run the full suite. Scheduled and manual runs always run it. The browser job summary records the classification reason, including when documentation alone made browser QA inapplicable; code/unit/build, workflow syntax formatting, and automation regression checks still execute on skipped PRs. A skip means the browser and accessibility suites did not run.
 - `security.yml`: lockfile-triggered and daily dependency audits, independent of pull-request activity.
 - `codeql.yml`: hosted JavaScript/TypeScript and Rust SAST.
 - `performance.yml`: pull-request fast gates and scheduled/on-demand full plus endurance profiling.

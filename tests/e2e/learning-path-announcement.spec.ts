@@ -181,11 +181,14 @@ async function installScoredHitHarness(page: Page, hitsEnabled: boolean) {
         runtime.rudiment?.audioDiagnostics &&
         runtime.__continuityInput
       ) {
-        const now = performance.now();
+        // The reference log contains already scheduled audio events. A
+        // bounded lead gives busy frames room to dispatch the final hits,
+        // while avoiding a burst of the whole long exercise into scoring.
+        const dispatchHorizon = performance.now() + 150;
         const due = runtime
           .rudiment.audioDiagnostics()
           .referenceSchedule.filter(
-            (entry) => Number.isFinite(entry.performanceTime) && entry.performanceTime <= now,
+            (entry) => Number.isFinite(entry.performanceTime) && entry.performanceTime <= dispatchHorizon,
           )
           .sort((a, b) => a.performanceTime - b.performanceTime);
         for (const entry of due) {
@@ -206,11 +209,11 @@ async function installScoredHitHarness(page: Page, hitsEnabled: boolean) {
 // Shared happy path: reach the results dialog of a deterministic 3-star
 // path-initiated performance of the recommended step, with the harness
 // already having played it. Returns the useful handles.
-async function reachThreeStarResult(page: Page) {
+async function reachThreeStarResult(page: Page, completionTimeoutMs = 30_000) {
   const savedBefore = await sessionCount(page);
   await page.getByRole('button', { name: /Start performance/ }).click();
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
-  await expect(resultDialog).toBeVisible({ timeout: 30000 });
+  await expect(resultDialog).toBeVisible({ timeout: completionTimeoutMs });
   // The harness input is exact, so the fresh run is a clean mastery. The
   // stars widget labels a mastery differently from an ordinary three-star,
   // and issue 279 prefixed the label with the best-achievement context.
@@ -226,7 +229,7 @@ async function reachThreeStarResult(page: Page) {
 
 test('a qualifying three-star result announces success and the actual next exercise, then auto-advances exactly once', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
   await installScoredHitHarness(page, true);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -273,7 +276,7 @@ test('a qualifying three-star result announces success and the actual next exerc
 
 test('pausing and cancelling clear the advancement announcement and nothing advances on its own', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
   await installScoredHitHarness(page, true);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -305,7 +308,7 @@ test('pausing and cancelling clear the advancement announcement and nothing adva
 
 test('manual Next exercise gives immediate transition feedback without delaying the action', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
   await installScoredHitHarness(page, true);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -334,7 +337,7 @@ test('manual Next exercise gives immediate transition feedback without delaying 
 
 test('a sub-three-star attempt and a dismissed modal never announce an advancement', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
   // No input at all: a clean 0-star performance.
   await installScoredHitHarness(page, false);
   await page.goto('/');
@@ -375,7 +378,9 @@ test('the final step announces pathway completion instead of a nonexistent next 
   await loadRecommendedStep(page, 'Advanced warm-up');
   await configureFastRun(page);
 
-  const { resultDialog, context, announcement } = await reachThreeStarResult(page);
+  // Advanced warm-up has 24 full bars. Allow its real transport to finish
+  // under concurrent browser load before checking the scored result.
+  const { resultDialog, context, announcement } = await reachThreeStarResult(page, 45_000);
 
   // Distinct completion message: no next exercise is implied and no
   // automatic advancement is armed.
