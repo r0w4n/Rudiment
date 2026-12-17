@@ -34,6 +34,8 @@
     "hooks:install": "sh scripts/install-hooks.sh"
   },
   "dependencies": {
+    "@noble/hashes": "2.0.1",
+    "@noble/secp256k1": "3.3.0",
     "idb": "8.0.4",
     "tone": "15.1.22",
     "vexflow": "5.0.0",

@@ -8,9 +8,12 @@ import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './se
 import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-in-origin.mjs';
 import { mergeSessionRecord, parseHistoryExport } from './history-import.mjs';
 import { isSyncEventLog, materializeEventLog, parseSyncEventLog } from './sync-event-log.mjs';
+import { SyncEngine } from './sync-engine.mjs';
+import { RELAY_SET, RelayPool } from './nostr-relay.mjs';
+import { passkeySupported } from './passkey.mjs';
 
 const DB_NAME = 'rudiment';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const STICKING_PLACEMENT = AnnotationVerticalJustify.BOTTOM;
 const SYSTEM_MARK_BASELINE_CLEARANCE = 24;
 const bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
@@ -49,6 +52,11 @@ function upgradeStores(db) {
   if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
   if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
   if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
+  // Installation-wide sync state (issue 463): the append-only event log, the
+  // passkey-derived identity and small bookkeeping records. It is deliberately
+  // global, because one sync identity covers every local player profile.
+  if (!db.objectStoreNames.contains('syncEvents')) db.createObjectStore('syncEvents', { keyPath: 'id' });
+  if (!db.objectStoreNames.contains('syncIdentity')) db.createObjectStore('syncIdentity', { keyPath: 'key' });
 }
 // The `rudiment` database always owns installation-wide data: the MIDI device
 // profiles and, in multi-user mode, the MIDI settings plus the profile
@@ -262,6 +270,7 @@ function saveSettings(value){
         await writeStore(profileDbPromise,'settings',store=>store.put({key:'app',value:personal}));
       }
     });
+    queueSettingsForSync(personal ?? global, profiles.activeId);
   }));
 }
 async function loadSettings(){
@@ -314,6 +323,7 @@ function saveSession(record) {
       await tx.objectStore('sessions').put(session);
       await tx.objectStore('sessionDetails').put(detail);
       await tx.done;
+      recordSessionForSync(record, profiles.activeId);
     });
   })());
 }
@@ -385,17 +395,15 @@ async function importHistory() {
   } catch {
     throw new Error('This file is not valid JSON.');
   }
-  // A sync event log is the append-only form of the same history facts. This
-  // import path only writes performances, so it accepts session events and
-  // refuses the rest instead of silently dropping profile/settings changes.
+  // A sync event log is the append-only form of the same facts. Every event
+  // type is merged through the shared event-log rules rather than refusing the
+  // non-session ones, so import and sync agree on the resulting state.
   let parsed;
+  let importedSyncEvents = null;
   if (isSyncEventLog(payload)) {
     const log = parseSyncEventLog(payload);
-    const unsupported = log.events.find(event => event.type !== 'session.completed');
-    if (unsupported) {
-      throw new Error(`This sync log contains "${unsupported.type}" events, which this version of Rudiment cannot import yet.`);
-    }
     parsed = { schemaVersion: log.schemaVersion, records: materializeEventLog(log.events).sessions };
+    importedSyncEvents = log.events;
   } else {
     parsed = parseHistoryExport(text);
   }
@@ -420,6 +428,13 @@ async function importHistory() {
         await details.put(detail);
       }
       await tx.done;
+      if (importedSyncEvents) {
+        try {
+          await withSync(engine => engine.appendEvents(importedSyncEvents));
+          await applySyncedState(materializeEventLog(importedSyncEvents));
+        } catch { /* import already succeeded; sync retries in the background */ }
+      }
+      recordImportedSessionsForSync(parsed.records, profiles.activeId);
       return { added, updated, unchanged, fileName: file.name, schemaVersion: parsed.schemaVersion };
     });
   })());
@@ -3219,6 +3234,7 @@ function enableMultiUser(name){
           profiles.registry=value;profiles.multiUser=true;writeProfileMirror(value);
           profiles.activeId=id;writeSessionProfile(id);
           for(const key of migratedLocal){try{localStorage.removeItem(key);}catch{/* keep the duplicate rather than lose it */}}
+          queueProfileForSync('profile.created', {id,name});
           return registrySnapshot(value);
         }catch(error){
           try{target.close();}catch{/* already closed */}
@@ -3238,12 +3254,14 @@ async function addProfile(name){
   const id=newProfileId();
   const db=await profileDb(id);db.close();
   await saveRegistry({...current,profiles:[...current.profiles,{id,name}]});
+  queueProfileForSync('profile.created', {id,name});
   return loadProfileRegistry();
 }
 async function renameProfile(id,name){
   const current=await registry();
   if(!current?.multiUser)return null;
   await saveRegistry({...current,profiles:current.profiles.map(profile=>profile.id===id?{...profile,name}:profile)});
+  queueProfileForSync('profile.renamed', {id,name});
   return loadProfileRegistry();
 }
 function deleteProfile(id){
@@ -3279,6 +3297,7 @@ function deleteProfile(id){
         try{for(const key of PERSONAL_LOCAL_KEYS)localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);}catch{/* Storage is optional. */}
         const remaining=latest.profiles.filter(profile=>profile.id!==id);
         await saveRegistry({...latest,profiles:remaining});
+        queueProfileForSync('profile.deleted', {id,name:latest.profiles.find(profile=>profile.id===id)?.name??''});
         if(wasActive){profiles.activeId=null;writeSessionProfile(null);}
         // Never activate a player here without reloading: settings,
         // favourites and onboarding were already read for the previous state,
@@ -3291,6 +3310,146 @@ function deleteProfile(id){
   });
 }
 
+// ---- Installation-wide background sync (issue 463) -------------------------
+// One identity covers every local player profile. The event log lives in the
+// global database so switching players never splits the sync history, while
+// materialised sessions still go back to the profile database that owns them.
+const SYNC_IDENTITY_RECORD='identity', SYNC_CURSOR_RECORD='cursor', SYNC_PUBLISHED_RECORD='published', SYNC_DEVICE_KEY='rudiment-sync-device';
+let syncEngine=null, lastSyncStatus=null;
+function syncDeviceId(){
+  try{
+    let id=localStorage.getItem(SYNC_DEVICE_KEY);
+    if(!id){id=globalThis.crypto?.randomUUID?.()||`device-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;localStorage.setItem(SYNC_DEVICE_KEY,id);}
+    return id;
+  }catch{return 'device';}
+}
+async function syncMeta(key){return (await (await dbPromise).get('syncIdentity',key))?.value??null;}
+async function saveSyncMeta(key,value){const db=await dbPromise;await db.put('syncIdentity',{key,value});}
+const syncStorage={
+  loadIdentity:()=>syncMeta(SYNC_IDENTITY_RECORD),
+  saveIdentity:identity=>saveSyncMeta(SYNC_IDENTITY_RECORD,identity),
+  loadEvents:async()=>{const db=await dbPromise;return db.getAll('syncEvents');},
+  saveEvents:async events=>{
+    const db=await dbPromise,tx=db.transaction('syncEvents','readwrite');
+    for(const event of events)await tx.store.put(event);
+    await tx.done;
+  },
+  loadCursor:()=>syncMeta(SYNC_CURSOR_RECORD),
+  saveCursor:cursor=>saveSyncMeta(SYNC_CURSOR_RECORD,cursor),
+  loadPublishedIds:()=>syncMeta(SYNC_PUBLISHED_RECORD),
+  savePublishedIds:ids=>saveSyncMeta(SYNC_PUBLISHED_RECORD,ids),
+  applyState:state=>applySyncedState(state),
+};
+const syncReady=(async()=>{
+  syncEngine=new SyncEngine({
+    storage:syncStorage,
+    relayFactory:()=>new RelayPool(),
+    deviceId:syncDeviceId(),
+    onStatus:status=>{
+      lastSyncStatus=status;
+      try{window.dispatchEvent(new CustomEvent('rudiment-sync-status',{detail:status}));}catch{/* optional */}
+    },
+  });
+  await syncEngine.init();
+})().catch(()=>{});
+function withSync(task){return syncReady.then(()=>syncEngine?task(syncEngine):undefined).catch(()=>undefined);}
+async function syncAction(task){
+  try{
+    await syncReady;
+    if(!syncEngine)throw new Error('Sync is not available in this browser.');
+    const result=await task(syncEngine);
+    return result??syncEngine.snapshot();
+  }catch(error){
+    return {...(lastSyncStatus||{enabled:false,state:'offline'}),state:'offline',message:error?.message??String(error)};
+  }
+}
+function recordSessionForSync(record,profileId){withSync(engine=>engine.appendEvent(engine.sessionEvent(record,profileId)));}
+function recordImportedSessionsForSync(records,profileId){if(records?.length)withSync(engine=>engine.appendSessionRecords(records,profileId));}
+function queueProfileForSync(type,profile){withSync(engine=>engine.appendEvent(engine.profileEvent(type,profile)));}
+// Slider drags save many times; aggregate briefly so one change produces one
+// event per key instead of a relay flood.
+const pendingSettingEvents=new Map();
+let settingSyncTimer=null;
+function queueSettingsForSync(settings,profileId){
+  for(const [key,value] of Object.entries(settings||{}))pendingSettingEvents.set(`${profileId??'local'}:${key}`,{key,value,profileId});
+  if(settingSyncTimer!==null)return;
+  settingSyncTimer=setTimeout(()=>{
+    const entries=[...pendingSettingEvents.values()];
+    pendingSettingEvents.clear();settingSyncTimer=null;
+    withSync(engine=>engine.appendEvents(entries.map(entry=>engine.settingsEvent(entry.key,entry.value,entry.profileId))));
+  },3000);
+}
+// Apply the agreed state from the event log. Sessions return to the profile
+// database that produced them; profile registry edits are merged, never used to
+// delete a local database; settings keep their latest agreed value per key.
+async function applySyncedState(state){
+  if(!state)return;
+  const current=await registry();
+  if(current?.multiUser&&Array.isArray(state.profiles)){
+    const byId=new Map(current.profiles.map(profile=>[profile.id,profile]));
+    let changed=false;
+    for(const entry of state.profiles){
+      if(entry.deleted){if(byId.delete(entry.id))changed=true;}
+      else{
+        const existing=byId.get(entry.id),name=entry.name||existing?.name||'Player';
+        if(!existing||existing.name!==name){byId.set(entry.id,{id:entry.id,name});changed=true;}
+      }
+    }
+    if(changed)await saveRegistry({...current,profiles:[...byId.values()]});
+  }
+  const groups=new Map();
+  for(const record of state.sessions||[]){
+    const profileId=state.sessionProfiles?.[record.id]??profiles.activeId??null;
+    if(!groups.has(profileId))groups.set(profileId,[]);
+    groups.get(profileId).push(record);
+  }
+  for(const [profileId,records] of groups){
+    let promise;
+    if(profiles.multiUser&&profileId&&(profiles.registry?.profiles||[]).some(profile=>profile.id===profileId))promise=await profileDb(profileId);
+    else promise=await dataDb();
+    if(!promise)continue;
+    const db=await promise,tx=db.transaction(sessionStores,'readwrite');
+    for(const record of records){
+      const existing=await tx.objectStore('sessions').get(record.id);
+      const full=existing?joinSessionRecord(existing,await tx.objectStore('sessionDetails').get(record.id)):null;
+      const {record:winner,action}=mergeSessionRecord(full,record);
+      if(action==='unchanged')continue;
+      const {session,detail}=splitSessionRecord(winner);
+      await tx.objectStore('sessions').put(session);
+      await tx.objectStore('sessionDetails').put(detail);
+    }
+    await tx.done;
+  }
+  for(const [subject,value] of Object.entries(state.settings||{})){
+    const separator=subject.indexOf(':');
+    const profileId=separator>0?subject.slice(0,separator):null;
+    const key=separator>0?subject.slice(separator+1):subject;
+    let promise=null;
+    if(profiles.multiUser&&profileId&&profileId!=='local'&&(profiles.registry?.profiles||[]).some(profile=>profile.id===profileId))promise=await profileDb(profileId);
+    else if(!profiles.multiUser||profileId===profiles.activeId||profileId==='local'||!profileId)promise=await dataDb();
+    if(!promise)continue;
+    const db=await promise,tx=db.transaction('settings','readwrite');
+    const saved=(await tx.store.get('app'))?.value||{};
+    if(saved[key]!==value)await tx.store.put({key:'app',value:{...saved,[key]:value}});
+    await tx.done;
+  }
+}
+function syncStatus(){
+  return {
+    enabled:false,state:'disabled',lastSyncedAt:null,pending:0,
+    ...(lastSyncStatus||{}),
+    relayCount:RELAY_SET.length,
+    passkeySupported:passkeySupported(),
+  };
+}
+try{
+  window.addEventListener('online',()=>withSync(engine=>engine.syncNow()));
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')withSync(engine=>engine.syncNow());});
+  // Periodic fallback verification: lazy fallback relays are republished to on
+  // this cadence so a relay that silently lost data is repaired without prompts.
+  setInterval(()=>withSync(engine=>engine.syncNow()),10*60*1000);
+}catch{/* non-browser test environments */}
+
 window.rudiment={
   bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,savedLibraryFilters,saveLibraryFilters,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
   ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,originProvisional:audio.activeRun?.originProvisional??false,originSource:audio.activeRun?.originSource??null,originPerformanceMs:audio.activeRun?.runPerformance??null,originAudioTime:audio.activeRun?.originAudioTime??null,originCorrectionMs:audio.activeRun?.originCorrectionMs??0,originCorrectionResidualMs:audio.activeRun?.originCorrectionResidualMs??null,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat})),referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
@@ -3298,5 +3457,6 @@ window.rudiment={
   renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,fetchBundledMidi,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
   saveSession,loadSessions:()=>all('sessions'),loadSessionPage,sessionLoadStats:()=>({...sessionLoadStats}),loadSessionDetail,clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings,loadSettings,saveProfile:async profile=>{const db=await dbPromise;return db.put('profiles',profile);},loadProfiles:async()=>{const db=await dbPromise;return db.getAll('profiles');},loadProfileRegistry,selectProfile,switchUser,enableMultiUser,addProfile,renameProfile,deleteProfile,
   resetLocalSetup:async()=>{await queueSettingsWrite(async()=>{const db=await dbPromise,tx=db.transaction(['settings','profiles'],'readwrite');await tx.objectStore('settings').delete('app');await tx.objectStore('profiles').clear();await tx.done;if(profiles.multiUser&&profiles.activeId&&profileDbPromise){try{await writeStore(profileDbPromise,'settings',store=>store.delete('app'));}catch{/* optional */}}});localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);try{localStorage.removeItem(personalLocalKey('rudiment-onboarding-skipped'));localStorage.removeItem(personalLocalKey('rudiment-visualisation'));localStorage.removeItem(personalLocalKey('rudiment-notation-theme'));localStorage.removeItem(personalLocalKey('rudiment-library-filters'));}catch{/* Storage is optional. */}},
-  saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>withDataStore('imports','readonly',store=>store.get(hash)),loadSavedImport,deleteImport:hash=>withDataStore('imports','readwrite',store=>store.delete(hash)),saveLastImport,loadFavourites,saveFavourites,exportHistory,importHistory
+  saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>withDataStore('imports','readonly',store=>store.get(hash)),loadSavedImport,deleteImport:hash=>withDataStore('imports','readwrite',store=>store.delete(hash)),saveLastImport,loadFavourites,saveFavourites,exportHistory,importHistory,
+   syncStatus,enableSync:()=>syncAction(engine=>engine.enable()),joinSync:()=>syncAction(engine=>engine.join()),joinSyncWithRecoveryCode:code=>syncAction(engine=>engine.joinWithRecoveryCode(code)),syncNow:()=>syncAction(engine=>engine.syncNow()),syncRelaySet:()=>RELAY_SET.map(relay=>({...relay}))
 };

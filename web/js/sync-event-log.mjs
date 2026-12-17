@@ -99,6 +99,28 @@ export function eventLogFromHistory(records) {
 }
 
 /**
+ * The relay-facing form of an event. Session events keep the summary and the
+ * exercise identity but drop per-hit detail: sync carries practice outcomes,
+ * not every strike, and a relay payload should stay small.
+ */
+export function summarizeEvent(event) {
+  if (event?.type !== 'session.completed') return event;
+  const record = event.payload?.record;
+  if (!record) return event;
+  const recordWithoutHits = { ...record };
+  delete recordWithoutHits.observed;
+  const summary = { ...(record.summary ?? {}) };
+  delete summary.results;
+  return {
+    ...event,
+    payload: {
+      ...event.payload,
+      record: { ...recordWithoutHits, summary },
+    },
+  };
+}
+
+/**
  * Fold an event log into the state every device should agree on. Profile
  * events keep the latest edit per profile (including a deletion tombstone),
  * performances keep the same winner as history import, and settings/mastery
@@ -109,12 +131,14 @@ export function materializeEventLog(events) {
   const sessions = new Map();
   const settings = new Map();
   const mastery = new Map();
+  const sessionProfiles = {};
 
   for (const event of events ?? []) {
     if (event.type === 'session.completed') {
       const record = event.payload?.record;
       const existing = sessions.get(event.subject);
       if (!existing || compareSessionRecords(existing, record) < 0) sessions.set(event.subject, record);
+      if (event.payload?.profileId) sessionProfiles[event.subject] = event.payload.profileId;
     } else if (event.type.startsWith('profile.')) {
       const existing = profiles.get(event.subject);
       if (!existing || compareEvents(existing, event) < 0) profiles.set(event.subject, event);
@@ -135,6 +159,7 @@ export function materializeEventLog(events) {
       .map((event) => ({ id: event.subject, name: event.payload?.name ?? '', deleted: event.type === 'profile.deleted' }))
       .sort((left, right) => compareText(left.id, right.id)),
     sessions: [...sessions.values()],
+    sessionProfiles,
     settings: latestValues(settings),
     mastery: latestValues(mastery),
   };

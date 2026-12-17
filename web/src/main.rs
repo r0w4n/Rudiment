@@ -1309,6 +1309,18 @@ extern "C" {
     // Resolves to null when the file picker is cancelled.
     #[wasm_bindgen(js_namespace = rudiment, js_name = importHistory)]
     fn import_history() -> Promise;
+    // Issue 463: one installation-wide sync identity, driven from the player
+    // management UI. The bridge owns passkeys, relays and background retries.
+    #[wasm_bindgen(js_namespace = rudiment, js_name = syncStatus)]
+    fn sync_status() -> JsValue;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = enableSync)]
+    fn enable_sync() -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = joinSync)]
+    fn join_sync() -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = joinSyncWithRecoveryCode)]
+    fn join_sync_with_recovery_code(code: &str) -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = syncNow)]
+    fn sync_now() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveSettings)]
     fn save_settings(value: JsValue) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = loadSettings)]
@@ -5099,6 +5111,41 @@ struct HistoryImportSummary {
     schema_version: u32,
 }
 
+/// Snapshot of the bridge's background sync state (issue 463). Relay details
+/// stay in the bridge: the UI only needs an unobtrusive state and the relay
+/// count, never a per-relay error.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct SyncStatus {
+    enabled: bool,
+    state: String,
+    pending: u32,
+    relay_count: u32,
+    recovery_code: Option<String>,
+    message: Option<String>,
+    passkey_supported: bool,
+}
+
+fn sync_status_text(status: &SyncStatus) -> String {
+    if !status.enabled {
+        return if status.passkey_supported {
+            "Sync is off. Set it up once with your passkey and Rudiment keeps every player and performance in sync in the background."
+                .into()
+        } else {
+            "Sync is off. This browser has no passkey support, so Rudiment will show a recovery code instead."
+                .into()
+        };
+    }
+    match status.state.as_str() {
+        "syncing" => "Syncing…".into(),
+        "offline" => "Waiting for a relay. Your practice and local data are unaffected; Rudiment retries quietly.".into(),
+        _ => format!(
+            "Sync is on. {} relay(s) form the automatic fallback set.",
+            status.relay_count
+        ),
+    }
+}
+
 /// Message of a rejected JS promise, whether it rejected with a string or an
 /// Error object.
 fn js_error_message(error: &JsValue) -> String {
@@ -5801,6 +5848,13 @@ fn App() -> impl IntoView {
     let profile_prompt = RwSignal::new(None::<ProfilePrompt>);
     let profile_name = RwSignal::new(String::new());
     let profile_busy = RwSignal::new(false);
+    // Issue 463: sync is installation-wide, so its status lives beside the
+    // player registry rather than inside one player's settings.
+    let sync_state = RwSignal::new(
+        serde_wasm_bindgen::from_value::<SyncStatus>(sync_status()).unwrap_or_default(),
+    );
+    let sync_busy = RwSignal::new(false);
+    let sync_recovery_code = RwSignal::new(String::new());
     // Issue 244: the screen stays awake while the exercise view is open —
     // through count-ins, playback, pauses, adaptive consolidation, looping
     // and result/retry transitions — and ordinary device power management
@@ -11656,6 +11710,52 @@ fn App() -> impl IntoView {
                 }
               }}
               {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
+            </section>
+            <section id="sync-settings"><h3>"Sync"</h3>
+              <p class="help">{move || sync_status_text(&sync_state.get())}</p>
+              {move || sync_state.get().message.map(|message| view!{<p class="help" role="status">{message}</p>})}
+              <div class="button-row">
+                <button id="sync-data" disabled=move || sync_busy.get() on:click=move |_|{
+                  if sync_busy.get_untracked(){return;}
+                  sync_busy.set(true);
+                  let promise=if sync_state.get_untracked().enabled{sync_now()}else{enable_sync()};
+                  spawn_local(async move{
+                    if let Ok(value)=JsFuture::from(promise).await && let Ok(status)=serde_wasm_bindgen::from_value::<SyncStatus>(value){sync_state.set(status);}
+                    sync_busy.set(false);
+                  });
+                }>{move || if sync_state.get().enabled{"Sync now"}else{"Sync my data"}}</button>
+                <button id="join-sync" disabled=move || sync_busy.get() on:click=move |_|{
+                  if sync_busy.get_untracked(){return;}
+                  sync_busy.set(true);
+                  let promise=join_sync();
+                  spawn_local(async move{
+                    if let Ok(value)=JsFuture::from(promise).await && let Ok(status)=serde_wasm_bindgen::from_value::<SyncStatus>(value){
+                      let restored=status.enabled;
+                      sync_state.set(status);
+                      if restored&& let Some(window)=web_sys::window(){let _=window.location().reload();}
+                    }
+                    sync_busy.set(false);
+                  });
+                }>"Sync from another device"</button>
+              </div>
+              <details class="settings-diagnostics"><summary>"Use a recovery code"</summary>
+                <p class="help">"If this device or browser cannot use passkeys, enter the recovery code Rudiment showed when sync was first set up."</p>
+                <input aria-label="Recovery code" placeholder="XXXXX-XXXXX-XXXXX…" prop:value=move || sync_recovery_code.get() on:input=move |event|{sync_recovery_code.set(event_target_value(&event));}/>
+                <button id="restore-sync-code" disabled=move || sync_busy.get() || sync_recovery_code.get().trim().is_empty() on:click=move |_|{
+                  if sync_busy.get_untracked(){return;}
+                  sync_busy.set(true);
+                  let promise=join_sync_with_recovery_code(&sync_recovery_code.get_untracked());
+                  spawn_local(async move{
+                    if let Ok(value)=JsFuture::from(promise).await && let Ok(status)=serde_wasm_bindgen::from_value::<SyncStatus>(value){
+                      let restored=status.enabled;
+                      sync_state.set(status);
+                      if restored&& let Some(window)=web_sys::window(){let _=window.location().reload();}
+                    }
+                    sync_busy.set(false);
+                  });
+                }>"Restore with code"</button>
+              </details>
+              {move || sync_state.get().recovery_code.map(|code| view!{<p class="help"><strong>"Keep this recovery code safe: "</strong><code>{code}</code>" It is the only way back into sync if you lose the passkey."</p>})}
             </section>
             <section><h3>"Practice display"</h3>
               <label class="toggle-row"><span>"Dark notation"<small>"Use the dark score theme for written notation."</small></span><input type="checkbox" aria-label="Dark notation" prop:checked=move || notation_dark.get() on:change=move |event|{let dark=event_target_checked(&event);notation_dark.set(dark);save_notation_theme(dark);}/></label>
