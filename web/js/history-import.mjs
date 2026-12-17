@@ -34,6 +34,22 @@ export function stableStringify(value) {
   return `{${entries.join(',')}}`;
 }
 
+/**
+ * Union immutable facts keyed by id, keeping the greater value under a total
+ * order. This is the merge primitive shared by JSON import and the sync event
+ * log (sync-events.mjs), so both models collapse duplicates and resolve
+ * conflicts in exactly the same way: commutatively, associatively and
+ * idempotently.
+ */
+export function mergeFactsById(facts, compare) {
+  const byId = new Map();
+  for (const fact of facts) {
+    const existing = byId.get(fact.id);
+    if (!existing || compare(existing, fact) < 0) byId.set(fact.id, fact);
+  }
+  return byId;
+}
+
 const detailCount = (record) =>
   (record?.observed?.length ?? 0) + (record?.summary?.results?.length ?? 0);
 
@@ -124,11 +140,6 @@ export function parseHistoryExport(text) {
     throw new Error(`This history file has too many records (${records.length}).`);
   }
 
-  const byId = new Map();
-  records.forEach((record, index) => {
-    validateSessionRecord(record, index);
-    const existing = byId.get(record.id);
-    if (!existing || compareSessionRecords(existing, record) < 0) byId.set(record.id, record);
-  });
-  return { schemaVersion, records: [...byId.values()] };
+  records.forEach((record, index) => validateSessionRecord(record, index));
+  return { schemaVersion, records: [...mergeFactsById(records, compareSessionRecords).values()] };
 }

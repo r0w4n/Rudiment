@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   compareSessionRecords,
+  mergeFactsById,
   mergeSessionRecord,
   parseHistoryExport,
   stableStringify,
@@ -114,4 +115,21 @@ test('merge is idempotent and commutative', () => {
 test('stable stringify ignores object key order but preserves arrays', () => {
   assert.equal(stableStringify({ b: 1, a: [2, 3] }), stableStringify({ a: [2, 3], b: 1 }));
   assert.notEqual(stableStringify({ a: [2, 3] }), stableStringify({ a: [3, 2] }));
+});
+
+test('the immutable-fact union is shared with the sync event log', () => {
+  // sync-events.mjs merges events with this exact primitive, so import and the
+  // future relay log cannot drift into two different conflict rules.
+  const facts = [
+    { id: 'a', rank: 1 },
+    { id: 'b', rank: 5 },
+    { id: 'a', rank: 3 },
+  ];
+  const merged = mergeFactsById(facts, (left, right) => left.rank - right.rank);
+  assert.equal(merged.size, 2);
+  assert.equal(merged.get('a').rank, 3);
+  assert.equal(merged.get('b').rank, 5);
+  const reversed = mergeFactsById([...facts].reverse(), (left, right) => left.rank - right.rank);
+  assert.equal(reversed.get('a').rank, 3);
+  assert.equal(reversed.get('b').rank, 5);
 });
