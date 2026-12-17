@@ -6,6 +6,7 @@ import { createPresentationHost } from './presentation-host.mjs';
 import { createHighwaySvg } from './highway-svg.mjs';
 import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './session-history.mjs';
 import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-in-origin.mjs';
+import { mergeSessionRecord, parseHistoryExport } from './history-import.mjs';
 
 const DB_NAME = 'rudiment';
 const DB_VERSION = 3;
@@ -355,6 +356,52 @@ async function exportHistory() {
   const byId = new Map(details.map(detail => [detail.id, detail]));
   const records = sessions.map(session => joinSessionRecord(session, byId.get(session.id)));
   downloadJson(JSON.stringify(records, null, 2), 'rudiment-history.json');
+}
+// Issue 463, sequencing step 1: importing an export merges immutable session
+// facts by id (see history-import.mjs) instead of replacing the local store.
+// The file is fully validated before the first write, and the whole merge is
+// one IndexedDB transaction that joins the normal personal-write coordination.
+const HISTORY_IMPORT_MAX_BYTES = 16 * 1024 * 1024;
+function chooseJsonFile() {
+  return new Promise(resolve => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = () => resolve(input.files?.[0] || null);
+    input.click();
+  });
+}
+async function importHistory() {
+  const file = await chooseJsonFile();
+  if (!file) return null;
+  if (file.size > HISTORY_IMPORT_MAX_BYTES) {
+    throw new Error(`History files larger than ${HISTORY_IMPORT_MAX_BYTES / 1024 / 1024} MB are not supported.`);
+  }
+  const parsed = parseHistoryExport(await file.text());
+  const gate = profileTransitionGate;
+  return trackPersonalWrite((async () => {
+    await waitForProfileTransition(gate);
+    return withProfileLock('shared', async () => {
+      const promise = await dataDb();
+      if (!promise) throw new Error('Choose a player before importing history.');
+      const db = await promise, tx = db.transaction(sessionStores, 'readwrite');
+      const sessions = tx.objectStore('sessions'), details = tx.objectStore('sessionDetails');
+      let added = 0, updated = 0, unchanged = 0;
+      for (const record of parsed.records) {
+        const existing = await sessions.get(record.id);
+        const existingFull = existing ? joinSessionRecord(existing, await details.get(record.id)) : null;
+        const { record: winner, action } = mergeSessionRecord(existingFull, record);
+        if (action === 'added') added += 1;
+        else if (action === 'updated') updated += 1;
+        else { unchanged += 1; continue; }
+        const { session, detail } = splitSessionRecord(winner);
+        await sessions.put(session);
+        await details.put(detail);
+      }
+      await tx.done;
+      return { added, updated, unchanged, fileName: file.name, schemaVersion: parsed.schemaVersion };
+    });
+  })());
 }
 // Practice duration is wall-clock time only while the musical transport is
 // playing. Checkpoints are persisted independently of completed performances,
@@ -3230,5 +3277,5 @@ window.rudiment={
   renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,fetchBundledMidi,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
   saveSession,loadSessions:()=>all('sessions'),loadSessionPage,sessionLoadStats:()=>({...sessionLoadStats}),loadSessionDetail,clearHistory:()=>practiceTime.clearHistory(),setPracticeActive:active=>active?practiceTime.start():practiceTime.stop(),setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime:()=>practiceTime.read(),saveSettings,loadSettings,saveProfile:async profile=>{const db=await dbPromise;return db.put('profiles',profile);},loadProfiles:async()=>{const db=await dbPromise;return db.getAll('profiles');},loadProfileRegistry,selectProfile,switchUser,enableMultiUser,addProfile,renameProfile,deleteProfile,
   resetLocalSetup:async()=>{await queueSettingsWrite(async()=>{const db=await dbPromise,tx=db.transaction(['settings','profiles'],'readwrite');await tx.objectStore('settings').delete('app');await tx.objectStore('profiles').clear();await tx.done;if(profiles.multiUser&&profiles.activeId&&profileDbPromise){try{await writeStore(profileDbPromise,'settings',store=>store.delete('app'));}catch{/* optional */}}});localStorage.removeItem(MIDI_INPUT_ID_KEY);localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);try{localStorage.removeItem(personalLocalKey('rudiment-onboarding-skipped'));localStorage.removeItem(personalLocalKey('rudiment-visualisation'));localStorage.removeItem(personalLocalKey('rudiment-notation-theme'));localStorage.removeItem(personalLocalKey('rudiment-library-filters'));}catch{/* Storage is optional. */}},
-  saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>withDataStore('imports','readonly',store=>store.get(hash)),loadSavedImport,deleteImport:hash=>withDataStore('imports','readwrite',store=>store.delete(hash)),saveLastImport,loadFavourites,saveFavourites,exportHistory
+  saveImport:(hash,name,bytes,metadata)=>put('imports',{hash,name,bytes:Array.from(bytes),metadata,schemaVersion:1}),loadImports:()=>all('imports'),loadImport:hash=>withDataStore('imports','readonly',store=>store.get(hash)),loadSavedImport,deleteImport:hash=>withDataStore('imports','readwrite',store=>store.delete(hash)),saveLastImport,loadFavourites,saveFavourites,exportHistory,importHistory
 };
