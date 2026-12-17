@@ -7,6 +7,7 @@ import { createHighwaySvg } from './highway-svg.mjs';
 import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './session-history.mjs';
 import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-in-origin.mjs';
 import { mergeSessionRecord, parseHistoryExport } from './history-import.mjs';
+import { isSyncEventLog, materializeEventLog, parseSyncEventLog } from './sync-event-log.mjs';
 
 const DB_NAME = 'rudiment';
 const DB_VERSION = 3;
@@ -377,7 +378,27 @@ async function importHistory() {
   if (file.size > HISTORY_IMPORT_MAX_BYTES) {
     throw new Error(`History files larger than ${HISTORY_IMPORT_MAX_BYTES / 1024 / 1024} MB are not supported.`);
   }
-  const parsed = parseHistoryExport(await file.text());
+  const text = await file.text();
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    throw new Error('This file is not valid JSON.');
+  }
+  // A sync event log is the append-only form of the same history facts. This
+  // import path only writes performances, so it accepts session events and
+  // refuses the rest instead of silently dropping profile/settings changes.
+  let parsed;
+  if (isSyncEventLog(payload)) {
+    const log = parseSyncEventLog(payload);
+    const unsupported = log.events.find(event => event.type !== 'session.completed');
+    if (unsupported) {
+      throw new Error(`This sync log contains "${unsupported.type}" events, which this version of Rudiment cannot import yet.`);
+    }
+    parsed = { schemaVersion: log.schemaVersion, records: materializeEventLog(log.events).sessions };
+  } else {
+    parsed = parseHistoryExport(text);
+  }
   const gate = profileTransitionGate;
   return trackPersonalWrite((async () => {
     await waitForProfileTransition(gate);
