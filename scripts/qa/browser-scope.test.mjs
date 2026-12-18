@@ -78,6 +78,10 @@ test('approved documentation-only changes skip browser QA with an explicit reaso
 test('documentation mixed with application, test or unknown paths runs full QA', () => {
   for (const path of [
     'web/src/main.rs',
+    'web/js/bridge.js',
+    // Rust test-only edits are still test code: a docs + focused-test PR (the
+    // case behind issue #483) must keep the full browser suite.
+    'crates/core/src/scoring.rs',
     'tests/e2e/rudiment.spec.ts',
     'package-lock.json',
     'playwright.config.ts',
@@ -173,6 +177,20 @@ test('CLI compares the whole PR and treats renames as old and new paths', () => 
     const docsResult = execute(base, documented);
     assert.match(docsResult.output, /skip=true/);
     assert.match(docsResult.summary, /approved documentation/);
+
+    // A PR containing nothing but documentation also skips when the base
+    // already includes the workflow orchestration change.
+    const pureDocs = execute(eligible, documented);
+    assert.match(pureDocs.output, /skip=true/);
+    assert.match(pureDocs.summary, /approved documentation/);
+
+    rmSync(join(root, documentation));
+    git('add', '-A', '--', 'docs');
+    git('commit', '-m', 'remove documentation');
+    const removed = git('rev-parse', 'HEAD');
+    const removedResult = execute(eligible, removed);
+    assert.match(removedResult.output, /skip=true/);
+    assert.match(removedResult.summary, /approved documentation/);
 
     renameSync(app, join(root, 'docs/renamed-app.md'));
     git('add', '-A', '--', '.github/workflows', 'web/src/main.rs', 'docs');
