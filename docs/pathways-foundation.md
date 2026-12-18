@@ -138,6 +138,7 @@ pub enum Limb { LeadHand, OffHand, Kick, HiHatPedal }
 pub struct OstinatoCell {
     pub cell: u32,             // position inside the cycle
     pub limb: Limb,
+    pub instrument: Instrument, // pad struck by this cell
     pub articulation: Articulation,
     pub velocity_role: VelocityRole, // Tap | Accent | Ghost
 }
@@ -153,6 +154,7 @@ pub struct ReadingCell {
     pub cell: u32,
     pub duration_cells: u32,
     pub rest: bool,
+    pub instrument: Instrument, // pad struck; the limb comes from `sticking`
     pub accent: AccentRole,    // None | Accent | Ghost
 }
 
@@ -165,6 +167,9 @@ pub struct ReadingLine {
     pub bar_rotation: u32,     // rotate the motif per bar without changing identity
 }
 
+/// Physical limbs only. The pad a limb strikes lives on each cell
+/// (`OstinatoCell::instrument`, `ReadingCell::instrument`), because a hand
+/// moves between snare, rim, hats, toms and crash within one exercise.
 pub struct LimbAssignment {
     pub lead_hand: Limb,
     pub off_hand: Limb,
@@ -226,12 +231,16 @@ pub struct ParametricExerciseSpec {
 ### 4.3 Field semantics
 
 - **Ostinato template** is the repeating anchor. It owns grid positions,
-  limbs, articulations and velocity roles. It never contains the reading line.
+  limbs, instrument/pad, articulations and velocity roles. It never contains
+  the reading line.
 - **Generated reading line** is the moving material. `duration_cells` gives
-  notated length (including ties); `rest` marks silence; `sticking` chooses the
-  limb sequence, and `bar_rotation` varies bars while keeping one family.
-- **Limb assignment** maps abstract roles to physical limbs. This is what makes
-  an exercise a limb-independence drill rather than a sticking exercise.
+  notated length (including ties); `rest` marks silence; `instrument` names the
+  pad each sounding cell strikes; `sticking` chooses the limb sequence, and
+  `bar_rotation` varies bars while keeping one family.
+- **Limb assignment** maps abstract roles to physical limbs. It never stores a
+  pad: the instrument is a property of the cell, so one hand can move between
+  snare, rim, hats, toms and crash. This is what makes an exercise a
+  limb-independence drill rather than a sticking exercise.
 - **Placement/subdivision metadata** records the meter, bar count, grid,
   deliberate offset and cycle length. Offset is a first-class parameter: the
   same reading line displaced by one cell is a different syncopation exercise.
@@ -250,9 +259,13 @@ must reject:
 - an ostinato cell outside its cycle, or the same limb twice in one cell;
 - reading cells that are unsorted, overlapping or outside the bar;
 - an empty reading line, or a rest ratio above the stage limit;
+- a sounding cell with `Instrument::Unknown`, or a rest cell treated as
+  sounding;
 - a non-bijective limb assignment (hands and feet must be distinct);
-- two sounding voices mapped to the *same instrument* at the same instant
-  (ambiguous for the matcher; see §5);
+- two sounding cells (ostinato or reading, after `bar_rotation` and
+  `reading_offset_cells`) mapped to the *same instrument* at the same instant
+  (ambiguous for the matcher; see §5). This uses the resolved
+  `OstinatoCell::instrument`/`ReadingCell::instrument`, not the limb;
 - same-instrument onsets closer than the safe matching margin at the target
   tempo (§5.2);
 - a principal dimension repeated in `secondary`, or `band` outside 1..=5;
@@ -370,6 +383,12 @@ for `sy-3`, `li-3` for `sy-4`.
 
 Total: 16 steps: 4 reused IDs and 12 generated. Prerequisites: `li-1` and
 `gr-1` for `gr-2`; `sy-3` for `gr-3`; `li-4` and `sy-4` for `gr-4`.
+
+The generated `gr-3`/`gr-4` entries name their pads explicitly: open hat is
+`OpenHat`/`Open`, rim is `Snare`/`Rim`, toms are `Tom1`–`Tom3`, crash is
+`Crash`, and the pedal hat stays `ClosedHat`/`Pedal`. Every sounding cell
+carries its `Instrument`, so the same-instrument invariant in §4.4 is checked
+before any MIDI is rendered.
 
 Across all three paths: **40 path steps, 36 generated exercises and 4 reused
 canonical IDs.** No generated exercise duplicates an existing ID or another
