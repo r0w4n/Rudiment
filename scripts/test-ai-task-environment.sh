@@ -206,8 +206,10 @@ grep -qF 'approved_base: ${{ github.event.repository.default_branch }}' "$root/.
 grep -qF 'approved_base_branch: ${{ github.event.repository.default_branch }}' "$root/.github/workflows/opencode-ai-task.yml"
 # Native event filters cannot use expressions, so `branches: [main]` is a
 # documented exception. Pin its exact extent so a new hardcoded default branch
-# cannot appear silently.
-test "$(grep -rh 'branches: \[main\]' "$root/.github/workflows"/*.yml | wc -l | tr -d ' ')" -eq 5
+# cannot appear silently. The event-driven AI-policy caller is the sixth: its
+# push wake-up republishes policy after a base merge, alongside the
+# reconciliation sweep.
+test "$(grep -rh 'branches: \[main\]' "$root/.github/workflows"/*.yml | wc -l | tr -d ' ')" -eq 6
 # When the repository variable is set, its live value must be a usable list;
 # Central's checker compares it with native protection during rollout.
 if [ -n "${AI_REQUIRED_CHECKS:-}" ]; then
