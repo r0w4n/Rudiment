@@ -134,7 +134,9 @@ grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/reconcile-review\.y
 grep -q 'actions: write' "$review_recovery"
 ! grep -q 'secrets:' "$review_recovery"
 ! grep -q 'contents: write' "$review_recovery"
-test "$(grep 'required_checks:' "$review_router" | sed 's/^[[:space:]]*//')" = "$(grep 'required_checks:' "$review_recovery" | sed 's/^[[:space:]]*//')"
+# The recovery caller runs more than one job, so compare the unique values:
+# every job and every caller must agree on the same consumer-owned list.
+test "$(grep -h 'required_checks:' "$review_router" "$review_recovery" | sed 's/^[[:space:]]*//' | sort -u | wc -l | tr -d ' ')" -eq 1
 echo 'PASS: independent reconciliation, trusted dispatch and mandatory checks are configured'
 
 # A single default-branch metadata controller replaces the policy-blocked
