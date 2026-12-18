@@ -1,0 +1,58 @@
+# Event-driven publication of central-ai/ai-policy (#471 review, P1). The
+# reconciliation caller (ai-review-reconciliation.yml) remains the missed-event
+# recovery sweep; this caller publishes promptly on the exact head.
+#
+# Follow protected central main, or pin the same reviewed full central release
+# SHA as every other caller and update them together.
+name: AI policy publication
+on:
+  # pull_request_target runs this default-branch workflow with a write token;
+  # pull_request would run the candidate's workflow file instead. The reusable
+  # workflow never checks out or executes the pull request head.
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
+  workflow_run:
+    # Consumer-owned workflow display names whose activity changes policy
+    # evidence. The publisher resolves the pull request from the run head SHA;
+    # an unrelated completion does nothing.
+    workflows:
+      [Quality assurance, Performance regression checks, CodeQL static security analysis, Adversarial AI review routing]
+    types: [requested, completed]
+  pull_request_review:
+    types: [submitted, dismissed]
+  issue_comment:
+    types: [created]
+  issues:
+    types: [labeled, unlabeled, closed, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request to republish (empty sweeps every open pull request)
+        required: false
+        type: string
+      requeue_depth:
+        description: Internal requeue depth; owners never set this
+        required: false
+        default: '0'
+        type: string
+permissions: {}
+jobs:
+  policy:
+    # Review events from fork pull requests run read-only and cannot publish;
+    # an ordinary fork PR is already not-applicable.
+    if: >-
+      github.event_name != 'pull_request_review' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: write
+      statuses: write
+    uses: r0w4n/central-ai-workflow/.github/workflows/ai-policy.yml@main
+    with:
+      automation_pr_author: central-ai-publisher[bot]
+      approved_base: ${{ github.event.repository.default_branch }}
+      caller_workflow: ai-policy.yml

@@ -40,6 +40,9 @@ jobs:
       sync_before_review: true
       handover_recovery: true
       publish_native_statuses: true
+      # Publishes central-ai/ai-policy on the exact head; the context becomes
+      # required only after this caller is live (owner ruleset step).
+      publish_ai_policy_shadow: true
     secrets:
       APP_ID: ${{ secrets.APP_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
