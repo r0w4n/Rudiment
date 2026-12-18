@@ -10,13 +10,13 @@ on:
   # pull_request would run the candidate's workflow file instead. The reusable
   # workflow never checks out or executes the pull request head.
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft,
-            labeled, unlabeled, edited]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
   workflow_run:
     # Consumer-owned workflow display names whose activity changes policy
     # evidence. The publisher resolves the pull request from the run head SHA;
     # an unrelated completion does nothing.
-    workflows: [Quality assurance, Performance regression checks, CodeQL static security analysis, Adversarial AI review routing]
+    workflows:
+      [Quality assurance, Performance regression checks, CodeQL static security analysis, Adversarial AI review routing]
     types: [requested, completed]
   pull_request_review:
     types: [submitted, dismissed]
