@@ -4896,6 +4896,8 @@ fn TempoSlider(
     // retiming the current tempo never moves or rewrites it. When the current
     // tempo matches the default the label says so explicitly instead of
     // relying on the marker's position or colour alone.
+    // #488: emphasise the reset control only when it would change the tempo.
+    // At the default it stays subdued; above or below it uses the bright style.
     let at_default = move || bpm.get().round() == default_bpm.get();
     view! {
       <div class="tempo-slider-wrap">
@@ -4937,7 +4939,7 @@ fn TempoSlider(
       />
         <button
           type="button"
-          class=move || if at_default(){"tempo-default-reset is-at-default"}else{"tempo-default-reset"}
+          class=move || if at_default(){"tempo-default-reset"}else{"tempo-default-reset is-away-from-default"}
           title=move || format!("Set tempo to the exercise default of {:.0} BPM", default_bpm.get())
           on:click=move |_|{reset_default(default_bpm.get_untracked());save_default();}
         >

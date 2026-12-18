@@ -163,17 +163,22 @@ test('the default tempo control keeps its button appearance in both states', asy
     };
   });
 
-  // At the default: still a real button, not a plain label.
+  // At the default: still a real button, not a plain label, and subdued
+  // because there is nothing to reset.
   await expect(defaultReset).toHaveText('Default: 60 BPM');
   await expect(page.locator('#metronome-popover').getByRole('button', { name: /Default: 60 BPM/ })).toBeVisible();
+  await expect(defaultReset).not.toHaveClass(/is-away-from-default/);
   const atDefault = await readControl();
 
-  // Away from the default: same element, same button chrome and height.
+  // Away from the default: same element, same button chrome and height, but
+  // emphasised because resetting would change the tempo.
   await setTempoViaInput(page, bpmInput, '90');
   await expect(slider).toHaveValue('90');
   await expect(defaultReset).toHaveText('Default: 60 BPM');
   await expect(page.locator('#metronome-popover').getByRole('button', { name: /Default: 60 BPM/ })).toBeVisible();
+  await expect(defaultReset).toHaveClass(/is-away-from-default/);
   const awayFromDefault = await readControl();
+  expect(awayFromDefault.background, 'differing tempo must use the emphasised style').not.toBe(atDefault.background);
 
   for (const control of [atDefault, awayFromDefault]) {
     expect(control.tag).toBe('BUTTON');
@@ -191,6 +196,9 @@ test('the default tempo control keeps its button appearance in both states', asy
   await page.keyboard.press('Enter');
   await expect(slider).toHaveValue('60');
   await expect(defaultReset).toHaveText('Default: 60 BPM');
+  await expect(defaultReset).not.toHaveClass(/is-away-from-default/);
+  const restored = await readControl();
+  expect(restored.background, 'resetting must restore the subdued style').toBe(atDefault.background);
   await page.keyboard.press('Enter');
   await expect(slider).toHaveValue('60');
   await expect(bpmInput).toHaveValue('60');
