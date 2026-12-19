@@ -1287,6 +1287,10 @@ extern "C" {
     fn trap_dialog_tab(event: &web_sys::KeyboardEvent, selector: &str);
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveSession)]
     fn save_session(value: JsValue) -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = saveWarmUpSession)]
+    fn save_warm_up_session(value: JsValue) -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = loadWarmUpSessions)]
+    fn load_warm_up_sessions() -> Promise;
     // Issue 380 revision: startup pages through the sessions store so a legacy
     // record's inline detail is materialised one page at a time, never all at
     // once. `after` is the last key of the previous page (exclusive).
@@ -1981,6 +1985,34 @@ impl SessionRecord {
         self.observed = Vec::new();
         self.summary.results = Vec::new();
         self
+    }
+}
+
+/// One completed warm-up, persisted separately from ordinary exercise
+/// history. Warm-ups are ephemeral generated exercises, so they never enter
+/// the library, high scores or mastery records; this compact record keeps only
+/// what the completion chart and its comparisons need.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WarmUpSessionRecord {
+    id: String,
+    ended_at: String,
+    score: f64,
+    bpm: f64,
+    difficulty: String,
+    exercise_ids: Vec<String>,
+}
+
+impl WarmUpSessionRecord {
+    fn from_session(session: &SessionRecord, plan: &crate::warm_up::WarmUpPlan) -> Option<Self> {
+        Some(Self {
+            id: session.id.clone(),
+            ended_at: session.ended_at.clone(),
+            score: session.summary.score?,
+            bpm: session.bpm,
+            difficulty: plan.difficulty.clone(),
+            exercise_ids: plan.exercise_ids.clone(),
+        })
     }
 }
 
@@ -2706,22 +2738,86 @@ fn progress_sessions(current: &SessionRecord, history: &[SessionRecord]) -> Vec<
 
 /// Chart entries for one completed run.
 ///
-/// A transient run (the warm-up) is deliberately never part of saved history,
-/// so its chart shows only that run's own score. Ignoring history here also
-/// means a previous warm-up can never carry into the next one.
-fn progress_entries(
+/// Warm-ups are transient generated exercises that never enter ordinary
+/// history. Their chart instead reads the separate warm-up history, so
+/// repeated sessions accumulate without affecting exercise high scores.
+fn progress_entries(current: &SessionRecord, history: &[SessionRecord]) -> Vec<(String, f64)> {
+    progress_sessions(current, history)
+}
+
+fn sorted_warm_up_sessions(sessions: &[WarmUpSessionRecord]) -> Vec<&WarmUpSessionRecord> {
+    let mut ordered = sessions.iter().collect::<Vec<_>>();
+    ordered.sort_by(|left, right| {
+        left.ended_at
+            .cmp(&right.ended_at)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    ordered
+}
+
+fn warm_up_progress_entries(
     current: &SessionRecord,
-    history: &[SessionRecord],
-    transient: bool,
+    sessions: &[WarmUpSessionRecord],
 ) -> Vec<(String, f64)> {
-    if transient {
-        current
-            .summary
-            .score
-            .map(|score| vec![(current.id.clone(), score)])
-            .unwrap_or_default()
+    let Some(score) = current.summary.score else {
+        return Vec::new();
+    };
+    let mut entries = sorted_warm_up_sessions(sessions)
+        .into_iter()
+        .filter(|session| {
+            (session.ended_at.as_str(), session.id.as_str())
+                <= (current.ended_at.as_str(), current.id.as_str())
+        })
+        .map(|session| (session.id.clone(), session.score))
+        .collect::<Vec<_>>();
+    if !entries.iter().any(|(id, _)| id == &current.id) {
+        entries.push((current.id.clone(), score));
+    }
+    entries
+}
+
+/// Compares a warm-up with the recorded session immediately before it. A raw
+/// score change is only presented as progress when tempo and exercise mix are
+/// the same; otherwise the material difference is named instead.
+fn warm_up_comparison(current: &WarmUpSessionRecord, sessions: &[WarmUpSessionRecord]) -> String {
+    let ordered = sorted_warm_up_sessions(sessions);
+    let Some(index) = ordered.iter().position(|session| session.id == current.id) else {
+        return String::new();
+    };
+    let Some(previous) = index.checked_sub(1).and_then(|index| ordered.get(index)) else {
+        return "First recorded warm-up. Your next session will appear here for comparison.".into();
+    };
+    if same_tempo(previous.bpm, current.bpm)
+        && previous.exercise_ids == current.exercise_ids
+        && previous.difficulty == current.difficulty
+    {
+        let delta = current.score - previous.score;
+        if delta.abs() < 0.5 {
+            "Same score as the previous warm-up.".into()
+        } else {
+            format!("{delta:+.0} points from the previous warm-up.")
+        }
     } else {
-        progress_sessions(current, history)
+        let mut differences = Vec::new();
+        if !same_tempo(previous.bpm, current.bpm) {
+            differences.push(format!(
+                "tempo {:.0} → {:.0} BPM",
+                previous.bpm, current.bpm
+            ));
+        }
+        if previous.exercise_ids != current.exercise_ids {
+            differences.push("exercise mix changed".into());
+        }
+        if previous.difficulty != current.difficulty {
+            differences.push(format!(
+                "difficulty {} → {}",
+                previous.difficulty, current.difficulty
+            ));
+        }
+        format!(
+            "Not directly comparable with the previous warm-up ({}).",
+            differences.join(", ")
+        )
     }
 }
 
@@ -5295,6 +5391,8 @@ fn App() -> impl IntoView {
     let warm_up_error = RwSignal::new(None::<String>);
     let warm_up_history_ready = RwSignal::new(false);
     let warm_up_favourites_ready = RwSignal::new(false);
+    let warm_up_sessions = RwSignal::new(Vec::<WarmUpSessionRecord>::new());
+    let warm_up_plan = RwSignal::new(None::<crate::warm_up::WarmUpPlan>);
     // Issue 279: the result modal shows the exercise's best-ever achievement
     // rather than the latest session's stars. The history signal already
     // contains the just-saved attempt when it was eligible, so a fresh
@@ -6595,6 +6693,27 @@ fn App() -> impl IntoView {
         .with_aggregates();
         if warm_up_active.get_untracked() {
             comparison.set(None);
+            if let Some(plan) = warm_up_plan.get_untracked()
+                && let Some(record) = WarmUpSessionRecord::from_session(&current, &plan)
+            {
+                if let Ok(value) = serde_wasm_bindgen::to_value(&record) {
+                    spawn_local(async move {
+                        let _ = JsFuture::from(save_warm_up_session(value)).await;
+                    });
+                }
+                // Rendering the dialog again (or a retried finish) must not add
+                // a second point for the same completed run.
+                warm_up_sessions.update(|items| {
+                    if !items.iter().any(|item| item.id == record.id) {
+                        items.push(record);
+                        items.sort_by(|left, right| {
+                            left.ended_at
+                                .cmp(&right.ended_at)
+                                .then_with(|| left.id.cmp(&right.id))
+                        });
+                    }
+                });
+            }
             result.set(Some(current));
             phase.set("complete".into());
             if auto_show_statistics.get_untracked() {
@@ -9359,6 +9478,8 @@ fn App() -> impl IntoView {
                     warm_up_active.set(is_warm_up);
                     if is_warm_up {
                         app_mode.set(AppMode::Performance);
+                    } else {
+                        warm_up_plan.set(None);
                     }
                     if !restoring_import.get_untracked() {
                         bpm.set(Tempo::clamped(parsed.tempo_bpm).bpm().round());
@@ -9491,6 +9612,7 @@ fn App() -> impl IntoView {
             let request = warm_up_request.get_untracked() + 1;
             warm_up_request.set(request);
             let plan = warm_up::plan(&history.get_untracked(), &favourites.get_untracked());
+            warm_up_plan.set(Some(plan.clone()));
             let callback = callback.clone();
             spawn_local(async move {
                 let mut loaded = std::collections::HashMap::<String, Exercise>::new();
@@ -9972,6 +10094,21 @@ fn App() -> impl IntoView {
         });
         history.set(items);
         warm_up_history_ready.set(true);
+    });
+    // Warm-up history is independent of ordinary exercise history: it powers
+    // only the warm-up completion chart and never feeds high scores or paths.
+    spawn_local(async move {
+        if let Ok(value) = JsFuture::from(load_warm_up_sessions()).await
+            && let Ok(mut records) =
+                serde_wasm_bindgen::from_value::<Vec<WarmUpSessionRecord>>(value)
+        {
+            records.sort_by(|left, right| {
+                left.ended_at
+                    .cmp(&right.ended_at)
+                    .then_with(|| left.id.cmp(&right.id))
+            });
+            warm_up_sessions.set(records);
+        }
     });
     spawn_local(async move {
         if let Ok(value) = JsFuture::from(load_profiles()).await {
@@ -11083,7 +11220,7 @@ fn App() -> impl IntoView {
                 </div>
                 <section class="summary-card progress-card">
                   <h3>"Your Progress"</h3><p>"Session score over time"</p>
-                  {move || displayed_result.get().map(|session|{let transient=warm_up_active.get() && historical_result.get().is_none();let entries=progress_entries(&session,&history.get(),transient);let scores=entries.iter().map(|(_,score)|*score).collect::<Vec<_>>();let points=progress_chart_points(&scores);let selected=entries.iter().position(|(id,_)|id==&session.id);let line=points.iter().map(|(x,y)|format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ");let latest=selected.and_then(|index|points.get(index).copied().zip(scores.get(index).copied()));view!{
+                  {move || displayed_result.get().map(|session|{let warm_up=warm_up_active.get() && historical_result.get().is_none();let entries=if warm_up{warm_up_progress_entries(&session,&warm_up_sessions.get())}else{progress_entries(&session,&history.get())};let scores=entries.iter().map(|(_,score)|*score).collect::<Vec<_>>();let points=progress_chart_points(&scores);let selected=entries.iter().position(|(id,_)|id==&session.id);let line=points.iter().map(|(x,y)|format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ");let latest=selected.and_then(|index|points.get(index).copied().zip(scores.get(index).copied()));let comparison_text=if warm_up{let sessions=warm_up_sessions.get();sessions.iter().find(|record|record.id==session.id).map(|record|warm_up_comparison(record,&sessions))}else{None};view!{
                     <svg class="progress-chart" viewBox="0 0 760 190" preserveAspectRatio="none" role="img" aria-label=format!("Scores for {} sessions through the selected session",scores.len())>
                       <title>{format!("{} scores for this exercise through the selected session",scores.len())}</title>
                       {[100_u8,75,50,25,0].into_iter().map(|value|{let y=146.0-132.0*value as f64/100.0;view!{<g class="progress-grid"><line x1="48" y1=y.to_string() x2="712" y2=y.to_string()/><text x="36" y=(y+4.0).to_string()>{value}</text></g>}}).collect_view()}
@@ -11092,6 +11229,7 @@ fn App() -> impl IntoView {
                       {latest.map(|((x,y),score)|{let label_x=(x-22.0).clamp(4.0,712.0);let label_y=(y-31.0).max(1.0);view!{<g class="progress-latest-label"><rect x=label_x.to_string() y=label_y.to_string() width="44" height="22" rx="6"/><text x=(label_x+22.0).to_string() y=(label_y+15.0).to_string()>{format!("{score:.0}")}</text></g>}})}
                       <text class="progress-axis-label" x="380" y="188">"Session"</text>
                     </svg>
+                    {comparison_text.map(|text| view!{<p class="warm-up-comparison" role="status">{text}</p>})}
                   }.into_any()}).unwrap_or_else(||().into_any())}
                 </section>
                 {move || {
@@ -13942,22 +14080,17 @@ mod tests {
         assert_eq!(progress_chart_points(&[78.0]).len(), 1);
         assert_eq!(progress_chart_points(&[60.0, 80.0]).len(), 2);
 
-        // The warm-up is transient: its chart carries only that run's score,
-        // never saved history, and each new run replaces the previous one.
+        // The warm-up is transient for ordinary history: its chart never
+        // consumes exercise sessions, even though it has its own separate
+        // persisted history below.
         let warm_up = session_record("warm-up-run", "warm-up-file", SCORING_VERSION, 64.0);
         assert_eq!(
-            progress_entries(&warm_up, &history, true),
-            vec![("warm-up-run".into(), 64.0)]
-        );
-        let next_warm_up = session_record("warm-up-next", "warm-up-file", SCORING_VERSION, 81.0);
-        assert_eq!(
-            progress_entries(&next_warm_up, std::slice::from_ref(&warm_up), true),
-            vec![("warm-up-next".into(), 81.0)]
+            progress_entries(&warm_up, &history),
+            progress_sessions(&warm_up, &history)
         );
         let mut unscored = warm_up;
         unscored.summary.score = None;
-        assert!(progress_entries(&unscored, &history, true).is_empty());
-        assert_eq!(progress_entries(&unscored, &[], false), vec![]);
+        assert_eq!(progress_entries(&unscored, &[]), vec![]);
         assert_eq!(
             progress_sessions(&history[2], &history)
                 .iter()
@@ -13971,6 +14104,60 @@ mod tests {
         let mut legacy = current.clone();
         legacy.exercise_hash.clear();
         assert!(same_exercise(&current, &legacy));
+    }
+
+    fn warm_up_record(
+        id: &str,
+        ended_at: &str,
+        score: f64,
+        bpm: f64,
+        exercise_ids: &[&str],
+    ) -> WarmUpSessionRecord {
+        WarmUpSessionRecord {
+            id: id.into(),
+            ended_at: ended_at.into(),
+            score,
+            bpm,
+            difficulty: "Beginner".into(),
+            exercise_ids: exercise_ids.iter().map(|id| (*id).into()).collect(),
+        }
+    }
+
+    #[test]
+    fn warm_up_history_charts_completed_sessions_and_only_compares_like_for_like() {
+        let first = warm_up_record("warm-up-1", "2026-12-13T12:00:00Z", 55.0, 72.0, &["a", "b"]);
+        let second = warm_up_record("warm-up-2", "2026-12-13T12:05:00Z", 70.0, 72.0, &["a", "b"]);
+        let mut current = session_record("warm-up-2", "warm-up-file", SCORING_VERSION, 70.0);
+        current.ended_at = second.ended_at.clone();
+        // The current completed run is already persisted: it appears once in
+        // chronological order and never duplicates a stored record.
+        let entries = warm_up_progress_entries(&current, &[second.clone(), first.clone()]);
+        assert_eq!(
+            entries,
+            vec![("warm-up-1".into(), 55.0), ("warm-up-2".into(), 70.0)]
+        );
+        assert_eq!(
+            warm_up_comparison(&second, &[second.clone(), first.clone()]),
+            "+15 points from the previous warm-up."
+        );
+        assert!(
+            warm_up_comparison(&first, std::slice::from_ref(&first)).contains("First recorded")
+        );
+        // A different tempo or exercise mix is named instead of implying that
+        // the raw score change measures improvement.
+        let faster = warm_up_record("warm-up-3", "2026-12-13T12:10:00Z", 80.0, 90.0, &["a", "b"]);
+        let comparison =
+            warm_up_comparison(&faster, &[first.clone(), second.clone(), faster.clone()]);
+        assert!(comparison.contains("Not directly comparable"));
+        assert!(comparison.contains("tempo"));
+        let remixed = warm_up_record("warm-up-4", "2026-12-13T12:15:00Z", 60.0, 72.0, &["c", "d"]);
+        let comparison =
+            warm_up_comparison(&remixed, &[first.clone(), second.clone(), remixed.clone()]);
+        assert!(comparison.contains("exercise mix changed"));
+        // Unscored runs have no chart point at all.
+        let mut unscored = current;
+        unscored.summary.score = None;
+        assert!(warm_up_progress_entries(&unscored, &[first, second]).is_empty());
     }
 
     #[test]

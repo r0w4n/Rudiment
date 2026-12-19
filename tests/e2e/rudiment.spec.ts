@@ -1551,7 +1551,7 @@ test('progress chart uses persisted scores for the same exercise and tempo',asyn
   else await expect(resultDialog.locator('.new-high-score')).toBeHidden();
 });
 
-test('an existing version 2 database upgrades to version 3 and keeps its sessions',async({page})=>{
+test('an existing version 2 database upgrades to version 4 and keeps its sessions',async({page})=>{
   await page.addInitScript(()=>{
     const request=indexedDB.open('rudiment',2);
     request.onupgradeneeded=()=>{
@@ -1587,8 +1587,9 @@ test('an existing version 2 database upgrades to version 3 and keeps its session
     db.close();
     return {version,stores,sessions};
   });
-  expect(stored.version).toBe(3);
+  expect(stored.version).toBe(4);
   expect(stored.stores).toContain('sessionDetails');
+  expect(stored.stores).toContain('warmUpSessions');
   const legacy=stored.sessions.find(session=>session.id==='legacy-v2');
   expect(legacy?.observed).toEqual([{timestamp_ms:10}]);
   expect(legacy?.summary.results).toEqual([{expected_id:'a'}]);

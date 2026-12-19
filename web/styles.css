@@ -902,6 +902,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .summary-stars>span{display:inline-flex}
 
 .warm-up-result-note{margin:0 0 12px;padding:10px 14px;border:1px solid #394b43;border-radius:10px;background:#1b2521;color:#c5ddd2;font-size:12px}
+.warm-up-comparison{margin:2px 0 0;color:#a9c4b8;font-size:12px}
 
 
 /* Issue 391: blocking local-player picker and profile management. Reuses the
