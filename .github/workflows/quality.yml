@@ -66,6 +66,8 @@ jobs:
           path: dist
           # dist/.rudiment-build.json is hidden; without it strict reuse fails.
           include-hidden-files: true
+          # Re-running jobs must not fail on an artifact from the first attempt.
+          overwrite: true
           if-no-files-found: error
           retention-days: 1
 
@@ -162,6 +164,14 @@ jobs:
         run: |
           echo '::error::The shared production build did not succeed.'
           exit 1
+      - uses: ./.github/actions/setup-rudiment
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
+      - name: Generate MIDI fixtures
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
+        # Tests read generated fixtures from the source tree, not from dist;
+        # the build job's checkout is not shared with this job. Running the
+        # generator before verification also reproduces the build job's tree.
+        run: npm run fixtures
       - name: Download production assets
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
         # A missing artifact must not skip QA: verification below falls back
@@ -181,8 +191,6 @@ jobs:
             echo "reusable=false" >>"$GITHUB_OUTPUT"
             echo "::warning::The shared production build is missing or stale; browser QA will rebuild it."
           fi
-      - uses: ./.github/actions/setup-rudiment
-        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
       - name: Restore Playwright browser cache
         id: playwright-cache
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
@@ -202,6 +210,8 @@ jobs:
         run: npx playwright install-deps webkit
       - name: Save Playwright browser cache
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+        # A concurrent run may have saved the same key; that must not fail QA.
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/ms-playwright
