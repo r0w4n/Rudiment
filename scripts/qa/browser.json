@@ -37,6 +37,7 @@
     "tests/e2e/precision-projection.spec.ts",
     "tests/e2e/responsive-landscape.spec.ts",
     "tests/e2e/settings-persistence.spec.ts",
+    "tests/e2e/sync.spec.ts",
     "tests/e2e/stats-recent-layout.spec.ts",
     "tests/e2e/visibility-recovery.spec.ts",
     "tests/e2e/calibration-ordinal.spec.ts",

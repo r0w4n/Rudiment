@@ -25,6 +25,10 @@ This record preserves the original dependency decisions and product-test evidenc
 
 - Selected as the one IndexedDB wrapper. Schema versioning lives in the adapter; sessions, settings, profiles and imported bytes share one database.
 
+## Sync cryptography: @noble/secp256k1 3.3.0 + @noble/hashes 2.0.1
+
+- Selected for Nostr's secp256k1/BIP-340 Schnorr signatures (issue 463). Both are small, audited, zero-runtime-dependency modules; Web Crypto supplies HKDF and AES-GCM for payload encryption. The passkey PRF output never leaves the browser and relays only receive ciphertext. `npm run qa:security` covers the dependency audit; real relay and platform-PRF behaviour remain manual checks.
+
 ## Rust/browser boundary
 
 - `serde` + `serde-wasm-bindgen` typed snapshots are selected. Individual MIDI hit events cross as typed JS objects, not JSON strings.
