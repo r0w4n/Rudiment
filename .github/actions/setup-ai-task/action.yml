@@ -4,10 +4,6 @@ runs:
   using: composite
   steps:
     - uses: ./.github/actions/setup-rudiment
-      with:
-        # Restore reviewed dependency caches, but never let files modified by
-        # the later untrusted agent become a cache saved under the main ref.
-        save-cache: 'false'
     - name: Verify AI task development tools
       shell: bash
       run: |

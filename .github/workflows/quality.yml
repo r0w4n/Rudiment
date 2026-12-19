@@ -24,9 +24,54 @@ jobs:
       automation_pr_author: central-ai-publisher[bot]
       required_checks: ${{ vars.AI_REQUIRED_CHECKS || '["Code quality, unit tests, and build", "Browser correctness and accessibility", "fast", "CodeQL (javascript-typescript)", "CodeQL (rust)"]' }}
 
+  build:
+    # The single production build. Browser QA consumes the artifact instead
+    # of compiling the WASM application again, and the required code check
+    # depends on this job so a failed build cannot be masked.
+    name: Build production assets
+    needs: validation-eligibility
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Refuse an undecided eligibility gate
+        if: needs.validation-eligibility.result != 'success' || needs.validation-eligibility.outputs.run_validation == ''
+        run: |
+          echo '::error::The shared validation-eligibility gate did not produce a decision. A skipped required job is not validation.'
+          exit 1
+      - name: Refuse unproven promotion
+        if: needs.validation-eligibility.outputs.run_validation == 'blocked'
+        run: |
+          echo "::error::${{ needs.validation-eligibility.outputs.reason }}"
+          exit 1
+      - name: Reuse exact-head validation
+        if: needs.validation-eligibility.outputs.run_validation == 'false'
+        run: echo "::notice::${{ needs.validation-eligibility.outputs.reason }}"
+      - uses: actions/checkout@v7
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
+      - uses: ./.github/actions/setup-rudiment
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
+      - name: Build production assets
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
+        run: |
+          started=$(date +%s)
+          npm run build
+          duration=$(( $(date +%s) - started ))
+          echo "Production compilation: ${duration}s" >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload production assets
+        if: needs.validation-eligibility.outputs.run_validation == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: rudiment-dist
+          path: dist
+          # dist/.rudiment-build.json is hidden; without it strict reuse fails.
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
   code-and-unit:
     name: Code quality, unit tests, and build
-    needs: validation-eligibility
+    needs: [validation-eligibility, build]
     # A skipped required job is not validation. Always run so a failed gate or
     # an unproven promotion fails this required check instead of reporting a
     # skipped success that native protection may accept.
@@ -47,6 +92,11 @@ jobs:
       - name: Reuse exact-head validation
         if: needs.validation-eligibility.outputs.run_validation == 'false'
         run: echo "::notice::${{ needs.validation-eligibility.outputs.reason }}"
+      - name: Refuse a failed shared build
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && needs.build.result != 'success'
+        run: |
+          echo '::error::The shared production build did not succeed.'
+          exit 1
       - uses: actions/checkout@v7
         if: needs.validation-eligibility.outputs.run_validation == 'true'
       - uses: ./.github/actions/setup-rudiment
@@ -65,13 +115,6 @@ jobs:
         if: needs.validation-eligibility.outputs.run_validation == 'true'
       - run: npm run qa:unit
         if: needs.validation-eligibility.outputs.run_validation == 'true'
-      - name: Build production assets
-        if: needs.validation-eligibility.outputs.run_validation == 'true'
-        run: |
-          started=$(date +%s)
-          npm run build
-          duration=$(( $(date +%s) - started ))
-          echo "Production compilation: ${duration}s" >>"$GITHUB_STEP_SUMMARY"
       - name: Upload QA diagnostics
         if: always() && needs.validation-eligibility.outputs.run_validation == 'true'
         uses: actions/upload-artifact@v7
@@ -83,7 +126,7 @@ jobs:
 
   browser-and-accessibility:
     name: Browser correctness and accessibility
-    needs: validation-eligibility
+    needs: [validation-eligibility, build]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -114,12 +157,68 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           node scripts/qa/browser-scope.mjs
+      - name: Refuse a failed shared build
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && needs.build.result != 'success'
+        run: |
+          echo '::error::The shared production build did not succeed.'
+          exit 1
+      - name: Download production assets
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
+        # A missing artifact must not skip QA: verification below falls back
+        # to a full build in this job.
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: rudiment-dist
+          path: dist
+      - name: Verify production assets
+        id: production-build
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
+        run: |
+          if node scripts/qa/build-provenance.mjs verify; then
+            echo "reusable=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "reusable=false" >>"$GITHUB_OUTPUT"
+            echo "::warning::The shared production build is missing or stale; browser QA will rebuild it."
+          fi
       - uses: ./.github/actions/setup-rudiment
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
-      - run: npm run qa:browser
+      - name: Restore Playwright browser cache
+        id: playwright-cache
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
-      - run: npm run qa:a11y -- --skip-build
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-playwright-
+      - name: Install Playwright browsers
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps webkit
+      - name: Ensure Playwright browser dependencies
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && steps.playwright-cache.outputs.cache-hit == 'true'
+        # Browser binaries come from the cache, but their host libraries are
+        # part of the runner image, not the cached directory.
+        run: npx playwright install-deps webkit
+      - name: Save Playwright browser cache
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('package-lock.json') }}
+      - name: Run browser correctness
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
+        run: |
+          if [ "${{ steps.production-build.outputs.reusable }}" = "true" ]; then
+            npm run qa:browser -- --skip-build
+          else
+            npm run qa:browser
+          fi
+      - name: Run accessibility checks
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
+        # Browser correctness has either reused the verified artifact or just
+        # rebuilt it, so the accessibility run can verify strictly.
+        run: npm run qa:a11y -- --skip-build
       - name: Upload browser and QA diagnostics
         if: always() && needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
         uses: actions/upload-artifact@v7
