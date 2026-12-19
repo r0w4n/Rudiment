@@ -26,8 +26,9 @@ jobs:
 
   build:
     # The single production build. Browser QA consumes the artifact instead
-    # of compiling the WASM application again, and the required code check
-    # depends on this job so a failed build cannot be masked.
+    # of compiling the WASM application again. The code check deliberately
+    # does not wait for this job so it can report in parallel; a failed build
+    # still fails browser QA.
     name: Build production assets
     needs: validation-eligibility
     if: always()
@@ -73,7 +74,7 @@ jobs:
 
   code-and-unit:
     name: Code quality, unit tests, and build
-    needs: [validation-eligibility, build]
+    needs: validation-eligibility
     # A skipped required job is not validation. Always run so a failed gate or
     # an unproven promotion fails this required check instead of reporting a
     # skipped success that native protection may accept.
@@ -94,11 +95,6 @@ jobs:
       - name: Reuse exact-head validation
         if: needs.validation-eligibility.outputs.run_validation == 'false'
         run: echo "::notice::${{ needs.validation-eligibility.outputs.reason }}"
-      - name: Refuse a failed shared build
-        if: needs.validation-eligibility.outputs.run_validation == 'true' && needs.build.result != 'success'
-        run: |
-          echo '::error::The shared production build did not succeed.'
-          exit 1
       - uses: actions/checkout@v7
         if: needs.validation-eligibility.outputs.run_validation == 'true'
       - uses: ./.github/actions/setup-rudiment
