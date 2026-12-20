@@ -105,7 +105,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-      issues: read
+      # The nested recovery job writes durable episode, dispatch and
+      # escalation records, so it requests issues: write. A called workflow
+      # can never elevate beyond its caller: granting only issues: read made
+      # GitHub reject this workflow at startup before any job ran.
+      issues: write
       actions: write
       checks: read
       statuses: write

@@ -15,6 +15,10 @@ jobs:
       contents: read
       actions: read
       issues: write
+      # The reusable observer reads pull request state and commit statuses;
+      # a called workflow can never elevate beyond its caller.
+      pull-requests: read
+      statuses: read
     uses: r0w4n/central-ai-workflow/.github/workflows/delivery-watchdog-observer.yml@main
     with:
       approved_base: ${{ github.event.repository.default_branch }}
