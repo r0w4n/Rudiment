@@ -8,11 +8,12 @@ use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings,
 };
 use rudiment_core::learning::{
-    AdaptiveLearningPolicy, AttemptObservation, BarObservation, BarPattern, BarRange,
-    CanonicalAttemptResult, CanonicalWindows, CountInChoice, DiagnosisChoice, DiagnosisOutcome,
-    DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation,
-    LearningPolicyConfig, LearningSession, LearningState, MetronomeRequest, MetronomeSupport,
-    PracticeConditions, PracticeIntent, PracticeMode, PracticeScope, PrecisionHold,
+    AdaptiveLearningPolicy, AttemptObservation, AttemptQuality, BarObservation, BarPattern,
+    BarRange, CanonicalAttemptResult, CanonicalWindows, CountInChoice, DiagnosisChoice,
+    DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
+    DiagnosisRecommendation, LearningPolicyConfig, LearningSession, LearningState,
+    MetronomeRequest, MetronomeSupport, PracticeConditions, PracticeIntent, PracticeMode,
+    PracticeScope, PrecisionCommand, PrecisionHold, PrecisionMechanism, PrecisionRequest,
     ReassessmentVerdict, SupportProgressionConfig, TempoPolicyConfig, TempoProgressionConfig,
     TempoRequest, TrialAcceptanceCriteria, TrialEvent, TrialRestoration, TrialSession, TrialStage,
     bar_patterns, baseline_accuracy_pct,
@@ -29,7 +30,7 @@ use rudiment_core::practice::{
 #[cfg(test)]
 use rudiment_core::practice::{expanded_sequence_hits, hits_in_bar};
 use rudiment_core::precision::{
-    PrecisionAttempt, PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
+    PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
 };
 #[cfg(test)]
 use rudiment_core::score_session_with_tempo_map;
@@ -1777,10 +1778,16 @@ fn adaptive_count_in_bars(
 /// difference between the decision and the running attempt invalidates it.
 /// A metronome-only decision is included deliberately: keeping the placeholder
 /// would silently drop the support change the learner was supposed to hear.
+#[derive(Debug, Clone, Copy, Default)]
+struct PlaceholderChanges {
+    metronome: bool,
+    precision: bool,
+}
+
 fn placeholder_matches_decision(
     count_bars: u8,
     filler_active: bool,
-    metronome_changed: bool,
+    changes: PlaceholderChanges,
     decided_bpm: f64,
     running_bpm: f64,
     decided_bars: &[usize],
@@ -1788,7 +1795,8 @@ fn placeholder_matches_decision(
 ) -> bool {
     count_bars == 0
         && !filler_active
-        && !metronome_changed
+        && !changes.metronome
+        && !changes.precision
         && (decided_bpm - running_bpm).abs() < 0.000_001
         && decided_bars == running_bars
 }
@@ -1799,6 +1807,7 @@ fn placeholder_matches_decision(
 struct AdaptiveStep {
     decision: AdaptiveDecision,
     metronome: MetronomeRequest,
+    precision: PrecisionCommand,
 }
 
 /// Adaptive-mode integration of the composable learning policy.
@@ -1809,10 +1818,13 @@ struct AdaptiveStep {
 /// [`LearningSession<AdaptiveLearningPolicy>`], and translates the returned
 /// [`LearningDecision`] into the existing execution settings at the attempt
 /// boundary. It never matches hits, scores, schedules audio or owns the
-/// transport clock, and it keeps the legacy precision tracker authoritative
-/// (no precision cutover in this slice).
+/// transport clock. The learning policy owns the practice-only tolerance:
+/// `PrecisionMechanism` only applies its safety bounds, context cap and
+/// tempo-change hold, and the legacy tracker is no longer consulted here.
 struct AdaptiveSession {
     learning: LearningSession<AdaptiveLearningPolicy>,
+    precision: PrecisionMechanism,
+    previous_attempt_bpm: Option<f64>,
     /// The user's active selection, in score order.
     selection: Vec<usize>,
     total_bars: usize,
@@ -1868,10 +1880,20 @@ impl AdaptiveSession {
         // The normalized settings keep the start tempo inside its range and
         // the default acceptance/precision parameters are valid, so this only
         // fails if the defaults themselves become invalid.
-        let learning = LearningSession::new(AdaptiveLearningPolicy, config)
+        let mut learning = LearningSession::new(AdaptiveLearningPolicy, config)
             .expect("adaptive settings must produce a valid learning configuration");
+        // Coach 2/4 (#514): the adaptive session always cuts precision over to
+        // the learning policy. There is no opt-in switch and no second owner:
+        // after this point the legacy tracker may not move the tolerance.
+        let cut_over = learning.cut_over_precision();
+        debug_assert!(
+            cut_over,
+            "a new learning session starts with the legacy precision authority"
+        );
         Self {
             learning,
+            precision: PrecisionMechanism::default(),
+            previous_attempt_bpm: None,
             scope: selection.clone(),
             selection,
             total_bars,
@@ -1911,6 +1933,7 @@ impl AdaptiveSession {
         self.current_bpm = self.target_bpm;
         self.scope = self.selection.clone();
         self.attempt = 0;
+        self.previous_attempt_bpm = None;
         self.last_attempt_accuracy = None;
         self.last_attempt_bpm = self.target_bpm;
         self.recent_full_accuracy = None;
@@ -1961,23 +1984,48 @@ impl AdaptiveSession {
         let previous_phase = self.phase;
         let previous_bpm = conditions.bpm;
         let previous_scope = self.scope.clone();
-        let (intent, requested_scope, tempo_request, metronome_request, explanation) =
-            match self.learning.observe(&observation) {
-                Ok(decision) => (
-                    decision.intent,
-                    decision.scope,
-                    decision.tempo,
-                    decision.metronome,
-                    decision.explanation.summary,
-                ),
-                Err(_) => (
-                    PracticeIntent::Hold,
-                    PracticeScope::FullSelection,
-                    TempoRequest::Hold,
-                    MetronomeRequest::Hold,
-                    "Holding the current practice conditions at this boundary.".to_string(),
-                ),
-            };
+        // A boundary that follows a tempo change is not comparable timing
+        // evidence: the precision mechanism holds the prior tolerance.
+        let tempo_changed = self
+            .previous_attempt_bpm
+            .is_some_and(|previous| (previous - conditions.bpm).abs() > 0.000_001);
+        self.previous_attempt_bpm = Some(conditions.bpm);
+        let (
+            intent,
+            requested_scope,
+            tempo_request,
+            metronome_request,
+            precision_request,
+            explanation,
+        ) = match self.learning.observe(&observation) {
+            Ok(decision) => (
+                decision.intent,
+                decision.scope,
+                decision.tempo,
+                decision.metronome,
+                decision.precision,
+                decision.explanation.summary,
+            ),
+            Err(_) => (
+                PracticeIntent::Hold,
+                PracticeScope::FullSelection,
+                TempoRequest::Hold,
+                MetronomeRequest::Hold,
+                PrecisionRequest::Hold,
+                "Holding the current practice conditions at this boundary.".to_string(),
+            ),
+        };
+        // The policy is the only precision authority after cutover; the
+        // mechanism applies its request within the safety bounds, the material
+        // context cap and the tempo-change hold.
+        let precision = self.learning.apply_precision(
+            &self.precision,
+            precision_request,
+            conditions.practice_tolerance_ms,
+            tempo_changed,
+            conditions.context_cap_ms,
+            AttemptQuality::from_canonical(observation.canonical),
+        );
 
         let bpm = match tempo_request {
             TempoRequest::Hold => conditions.bpm,
@@ -2005,6 +2053,7 @@ impl AdaptiveSession {
         AdaptiveStep {
             decision: self.decision(action, bpm, bars, explanation),
             metronome: metronome_request,
+            precision,
         }
     }
 
@@ -5628,11 +5677,6 @@ fn App() -> impl IntoView {
     // boundaries and the displayed tolerance is frozen per attempt.
     let precision_tracker = Rc::new(RefCell::new(PrecisionTracker::new()));
     let precision_tolerance = RwSignal::new(DEFAULT_GOOD_MS);
-    // Attempt-boundary tempo bookkeeping for adaptive precision: the
-    // tolerance never tightens on a boundary that follows a tempo change;
-    // it holds (subject to the safety cap) and is reassessed once the next
-    // attempt supplies comparable data at the same tempo.
-    let precision_last_attempt_bpm = Rc::new(Cell::new(Option::<f64>::None));
     // #361 observation/diagnosis: bounded evidence plus an independently
     // editable policy. It only produces a dismissible prompt; it never changes
     // tempo, metronome support, precision or the adaptive controller, which
@@ -7214,8 +7258,6 @@ fn App() -> impl IntoView {
     let trial_placeholder_stage_for_launch = trial_placeholder_stage.clone();
     let trial_pending_for_launch = trial_pending.clone();
     let adaptive_session_for_launch = adaptive_session_active;
-    let precision_for_launch = precision_tracker.clone();
-    let precision_last_bpm_for_launch = precision_last_attempt_bpm.clone();
     let filler_sequence_slot_for_launch = filler_sequence_slot.clone();
     let filler_active_for_launch = placeholder_is_filler.clone();
     let run_metronome_for_launch = run_metronome.clone();
@@ -7436,8 +7478,6 @@ fn App() -> impl IntoView {
             let scoring_for_handoff = scoring_for_launch.clone();
             let presenter_for_handoff = presenter_done.clone();
             let advance_holder_for_handoff = adaptive_advance_holder_for_launch.clone();
-            let precision_for_done = precision_for_launch.clone();
-            let precision_last_bpm_for_done = precision_last_bpm_for_launch.clone();
             let diagnosis_state_for_frame = diagnosis_state_for_launch.clone();
             let diagnosis_policy_for_frame = diagnosis_policy_for_launch.clone();
             let diagnosis_attempt_for_frame = diagnosis_attempt_for_launch.clone();
@@ -7931,76 +7971,15 @@ fn App() -> impl IntoView {
                     live_matched_expected.set(HashSet::new());
                     clear_score_feedback_preserve_viewport();
                     scoring_for_done.borrow_mut().take();
-                    // Adaptive precision (issue 209): the completed attempt
-                    // updates the persistent practice-only tolerance at this
-                    // whole-attempt boundary, never mid-attempt. Missed,
-                    // wrong-instrument and extra hits contribute no timing
-                    // samples and gate the widening below.
-                    {
-                        let matched_errors: Vec<f64> = attempt_summary
-                            .results
-                            .iter()
-                            .filter_map(|result| {
-                                if result.expected_id.is_some()
-                                    && matches!(
-                                        result.judgement,
-                                        Judgement::Perfect
-                                            | Judgement::Good
-                                            | Judgement::OnTime
-                                            | Judgement::Early
-                                            | Judgement::Late
-                                    )
-                                {
-                                    result.error_ms
-                                } else {
-                                    None
-                                }
-                            })
-                            .collect();
-                        let current_exercise = exercise.get_untracked();
-                        let cap = context_cap_ms(
-                            &current_exercise.hits,
-                            bpm.get_untracked(),
-                            &current_exercise.tempo_map,
-                        );
-                        // A boundary that follows a tempo change (adaptive
-                        // transition, manual control or a different exercise)
-                        // holds the prior tolerance instead of tightening on
-                        // not-yet-comparable data; the next attempt at the
-                        // same tempo reassesses normally.
-                        let current_bpm = bpm.get_untracked();
-                        let tempo_changed = precision_last_bpm_for_done
-                            .get()
-                            .is_some_and(|previous| (previous - current_bpm).abs() > f64::EPSILON);
-                        precision_last_bpm_for_done.set(Some(current_bpm));
-                        if let Some(effective) = resolve_practice_tolerance(
-                            trial_precision_hold.get_untracked(),
-                            None,
-                            cap,
-                        ) {
-                            // #362: a focused trial owns the practice-only
-                            // tolerance. The existing autonomous tracker is
-                            // suppressed for this session; only the safety
-                            // bounds and the material context cap apply.
-                            precision_tolerance.set(effective);
-                        } else {
-                            let outcome =
-                                precision_for_done
-                                    .borrow_mut()
-                                    .note_attempt(PrecisionAttempt {
-                                        matched_errors_ms: &matched_errors,
-                                        expected: attempt_summary.expected,
-                                        tempo_changed,
-                                        context_cap_ms: cap,
-                                    });
-                            precision_tolerance.set(outcome.tolerance_ms);
-                        }
-                        save_adaptive_settings();
-                    }
+                    // #514: precision is policy-owned in an adaptive session.
+                    // The completed attempt is observed by the learning
+                    // session, which resolves the tolerance through the single
+                    // authority; the legacy tracker is never advanced here.
                     let advance = value.borrow().as_ref().cloned();
                     if let Some(advance) = advance {
                         advance(attempt_summary, false);
                     }
+                    save_adaptive_settings();
                     return;
                 }
                 if !repeat_enabled {
@@ -9434,6 +9413,14 @@ fn App() -> impl IntoView {
             );
             let decision = step.decision;
             let metronome_request = step.metronome;
+            // #514: the policy owns the practice-only tolerance in an adaptive
+            // session. The mechanism has already applied its safety bounds,
+            // context cap and tempo-change hold, so applying this value is the
+            // only tolerance mutation at the boundary.
+            let precision_changed =
+                (step.precision.tolerance_ms - conditions.practice_tolerance_ms).abs()
+                    > f64::EPSILON;
+            precision_for_advance.set(step.precision.tolerance_ms);
             adaptive_status_signal.set(Some(AdaptiveStatus::from_decision(&decision)));
             drop(controller_ref);
             // The learning policy's metronome request is applied through the
@@ -9514,7 +9501,10 @@ fn App() -> impl IntoView {
                 if placeholder_matches_decision(
                     count_bars,
                     filler_active_for_advance.get(),
-                    metronome_changed,
+                    PlaceholderChanges {
+                        metronome: metronome_changed,
+                        precision: precision_changed,
+                    },
                     decision.bpm,
                     current_bpm,
                     &decision.bars,
@@ -12601,8 +12591,8 @@ mod tests {
         assert_eq!(start.action, AdaptiveAction::Start);
         assert_eq!(
             session.learning.precision_authority(),
-            PrecisionAuthority::LegacyAutonomous,
-            "this slice keeps the legacy precision tracker authoritative"
+            PrecisionAuthority::PolicyOwned,
+            "the adaptive session cuts precision over to the learning policy"
         );
 
         let mut bpm = 60.0;
@@ -12640,6 +12630,80 @@ mod tests {
             tempo_reduced,
             "sustained difficulty eventually reduces tempo"
         );
+    }
+
+    #[test]
+    fn adaptive_session_policy_owns_precision_and_holds_across_tempo_changes() {
+        // Clean late hits are attributable timing evidence: after support has
+        // been added, the policy may widen the practice-only tolerance. The
+        // legacy tracker is not advanced at all.
+        let expected = two_note_bar();
+        let late = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(80.0), observed_at(1_080.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let tracker = PrecisionTracker::new();
+        let tracker_tolerance = tracker.tolerance_ms();
+        let mut session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        session.identify("exercise", "hash", 0);
+        session.start();
+        assert_eq!(
+            session.learning.precision_authority(),
+            PrecisionAuthority::PolicyOwned
+        );
+
+        let mut metronome = MetronomeSupport::Off;
+        let mut tolerance = tracker_tolerance;
+        let mut precision_widened = false;
+        for _ in 0..20 {
+            let previous_tolerance = tolerance;
+            let previous_bpm = 60.0;
+            let step = session.observe(
+                &AdaptiveAttempt {
+                    summary: late.clone(),
+                    performed_bars: vec![0],
+                    current_bpm: previous_bpm,
+                },
+                PracticeConditions::new(60.0, metronome, previous_tolerance, 200.0),
+            );
+            if let MetronomeRequest::Set(support) = step.metronome {
+                metronome = support;
+            }
+            tolerance = step.precision.tolerance_ms;
+            if tolerance > previous_tolerance + f64::EPSILON {
+                precision_widened = true;
+                assert_eq!(
+                    step.decision.bpm, previous_bpm,
+                    "precision and tempo never change at the same boundary"
+                );
+            }
+        }
+        assert_eq!(metronome, MetronomeSupport::Click);
+        assert!(precision_widened, "the policy adapts the tolerance");
+        assert_eq!(
+            tracker.tolerance_ms(),
+            tracker_tolerance,
+            "the demoted tracker never mutates the tolerance"
+        );
+
+        // A tempo-change boundary holds the tolerance even when the policy
+        // asks for a change.
+        let held = session.learning.apply_precision(
+            &session.precision,
+            PrecisionRequest::SetToleranceMs(20.0),
+            tolerance,
+            true,
+            200.0,
+            AttemptQuality::new(2, 2, true),
+        );
+        assert_eq!(held.tolerance_ms, tolerance);
+        assert!(held.policy_request_ignored);
     }
 
     #[test]
@@ -12745,33 +12809,60 @@ mod tests {
         // A running seamless placeholder already is the decided attempt only
         // when every execution dimension matches: its bars, tempo, scope and
         // the metronome support it launched with.
+        let unchanged = PlaceholderChanges::default();
         assert!(placeholder_matches_decision(
             0,
             false,
-            false,
+            unchanged,
             60.0,
             60.0,
             &[0],
             &[0]
         ));
         assert!(
-            !placeholder_matches_decision(0, false, true, 60.0, 60.0, &[0], &[0]),
+            !placeholder_matches_decision(
+                0,
+                false,
+                PlaceholderChanges {
+                    metronome: true,
+                    ..unchanged
+                },
+                60.0,
+                60.0,
+                &[0],
+                &[0]
+            ),
             "a metronome-only decision must relaunch so the learner hears the support change"
         );
         assert!(
-            !placeholder_matches_decision(0, false, false, 54.0, 60.0, &[0], &[0]),
+            !placeholder_matches_decision(
+                0,
+                false,
+                PlaceholderChanges {
+                    precision: true,
+                    ..unchanged
+                },
+                60.0,
+                60.0,
+                &[0],
+                &[0]
+            ),
+            "a precision-only decision replaces the placeholder so feedback uses it"
+        );
+        assert!(
+            !placeholder_matches_decision(0, false, unchanged, 54.0, 60.0, &[0], &[0]),
             "a tempo change replaces the placeholder"
         );
         assert!(
-            !placeholder_matches_decision(0, false, false, 60.0, 60.0, &[2], &[0]),
+            !placeholder_matches_decision(0, false, unchanged, 60.0, 60.0, &[2], &[0]),
             "a scope change replaces the placeholder"
         );
         assert!(
-            !placeholder_matches_decision(1, false, false, 60.0, 60.0, &[0], &[0]),
+            !placeholder_matches_decision(1, false, unchanged, 60.0, 60.0, &[0], &[0]),
             "a configured count-in replaces the placeholder"
         );
         assert!(
-            !placeholder_matches_decision(0, true, false, 60.0, 60.0, &[0], &[0]),
+            !placeholder_matches_decision(0, true, unchanged, 60.0, 60.0, &[0], &[0]),
             "an assessment filler is never the decided attempt"
         );
     }

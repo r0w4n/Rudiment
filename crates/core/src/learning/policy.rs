@@ -691,11 +691,16 @@ impl LearningPolicy for AdaptiveLearningPolicy {
                         ),
                     );
                 }
+                // The material context cap is a safety bound, not a policy
+                // option: never request a width the attempt could not use.
+                let precision_cap = config
+                    .precision
+                    .max_tolerance_ms
+                    .min(current.context_cap_ms);
                 if precision_authority == PrecisionAuthority::PolicyOwned
                     && config.precision.adapt_on_difficulty
                     && AttemptQuality::from_canonical(observation.canonical).attributable()
-                    && current.practice_tolerance_ms
-                        < config.precision.max_tolerance_ms - TOLERANCE_EPSILON_MS
+                    && current.practice_tolerance_ms < precision_cap - TOLERANCE_EPSILON_MS
                 {
                     return decision(
                         state,
@@ -707,7 +712,7 @@ impl LearningPolicy for AdaptiveLearningPolicy {
                         MetronomeRequest::Hold,
                         PrecisionRequest::SetToleranceMs(
                             (current.practice_tolerance_ms + config.precision.step_ms)
-                                .min(config.precision.max_tolerance_ms),
+                                .min(precision_cap),
                         ),
                         ExplanationCode::PrecisionAdjusted,
                         "Difficult attempts: widening the practice-only window before lowering tempo."
