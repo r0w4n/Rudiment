@@ -1473,7 +1473,9 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
   const pageUrl=page.url();
   await resultDialog.getByRole('button',{name:'Close session results'}).click();
   await expect(page.locator('.result-backdrop')).toBeHidden();
-  await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
+  // The completed attempt's feedback stays on the score for review until the
+  // next performance starts.
+  await expect(page.locator('.score-note[data-judgement]')).not.toHaveCount(0);
   await expect(page.getByRole('button',{name:/Start performance/})).toBeVisible();
   await expect(page.getByRole('button',{name:/Pause/})).toHaveCount(0);
   expect(page.url()).toBe(pageUrl);
@@ -1687,12 +1689,53 @@ test('one drum hit dismisses results and a second hit starts the next run',async
   await page.waitForTimeout(550);
   await page.keyboard.press('j');
   await expect(page.locator('.result-backdrop')).toBeHidden();
-  await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
+  // One hit dismisses the results; the completed attempt's feedback is still
+  // available for review and is cleared only when the next run starts.
+  await expect(page.locator('.score-note[data-judgement]')).not.toHaveCount(0);
   await expect(page.getByRole('button',{name:/Start performance/})).toBeVisible();
   await expect(page.getByRole('button',{name:/Pause/})).toHaveCount(0);
   await page.keyboard.press('j');
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
   await page.getByRole('button',{name:/Restart/}).click();
+});
+
+test('a completed performance keeps its note feedback until the next performance starts', async ({ page }) => {
+  await page.goto('/');
+  await setTempo(page, '240');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await page.evaluate(async () => {
+    await new Promise(resolve => setTimeout(resolve, 165));
+    for (let i = 0; i < 32; i++) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 125));
+    }
+  });
+  const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
+  await expect(resultDialog).toBeVisible();
+  const judged = page.locator('.score-note[data-judgement]');
+  const completedFeedback = await judged.count();
+  expect(completedFeedback).toBeGreaterThan(0);
+
+  // Dismissing the results leaves every per-note judgement (hits, misses and
+  // early/late indicators) in the exercise display for review.
+  await resultDialog.getByRole('button', { name: 'Back to score' }).click();
+  await expect(page.locator('.result-backdrop')).toBeHidden();
+  await expect(judged).toHaveCount(completedFeedback);
+
+  // The next performance starts by clearing the previous attempt's feedback.
+  // A two-bar count-in gives a deterministic window in which no new feedback
+  // can have been collected yet.
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '2');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  expect(await judged.count()).toBe(0);
+
+  await page.getByRole('button', { name: /Restart/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
 
 test('a drum hit starts practice from idle',async({page})=>{
