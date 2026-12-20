@@ -176,6 +176,14 @@ test('repeated failing adaptive bars keep consecutive downbeats one bar duration
     // transport for the scoring tail and relaunched it, opening a measurable
     // extra pause; the tolerance rejects that while absorbing scheduler
     // correlation noise.
+    //
+    // The initial attempt's scoring origin is provisional and reconciled
+    // once against the output clock (issue 347 F1): its logged clicks
+    // predate that one-shot correction, so the first gap carries the
+    // correction offset instead of measuring a transport pause. Repeat
+    // continuity - the regression this guards - starts at the first
+    // successor.
+    if (index === 0) continue;
     const bar = barDurationOfAttempt(clickEntries, schedule.downbeats[index]);
     expect(
       Math.abs(gap - (bar as number)),
@@ -206,7 +214,7 @@ test('repeated failing adaptive bars keep consecutive downbeats one bar duration
 });
 
 test('a MIDI hit delivered across the boundary is scored on the successor attempt', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await page.addInitScript(() => {
     const input = {
       id: 'continuity-kit',
@@ -561,7 +569,11 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
       () =>
         page.evaluate(() => (window as unknown as { __continuityStatus(): ContinuityStatus }).__continuityStatus().settled),
       {
-        timeout: 40_000,
+        // Two full-selection attempts at the assessment tempo are enough for
+        // the successor downbeat to be dispatched on a second attempt
+        // generation; the slower learning policy may hold the whole sheet for
+        // several attempts, so allow more than one attempt duration.
+        timeout: 75_000,
         intervals: [100],
       },
     )
