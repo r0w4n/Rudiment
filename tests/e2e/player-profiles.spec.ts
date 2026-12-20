@@ -94,10 +94,12 @@ async function mockReadyMidi(page: Page) {
       type: 'input',
       state: 'connected',
       connection: 'open',
-      onmidimessage: null,
+      onmidimessage: null as null | ((event: unknown) => void),
       onstatechange: null,
       open: async () => input,
       close: async () => input,
+      dispatch: (data: number[]) =>
+        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
     };
     const access = {
       inputs: new Map([[input.id, input]]),
@@ -111,6 +113,7 @@ async function mockReadyMidi(page: Page) {
       configurable: true,
       value: { query: async () => ({ state: 'granted', onchange: null }) },
     });
+    Object.assign(window, { __startupMidiInput: input });
   });
 }
 
@@ -270,6 +273,53 @@ onboardingTest('the player picker is shown before the app on a fresh launch with
   await expect(picker.getByRole('button', { name: 'Rowan', exact: true })).toBeVisible();
   await expect(picker.getByRole('button', { name: 'Sam', exact: true })).toBeVisible();
   expect(await page.locator('main.app').evaluate(element => (element as HTMLElement).inert)).toBe(true);
+});
+
+test('the player picker blocks keyboard and MIDI starts until a player is selected', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment-profile-a', {});
+  await seedDatabase(page, 'rudiment-profile-b', {});
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+
+  const picker = page.locator('#profile-picker');
+  await expect(picker).toBeVisible();
+  const start = page.locator('.start-button');
+  const dispatchMidi = () =>
+    page.evaluate(() =>
+      (window as unknown as { __startupMidiInput: { dispatch(data: number[]): void } }).__startupMidiInput.dispatch([
+        0x99, 38, 108,
+      ]),
+    );
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as any).__startupMidiInput.onmidimessage))
+    .toBe('function');
+
+  // Neither a keyboard shortcut nor a physical drum may start a hidden run
+  // (playback, count-in or performance session) behind the blocking picker.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press(' ');
+  await dispatchMidi();
+  await page.waitForTimeout(250);
+  await expect(start).toHaveAttribute('aria-label', /Start (practice|performance)/);
+  await expect(page.locator('.result-backdrop')).toBeHidden();
+
+  await picker.getByRole('button', { name: 'Rowan', exact: true }).click();
+  await expect(picker).toBeHidden();
+  await expect(start).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as any).__startupMidiInput.onmidimessage))
+    .toBe('function');
+
+  // After choosing a player, the MIDI drum start works again...
+  await dispatchMidi();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await page.keyboard.press('r');
+  await expect(start).toHaveAttribute('aria-label', /Start (practice|performance)/);
+  // ...and so does the Space shortcut.
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
 
 onboardingTest('MIDI setup precedes the picker when no kit is ready', async ({ page }) => {

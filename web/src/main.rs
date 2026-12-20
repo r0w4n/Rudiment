@@ -8969,6 +8969,12 @@ fn App() -> impl IntoView {
     let cancel_for_hit = cancel_path_advance.clone();
     let hit_input: HitInput = Rc::new(
         move |timestamp, instrument, articulation, velocity, source, raw_note, raw_channel| {
+            // The player chooser is a blocking surface with the workspace inert
+            // behind it. Drum hits from any source (MIDI, keyboard demo keys)
+            // must not start or feed a hidden exercise session there.
+            if profile_picker_open.get_untracked() {
+                return;
+            }
             if result_modal_open.get_untracked() {
                 if timestamp >= result_dismiss_after_ms.get_untracked() {
                     dismiss_result(
@@ -10331,6 +10337,13 @@ fn App() -> impl IntoView {
             && (calibration_targets.get_untracked().is_empty()
                 || keyboard_drum_binding(&event.key().to_lowercase()).is_none())
         {
+            return;
+        }
+        // The player chooser is a blocking surface with the workspace inert
+        // behind it. Space (and demo drum keys, through the hit path) must not
+        // start hidden playback there, while controls inside the chooser keep
+        // their native keyboard behaviour because this handler simply returns.
+        if profile_picker_open.get_untracked() {
             return;
         }
         if event.key() == "Escape"
