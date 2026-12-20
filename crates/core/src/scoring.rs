@@ -2128,6 +2128,100 @@ mod tests {
     }
 
     #[test]
+    fn limb_independent_patterns_score_simultaneous_and_alternating_hits_separately() {
+        let template = paradiddle().hits[0].clone();
+        let expected =
+            |id: &str, beat: f64, instrument: Instrument, hand: Hand, note: u8| ExpectedHit {
+                id: id.into(),
+                tick: (beat * 480.0).round() as u64,
+                beat,
+                notation_beat: beat,
+                instrument,
+                hand,
+                note,
+                ..template.clone()
+            };
+        // An ostinato (kick + closed hat) under an alternating snare reading
+        // line, exactly the shape a limb-independence pathway produces.
+        let hits = vec![
+            expected("snare-r-0", 0.0, Instrument::Snare, Hand::R, 38),
+            expected("kick-0", 0.0, Instrument::Kick, Hand::Unknown, 36),
+            expected("hat-0", 0.0, Instrument::ClosedHat, Hand::R, 42),
+            expected("snare-l-1", 0.5, Instrument::Snare, Hand::L, 38),
+            expected("snare-r-2", 1.0, Instrument::Snare, Hand::R, 38),
+            expected("kick-2", 1.0, Instrument::Kick, Hand::Unknown, 36),
+            expected("hat-2", 1.0, Instrument::ClosedHat, Hand::R, 42),
+            expected("snare-l-3", 1.5, Instrument::Snare, Hand::L, 38),
+        ];
+        // Deliberately delivered out of order and slightly offset: matching is
+        // by instrument and event time, not arrival order.
+        let observed = vec![
+            obs(502.0, Instrument::Snare),
+            obs(4.0, Instrument::Kick),
+            obs(-3.0, Instrument::Snare),
+            obs(2.0, Instrument::ClosedHat),
+            obs(1498.0, Instrument::Snare),
+            obs(998.0, Instrument::Kick),
+            obs(999.0, Instrument::Snare),
+            obs(1003.0, Instrument::ClosedHat),
+        ];
+        let summary = score_session(&hits, &observed, 60.0, 0.0, 0.0);
+        assert_eq!(summary.matched, hits.len());
+        assert_eq!(summary.missed, 0);
+        assert_eq!(summary.extras, 0);
+        assert_eq!(summary.wrong_instrument, 0);
+        for result in &summary.results {
+            if let Some(id) = &result.expected_id {
+                assert!(result.observed_ms.is_some(), "{id} was not matched");
+            }
+        }
+
+        // Dropping one kick misses only the kick: the alternating snare and
+        // the hat settle independently instead of losing their notes to it.
+        let without_kick: Vec<_> = observed
+            .iter()
+            .filter(|hit| {
+                !(hit.instrument == Instrument::Kick && (hit.timestamp_ms - 1000.0).abs() < 10.0)
+            })
+            .cloned()
+            .collect();
+        let summary = score_session(&hits, &without_kick, 60.0, 0.0, 0.0);
+        assert_eq!(summary.matched, hits.len() - 1);
+        assert_eq!(summary.missed, 1);
+        let missed: Vec<_> = summary
+            .results
+            .iter()
+            .filter(|result| result.missed)
+            .collect();
+        assert_eq!(missed.len(), 1);
+        assert_eq!(missed[0].expected_id.as_deref(), Some("kick-2"));
+        assert_eq!(missed[0].instrument, Instrument::Kick);
+        assert!(
+            summary
+                .results
+                .iter()
+                .filter(|result| {
+                    result
+                        .expected_id
+                        .as_deref()
+                        .is_some_and(|id| id.starts_with("snare") || id.starts_with("hat"))
+                })
+                .all(|result| !result.missed)
+        );
+
+        // A single strike on one pad cannot satisfy two same-instrument notes
+        // at the same instant. The generator therefore never encodes a
+        // same-pad unison as two expected notes.
+        let unison = vec![
+            expected("pad-r", 0.0, Instrument::Snare, Hand::R, 38),
+            expected("pad-l", 0.0, Instrument::Snare, Hand::L, 38),
+        ];
+        let summary = score_session(&unison, &[obs(0.0, Instrument::Snare)], 60.0, 0.0, 0.0);
+        assert_eq!(summary.matched, 1);
+        assert_eq!(summary.missed, 1);
+    }
+
+    #[test]
     fn offsets_statistics_empty_sessions_and_rounding_are_accurate() {
         let expected = expected_sequence(2, 1.0);
         let calibrated = score_session(
