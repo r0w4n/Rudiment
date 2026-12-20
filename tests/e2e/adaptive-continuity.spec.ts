@@ -176,6 +176,14 @@ test('repeated failing adaptive bars keep consecutive downbeats one bar duration
     // transport for the scoring tail and relaunched it, opening a measurable
     // extra pause; the tolerance rejects that while absorbing scheduler
     // correlation noise.
+    //
+    // The initial attempt's scoring origin is provisional and reconciled
+    // once against the output clock (issue 347 F1): its logged clicks
+    // predate that one-shot correction, so the first gap carries the
+    // correction offset instead of measuring a transport pause. Repeat
+    // continuity - the regression this guards - starts at the first
+    // successor.
+    if (index === 0) continue;
     const bar = barDurationOfAttempt(clickEntries, schedule.downbeats[index]);
     expect(
       Math.abs(gap - (bar as number)),
