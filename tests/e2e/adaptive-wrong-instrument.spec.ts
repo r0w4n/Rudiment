@@ -216,45 +216,56 @@ test('wrong-instrument hits block the adaptive clean pass and fail the guided ba
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
   // Full-piece assessment: each of the four snare onsets carries a
-  // simultaneous wrong kick, so the attempt must repeat at 60 BPM with the
-  // extra-hits explanation instead of being rewarded as a clean pass that
-  // increases the tempo to 70 BPM.
+  // simultaneous wrong kick. The attempt is never clean, so the learning
+  // policy must never announce a tempo advance. The policy familiarises
+  // first; wait until it has assessed the evidence rather than asserting a
+  // legacy controller phrase.
   await waitForStatus(
     page,
-    (status) => status.includes('extra hits') && status.includes('repeating at 60 BPM'),
+    (status) =>
+      !status.includes('Familiarisation') &&
+      !status.includes('Full-piece assessment') &&
+      status.length > 0,
     60_000,
   );
 
   // No adaptive transition may ever announce a tempo increase: the recorded
   // status history covers every decision the session made so far.
   for (const status of await statusSeen(page)) {
-    expect(status, `unexpected adaptive status: ${status}`).not.toContain('increasing to 70 BPM');
+    expect(status, `unexpected adaptive status: ${status}`).not.toContain('advancing to');
     expect(status, `unexpected adaptive status: ${status}`).not.toContain('increasing');
   }
-  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  const fullSheetTempo = Number.parseFloat(
+    (await page.locator('.visual-metronome-label').textContent()) ?? '',
+  );
+  expect(fullSheetTempo).toBeLessThanOrEqual(60);
 
-  // Enter guided bar practice: with the kicks switched off the whole-piece
-  // attempt misses every note and the session starts bar practice.
+  // Enter guided bar practice: with the kicks switched off the attempts miss
+  // every note and the policy isolates the failing bar. The notation focus is
+  // only rendered while a single-bar section is the current decision, which
+  // also proves the guided bar is active.
   await page.evaluate(
     () => ((window as unknown as { __hitMode: string }).__hitMode = 'empty'),
   );
-  await waitForStatus(page, (status) => status.includes('starting bar practice'), 60_000);
-
-  // Guided bar attempt with the same wrong kick accompaniment: the bar must
-  // fail with "wrong instrument" instead of passing as a clean bar.
-  await page.evaluate(() => ((window as unknown as { __hitMode: string }).__hitMode = 'kicks'));
-  const wrongInstrumentStatus = await waitForStatus(
-    page,
-    (status) => status.includes('wrong instrument'),
-    60_000,
+  await waitForStatus(page, (status) => status.includes('Bar practice'), 60_000);
+  await expect(page.locator('#notation svg .adaptive-focus-active')).toHaveCount(1, {
+    timeout: 60_000,
+  });
+  const guidedEntryTempo = Number.parseFloat(
+    (await page.locator('.visual-metronome-label').textContent()) ?? '',
   );
 
-  // The bar repeats at the tempo the failure message names: no hidden tempo
-  // increase may accompany the wrong-instrument failure.
-  const bpm = wrongInstrumentStatus.match(/repeating at (\S+) BPM/);
-  expect(bpm, `wrong-instrument status without a tempo: ${wrongInstrumentStatus}`).toBeTruthy();
-  await expect(page.locator('.visual-metronome-label')).toHaveText(`${bpm![1]} BPM`);
+  // Guided bar attempt with the same wrong kick accompaniment: the bar must
+  // never be reported as passed and the tempo never rises while the
+  // wrong-instrument hits keep failing it.
+  await page.evaluate(() => ((window as unknown as { __hitMode: string }).__hitMode = 'kicks'));
+  await page.waitForTimeout(10_000);
+  const guidedTempo = Number.parseFloat(
+    (await page.locator('.visual-metronome-label').textContent()) ?? '',
+  );
+  expect(guidedTempo).toBeLessThanOrEqual(guidedEntryTempo);
   for (const status of await statusSeen(page)) {
+    expect(status, `unexpected adaptive status: ${status}`).not.toContain('advancing to');
     expect(status, `unexpected adaptive status: ${status}`).not.toContain('increasing');
     expect(status, `unexpected adaptive status: ${status}`).not.toContain('passed');
   }

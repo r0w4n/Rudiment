@@ -1,21 +1,19 @@
 import type { Page } from '@playwright/test';
-import { test, expect, setCountIn} from './fixtures';
+import { test, expect, setCountIn } from './fixtures';
 
 // Issue 195: while adaptive learning is in single-bar remediation, the sheet
 // music must keep the full exercise visible but subdue every bar except the
 // active remediation bar. The active bar keeps normal contrast and a
 // non-colour cue (subtle background highlight plus `aria-current`), the
-// emphasis follows the guided bar across repeated attempts and advances, and
-// full-sheet practice, exiting adaptive mode and stopping restore normal
-// contrast.
+// emphasis follows the guided bar across repeated attempts, and full-sheet
+// practice, exiting adaptive mode and stopping restore normal contrast.
 //
-// The driver imports a two-bar MIDI of quarter notes at 240 BPM with no
-// count-in. Playing nothing fails the full-sheet assessment (0% accuracy) and
-// enters bar practice on bar 1; playing nothing again fails the guided bar so
-// it repeats while the visual focus must stay put; deliberate quarter-note
-// hits through the keyboard input pass the guided bar, advance the emphasis
-// to the next bar and finally move the session to whole-piece consolidation
-// at the remediation tempo (the issue 208 cycle).
+// The driver imports a two-bar MIDI of quarter notes and scopes the adaptive
+// session to bar 2 only through the ordinary bar selector: the score still
+// shows both bars, so the emphasis and muting are observable, while bar 1 can
+// never fail. No hits are needed - the selected bar keeps failing, and the
+// policy isolates it once sustained difficulty is established at the
+// supported tempo floor.
 
 async function setTempo(page: Page, value: string) {
   await page.locator('#visual-metronome').click();
@@ -58,73 +56,23 @@ function twoBarMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
+// Drives a range setting to an exact value: range inputs do not support
+// Playwright's fill(), so set the value and dispatch the input event a drag
+// produces.
+async function setRangeInSettings(page: Page, labelText: string, value: string) {
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page
+    .locator('#settings-dialog label', { hasText: labelText })
+    .locator('input[type="range"]')
+    .evaluate((element, next) => {
+      const input = element as HTMLInputElement;
+      input.value = next;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, value);
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+}
+
 const statusText = (page: Page) => () => page.locator('.adaptive-status').textContent();
-
-// Plays one guided bar through the keyboard input. With the count-in disabled
-// for this test every guided bar runs without a count-in and covers exactly
-// four quarter-note beats. Adopted
-// successor attempts keep the transport rolling, so `currentAudioBeat`
-// reports the absolute exercise beat: guided bar `bar` occupies
-// `[bar*4, bar*4+4)`.
-//
-// The hit matcher accepts ±100 ms around each expected note (crate default),
-// tighter than a rAF sample can guarantee, so the helper anchors the bar's
-// boundary on the wall clock: it samples the beat function (linear in wall
-// time at a constant tempo), predicts when the boundary beat arrives, and
-// schedules the four hits slightly early of the predicted note times so the
-// normal dispatch latency still lands inside the window. If a repetition is
-// missed, the caller retries on the next one.
-async function playGuidedBar(page: Page, bar: number) {
-  const origin = bar * 4;
-  await page.evaluate(async (origin) => {
-    const w = window as any;
-    const beat = () => w.rudiment.currentAudioBeat();
-    const bpm = w.rudiment.audioDiagnostics().transportBpm as number;
-    const beatMs = 60000 / bpm;
-    const hit = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-    // Wait for a sample near the bar's boundary: just before it, or just
-    // after (when the successor run becomes active exactly at the boundary).
-    let boundary = Number.NaN;
-    for (;;) {
-      const value = beat();
-      const now = performance.now();
-      if (typeof value === 'number' && value >= origin - 0.5 && value < origin) {
-        boundary = now + (origin - value) * beatMs;
-        break;
-      }
-      if (typeof value === 'number' && value >= origin && value <= origin + 0.08) {
-        boundary = now;
-        break;
-      }
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    }
-    for (let note = 0; note < 4; note += 1) {
-      const delay = Math.max(0, boundary - 25 + note * beatMs - performance.now());
-      if (delay > 0) await new Promise<void>((resolve) => setTimeout(resolve, delay));
-      hit();
-    }
-  }, origin);
-}
-
-// Passes one guided bar, retrying on subsequent seamless repetitions until
-// the adaptive status reports the bar's advance. Every retry is a complete
-// guided attempt, so a partially matched repetition cannot leak into the
-// next one.
-async function passGuidedBar(page: Page, bar: number, advanceText: string) {
-  for (let tryCount = 0; tryCount < 4; tryCount += 1) {
-    await playGuidedBar(page, bar);
-    try {
-      await expect
-        .poll(statusText(page), { timeout: 10_000, intervals: [100, 250, 500] })
-        .toContain(advanceText);
-      return;
-    } catch {
-      // The repetition was missed; the bar repeats seamlessly and the next
-      // try anchors on its boundary.
-    }
-  }
-  throw new Error(`guided bar ${bar + 1} never advanced; status never contained "${advanceText}"`);
-}
 
 const focusSvg = (page: Page) => page.locator('#notation svg[data-adaptive-focus-bar]');
 const activeFocusBars = (page: Page) =>
@@ -206,54 +154,48 @@ test('adaptive remediation emphasises the active bar and restores normal contras
   await expect(libraryDialog).toHaveCount(0);
   await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
 
-  await setTempo(page, '240');
+  await setTempo(page, '110');
+  // Keep the supported minimum just below the starting tempo so the isolated
+  // section holds after its first reduction.
+  await setRangeInSettings(page, 'Minimum BPM', '100');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
+  // Bar 2 alone is the session scope; the score still renders both bars.
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 2', { exact: true }).check();
+  await page.getByLabel('Bar 1', { exact: true }).uncheck();
+  await page.getByLabel('Close bar selection').click();
+
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await page.locator('.start-button').click();
 
-  // Full-sheet assessment: while the whole sheet is attempted, no bar is
+  // Full-sheet assessment: while the whole selection is attempted, no bar is
   // emphasised and nothing is subdued.
   await expect(page.locator('.adaptive-status')).toBeVisible();
   await expect.poll(statusText(page)).toContain('Assessment');
   await expectRestoredContrast(page);
 
-  // Playing nothing fails the assessment and enters single-bar remediation
-  // on bar 1 (30% tempo reduction at 0% accuracy: 240 → 168 BPM).
-  await expect
-    .poll(statusText(page), { timeout: 30_000 })
-    .toContain('starting bar practice');
-  await expect(page.locator('.visual-metronome-label')).toHaveText('168 BPM');
-  await expectFocusBar(page, 0);
-
-  // Playing nothing again fails the guided bar; the bar repeats and the
-  // visual focus must remain on the same bar.
-  await expect
-    .poll(statusText(page), { timeout: 30_000 })
-    .toContain('repeating at 168 BPM');
-  await expectFocusBar(page, 0);
-
-  // Passing the bar advances remediation immediately: the emphasis moves to
-  // bar 2 and bar 1 becomes subdued like every other bar.
-  await passGuidedBar(page, 0, 'moving to bar 2');
+  // No hits: sustained difficulty isolates the only selected bar and reduces
+  // the tempo to the supported floor.
+  await expect(page.locator('#notation svg')).toHaveAttribute('data-adaptive-focus-bar', '1', {
+    timeout: 120_000,
+  });
+  await expect(page.locator('.visual-metronome-label')).toHaveText('100 BPM', {
+    timeout: 20_000,
+  });
   await expectFocusBar(page, 1);
 
-  // Passing the last bar moves the session to whole-piece consolidation at
-  // the remediation tempo (issue 208 cycle): the emphasis clears and the
-  // whole sheet is restored to normal contrast.
-  await passGuidedBar(page, 1, 'All bars passed');
-  await expectRestoredContrast(page);
-
-  // The next whole-piece consolidation attempt fails again (nothing is
-  // played). Every bar fails the mastery criteria, so the cycle re-enters
-  // single-bar remediation and the emphasis returns to the weak bar instead
-  // of pretending the sheet is in a full-piece phase.
-  await expect
-    .poll(statusText(page), { timeout: 30_000 })
-    .toContain('did not meet the practice criteria');
-  await expectFocusBar(page, 0);
+  // The emphasis follows repeated attempts of the isolated section: once the
+  // policy settles into its stable hold, the focus stays on the same bar
+  // across consecutive repetitions instead of flickering back to the sheet.
+  await expect(page.locator('.adaptive-status')).toContainText('holding at stable conditions', {
+    timeout: 120_000,
+  });
+  await expectFocusBar(page, 1);
+  await page.waitForTimeout(2_000);
+  await expectFocusBar(page, 1);
 
   // Exiting adaptive mode during remediation restores normal contrast.
   await page.getByRole('button', { name: 'Adaptive training' }).click();

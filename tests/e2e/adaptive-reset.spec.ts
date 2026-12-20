@@ -19,6 +19,22 @@ async function setTempo(page: Page, value: string) {
   await page.getByLabel('Close metronome settings').click();
 }
 
+// Drives a range setting to an exact value: range inputs do not support
+// Playwright's fill(), so set the value and dispatch the same input event a
+// user drag produces.
+async function setRangeInSettings(page: Page, labelText: string, value: string) {
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page
+    .locator('#settings-dialog label', { hasText: labelText })
+    .locator('input[type="range"]')
+    .evaluate((element, next) => {
+      const input = element as HTMLInputElement;
+      input.value = next;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, value);
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+}
+
 // Observable proxy for "an adaptive session is active": the loop control and
 // individual bar checkboxes are disabled only while an adaptive session owns
 // the run.
@@ -61,8 +77,13 @@ test('single-bar reset keeps the guided bar and the adjusted tempo', async ({ pa
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/');
   await disableCountIn(page);
-  // A fast tempo keeps the failing assessment attempt short.
+  // A fast tempo keeps the failing assessment attempts short.
   await setTempo(page, '240');
+  // Clamp the supported minimum just below the starting tempo: after the
+  // policy's first reduction the tempo is at its floor, so the adapted tempo
+  // stays stable while the reset assertions run instead of racing the next
+  // transition.
+  await setRangeInSettings(page, 'Minimum BPM', '230');
 
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await page.locator('.start-button').click();
@@ -70,24 +91,26 @@ test('single-bar reset keeps the guided bar and the adjusted tempo', async ({ pa
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
   await expect(tempoLabel(page)).toHaveText('240 BPM');
 
-  // Play nothing: the whole-sheet assessment fails, adaptive lowers the tempo
-  // and enters guided bar practice on bar 1.
+  // Play nothing: sustained difficulty eventually lowers the tempo to the
+  // supported floor and enters guided bar practice.
   await expect
-    .poll(async () => tempoLabel(page).textContent(), { timeout: 120_000 })
-    .toBe('168 BPM');
-  await expect(page.locator('.adaptive-status')).toContainText('Bar practice');
+    .poll(async () => tempoLabel(page).textContent(), { timeout: 120_000, intervals: [100] })
+    .toBe('230 BPM');
+  await expect(page.locator('.adaptive-status')).toContainText('Bar practice', {
+    timeout: 120_000,
+  });
 
   // Reset preserves the established adaptive progression: the adjusted tempo
-  // and the single-bar scope survive, and the session stays active.
+  // and the guided-bar scope survive, and the session stays active.
   await page.keyboard.press('r');
   expect(await sessionActive(page)).toBe(true);
-  await expect(tempoLabel(page)).toHaveText('168 BPM');
+  await expect(tempoLabel(page)).toHaveText('230 BPM');
   await expect(page.locator('.adaptive-status')).toContainText('Bar practice');
 
   await page.getByRole('button', { name: /Restart/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
-  await expect(tempoLabel(page)).toHaveText('168 BPM');
+  await expect(tempoLabel(page)).toHaveText('230 BPM');
   await expect(page.locator('.adaptive-status')).toContainText('Bar practice');
 });
 
