@@ -209,6 +209,78 @@ test('finishing a warm-up preserves saved source achievement and pathway state',
   await expect(page.locator('.progress-chart')).toHaveCount(0);
 });
 
+test('warm-up history persists across reloads and charts earlier sessions', async ({ page }) => {
+  await page.goto('/');
+  const seeded = [
+    {
+      id: 'warm-up-history-a',
+      endedAt: '2026-01-01T00:00:00Z',
+      score: 55,
+      bpm: 240,
+      difficulty: 'Beginner',
+      exerciseIds: ['f01_singles_quarters'],
+    },
+    {
+      id: 'warm-up-history-b',
+      endedAt: '2026-01-02T00:00:00Z',
+      score: 68,
+      bpm: 240,
+      difficulty: 'Beginner',
+      exerciseIds: ['f01_singles_quarters'],
+    },
+  ];
+  await page.evaluate(async (records) => {
+    for (const record of records) await (window as any).rudiment.saveWarmUpSession(record);
+  }, seeded);
+  await page.reload();
+  await expect(page.locator('#workspace-warm-up')).toBeEnabled();
+  // Warm-up history is its own record: it survives the reload without adding
+  // anything to ordinary exercise history.
+  expect(
+    await page.evaluate(async () =>
+      (await (window as any).rudiment.loadWarmUpSessions()).map((record: any) => record.score),
+    ),
+  ).toEqual([55, 68]);
+  expect(
+    await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length),
+  ).toBe(0);
+
+  await page.locator('#workspace-warm-up').click();
+  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
+  await setCountIn(page, '0');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
+  await expect(resultDialog).toBeVisible({ timeout: 30_000 });
+
+  const chart = resultDialog.locator('.progress-chart');
+  await expect(chart.locator('.progress-point')).toHaveCount(3);
+  expect(
+    await chart
+      .locator('.progress-point')
+      .evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute('data-score')))),
+  ).toEqual([55, 68, expect.any(Number)]);
+  await expect(chart.locator('.progress-point.latest')).toHaveCount(1);
+  // The seeded mix and tempo differ from the generated plan, so the dialog
+  // says so instead of presenting the raw score change as improvement.
+  await expect(resultDialog.locator('.warm-up-comparison')).toContainText(
+    'Not directly comparable',
+  );
+  // The completed run is saved once to warm-up history only.
+  expect(
+    await page.evaluate(async () => (await (window as any).rudiment.loadWarmUpSessions()).length),
+  ).toBe(3);
+  expect(
+    await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length),
+  ).toBe(0);
+  await page.reload();
+  expect(
+    await page.evaluate(async () => (await (window as any).rudiment.loadWarmUpSessions()).length),
+  ).toBe(3);
+});
+
 test('a MIDI drum hit dismisses a completed warm-up and the next hit continues', async ({ page }) => {
   await installMidiInput(page);
   await page.goto('/');
