@@ -4077,33 +4077,36 @@ test('Restart after adaptive training keeps the adapted tempo (issue 248)', asyn
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountInForRestartTempo(page);
 
-  // A fast tempo keeps the failing assessment attempt short and makes the
-  // engine's first bar-practice tempo deterministic (0.7 × 240 = 168 BPM).
+  // A fast tempo keeps each attempt short. The learning policy familiarises
+  // first and then changes one difficulty dimension at a time, so wait for
+  // the first applied tempo change instead of a policy-specific reduction.
   await setTempo(page, '240');
 
   // Run an adaptive session and let the engine lower the tempo: play nothing
-  // so the full-sheet assessment fails and guided bar practice starts lower.
+  // so the assessment evidence drives a reduction.
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect
     .poll(async () => page.locator('.visual-metronome-label').textContent(), {
       timeout: 120_000,
-      intervals: [1_000],
+      intervals: [100],
     })
-    .toBe('168 BPM');
-  await expect(page.locator('.adaptive-status')).toContainText('Bar practice');
+    .not.toBe('240 BPM');
+  const adaptedTempo = await page.locator('.visual-metronome-label').textContent();
+  expect(adaptedTempo).toMatch(/^\d+(?:\.\d+)? BPM$/);
+  expect(Number.parseFloat(adaptedTempo!)).toBeLessThan(240);
 
   // Disabling adaptive training keeps the adapted tempo ...
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('.visual-metronome-label')).toHaveText('168 BPM');
+  await expect(page.locator('.visual-metronome-label')).toHaveText(adaptedTempo!);
 
   // ... and Reset keeps it too, instead of restoring the exercise's original
   // tempo while the next run starts.
   await page.getByRole('button', { name: /Restart/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect(page.locator('.visual-metronome-label')).toHaveText('168 BPM');
+  await expect(page.locator('.visual-metronome-label')).toHaveText(adaptedTempo!);
 });
 
 test('Restart with Adaptive Mode already off keeps the tempo set before it (issue 248)', async ({ page }) => {
