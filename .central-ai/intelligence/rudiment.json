@@ -2,7 +2,7 @@
   "schema": 1,
   "project": "rudiment",
   "prompt": ".central-ai/intelligence/rudiment.md",
-  "events": ["issues.opened", "issues.closed", "pull_request.closed", "schedule.reconcile"],
+  "events": ["issues.opened", "issues.closed", "schedule.reconcile"],
   "capabilities": ["shell"],
   "budgets": {"max_runtime_minutes": 20, "max_proposals": 2, "max_runs_per_day": 4},
   "publication": {"labels": ["project-intelligence"], "max_new_issues_per_day": 2}
