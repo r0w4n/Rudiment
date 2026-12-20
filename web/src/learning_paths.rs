@@ -254,7 +254,8 @@ pub enum StageSelector {
     /// displaced accents, ...) instead of by position, which keeps a stage's
     /// membership aligned with its title even when the composite order does
     /// not follow those categories. Entries without a stored difficulty
-    /// profile never match; a final `Take(None)` stage can claim them.
+    /// profile never match. Empty bounds match every profiled entry and are
+    /// rejected by [`validate_pathway`], as are non-finite or inverted bounds.
     Features(&'static [FeatureBound]),
 }
 
@@ -292,6 +293,23 @@ impl FeatureBound {
             self.min.is_none_or(|min| value >= min) && self.max.is_none_or(|max| value <= max)
         })
     }
+}
+
+/// Whether a feature-bound list is a meaningful selector: at least one bound,
+/// each bound constrains something, all values are finite and no minimum is
+/// above its maximum.
+fn valid_feature_bounds(bounds: &[FeatureBound]) -> bool {
+    !bounds.is_empty()
+        && bounds.iter().all(|bound| {
+            let constrains = bound.min.is_some() || bound.max.is_some();
+            let finite =
+                bound.min.is_none_or(f64::is_finite) && bound.max.is_none_or(f64::is_finite);
+            let ordered = match (bound.min, bound.max) {
+                (Some(min), Some(max)) => min <= max,
+                _ => true,
+            };
+            constrains && finite && ordered
+        })
 }
 
 /// A resolved, catalogue-backed step of a path in overall path order.
@@ -390,6 +408,12 @@ pub enum PathwayError {
         stage_id: &'static str,
     },
     EmptyStageException {
+        path_id: &'static str,
+        stage_id: &'static str,
+    },
+    /// A `Features` stage selector with empty bounds, a bound that constrains
+    /// nothing, a non-finite value, or a minimum above its maximum.
+    InvalidStageFeatureBounds {
         path_id: &'static str,
         stage_id: &'static str,
     },
@@ -547,18 +571,28 @@ fn pas_definition() -> LearningPathDefinition {
 }
 
 /// Content bounds for the Syncopation entry stage: mixed on-beat/offbeat
-/// reading (share below 1 keeps the on-beat anchor), no rests, no displaced
-/// accents yet. A `static` so the stage selector can borrow it for `'static`.
-static SYNCOPATION_OFFBEAT_BOUNDS: [FeatureBound; 3] = [
+/// reading (at least half the onsets offbeat, but never all of them, so the
+/// on-beat pulse stays present as the anchor), no rests, no displaced accents
+/// yet. A `static` so the stage selector can borrow it for `'static`.
+static SYNCOPATION_OFFBEAT_BOUNDS: [FeatureBound; 4] = [
     FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.5),
+    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.999),
     FeatureBound::at_most(DifficultyFeature::OmittedDownbeatShare, 0.0),
     FeatureBound::at_most(DifficultyFeature::DisplacedAccentShare, 0.0),
 ];
 
-/// Content bound for the Syncopation rests stage: at least one omitted
-/// downbeat per bar on average.
+/// Content bound for the Syncopation rests stage: at least half of the bars
+/// omit the downbeat (a rest or a tie across it).
 static SYNCOPATION_REST_BOUNDS: [FeatureBound; 1] = [FeatureBound::at_least(
     DifficultyFeature::OmittedDownbeatShare,
+    0.5,
+)];
+
+/// Content bound for the Syncopation displacement stage. It is deliberately
+/// not a catch-all: content that matches no stage fails pathway validation
+/// instead of being silently mislabelled.
+static SYNCOPATION_DISPLACEMENT_BOUNDS: [FeatureBound; 1] = [FeatureBound::at_least(
+    DifficultyFeature::DisplacedAccentShare,
     0.5,
 )];
 
@@ -573,12 +607,13 @@ static SYNCOPATION_REST_BOUNDS: [FeatureBound; 1] = [FeatureBound::at_least(
 /// The four groove fundamentals are excluded because displacement is applied
 /// in the Groove pathway, not taught there.
 ///
-/// The entry stage also covers the issue's "on-beat" entry point: every
-/// selected pattern still has on-beat onsets (its offbeat share is strictly
-/// below 1), so offbeats are read against the pulse rather than in isolation.
-/// The non-PAS pool has no rest-bearing entry, so two PAS rudiments whose
-/// primary strokes fall off the downbeat are pinned for the rests stage; one
-/// exercise may serve several pathways.
+/// The entry stage keeps the issue's on-beat entry point as the pulse anchor:
+/// it requires a mixed onset share (at least half offbeat, never all), because
+/// outside the groove fundamentals owned by the Groove pathway the non-PAS
+/// syncopation pool has no purely on-beat entry. That gap is recorded here
+/// rather than claimed as covered. The non-PAS pool also has no rest-bearing
+/// entry, so two PAS rudiments whose primary strokes fall off the downbeat are
+/// pinned for the rests stage; one exercise may serve several pathways.
 fn syncopation_definition() -> LearningPathDefinition {
     LearningPathDefinition {
         id: SYNCOPATION_ID,
@@ -592,7 +627,7 @@ fn syncopation_definition() -> LearningPathDefinition {
             pins: vec![
                 PoolPin {
                     exercise_id: "pas16_single_paradiddle",
-                    reason: "Accented paradiddle sticking trains displaced accents while reading; shared with PAS 40.",
+                    reason: "Accented paradiddle sticking over a mostly-offbeat subdivision; shared with PAS 40.",
                 },
                 PoolPin {
                     exercise_id: "pas22_flam_tap",
@@ -600,7 +635,7 @@ fn syncopation_definition() -> LearningPathDefinition {
                 },
                 PoolPin {
                     exercise_id: "pas35_single_dragadiddle",
-                    reason: "Dragadiddle places a drag inside displaced sticking against a steady pulse.",
+                    reason: "Dragadiddle places drags inside an offbeat pattern against a steady pulse; shared with PAS 40.",
                 },
                 PoolPin {
                     exercise_id: "pas38_single_ratamacue",
@@ -650,10 +685,10 @@ fn syncopation_definition() -> LearningPathDefinition {
             LearningStageDefinition {
                 id: "syncopation-displacement",
                 title: "Accent displacement",
-                selector: StageSelector::Take(None),
+                selector: StageSelector::Features(&SYNCOPATION_DISPLACEMENT_BOUNDS),
                 focus_skill: Some(SkillTag::Syncopation),
                 focus_exception: Some(
-                    "Content grouping places rest-bearing PAS rudiments before the displacement fundamentals, so the syncopation composite dips here; stage order follows musical categories, not difficulty.",
+                    "Stage order follows the issue's content sequence (offbeats, rests) with the displacement extension last; the composite dips because the pool's rest-bearing entries are harder PAS rudiments.",
                 ),
             },
         ],
@@ -1108,6 +1143,14 @@ pub fn validate_pathway(definition: &LearningPathDefinition) -> Result<(), Vec<P
                     stage_id: stage.id,
                 });
             }
+            if let StageSelector::Features(bounds) = stage.selector
+                && !valid_feature_bounds(bounds)
+            {
+                errors.push(PathwayError::InvalidStageFeatureBounds {
+                    path_id,
+                    stage_id: stage.id,
+                });
+            }
         }
 
         // Curated order only ranks view members; it never decides membership.
@@ -1370,14 +1413,13 @@ mod tests {
         assert!(steps.iter().all(|step| step.stage_index < 3));
 
         let features = |step: &PathStep| {
-            catalogue_entry(step.exercise_id)
+            &catalogue_entry(step.exercise_id)
                 .expect("catalogued")
                 .metadata
                 .difficulty
                 .as_ref()
                 .expect("difficulty features")
                 .features
-                .clone()
         };
 
         // Every member trains syncopation, and the *view* is ordered by that
@@ -1416,7 +1458,7 @@ mod tests {
         for step in &offbeats {
             let features = features(step);
             assert!(
-                features.offbeat_onset_share > 0.0 && features.offbeat_onset_share < 1.0,
+                features.offbeat_onset_share >= 0.5 && features.offbeat_onset_share < 1.0,
                 "{} must mix on-beat and offbeat onsets, got {}",
                 step.exercise_id,
                 features.offbeat_onset_share
@@ -1431,7 +1473,7 @@ mod tests {
         assert!(!rests.is_empty(), "the rests stage must not be empty");
         for step in &rests {
             assert!(
-                features(step).omitted_downbeat_share > 0.0,
+                features(step).omitted_downbeat_share >= 0.5,
                 "{} is in the rests stage without omitted downbeats",
                 step.exercise_id
             );
@@ -1447,7 +1489,7 @@ mod tests {
         assert!(!displacement.is_empty());
         for step in &displacement {
             assert!(
-                features(step).displaced_accent_share > 0.0,
+                features(step).displaced_accent_share >= 0.5,
                 "{} is in the displacement stage without displaced accents",
                 step.exercise_id
             );
@@ -1517,15 +1559,106 @@ mod tests {
         }
 
         // A bound no entry satisfies leaves everything for the later stage.
-        let impossible = [FeatureBound::at_least(
+        static IMPOSSIBLE: [FeatureBound; 1] = [FeatureBound::at_least(
             DifficultyFeature::OffbeatOnsetShare,
             2.0,
         )];
-        assert!(
-            entries
-                .iter()
-                .all(|entry| !impossible.iter().all(|bound| bound.matches(entry)))
-        );
+        let stages = vec![
+            LearningStageDefinition {
+                id: "impossible",
+                title: "Impossible",
+                selector: StageSelector::Features(&IMPOSSIBLE),
+                focus_skill: None,
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "remainder",
+                title: "Remainder",
+                selector: StageSelector::Take(None),
+                focus_skill: None,
+                focus_exception: None,
+            },
+        ];
+        let (assigned, ungrouped) = assign_stage_indices(&entries, &stages);
+        assert!(ungrouped.is_empty());
+        assert!(assigned.iter().all(|stage| *stage == 1));
+    }
+
+    #[test]
+    fn feature_stage_bounds_are_validated() {
+        static EMPTY: [FeatureBound; 0] = [];
+        static UNCONSTRAINED: [FeatureBound; 1] = [FeatureBound {
+            feature: DifficultyFeature::Density,
+            min: None,
+            max: None,
+        }];
+        static INVERTED: [FeatureBound; 1] = [FeatureBound {
+            feature: DifficultyFeature::Density,
+            min: Some(2.0),
+            max: Some(1.0),
+        }];
+        static NON_FINITE: [FeatureBound; 1] = [FeatureBound {
+            feature: DifficultyFeature::Density,
+            min: Some(f64::NAN),
+            max: None,
+        }];
+        let stage = |id: &'static str, selector| LearningStageDefinition {
+            id,
+            title: id,
+            selector,
+            focus_skill: None,
+            focus_exception: None,
+        };
+        let definition = LearningPathDefinition {
+            id: "fixture-bounds",
+            title: "bounds",
+            description: "",
+            view: PoolView {
+                selection: SelectionRule::non_pas(),
+                ordering: OrderingRule::Curated,
+                pins: Vec::new(),
+                excludes: Vec::new(),
+                curated_order: Vec::new(),
+            },
+            stages: vec![
+                stage("empty", StageSelector::Features(&EMPTY)),
+                stage("unconstrained", StageSelector::Features(&UNCONSTRAINED)),
+                stage("inverted", StageSelector::Features(&INVERTED)),
+                stage("non-finite", StageSelector::Features(&NON_FINITE)),
+                stage("remainder", StageSelector::Take(None)),
+            ],
+        };
+        let errors = validate_pathway(&definition).expect_err("invalid bounds rejected");
+        for stage_id in ["empty", "unconstrained", "inverted", "non-finite"] {
+            assert!(
+                errors.contains(&PathwayError::InvalidStageFeatureBounds {
+                    path_id: "fixture-bounds",
+                    stage_id,
+                }),
+                "{stage_id}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn syncopation_display_order_defers_to_prerequisite_gating() {
+        let definition = path(SYNCOPATION_ID).expect("syncopation pathway exists");
+        // f13 is displayed in the offbeat stage but requires f12, which is
+        // grouped later under displacement. The recommendation must not offer
+        // f13 until its prerequisite is mastered.
+        let history = vec![record("done", "single-paradiddle", 99.0)];
+        let next = next_recommended_step_of(definition, &history, &ALL_EQUIPMENT)
+            .expect("an incomplete step remains");
+        assert_ne!(next.exercise_id, "f13_accent_ghost_control");
+        assert_eq!(next.exercise_id, "pas16_single_paradiddle");
+
+        let history = vec![
+            record("done", "single-paradiddle", 99.0),
+            record("prereq", "f12_accent_displacement_sixteenths", 99.0),
+        ];
+        let next = next_recommended_step_of(definition, &history, &ALL_EQUIPMENT)
+            .expect("an incomplete step remains");
+        assert_eq!(next.exercise_id, "f13_accent_ghost_control");
     }
 
     /// The exact pre-migration Foundations sequence, copied from the previous
