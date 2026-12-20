@@ -101,13 +101,31 @@ grep -q 'pull_request:' "$root/.github/workflows/codeql.yml"
 quality="$root/.github/workflows/quality.yml"
 security="$root/.github/workflows/security.yml"
 quality_triggers="$(sed -n '/^on:$/,/^permissions:$/p' "$quality")"
-code_and_unit="$(sed -n '/^  code-and-unit:$/,/^  browser-and-accessibility:$/p' "$quality")"
+code_and_unit="$(sed -n '/^  code-and-unit:$/,/^  browser:$/p' "$quality")"
 grep -q '^  pull_request:$' <<<"$quality_triggers"
 grep -q '^  workflow_dispatch:$' <<<"$quality_triggers"
 grep -q '^  schedule:$' <<<"$quality_triggers"
 ! grep -Eq '^[[:space:]]+paths(-ignore)?:' <<<"$quality_triggers"
 grep -q 'name: Code quality, unit tests, and build' <<<"$code_and_unit"
-grep -q 'name: Browser correctness and accessibility' "$quality"
+# The required browser/accessibility context is an aggregate over the two
+# parallel suites and the shared build. Pin its wiring: a rewired aggregate
+# that kept the name would otherwise pass every automation check.
+aggregate="$(sed -n '/^  browser-and-accessibility:$/,$p' "$quality")"
+grep -q 'name: Browser correctness and accessibility' <<<"$aggregate"
+grep -qF 'needs: [validation-eligibility, build, browser, accessibility]' <<<"$aggregate"
+for output in BROWSER_RESULT ACCESSIBILITY_RESULT BROWSER_SKIP ACCESSIBILITY_SKIP BROWSER_EVIDENCE ACCESSIBILITY_EVIDENCE; do
+  grep -qF "${output}:" <<<"$aggregate"
+done
+grep -qF 'run: node scripts/qa/browser-accessibility-aggregate.mjs' <<<"$aggregate"
+# Both suites consume the same scope decision, the same build artifact and
+# record executed evidence for the aggregate.
+for suite in browser accessibility; do
+  suite_job="$(sed -n "/^  ${suite}:\$/,/^  [a-z][a-z-]*:\$/p" "$quality" | sed '$d')"
+  grep -qF 'id: scope' <<<"$suite_job"
+  grep -qF 'node scripts/qa/browser-scope.mjs' <<<"$suite_job"
+  grep -qF 'name: rudiment-dist' <<<"$suite_job"
+  grep -qF 'result=executed' <<<"$suite_job"
+done
 grep -q "cargo-audit: 'true'" <<<"$code_and_unit"
 grep -q 'run: npm run qa:security$' <<<"$code_and_unit"
 grep -q "cron: '17 6 \* \* \*'" "$security"
