@@ -1,4 +1,5 @@
-//! Learning Paths domain/data layer (issue 165, stage 1 of 3 of #164).
+//! Learning Paths domain/data layer (issue 165, stage 1 of 3 of #164; pool
+//! view migration for issue #499).
 //!
 //! A web-independent, presentation-free data layer over the existing canonical
 //! built-in catalogue and the locally saved performance history. It contains
@@ -7,6 +8,22 @@
 //! [`rudiment_core::performance_rating`] from saved [`SessionRecord`]s, and
 //! exercise identity reuses the canonical built-in IDs already established by
 //! the versioned catalogue manifest (issue 116/122).
+//!
+//! # Pathways are views over one pool
+//!
+//! A pathway no longer owns a private exercise list. Its [`PoolView`] selects
+//! members from the shared, metadata-tagged catalogue with a [`SelectionRule`]
+//! (source, weighted skill tags and an optional per-skill composite difficulty
+//! range), orders them with an [`OrderingRule`] (curated order or per-skill
+//! composite difficulty) and applies explicit [`PoolPin`]/[`PoolExclude`]
+//! pedagogical exceptions. Stage grouping is a presentation concern layered on
+//! the same ordered view. One exercise can therefore serve several pathways,
+//! and its mastery is stored once per exercise and shared everywhere.
+//!
+//! The Foundations and PAS 40 pathways are migrated views. Their resolved
+//! stage membership and order are pinned by golden tests to the sequences the
+//! previous hand-maintained definitions produced, so migration is not
+//! learner-visible.
 //!
 //! # Completion rule
 //!
@@ -34,18 +51,21 @@
 //!
 //! # Deterministic fallbacks
 //!
-//! - Unknown or retired exercise IDs in a path definition are dropped when
-//!   steps are resolved, never invented or renamed. Tests pin every committed
-//!   ID against the current manifest so accidental drift fails the build.
-//! - Repeated exercise IDs inside one path resolve to their first occurrence
-//!   only; committed paths are validated to contain no duplicates.
+//! - Unknown or retired exercise IDs in a view are dropped when steps are
+//!   resolved, never invented or renamed. Tests pin every committed ID against
+//!   the current manifest so accidental drift fails the build.
+//! - Repeated exercise IDs inside one view resolve to their first occurrence
+//!   only; committed views are validated to contain no duplicates.
 //! - Missing, empty or corrupt records contribute nothing (0 stars); an
 //!   unknown path ID yields `None` from every selector.
-//! - The PAS 40 path is derived from the authoritative manifest
-//!   (`pas_learning_order`) instead of duplicating its 40 IDs, so the learning
-//!   sequence can never drift from the library.
+//! - PAS stage membership is grouped from the authoritative manifest instead
+//!   of a duplicated 40-ID list, so the learning sequence can never drift from
+//!   the library.
 
 use rudiment_core::SCORING_VERSION;
+use rudiment_core::metadata::{
+    Equipment, EquipmentFallback, EquipmentProfile, SkillTag, WeightedSkillTag,
+};
 
 use crate::{BuiltinRudiment, Difficulty, SessionRecord, builtin_catalogue, exercise_hash_matches};
 
@@ -58,16 +78,175 @@ pub struct LearningPathDefinition {
     pub id: &'static str,
     pub title: &'static str,
     pub description: &'static str,
+    /// The metadata view over the shared exercise pool.
+    pub view: PoolView,
+    /// Presentation grouping applied to the ordered view.
     pub stages: Vec<LearningStageDefinition>,
 }
 
+/// A pathway expressed as a view over the shared exercise pool.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PoolView {
+    /// Which pool entries the view selects.
+    pub selection: SelectionRule,
+    /// How selected entries are ordered.
+    pub ordering: OrderingRule,
+    /// Explicit pedagogical inclusions (they may add entries the rule did not
+    /// select, but never resurrect an excluded one).
+    pub pins: Vec<PoolPin>,
+    /// Explicit pedagogical exclusions. Exclusion always wins.
+    pub excludes: Vec<PoolExclude>,
+    /// Curated sequence used by [`OrderingRule::Curated`] and as the
+    /// final ranking input for composite ordering. It orders the view; it does
+    /// not decide membership.
+    pub curated_order: Vec<&'static str>,
+}
+
+/// Restriction of the pool to a subset of its metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectionRule {
+    pub source: PoolSource,
+    /// A candidate must train every listed skill at least at the given weight.
+    pub skill_tags: Vec<WeightedSkillTag>,
+    /// Optional inclusive range on one skill's composite difficulty.
+    pub difficulty: Option<CompositeRange>,
+}
+
+impl SelectionRule {
+    /// The whole pool.
+    pub const fn all() -> Self {
+        Self {
+            source: PoolSource::Any,
+            skill_tags: Vec::new(),
+            difficulty: None,
+        }
+    }
+
+    /// Only the PAS rudiments.
+    pub const fn pas() -> Self {
+        Self {
+            source: PoolSource::Pas,
+            skill_tags: Vec::new(),
+            difficulty: None,
+        }
+    }
+
+    /// Only the non-PAS fundamentals, routines and startup paradiddle.
+    pub const fn non_pas() -> Self {
+        Self {
+            source: PoolSource::NonPas,
+            skill_tags: Vec::new(),
+            difficulty: None,
+        }
+    }
+
+    /// Require one skill area at a minimum weight.
+    pub fn requiring(mut self, skill: WeightedSkillTag) -> Self {
+        self.skill_tags.push(skill);
+        self
+    }
+
+    /// Restrict to an inclusive composite difficulty range.
+    pub const fn with_difficulty(mut self, range: CompositeRange) -> Self {
+        self.difficulty = Some(range);
+        self
+    }
+
+    fn matches(&self, entry: &BuiltinRudiment) -> bool {
+        let source_matches = match self.source {
+            PoolSource::Any => true,
+            PoolSource::Pas => entry.pas_number.is_some(),
+            PoolSource::NonPas => entry.pas_number.is_none(),
+        };
+        source_matches
+            && self.skill_tags.iter().all(|required| {
+                entry
+                    .metadata
+                    .skill_weight(required.tag)
+                    .is_some_and(|weight| weight >= required.weight)
+            })
+            && self.difficulty.as_ref().is_none_or(|range| {
+                entry
+                    .metadata
+                    .difficulty
+                    .as_ref()
+                    .map(|profile| profile.composite(range.skill).score)
+                    .is_some_and(|score| score >= range.min && score <= range.max)
+            })
+    }
+}
+
+/// Part of the pool a view may select from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PoolSource {
+    Any,
+    /// Entries carrying an official PAS number.
+    Pas,
+    /// Everything else: fundamentals, routines and the startup paradiddle.
+    NonPas,
+}
+
+/// An inclusive range on one skill's composite difficulty (0-100).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompositeRange {
+    pub skill: SkillTag,
+    pub min: u8,
+    pub max: u8,
+}
+
+impl CompositeRange {
+    pub const fn new(skill: SkillTag, min: u8, max: u8) -> Self {
+        Self { skill, min, max }
+    }
+}
+
+/// How a view's selected entries are ordered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderingRule {
+    /// Curated sequence, falling back to the library display order.
+    Curated,
+    /// Easiest per-skill composite first, curated order as the tie-break.
+    Composite(SkillTag),
+}
+
+/// An explicit pedagogical inclusion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolPin {
+    pub exercise_id: &'static str,
+    pub reason: &'static str,
+}
+
+/// An explicit pedagogical exclusion. Exclusion always wins over selection
+/// and pins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolExclude {
+    pub exercise_id: &'static str,
+    pub reason: &'static str,
+}
+
 /// One named stage (group) of a path, in practice order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LearningStageDefinition {
     pub id: &'static str,
     pub title: &'static str,
-    /// Canonical built-in exercise IDs, deliberately curated in a pedagogical
-    /// order — never a blind sort by difficulty.
-    exercise_ids: Vec<&'static str>,
+    /// How this stage claims steps from the ordered view.
+    pub selector: StageSelector,
+    /// Skill the stage focuses on, used for difficulty presentation.
+    pub focus_skill: Option<SkillTag>,
+    /// Why this stage intentionally departs from the derived difficulty order
+    /// of its focus skill. The hand band stays authoritative for the library;
+    /// the composite is explanatory, so a disagreement is recorded, never
+    /// silently re-banded.
+    pub focus_exception: Option<&'static str>,
+}
+
+/// How a stage claims its share of the ordered view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StageSelector {
+    /// The next `count` steps (`None` takes the remainder).
+    Take(Option<usize>),
+    /// Every step whose catalogue hand band equals this.
+    HandBand(Difficulty),
 }
 
 /// A resolved, catalogue-backed step of a path in overall path order.
@@ -106,104 +285,225 @@ pub struct PathProgress {
     pub percent: f64,
 }
 
+/// Mastery aggregation for one skill area across the shared pool.
+///
+/// It is derived from the same per-exercise best-ever mastery every pathway
+/// uses, so completing an exercise once counts in every pathway and in every
+/// skill the exercise trains.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkillMastery {
+    pub skill: SkillTag,
+    /// Pool exercises training this skill.
+    pub exercises: usize,
+    /// Of those, exercises whose best-ever result earned 3 gold stars.
+    pub completed: usize,
+    /// Weighted completion percentage (by each exercise's skill weight).
+    pub percent: f64,
+}
+
+/// A pathway definition that is structurally inconsistent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PathwayError {
+    UnknownCuratedExercise {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    DuplicateCuratedExercise {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    CuratedExerciseNotSelected {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    UnknownPinnedExercise {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    UnknownExcludedExercise {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    ConflictingOverride {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    DuplicatePin {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    DuplicateExclude {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    EmptyReason {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    DuplicateStageId {
+        path_id: &'static str,
+        stage_id: &'static str,
+    },
+    EmptyStageException {
+        path_id: &'static str,
+        stage_id: &'static str,
+    },
+    UngroupedExercise {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+}
+
 const FOUNDATIONS_ID: &str = "foundations";
 const PAS_ID: &str = "pas-40";
 
-/// PAS stage IDs mirror the manifest difficulty of the grouped entries.
-const PAS_STAGE_IDS: [(&str, &str); 3] = [
-    ("pas-beginner", "Beginner"),
-    ("pas-intermediate", "Intermediate"),
-    ("pas-advanced", "Advanced"),
+/// Every equipment variant. Used by the default selectors, which do not gate
+/// on a particular setup; callers that know the learner's setup pass their own
+/// availability list instead.
+pub const ALL_EQUIPMENT: [Equipment; 11] = [
+    Equipment::PracticePad,
+    Equipment::SnareDrum,
+    Equipment::DrumKit,
+    Equipment::BassDrum,
+    Equipment::BassDrumPedal,
+    Equipment::HiHat,
+    Equipment::HiHatPedal,
+    Equipment::RideCymbal,
+    Equipment::CrashCymbal,
+    Equipment::Tom,
+    Equipment::Metronome,
 ];
 
-fn foundations_stages() -> Vec<LearningStageDefinition> {
-    vec![
-        LearningStageDefinition {
-            id: "foundations-beginner",
-            title: "Foundations",
-            // Beginner fundamentals in playing order: singles across
-            // subdivisions, doubles from eighths to sixteenths, then the
-            // singles→doubles transition, accent control, canonical sticking,
-            // kick coordination, musical grooves and a warm-up to consolidate
-            // the stage. Accents are introduced before `single-paradiddle`,
-            // whose notation already accents the first note of each group.
-            exercise_ids: vec![
-                "f01_singles_quarters",
-                "f02_singles_eighths",
-                "f04_singles_sixteenths",
-                "f05_doubles_eighths",
-                "f06_doubles_sixteenths",
-                "w09_singles_to_doubles",
-                "f11_accent_displacement_eighths",
-                "single-paradiddle",
-                "w01_eight_on_a_hand",
-                "f07_singles_kick_quarters",
-                "f08_singles_kick_eighths",
-                "f14_basic_groove_quarters",
-                "f15_basic_groove_eighths",
-                "w10_beginner_warmup",
-            ],
+/// The curated Foundations sequence, preserved exactly from the previous
+/// hand-maintained definition so the migration is not learner-visible.
+const FOUNDATIONS_ORDER: [&str; 30] = [
+    // Foundations stage.
+    "f01_singles_quarters",
+    "f02_singles_eighths",
+    "f04_singles_sixteenths",
+    "f05_doubles_eighths",
+    "f06_doubles_sixteenths",
+    "w09_singles_to_doubles",
+    "f11_accent_displacement_eighths",
+    "single-paradiddle",
+    "w01_eight_on_a_hand",
+    "f07_singles_kick_quarters",
+    "f08_singles_kick_eighths",
+    "f14_basic_groove_quarters",
+    "f15_basic_groove_eighths",
+    "w10_beginner_warmup",
+    // Developing stage.
+    "w03_beginner_subdivision_pyramid",
+    "f03_singles_triplets",
+    "f09_singles_kick_triplets",
+    "f10_singles_kick_sixteenths",
+    "f12_accent_displacement_sixteenths",
+    "f13_accent_ghost_control",
+    "f16_basic_groove_moving_kick",
+    "f17_groove_and_fill",
+    "w02_hand_count_pyramid",
+    "w06_beginner_coordination_pyramid",
+    "w04_full_subdivision_pyramid",
+    "w07_full_coordination_pyramid",
+    "w11_intermediate_warmup",
+    // Advanced stage.
+    "w05_advanced_subdivision_pyramid",
+    "w08_advanced_coordination_pyramid",
+    "w12_advanced_warmup",
+];
+
+fn foundations_definition() -> LearningPathDefinition {
+    LearningPathDefinition {
+        id: FOUNDATIONS_ID,
+        title: "Foundations → Advanced",
+        description: "A curated progression through every fundamentals, groove and routine \
+             exercise, from first singles to the advanced capstones.",
+        view: PoolView {
+            // Membership is every non-PAS pool entry; the curated order only
+            // decides the pedagogical sequence inside that view.
+            selection: SelectionRule::non_pas(),
+            ordering: OrderingRule::Curated,
+            pins: Vec::new(),
+            excludes: Vec::new(),
+            curated_order: FOUNDATIONS_ORDER.to_vec(),
         },
-        LearningStageDefinition {
-            id: "foundations-intermediate",
-            title: "Developing",
-            // New subdivisions (triplets), kick and accent control at speed,
-            // groove vocabulary, then structured pyramids (including the
-            // beginner-labelled pyramids as consolidation and the intermediate
-            // bridge pyramids) and the intermediate warm-up. The beginner
-            // subdivision pyramid contains no triplets, so it opens the stage
-            // as a recap of the subdivisions already learned before triplets
-            // are introduced.
-            exercise_ids: vec![
-                "w03_beginner_subdivision_pyramid",
-                "f03_singles_triplets",
-                "f09_singles_kick_triplets",
-                "f10_singles_kick_sixteenths",
-                "f12_accent_displacement_sixteenths",
-                "f13_accent_ghost_control",
-                "f16_basic_groove_moving_kick",
-                "f17_groove_and_fill",
-                "w02_hand_count_pyramid",
-                "w06_beginner_coordination_pyramid",
-                "w04_full_subdivision_pyramid",
-                "w07_full_coordination_pyramid",
-                "w11_intermediate_warmup",
-            ],
+        stages: vec![
+            LearningStageDefinition {
+                id: "foundations-beginner",
+                title: "Foundations",
+                selector: StageSelector::Take(Some(14)),
+                focus_skill: Some(SkillTag::Rudiments),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "foundations-intermediate",
+                title: "Developing",
+                selector: StageSelector::Take(Some(13)),
+                focus_skill: Some(SkillTag::Reading),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "foundations-advanced",
+                title: "Advanced",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::LimbIndependence),
+                focus_exception: None,
+            },
+        ],
+    }
+}
+
+fn pas_definition() -> LearningPathDefinition {
+    LearningPathDefinition {
+        id: PAS_ID,
+        title: "PAS 40",
+        description: "All 40 PAS rudiments in the Vic Firth/John Wooton learning sequence \
+             supplied with the catalogue.",
+        view: PoolView {
+            selection: SelectionRule::pas(),
+            ordering: OrderingRule::Curated,
+            pins: Vec::new(),
+            excludes: Vec::new(),
+            // Empty: the pool's library order already follows the manifest's
+            // `pas_learning_order`, so no ID list is duplicated here.
+            curated_order: Vec::new(),
         },
-        LearningStageDefinition {
-            id: "foundations-advanced",
-            title: "Advanced",
-            // Every Advanced-labelled non-PAS exercise as structured capstones.
-            exercise_ids: vec![
-                "w05_advanced_subdivision_pyramid",
-                "w08_advanced_coordination_pyramid",
-                "w12_advanced_warmup",
-            ],
-        },
-    ]
+        stages: vec![
+            LearningStageDefinition {
+                id: "pas-beginner",
+                title: "Beginner",
+                selector: StageSelector::HandBand(Difficulty::Beginner),
+                focus_skill: Some(SkillTag::Rudiments),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "pas-intermediate",
+                title: "Intermediate",
+                selector: StageSelector::HandBand(Difficulty::Intermediate),
+                focus_skill: Some(SkillTag::Rudiments),
+                // The hand band stays authoritative. The rudiments composite
+                // dips slightly for the intermediate PAS rolls; the
+                // disagreement is already recorded in
+                // `docs/difficulty-calibration.md` for review.
+                focus_exception: Some(
+                    "Hand band is authoritative; PAS roll composites disagree (see difficulty-calibration.md).",
+                ),
+            },
+            LearningStageDefinition {
+                id: "pas-advanced",
+                title: "Advanced",
+                selector: StageSelector::HandBand(Difficulty::Advanced),
+                focus_skill: Some(SkillTag::Rudiments),
+                focus_exception: None,
+            },
+        ],
+    }
 }
 
 /// Every committed learning path, in stable definition order.
 pub fn learning_paths() -> &'static [LearningPathDefinition] {
     static PATHS: std::sync::OnceLock<Vec<LearningPathDefinition>> = std::sync::OnceLock::new();
-    PATHS.get_or_init(|| {
-        vec![
-            LearningPathDefinition {
-                id: FOUNDATIONS_ID,
-                title: "Foundations → Advanced",
-                description: "A curated progression through every fundamentals, groove and routine \
-                     exercise, from first singles to the advanced capstones.",
-                stages: foundations_stages(),
-            },
-            LearningPathDefinition {
-                id: PAS_ID,
-                title: "PAS 40",
-                description: "All 40 PAS rudiments in the Vic Firth/John Wooton learning sequence \
-                     supplied with the catalogue.",
-                stages: pas_stages(),
-            },
-        ]
-    })
+    PATHS.get_or_init(|| vec![foundations_definition(), pas_definition()])
 }
 
 /// A committed path by its stable ID.
@@ -213,47 +513,146 @@ pub fn path(path_id: &str) -> Option<&'static LearningPathDefinition> {
         .find(|candidate| candidate.id == path_id)
 }
 
-/// PAS stages are derived from the authoritative manifest rather than a
-/// duplicated ID list: all entries with a PAS number, in `pas_learning_order`,
-/// grouped into consecutive stages by catalogue difficulty.
-fn pas_stages() -> Vec<LearningStageDefinition> {
-    let mut pas: Vec<&BuiltinRudiment> = builtin_catalogue()
-        .iter()
-        .filter(|entry| entry.pas_number.is_some())
-        .collect();
-    pas.sort_by(|left, right| {
-        left.pas_learning_order
-            .cmp(&right.pas_learning_order)
-            .then_with(|| left.pas_number.cmp(&right.pas_number))
-    });
-    let mut stages = Vec::new();
-    for (index, (stage_id, stage_title)) in PAS_STAGE_IDS.iter().enumerate() {
-        let difficulty = match index {
-            0 => Difficulty::Beginner,
-            1 => Difficulty::Intermediate,
-            _ => Difficulty::Advanced,
-        };
-        let exercise_ids: Vec<&'static str> = pas
-            .iter()
-            .filter(|entry| entry.difficulty == difficulty)
-            // The manifest-backed catalogue is `OnceLock`ed and never mutated,
-            // so entry IDs outlive the static path definitions.
-            .map(|entry| entry.id.as_str())
-            .collect();
-        stages.push(LearningStageDefinition {
-            id: stage_id,
-            title: stage_title,
-            exercise_ids,
-        });
-    }
-    stages
-}
-
 /// The catalogue entry backing a canonical built-in exercise ID.
 pub fn catalogue_entry(exercise_id: &str) -> Option<&'static BuiltinRudiment> {
     builtin_catalogue()
         .iter()
         .find(|entry| entry.id == exercise_id)
+}
+
+fn curated_rank(view: &PoolView, exercise_id: &str) -> (u8, usize) {
+    match view
+        .curated_order
+        .iter()
+        .position(|candidate| *candidate == exercise_id)
+    {
+        Some(rank) => (0, rank),
+        None => (1, 0),
+    }
+}
+
+fn composite_key(entry: &BuiltinRudiment, skill: SkillTag) -> (u8, u8) {
+    match &entry.metadata.difficulty {
+        Some(profile) => (0, profile.composite(skill).score),
+        // Missing difficulty sorts last instead of pretending to be easiest.
+        None => (1, 0),
+    }
+}
+
+/// Resolve the view's members in display order.
+fn view_entries(view: &PoolView) -> Vec<&'static BuiltinRudiment> {
+    let mut entries: Vec<&'static BuiltinRudiment> = builtin_catalogue()
+        .iter()
+        .filter(|entry| view.selection.matches(entry))
+        .collect();
+
+    // Pins are explicit inclusions: they may add an entry the rule did not
+    // select, but a later exclusion still removes it.
+    for pin in &view.pins {
+        if let Some(entry) = catalogue_entry(pin.exercise_id)
+            && !entries.iter().any(|candidate| candidate.id == entry.id)
+        {
+            entries.push(entry);
+        }
+    }
+
+    // Exclusion always wins, including over a pin.
+    entries.retain(|entry| {
+        !view
+            .excludes
+            .iter()
+            .any(|excluded| excluded.exercise_id == entry.id)
+    });
+
+    entries.sort_by(|left, right| {
+        let primary = match view.ordering {
+            OrderingRule::Curated => std::cmp::Ordering::Equal,
+            OrderingRule::Composite(skill) => {
+                composite_key(left, skill).cmp(&composite_key(right, skill))
+            }
+        };
+        primary
+            .then_with(|| curated_rank(view, &left.id).cmp(&curated_rank(view, &right.id)))
+            .then_with(|| {
+                crate::library_display_order(left).cmp(&crate::library_display_order(right))
+            })
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    entries
+}
+
+/// Assign each ordered entry to a stage. Returns the stage index per entry
+/// plus any entries no stage claimed.
+fn assign_stage_indices(
+    entries: &[&BuiltinRudiment],
+    stages: &[LearningStageDefinition],
+) -> (Vec<usize>, Vec<usize>) {
+    const UNASSIGNED: usize = usize::MAX;
+    let mut assigned = vec![UNASSIGNED; entries.len()];
+    let mut remaining: Vec<usize> = (0..entries.len()).collect();
+    for (stage_index, stage) in stages.iter().enumerate() {
+        match stage.selector {
+            StageSelector::Take(Some(count)) => {
+                let count = count.min(remaining.len());
+                let taken: Vec<usize> = remaining.drain(..count).collect();
+                for index in taken {
+                    assigned[index] = stage_index;
+                }
+            }
+            StageSelector::Take(None) => {
+                for index in remaining.drain(..) {
+                    assigned[index] = stage_index;
+                }
+            }
+            StageSelector::HandBand(band) => {
+                let mut keep = Vec::new();
+                for index in remaining.drain(..) {
+                    if entries[index].difficulty == band {
+                        assigned[index] = stage_index;
+                    } else {
+                        keep.push(index);
+                    }
+                }
+                remaining = keep;
+            }
+        }
+    }
+    let ungrouped = remaining;
+    // Deterministic fallback for malformed definitions: the last stage owns
+    // leftovers. `validate_pathways` reports them so committed views stay
+    // clean.
+    if let Some(last) = stages.len().checked_sub(1) {
+        for index in &ungrouped {
+            assigned[*index] = last;
+        }
+    }
+    (assigned, ungrouped)
+}
+
+fn steps_of(definition: &LearningPathDefinition) -> Vec<PathStep> {
+    let entries = view_entries(&definition.view);
+    let (stage_indices, _) = assign_stage_indices(&entries, &definition.stages);
+    let mut ordered: Vec<(usize, usize, &'static BuiltinRudiment)> = entries
+        .iter()
+        .enumerate()
+        .filter(|(sequence, _)| stage_indices[*sequence] != usize::MAX)
+        .map(|(sequence, entry)| (stage_indices[sequence], sequence, *entry))
+        .collect();
+    // Stage grouping is authoritative for display order, exactly as the
+    // previous stage-grouped definitions were.
+    ordered.sort_by_key(|(stage_index, sequence, _)| (*stage_index, *sequence));
+    ordered
+        .into_iter()
+        .enumerate()
+        .map(|(position, (stage_index, _, entry))| PathStep {
+            path_id: definition.id,
+            stage_id: definition.stages[stage_index].id,
+            stage_index,
+            position,
+            exercise_id: entry.id.as_str(),
+            pas_number: entry.pas_number,
+        })
+        .collect()
 }
 
 /// Resolves a path definition into ordered, catalogue-backed steps.
@@ -262,28 +661,52 @@ pub fn catalogue_entry(exercise_id: &str) -> Option<&'static BuiltinRudiment> {
 /// occurrence, both deterministically; committed definitions are pinned by
 /// tests so neither fallback should ever engage for the shipped manifest.
 pub fn path_steps(path_id: &str) -> Option<Vec<PathStep>> {
+    path(path_id).map(steps_of)
+}
+
+/// Steps playable with the supplied equipment.
+///
+/// An exercise is playable when every required item is available, or when its
+/// documented fallback is fully available instead.
+pub fn path_steps_with_equipment(path_id: &str, available: &[Equipment]) -> Option<Vec<PathStep>> {
     let definition = path(path_id)?;
-    let mut steps = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for (stage_index, stage) in definition.stages.iter().enumerate() {
-        for exercise_id in &stage.exercise_ids {
-            let Some(entry) = catalogue_entry(exercise_id) else {
-                continue;
-            };
-            if !seen.insert(entry.id.to_string()) {
-                continue;
-            }
-            steps.push(PathStep {
-                path_id: definition.id,
-                stage_id: stage.id,
-                stage_index,
-                position: steps.len(),
-                exercise_id: entry.id.as_str(),
-                pas_number: entry.pas_number,
-            });
-        }
+    let mut steps = steps_of(definition);
+    steps.retain(|step| {
+        catalogue_entry(step.exercise_id)
+            .is_some_and(|entry| equipment_satisfied(&entry.metadata.equipment, available))
+    });
+    for (position, step) in steps.iter_mut().enumerate() {
+        step.position = position;
     }
     Some(steps)
+}
+
+/// Whether an equipment profile can be used with the available setup.
+pub fn equipment_satisfied(profile: &EquipmentProfile, available: &[Equipment]) -> bool {
+    let has_all = |items: &[Equipment]| items.iter().all(|item| available.contains(item));
+    has_all(&profile.required)
+        || profile
+            .fallback
+            .as_ref()
+            .is_some_and(|fallback| has_all(&fallback.equipment))
+}
+
+/// The fallback in use, if the required setup is unavailable but a documented
+/// fallback is. `None` means the exercise is either fully equipped or not
+/// playable at all.
+pub fn equipment_fallback<'a>(
+    profile: &'a EquipmentProfile,
+    available: &[Equipment],
+) -> Option<&'a EquipmentFallback> {
+    if profile.required.iter().all(|item| available.contains(item)) {
+        return None;
+    }
+    profile.fallback.as_ref().filter(|fallback| {
+        fallback
+            .equipment
+            .iter()
+            .all(|item| available.contains(item))
+    })
 }
 
 /// Whether a saved session is eligible for a persistent best-ever rating.
@@ -339,6 +762,18 @@ pub fn best_gold_stars(exercise_id: &str, history: &[SessionRecord]) -> u8 {
     best_scored_stars(exercise_id, history).unwrap_or(0)
 }
 
+/// Whether every declared prerequisite of an exercise has been mastered
+/// (3 gold stars) in the shared history.
+pub fn prerequisites_met(exercise_id: &str, history: &[SessionRecord]) -> bool {
+    catalogue_entry(exercise_id).is_some_and(|entry| {
+        entry
+            .metadata
+            .prerequisites
+            .iter()
+            .all(|prerequisite| best_gold_stars(prerequisite, history) >= 3)
+    })
+}
+
 /// Status of one resolved step against the saved history.
 pub fn step_status(step: &PathStep, history: &[SessionRecord]) -> StepStatus {
     match best_scored_stars(step.exercise_id, history) {
@@ -348,10 +783,8 @@ pub fn step_status(step: &PathStep, history: &[SessionRecord]) -> StepStatus {
     }
 }
 
-/// Progress of a path: how many steps are complete and the completion
-/// percentage. `None` for an unknown path ID.
-pub fn path_progress(path_id: &str, history: &[SessionRecord]) -> Option<PathProgress> {
-    let steps = path_steps(path_id)?;
+fn progress_of(definition: &LearningPathDefinition, history: &[SessionRecord]) -> PathProgress {
+    let steps = steps_of(definition);
     let total_steps = steps.len();
     let completed_steps = steps
         .iter()
@@ -362,22 +795,50 @@ pub fn path_progress(path_id: &str, history: &[SessionRecord]) -> Option<PathPro
     } else {
         100.0 * completed_steps as f64 / total_steps as f64
     };
-    Some(PathProgress {
+    PathProgress {
         completed_steps,
         total_steps,
         percent,
+    }
+}
+
+/// Progress of a path: how many steps are complete and the completion
+/// percentage. `None` for an unknown path ID.
+pub fn path_progress(path_id: &str, history: &[SessionRecord]) -> Option<PathProgress> {
+    path(path_id).map(|definition| progress_of(definition, history))
+}
+
+fn next_recommended_step_of(
+    definition: &LearningPathDefinition,
+    history: &[SessionRecord],
+    available: &[Equipment],
+) -> Option<PathStep> {
+    steps_of(definition).into_iter().find(|step| {
+        step_status(step, history) != StepStatus::Completed
+            && catalogue_entry(step.exercise_id)
+                .is_some_and(|entry| equipment_satisfied(&entry.metadata.equipment, available))
+            && prerequisites_met(step.exercise_id, history)
     })
 }
 
 /// The first step in path order whose best-ever result has not yet earned 3
-/// gold stars. Deliberately *not* the last visited or highest attained step:
-/// users may practise ahead, and the recommendation always restarts from the
-/// earliest incomplete step. `None` once every step is complete (or the path
-/// is unknown/empty).
+/// gold stars and whose prerequisites are met. Deliberately *not* the last
+/// visited or highest attained step: users may practise ahead, and the
+/// recommendation always restarts from the earliest presentable incomplete
+/// step. `None` once every step is complete (or the path is unknown/empty).
 pub fn next_recommended_step(path_id: &str, history: &[SessionRecord]) -> Option<PathStep> {
-    path_steps(path_id)?
-        .into_iter()
-        .find(|step| step_status(step, history) != StepStatus::Completed)
+    next_recommended_step_with_equipment(path_id, history, &ALL_EQUIPMENT)
+}
+
+/// As [`next_recommended_step`], but also honours the learner's equipment:
+/// an exercise whose required setup and fallback are both unavailable is not
+/// recommended.
+pub fn next_recommended_step_with_equipment(
+    path_id: &str,
+    history: &[SessionRecord],
+    available: &[Equipment],
+) -> Option<PathStep> {
+    path(path_id).and_then(|definition| next_recommended_step_of(definition, history, available))
 }
 
 /// Whether a path is 100% complete: at least one step and every step's
@@ -386,6 +847,184 @@ pub fn path_complete(path_id: &str, history: &[SessionRecord]) -> bool {
     path_progress(path_id, history).is_some_and(|progress| {
         progress.total_steps > 0 && progress.completed_steps == progress.total_steps
     })
+}
+
+/// Per-skill mastery aggregated from the shared per-exercise mastery.
+pub fn skill_mastery(history: &[SessionRecord]) -> Vec<SkillMastery> {
+    SkillTag::ALL
+        .into_iter()
+        .map(|skill| skill_mastery_for(skill, history))
+        .collect()
+}
+
+/// Mastery of one skill area across the pool.
+pub fn skill_mastery_for(skill: SkillTag, history: &[SessionRecord]) -> SkillMastery {
+    let mut exercises = 0usize;
+    let mut completed = 0usize;
+    let mut total_weight = 0u32;
+    let mut completed_weight = 0u32;
+    for entry in builtin_catalogue() {
+        let Some(weight) = entry.metadata.skill_weight(skill) else {
+            continue;
+        };
+        exercises += 1;
+        total_weight += u32::from(weight);
+        if best_gold_stars(&entry.id, history) >= 3 {
+            completed += 1;
+            completed_weight += u32::from(weight);
+        }
+    }
+    let percent = if total_weight == 0 {
+        0.0
+    } else {
+        100.0 * f64::from(completed_weight) / f64::from(total_weight)
+    };
+    SkillMastery {
+        skill,
+        exercises,
+        completed,
+        percent,
+    }
+}
+
+/// Validate every committed pathway view.
+///
+/// Checks that curated IDs exist, are unique and are selected by the view,
+/// that pins/excludes reference real exercises with reasons and cannot
+/// conflict, that stage IDs are unique, and that stage grouping leaves no
+/// selected exercise ungrouped.
+pub fn validate_pathways() -> Result<(), Vec<PathwayError>> {
+    let mut errors = Vec::new();
+    for definition in learning_paths() {
+        if let Err(mut path_errors) = validate_pathway(definition) {
+            errors.append(&mut path_errors);
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Validate one pathway view. See [`validate_pathways`].
+pub fn validate_pathway(definition: &LearningPathDefinition) -> Result<(), Vec<PathwayError>> {
+    let mut errors = Vec::new();
+    {
+        let path_id = definition.id;
+        let view = &definition.view;
+
+        let mut stage_ids = std::collections::HashSet::new();
+        for stage in &definition.stages {
+            if !stage_ids.insert(stage.id) {
+                errors.push(PathwayError::DuplicateStageId {
+                    path_id,
+                    stage_id: stage.id,
+                });
+            }
+            if stage
+                .focus_exception
+                .is_some_and(|reason| reason.trim().is_empty())
+            {
+                errors.push(PathwayError::EmptyStageException {
+                    path_id,
+                    stage_id: stage.id,
+                });
+            }
+        }
+
+        // Curated order only ranks view members; it never decides membership.
+        // Pins can therefore contribute curated entries the selection rule did
+        // not match, while an excluded entry is not part of the view at all.
+        let entries = view_entries(view);
+        let members: std::collections::HashSet<&str> =
+            entries.iter().map(|entry| entry.id.as_str()).collect();
+        let mut curated = std::collections::HashSet::new();
+        for exercise_id in &view.curated_order {
+            if !curated.insert(*exercise_id) {
+                errors.push(PathwayError::DuplicateCuratedExercise {
+                    path_id,
+                    exercise_id,
+                });
+            }
+            match catalogue_entry(exercise_id) {
+                None => errors.push(PathwayError::UnknownCuratedExercise {
+                    path_id,
+                    exercise_id,
+                }),
+                Some(_) if !members.contains(*exercise_id) => {
+                    errors.push(PathwayError::CuratedExerciseNotSelected {
+                        path_id,
+                        exercise_id,
+                    });
+                }
+                Some(_) => {}
+            }
+        }
+
+        let mut pins = std::collections::HashSet::new();
+        for pin in &view.pins {
+            if !pins.insert(pin.exercise_id) {
+                errors.push(PathwayError::DuplicatePin {
+                    path_id,
+                    exercise_id: pin.exercise_id,
+                });
+            }
+            if catalogue_entry(pin.exercise_id).is_none() {
+                errors.push(PathwayError::UnknownPinnedExercise {
+                    path_id,
+                    exercise_id: pin.exercise_id,
+                });
+            }
+            if pin.reason.trim().is_empty() {
+                errors.push(PathwayError::EmptyReason {
+                    path_id,
+                    exercise_id: pin.exercise_id,
+                });
+            }
+        }
+
+        let mut excludes = std::collections::HashSet::new();
+        for exclude in &view.excludes {
+            if !excludes.insert(exclude.exercise_id) {
+                errors.push(PathwayError::DuplicateExclude {
+                    path_id,
+                    exercise_id: exclude.exercise_id,
+                });
+            }
+            if catalogue_entry(exclude.exercise_id).is_none() {
+                errors.push(PathwayError::UnknownExcludedExercise {
+                    path_id,
+                    exercise_id: exclude.exercise_id,
+                });
+            }
+            if exclude.reason.trim().is_empty() {
+                errors.push(PathwayError::EmptyReason {
+                    path_id,
+                    exercise_id: exclude.exercise_id,
+                });
+            }
+            if pins.contains(exclude.exercise_id) {
+                errors.push(PathwayError::ConflictingOverride {
+                    path_id,
+                    exercise_id: exclude.exercise_id,
+                });
+            }
+        }
+
+        let (_, ungrouped) = assign_stage_indices(&entries, &definition.stages);
+        for index in ungrouped {
+            errors.push(PathwayError::UngroupedExercise {
+                path_id,
+                exercise_id: entries[index].id.as_str(),
+            });
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
 }
 
 #[cfg(test)]
@@ -439,6 +1078,69 @@ mod tests {
         performance_rating(&summary(score)).stars
     }
 
+    /// A deliberately minimal view: the rule matches nothing and pins supply
+    /// the members, which exercises pins and shared mastery independently of
+    /// the committed pathways.
+    fn fixture_path(id: &'static str, exercise_ids: &[&'static str]) -> LearningPathDefinition {
+        LearningPathDefinition {
+            id,
+            title: id,
+            description: "test fixture",
+            view: PoolView {
+                selection: SelectionRule::non_pas().with_difficulty(CompositeRange::new(
+                    SkillTag::Rudiments,
+                    101,
+                    255,
+                )),
+                ordering: OrderingRule::Curated,
+                pins: exercise_ids
+                    .iter()
+                    .map(|exercise_id| PoolPin {
+                        exercise_id,
+                        reason: "fixture",
+                    })
+                    .collect(),
+                excludes: Vec::new(),
+                curated_order: exercise_ids.to_vec(),
+            },
+            stages: vec![LearningStageDefinition {
+                id: "fixture-stage",
+                title: "Fixture",
+                selector: StageSelector::Take(None),
+                focus_skill: None,
+                focus_exception: None,
+            }],
+        }
+    }
+
+    /// The order the previous hand-maintained PNAS grouping produced. It is
+    /// reimplemented from the manifest here so the golden test does not depend
+    /// on the new view machinery.
+    fn legacy_pas_order() -> Vec<&'static str> {
+        let mut pas: Vec<&BuiltinRudiment> = builtin_catalogue()
+            .iter()
+            .filter(|entry| entry.pas_number.is_some())
+            .collect();
+        pas.sort_by(|left, right| {
+            left.pas_learning_order
+                .cmp(&right.pas_learning_order)
+                .then_with(|| left.pas_number.cmp(&right.pas_number))
+        });
+        let mut ordered = Vec::new();
+        for difficulty in [
+            Difficulty::Beginner,
+            Difficulty::Intermediate,
+            Difficulty::Advanced,
+        ] {
+            ordered.extend(
+                pas.iter()
+                    .filter(|entry| entry.difficulty == difficulty)
+                    .map(|entry| entry.id.as_str()),
+            );
+        }
+        ordered
+    }
+
     #[test]
     fn both_paths_resolve_against_the_catalogue_without_unknown_or_duplicate_ids() {
         for definition in learning_paths() {
@@ -458,21 +1160,86 @@ mod tests {
                     definition.id
                 );
             }
-            let declared: Vec<&str> = definition
-                .stages
-                .iter()
-                .flat_map(|stage| stage.exercise_ids.iter().copied())
-                .collect();
-            assert_eq!(declared.len(), seen.len(), "definition had unknown ids");
-            // Resolved order follows stage order and the declared order.
-            let resolved: Vec<&str> = steps.iter().map(|step| step.exercise_id).collect();
-            assert_eq!(resolved, declared);
+            let entries = view_entries(&definition.view);
+            assert_eq!(entries.len(), seen.len(), "definition had unknown ids");
             // Stage IDs are unique and non-empty.
             let mut stage_ids = std::collections::HashSet::new();
             for stage in &definition.stages {
                 assert!(!stage.id.is_empty());
                 assert!(stage_ids.insert(stage.id));
             }
+        }
+    }
+
+    #[test]
+    fn committed_pathway_views_are_valid() {
+        validate_pathways().expect("committed views are valid");
+    }
+
+    /// The exact pre-migration Foundations sequence, copied from the previous
+    /// hand-maintained definition. Duplicated on purpose: the golden test must
+    /// not compare the new view with its own production constant.
+    const LEGACY_FOUNDATIONS_ORDER: [&str; 30] = [
+        "f01_singles_quarters",
+        "f02_singles_eighths",
+        "f04_singles_sixteenths",
+        "f05_doubles_eighths",
+        "f06_doubles_sixteenths",
+        "w09_singles_to_doubles",
+        "f11_accent_displacement_eighths",
+        "single-paradiddle",
+        "w01_eight_on_a_hand",
+        "f07_singles_kick_quarters",
+        "f08_singles_kick_eighths",
+        "f14_basic_groove_quarters",
+        "f15_basic_groove_eighths",
+        "w10_beginner_warmup",
+        "w03_beginner_subdivision_pyramid",
+        "f03_singles_triplets",
+        "f09_singles_kick_triplets",
+        "f10_singles_kick_sixteenths",
+        "f12_accent_displacement_sixteenths",
+        "f13_accent_ghost_control",
+        "f16_basic_groove_moving_kick",
+        "f17_groove_and_fill",
+        "w02_hand_count_pyramid",
+        "w06_beginner_coordination_pyramid",
+        "w04_full_subdivision_pyramid",
+        "w07_full_coordination_pyramid",
+        "w11_intermediate_warmup",
+        "w05_advanced_subdivision_pyramid",
+        "w08_advanced_coordination_pyramid",
+        "w12_advanced_warmup",
+    ];
+
+    #[test]
+    fn foundations_view_preserves_the_legacy_stage_membership_and_order() {
+        let steps = path_steps(FOUNDATIONS_ID).expect("steps resolve");
+        let resolved: Vec<&str> = steps.iter().map(|step| step.exercise_id).collect();
+        assert_eq!(resolved, LEGACY_FOUNDATIONS_ORDER);
+        // Golden stage boundaries: 14, 13, 3.
+        let indices: Vec<usize> = steps.iter().map(|step| step.stage_index).collect();
+        assert!(indices.windows(2).all(|window| window[0] <= window[1]));
+        assert_eq!(indices.iter().filter(|index| **index == 0).count(), 14);
+        assert_eq!(indices.iter().filter(|index| **index == 1).count(), 13);
+        assert_eq!(indices.iter().filter(|index| **index == 2).count(), 3);
+    }
+
+    #[test]
+    fn pas_view_preserves_the_legacy_stage_membership_and_order() {
+        let steps = path_steps(PAS_ID).expect("steps resolve");
+        let resolved: Vec<&str> = steps.iter().map(|step| step.exercise_id).collect();
+        assert_eq!(resolved, legacy_pas_order());
+        let indices: Vec<usize> = steps.iter().map(|step| step.stage_index).collect();
+        assert!(indices.windows(2).all(|window| window[0] <= window[1]));
+        for step in &steps {
+            let band = catalogue_entry(step.exercise_id).unwrap().difficulty;
+            let expected = match band {
+                Difficulty::Beginner => 0,
+                Difficulty::Intermediate => 1,
+                Difficulty::Advanced => 2,
+            };
+            assert_eq!(step.stage_index, expected);
         }
     }
 
@@ -490,13 +1257,6 @@ mod tests {
             steps.len(),
             30,
             "all 17 fundamentals + startup paradiddle + 12 routines"
-        );
-        // Stage boundaries follow the declared grouping, not a difficulty sort.
-        let stage_indices: Vec<usize> = steps.iter().map(|step| step.stage_index).collect();
-        assert!(
-            stage_indices
-                .windows(2)
-                .all(|window| window[0] <= window[1])
         );
         assert_eq!(steps[0].exercise_id, "f01_singles_quarters");
         assert_eq!(steps.last().unwrap().exercise_id, "w12_advanced_warmup");
@@ -516,9 +1276,9 @@ mod tests {
         sorted_resolved.sort_unstable();
         assert_eq!(sorted_expected, sorted_resolved);
         // The advanced stage contains only Advanced-labelled capstones.
-        for stage in &definition.stages[2].exercise_ids {
+        for step in steps.iter().filter(|step| step.stage_index == 2) {
             assert_eq!(
-                catalogue_entry(stage).unwrap().difficulty,
+                catalogue_entry(step.exercise_id).unwrap().difficulty,
                 Difficulty::Advanced
             );
         }
@@ -644,13 +1404,7 @@ mod tests {
         }
         // Stages group beginner, intermediate and advanced entries.
         assert_eq!(definition.stages.len(), 3);
-        let counts: [usize; 3] = [
-            definition.stages[0].exercise_ids.len(),
-            definition.stages[1].exercise_ids.len(),
-            definition.stages[2].exercise_ids.len(),
-        ];
-        assert_eq!(counts.iter().sum::<usize>(), 40);
-        for (index, difficulty) in [
+        for (stage_index, difficulty) in [
             Difficulty::Beginner,
             Difficulty::Intermediate,
             Difficulty::Advanced,
@@ -658,8 +1412,16 @@ mod tests {
         .iter()
         .enumerate()
         {
-            for id in &definition.stages[index].exercise_ids {
-                assert_eq!(catalogue_entry(id).unwrap().difficulty, *difficulty);
+            let stage_steps: Vec<&PathStep> = steps
+                .iter()
+                .filter(|step| step.stage_index == stage_index)
+                .collect();
+            assert!(!stage_steps.is_empty());
+            for step in stage_steps {
+                assert_eq!(
+                    catalogue_entry(step.exercise_id).unwrap().difficulty,
+                    *difficulty
+                );
             }
         }
     }
@@ -862,30 +1624,454 @@ mod tests {
     }
 
     #[test]
-    fn each_path_tracks_progress_independently() {
-        let foundations_steps = path_steps(FOUNDATIONS_ID).unwrap();
-        let pas_steps = path_steps(PAS_ID).unwrap();
-        // Completing one Foundations step does not move PAS progress.
-        let history = vec![record("r1", foundations_steps[0].exercise_id, 99.0)];
+    fn shared_mastery_completes_a_reused_exercise_in_every_pathway() {
+        // The same pool exercise appears in two views. One completion must
+        // complete it in both, because mastery is stored once per exercise.
+        let first = fixture_path("fixture-a", &["single-paradiddle"]);
+        let second = fixture_path("fixture-b", &["single-paradiddle"]);
+        let history = vec![record("done", "single-paradiddle", 99.0)];
+        for definition in [&first, &second] {
+            let progress = progress_of(definition, &history);
+            assert_eq!(progress.completed_steps, 1);
+            assert_eq!(progress.total_steps, 1);
+            assert_eq!(progress.percent, 100.0);
+            let step = &steps_of(definition)[0];
+            assert_eq!(step_status(step, &history), StepStatus::Completed);
+        }
+    }
+
+    #[test]
+    fn per_tag_mastery_aggregates_shared_exercise_mastery() {
+        // `w08_advanced_coordination_pyramid` trains several skills; one
+        // completion must count towards each of them, once.
+        let exercise = "w08_advanced_coordination_pyramid";
+        let entry = catalogue_entry(exercise).expect("catalogued");
+        let trained: Vec<SkillTag> = entry
+            .metadata
+            .skill_tags
+            .iter()
+            .map(|tag| tag.tag)
+            .collect();
+        assert!(trained.len() >= 2, "{trained:?}");
+        let before = skill_mastery(&[]);
+        assert!(before.iter().all(|mastery| mastery.completed == 0));
+        let history = vec![record("done", exercise, 99.0)];
+        let after = skill_mastery(&history);
+        for skill in &trained {
+            let mastery = after
+                .iter()
+                .find(|mastery| mastery.skill == *skill)
+                .unwrap();
+            assert_eq!(mastery.completed, 1, "{skill}");
+            assert!(mastery.percent > 0.0, "{skill}");
+            let per_skill = skill_mastery_for(*skill, &history);
+            assert_eq!(per_skill, *mastery);
+        }
+        // An attempt below 3 stars is not mastery.
+        let weak = skill_mastery_for(trained[0], &[record("weak", exercise, 80.0)]);
+        assert_eq!(weak.completed, 0);
+        assert_eq!(weak.percent, 0.0);
+    }
+
+    #[test]
+    fn prerequisites_gate_the_recommended_step() {
+        // f02 requires f01. A view ordered f02 first must not present it until
+        // f01 is mastered.
+        let definition = fixture_path(
+            "fixture-prereq",
+            &["f02_singles_eighths", "f01_singles_quarters"],
+        );
+        assert!(!prerequisites_met("f02_singles_eighths", &[]));
+        assert!(prerequisites_met("f01_singles_quarters", &[]));
         assert_eq!(
-            path_progress(FOUNDATIONS_ID, &history)
+            next_recommended_step_of(&definition, &[], &ALL_EQUIPMENT)
                 .unwrap()
-                .completed_steps,
-            1
+                .exercise_id,
+            "f01_singles_quarters",
+            "the gated exercise is skipped"
         );
-        assert_eq!(path_progress(PAS_ID, &history).unwrap().completed_steps, 0);
-        // Completing a PAS step does not move Foundations progress.
-        let pas_history = vec![record("r2", pas_steps[0].exercise_id, 99.0)];
+        let history = vec![record("done", "f01_singles_quarters", 99.0)];
+        assert!(prerequisites_met("f02_singles_eighths", &history));
         assert_eq!(
-            path_progress(FOUNDATIONS_ID, &pas_history)
+            next_recommended_step_of(&definition, &history, &ALL_EQUIPMENT)
                 .unwrap()
-                .completed_steps,
-            0
+                .exercise_id,
+            "f02_singles_eighths"
+        );
+    }
+
+    #[test]
+    fn equipment_fallback_is_honoured_by_selection() {
+        let entry = catalogue_entry("f01_singles_quarters").expect("catalogued");
+        // Required snare is unavailable, but the practice-pad fallback is.
+        assert!(!entry.metadata.equipment.required.is_empty());
+        assert!(equipment_satisfied(
+            &entry.metadata.equipment,
+            &[Equipment::PracticePad]
+        ));
+        assert!(equipment_fallback(&entry.metadata.equipment, &[Equipment::PracticePad]).is_some());
+        // Neither the required setup nor the fallback: excluded.
+        assert!(!equipment_satisfied(&entry.metadata.equipment, &[]));
+        assert!(equipment_fallback(&entry.metadata.equipment, &[]).is_none());
+        // Fully equipped: no fallback is reported.
+        assert!(equipment_satisfied(
+            &entry.metadata.equipment,
+            &[Equipment::SnareDrum]
+        ));
+        assert!(equipment_fallback(&entry.metadata.equipment, &[Equipment::SnareDrum]).is_none());
+
+        // Selection honours it: a pad-only learner still sees the snare
+        // exercises through their fallback, but a learner with no equipment
+        // sees none.
+        let with_pad = path_steps_with_equipment(FOUNDATIONS_ID, &[Equipment::PracticePad])
+            .expect("path resolves");
+        assert_eq!(with_pad.len(), path_steps(FOUNDATIONS_ID).unwrap().len());
+        assert!(
+            path_steps_with_equipment(FOUNDATIONS_ID, &[])
+                .unwrap()
+                .is_empty()
+        );
+        // A snare-only setup excludes exercises that really need a kit: their
+        // required items are missing and their fallback needs a pad.
+        let snare_only =
+            path_steps_with_equipment(FOUNDATIONS_ID, &[Equipment::SnareDrum]).unwrap();
+        assert!(snare_only.len() < with_pad.len());
+        assert!(
+            snare_only.iter().all(
+                |step| catalogue_entry(step.exercise_id).is_some_and(|entry| equipment_satisfied(
+                    &entry.metadata.equipment,
+                    &[Equipment::SnareDrum]
+                ))
+            )
+        );
+    }
+
+    #[test]
+    fn stage_ordering_is_consistent_with_each_stage_focus_composite() {
+        for definition in learning_paths() {
+            let steps = steps_of(definition);
+            let mut means: Vec<(&str, f64)> = Vec::new();
+            let mut by_skill: std::collections::BTreeMap<SkillTag, Vec<(Option<&str>, f64)>> =
+                std::collections::BTreeMap::new();
+            for (index, stage) in definition.stages.iter().enumerate() {
+                let Some(skill) = stage.focus_skill else {
+                    continue;
+                };
+                let profiles: Vec<&rudiment_core::difficulty::DifficultyProfile> = steps
+                    .iter()
+                    .filter(|step| step.stage_index == index)
+                    .filter_map(|step| {
+                        catalogue_entry(step.exercise_id)?
+                            .metadata
+                            .difficulty
+                            .as_ref()
+                    })
+                    .collect();
+                let composite_mean = profiles
+                    .iter()
+                    .map(|profile| f64::from(profile.composite(skill).score))
+                    .sum::<f64>()
+                    / profiles.len() as f64;
+                by_skill
+                    .entry(skill)
+                    .or_default()
+                    .push((stage.focus_exception, composite_mean));
+                let calibration_mean = profiles
+                    .iter()
+                    .map(|profile| profile.calibration_index())
+                    .sum::<f64>()
+                    / profiles.len() as f64;
+                means.push((stage.id, calibration_mean));
+            }
+            assert!(
+                means.windows(2).all(|window| window[0].1 <= window[1].1),
+                "{} stage difficulty regressed: {means:?}",
+                definition.id
+            );
+            for (skill, values) in by_skill {
+                // A composite may dip between stages only when the later
+                // stage declares an explicit, reasoned exception.
+                assert!(
+                    values
+                        .windows(2)
+                        .all(|window| window[0].1 <= window[1].1 || window[1].0.is_some()),
+                    "{} {skill} composite regressed without a pinned exception: {values:?}",
+                    definition.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn composite_ordering_sorts_by_skill_difficulty() {
+        let view = PoolView {
+            selection: SelectionRule::non_pas(),
+            ordering: OrderingRule::Composite(SkillTag::LimbIndependence),
+            pins: Vec::new(),
+            excludes: Vec::new(),
+            curated_order: FOUNDATIONS_ORDER.to_vec(),
+        };
+        let entries = view_entries(&view);
+        assert_eq!(entries.len(), 30);
+        let scores: Vec<u8> = entries
+            .iter()
+            .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
+            .collect();
+        assert!(
+            scores.windows(2).all(|window| window[0] <= window[1]),
+            "{scores:?}"
+        );
+        // The curated order is only a tie-break, so it still resolves every
+        // entry exactly once.
+        let ids: std::collections::HashSet<&str> =
+            entries.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(ids.len(), entries.len());
+    }
+
+    #[test]
+    fn selection_rules_filter_by_skill_and_difficulty() {
+        let reading = SelectionRule::all().requiring(WeightedSkillTag::new(SkillTag::Reading, 1));
+        let entries = builtin_catalogue()
+            .iter()
+            .filter(|entry| reading.matches(entry))
+            .count();
+        assert_eq!(entries, builtin_catalogue().len(), "every entry reads");
+
+        let narrow = SelectionRule::non_pas()
+            .requiring(WeightedSkillTag::new(SkillTag::FootTechnique, 1))
+            .with_difficulty(CompositeRange::new(SkillTag::Groove, 0, 100));
+        for entry in builtin_catalogue()
+            .iter()
+            .filter(|entry| narrow.matches(entry))
+        {
+            assert!(entry.pas_number.is_none());
+            assert!(
+                entry
+                    .metadata
+                    .skill_weight(SkillTag::FootTechnique)
+                    .is_some()
+            );
+            assert!(
+                entry
+                    .metadata
+                    .difficulty
+                    .as_ref()
+                    .unwrap()
+                    .composite(SkillTag::Groove)
+                    .score
+                    <= 100
+            );
+        }
+
+        // An impossible range selects nothing.
+        let none =
+            SelectionRule::all().with_difficulty(CompositeRange::new(SkillTag::Groove, 101, 255));
+        assert!(builtin_catalogue().iter().all(|entry| !none.matches(entry)));
+    }
+
+    #[test]
+    fn pin_and_exclude_overrides_are_validated_and_exclusion_wins() {
+        // Valid overrides on the committed paths.
+        validate_pathways().expect("committed views valid");
+
+        // A pin contributes a view member, so it may also appear in the
+        // curated order even though the selection rule did not match it.
+        let pinned_fixture = fixture_path("fixture-pinned", &["single-paradiddle"]);
+        validate_pathway(&pinned_fixture).expect("pinned curated entries are view members");
+
+        // An excluded entry is not a view member, so curating it is rejected
+        // rather than silently ignored.
+        let mut excluded_fixture = fixture_path("fixture-excluded", &["single-paradiddle"]);
+        excluded_fixture.view.excludes.push(PoolExclude {
+            exercise_id: "single-paradiddle",
+            reason: "not in this view",
+        });
+        let errors =
+            validate_pathway(&excluded_fixture).expect_err("excluded curated entry rejected");
+        assert!(errors.contains(&PathwayError::CuratedExerciseNotSelected {
+            path_id: "fixture-excluded",
+            exercise_id: "single-paradiddle",
+        }));
+
+        // Exclusion wins over both the rule and a pin.
+        let view = PoolView {
+            selection: SelectionRule::non_pas(),
+            ordering: OrderingRule::Curated,
+            pins: vec![PoolPin {
+                exercise_id: "f01_singles_quarters",
+                reason: "pedagogical",
+            }],
+            excludes: vec![PoolExclude {
+                exercise_id: "f01_singles_quarters",
+                reason: "duplicate of another entry",
+            }],
+            curated_order: Vec::new(),
+        };
+        let entries = view_entries(&view);
+        assert!(
+            entries
+                .iter()
+                .all(|entry| entry.id != "f01_singles_quarters")
+        );
+
+        // Pins can add an entry the selection rule did not match.
+        let pinned_only = PoolView {
+            selection: SelectionRule::non_pas().with_difficulty(CompositeRange::new(
+                SkillTag::Groove,
+                101,
+                255,
+            )),
+            ordering: OrderingRule::Curated,
+            pins: vec![PoolPin {
+                exercise_id: "single-paradiddle",
+                reason: "startup identity",
+            }],
+            excludes: Vec::new(),
+            curated_order: Vec::new(),
+        };
+        let entries = view_entries(&pinned_only);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, "single-paradiddle");
+
+        // Invalid overrides are reported, not silently dropped.
+        let stage = LearningStageDefinition {
+            id: "stage",
+            title: "Stage",
+            selector: StageSelector::Take(None),
+            focus_skill: None,
+            focus_exception: None,
+        };
+        let invalid = LearningPathDefinition {
+            id: "fixture-invalid",
+            title: "invalid",
+            description: "",
+            view: PoolView {
+                selection: SelectionRule::non_pas(),
+                ordering: OrderingRule::Curated,
+                pins: vec![
+                    PoolPin {
+                        exercise_id: "not-in-the-pool",
+                        reason: "typo",
+                    },
+                    PoolPin {
+                        exercise_id: "f01_singles_quarters",
+                        reason: " ",
+                    },
+                    PoolPin {
+                        exercise_id: "f01_singles_quarters",
+                        reason: "duplicate",
+                    },
+                ],
+                excludes: vec![
+                    PoolExclude {
+                        exercise_id: "not-in-the-pool-either",
+                        reason: "typo",
+                    },
+                    PoolExclude {
+                        exercise_id: "f01_singles_quarters",
+                        reason: "conflicts with a pin",
+                    },
+                ],
+                curated_order: vec![
+                    "not-in-the-pool",
+                    "f01_singles_quarters",
+                    "f01_singles_quarters",
+                ],
+            },
+            stages: vec![stage],
+        };
+        let errors = validate_pathway(&invalid).expect_err("invalid view rejected");
+        for expected in [
+            PathwayError::UnknownPinnedExercise {
+                path_id: "fixture-invalid",
+                exercise_id: "not-in-the-pool",
+            },
+            PathwayError::UnknownExcludedExercise {
+                path_id: "fixture-invalid",
+                exercise_id: "not-in-the-pool-either",
+            },
+            PathwayError::ConflictingOverride {
+                path_id: "fixture-invalid",
+                exercise_id: "f01_singles_quarters",
+            },
+            PathwayError::DuplicatePin {
+                path_id: "fixture-invalid",
+                exercise_id: "f01_singles_quarters",
+            },
+            PathwayError::DuplicateCuratedExercise {
+                path_id: "fixture-invalid",
+                exercise_id: "f01_singles_quarters",
+            },
+            PathwayError::UnknownCuratedExercise {
+                path_id: "fixture-invalid",
+                exercise_id: "not-in-the-pool",
+            },
+        ] {
+            assert!(
+                errors.contains(&expected),
+                "missing {expected:?}: {errors:?}"
+            );
+        }
+        assert!(errors.contains(&PathwayError::EmptyReason {
+            path_id: "fixture-invalid",
+            exercise_id: "f01_singles_quarters",
+        }));
+
+        // A stage grouping that leaves selected entries ungrouped is reported.
+        let ungrouped = LearningPathDefinition {
+            id: "fixture-ungrouped",
+            title: "ungrouped",
+            description: "",
+            view: PoolView {
+                selection: SelectionRule::non_pas(),
+                ordering: OrderingRule::Curated,
+                pins: Vec::new(),
+                excludes: Vec::new(),
+                curated_order: Vec::new(),
+            },
+            stages: vec![LearningStageDefinition {
+                id: "empty-stage",
+                title: "Empty",
+                selector: StageSelector::Take(Some(0)),
+                focus_skill: None,
+                focus_exception: None,
+            }],
+        };
+        let errors = validate_pathway(&ungrouped).expect_err("ungrouped entries rejected");
+        assert!(
+            errors
+                .iter()
+                .all(|error| matches!(error, PathwayError::UngroupedExercise { .. }))
         );
         assert_eq!(
-            path_progress(PAS_ID, &pas_history).unwrap().completed_steps,
-            1
+            errors.len(),
+            builtin_catalogue()
+                .iter()
+                .filter(|entry| entry.pas_number.is_none())
+                .count()
         );
+    }
+
+    #[test]
+    fn every_pool_exercise_has_metadata_and_difficulty_features() {
+        for entry in builtin_catalogue() {
+            assert_eq!(entry.metadata.stable_id, entry.id);
+            assert!(!entry.metadata.skill_tags.is_empty(), "{}", entry.id);
+            let profile = entry
+                .metadata
+                .difficulty
+                .as_ref()
+                .unwrap_or_else(|| panic!("{} has no difficulty profile", entry.id));
+            assert!(profile.reference_bpm > 0.0);
+            for composite in profile.composites() {
+                assert!(composite.score <= 100);
+            }
+        }
+        let metadata: Vec<_> = builtin_catalogue()
+            .iter()
+            .map(|entry| entry.metadata.clone())
+            .collect();
+        rudiment_core::metadata::validate_catalogue(&metadata).expect("all pool metadata is valid");
     }
 
     #[test]
@@ -895,10 +2081,12 @@ mod tests {
         let mut unscored = record("aborted", exercise, 99.0);
         unscored.summary.score = None;
         assert_eq!(best_gold_stars(exercise, &[unscored.clone()]), 0);
-        assert_eq!(
-            step_status(&path_steps(FOUNDATIONS_ID).unwrap()[2], &[unscored]),
-            StepStatus::Unattempted
-        );
+        let step = path_steps(FOUNDATIONS_ID)
+            .unwrap()
+            .into_iter()
+            .find(|step| step.exercise_id == exercise)
+            .unwrap();
+        assert_eq!(step_status(&step, &[unscored]), StepStatus::Unattempted);
         // A foreign scoring version is excluded, mirroring the high-score rule.
         let mut stale = record("stale", exercise, 99.0);
         stale.scoring_version = "v3".into();
@@ -927,6 +2115,33 @@ mod tests {
             next_recommended_step(PAS_ID, &history).unwrap().exercise_id,
             "pas16_single_paradiddle",
             "the first not-yet-3-star step in learning order is recommended"
+        );
+    }
+
+    #[test]
+    fn each_path_tracks_progress_independently() {
+        let foundations_steps = path_steps(FOUNDATIONS_ID).unwrap();
+        let pas_steps = path_steps(PAS_ID).unwrap();
+        // Completing one Foundations step does not move PAS progress.
+        let history = vec![record("r1", foundations_steps[0].exercise_id, 99.0)];
+        assert_eq!(
+            path_progress(FOUNDATIONS_ID, &history)
+                .unwrap()
+                .completed_steps,
+            1
+        );
+        assert_eq!(path_progress(PAS_ID, &history).unwrap().completed_steps, 0);
+        // Completing a PAS step does not move Foundations progress.
+        let pas_history = vec![record("r2", pas_steps[0].exercise_id, 99.0)];
+        assert_eq!(
+            path_progress(FOUNDATIONS_ID, &pas_history)
+                .unwrap()
+                .completed_steps,
+            0
+        );
+        assert_eq!(
+            path_progress(PAS_ID, &pas_history).unwrap().completed_steps,
+            1
         );
     }
 }
