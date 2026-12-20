@@ -16,6 +16,7 @@ use rudiment_core::learning::{
     SupportProgressionConfig, TempoProgressionConfig, TrialAcceptanceCriteria, TrialEvent,
     TrialRestoration, TrialSession, TrialStage, bar_patterns, baseline_accuracy_pct,
 };
+use rudiment_core::metadata::ExerciseMetadata;
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
     ScoringHit, SeamlessTransition, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX,
@@ -164,6 +165,7 @@ struct BuiltinRudiment {
     difficulty: Difficulty,
     exercise_type: String,
     technique_tags: Vec<String>,
+    metadata: ExerciseMetadata,
     meter: String,
     bars: u32,
     starting_bpm: f64,
@@ -197,6 +199,7 @@ struct CatalogueEntryFile {
     exercise_type: String,
     #[serde(default)]
     technique_tags: Vec<String>,
+    metadata: ExerciseMetadata,
     #[serde(default)]
     meter: String,
     #[serde(default)]
@@ -233,7 +236,8 @@ fn builtin_catalogue() -> &'static [BuiltinRudiment] {
         let file: CatalogueManifestFile =
             serde_json::from_str(include_str!("../public/exercises/rudiments/manifest.json"))
                 .expect("built-in exercise catalogue manifest parses");
-        file.exercises
+        let entries: Vec<BuiltinRudiment> = file
+            .exercises
             .into_iter()
             .map(|entry| BuiltinRudiment {
                 difficulty: parse_difficulty_label(&entry.difficulty)
@@ -243,6 +247,7 @@ fn builtin_catalogue() -> &'static [BuiltinRudiment] {
                 description: entry.description,
                 exercise_type: entry.exercise_type,
                 technique_tags: entry.technique_tags,
+                metadata: entry.metadata,
                 meter: entry.meter,
                 bars: entry.bars,
                 starting_bpm: entry.starting_bpm,
@@ -257,7 +262,17 @@ fn builtin_catalogue() -> &'static [BuiltinRudiment] {
                 pas_tier_order: entry.pas_tier_order,
                 pas_learning_order: entry.pas_learning_order,
             })
-            .collect()
+            .collect();
+        // Every exercise source shares the canonical metadata schema; the
+        // embedded manifest is validated once at catalogue construction so an
+        // unknown tag, duplicate ID, bad prerequisite or missing field can
+        // never reach the library silently.
+        let metadata: Vec<ExerciseMetadata> =
+            entries.iter().map(|entry| entry.metadata.clone()).collect();
+        if let Err(errors) = rudiment_core::metadata::validate_catalogue(&metadata) {
+            panic!("built-in exercise metadata is invalid: {errors:?}");
+        }
+        entries
     })
 }
 
@@ -14133,6 +14148,38 @@ mod tests {
         // Personal imports keep their content-hash identity: byte-identical
         // content still matches sessions by hash, but the import never adopts
         // the built-in's stable id through a library-load override.
+    }
+
+    #[test]
+    fn every_builtin_exercise_has_canonical_metadata() {
+        // Issue 497: one canonical metadata record per exercise, keyed by the
+        // existing stable ID so learner progress identity is unchanged.
+        let catalogue = builtin_catalogue();
+        assert_eq!(catalogue.len(), 70);
+        let mut ids = HashSet::new();
+        for item in catalogue {
+            assert!(ids.insert(item.id.as_str()), "duplicate id {}", item.id);
+            assert_eq!(item.metadata.stable_id, item.id, "{}", item.title);
+            assert_eq!(
+                item.metadata.technique_tags, item.technique_tags,
+                "{}",
+                item.title
+            );
+            assert!(!item.metadata.skill_tags.is_empty(), "{}", item.title);
+            assert!(!item.sha256.is_empty(), "{}", item.title);
+            // Equipment gating always carries a fallback for unavailable kits.
+            assert!(item.metadata.equipment.fallback.is_some(), "{}", item.title);
+        }
+        let metadata: Vec<_> = catalogue.iter().map(|item| item.metadata.clone()).collect();
+        rudiment_core::metadata::validate_catalogue(&metadata)
+            .expect("built-in exercise metadata is valid");
+        // Weighted multi-skill membership lives on one record per exercise.
+        assert!(
+            catalogue
+                .iter()
+                .any(|item| item.metadata.skill_tags.len() >= 3),
+            "expected exercises training several skill areas"
+        );
     }
 
     #[test]
