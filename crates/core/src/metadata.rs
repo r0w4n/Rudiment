@@ -15,6 +15,7 @@
 //! transport, scoring or presentation logic and is safe to reuse from any
 //! exercise source.
 
+use crate::difficulty::DifficultyProfile;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -285,7 +286,7 @@ pub struct MetadataOverrides {
 }
 
 /// The canonical metadata record shared by every exercise source.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExerciseMetadata {
     pub schema_version: u16,
@@ -298,6 +299,12 @@ pub struct ExerciseMetadata {
     #[serde(default)]
     pub prerequisites: Vec<String>,
     pub tempo_benchmarks: TempoBenchmarks,
+    /// Computed, explainable difficulty features and per-skill composites.
+    /// It is derived from the exercise's note data, never curated, so it is
+    /// not part of [`MetadataField`] overrides. Absent for records that have
+    /// not been scored yet.
+    #[serde(default)]
+    pub difficulty: Option<DifficultyProfile>,
     pub equipment: EquipmentProfile,
     pub source: ContentSource,
     /// Fields that were explicitly curated instead of computed.
@@ -320,6 +327,7 @@ impl ExerciseMetadata {
             technique_tags: Vec::new(),
             prerequisites: Vec::new(),
             tempo_benchmarks: TempoBenchmarks::around(starting_bpm),
+            difficulty: None,
             equipment: EquipmentProfile::practice_pad(),
             source,
             overrides: Vec::new(),
@@ -413,6 +421,8 @@ pub enum MetadataError {
     PrerequisiteCycle { ids: Vec<String> },
     #[error("exercise metadata `{id}` has an invalid equipment fallback: {reason}")]
     InvalidEquipmentFallback { id: String, reason: String },
+    #[error("exercise metadata `{id}` has an invalid difficulty profile: {reason}")]
+    InvalidDifficulty { id: String, reason: String },
 }
 
 /// Validate one record on its own. Prerequisite existence and cycles need the
@@ -468,6 +478,58 @@ pub fn validate_exercise(metadata: &ExerciseMetadata) -> Result<(), Vec<Metadata
 
     if metadata.prerequisites.iter().any(|item| item == &id) {
         errors.push(MetadataError::SelfPrerequisite { id: id.clone() });
+    }
+
+    if let Some(difficulty) = &metadata.difficulty {
+        if difficulty.schema_version != crate::difficulty::DIFFICULTY_SCHEMA_VERSION {
+            errors.push(MetadataError::InvalidDifficulty {
+                id: id.clone(),
+                reason: format!("unsupported schema version {}", difficulty.schema_version),
+            });
+        }
+        if !difficulty.reference_bpm.is_finite() || difficulty.reference_bpm <= 0.0 {
+            errors.push(MetadataError::InvalidDifficulty {
+                id: id.clone(),
+                reason: "reference tempo must be a positive finite value".into(),
+            });
+        }
+        if crate::difficulty::DifficultyFeature::ALL
+            .into_iter()
+            .any(|feature| !difficulty.features.value(feature).is_finite())
+        {
+            errors.push(MetadataError::InvalidDifficulty {
+                id: id.clone(),
+                reason: "feature values must be finite".into(),
+            });
+        }
+        let mut seen_skills = BTreeSet::new();
+        for composite in difficulty.composites() {
+            if !seen_skills.insert(composite.skill) {
+                errors.push(MetadataError::InvalidDifficulty {
+                    id: id.clone(),
+                    reason: format!("duplicate composite for `{}`", composite.skill),
+                });
+            }
+            if composite.score > 100 {
+                errors.push(MetadataError::InvalidDifficulty {
+                    id: id.clone(),
+                    reason: format!("composite `{}` exceeds 100", composite.skill),
+                });
+            }
+            if composite
+                .contributions
+                .iter()
+                .any(|item| !item.weight.is_finite() || !item.normalized_value.is_finite())
+            {
+                errors.push(MetadataError::InvalidDifficulty {
+                    id: id.clone(),
+                    reason: format!(
+                        "composite `{}` has non-finite contributions",
+                        composite.skill
+                    ),
+                });
+            }
+        }
     }
 
     let equipment = &metadata.equipment;
