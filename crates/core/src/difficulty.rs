@@ -1079,6 +1079,52 @@ mod tests {
         assert!(combined.features.independent_patterns >= 2);
     }
 
+    #[test]
+    fn synthetic_midi_exposes_density_and_entropy_differences() {
+        // Four bars of quarter notes versus four bars of sixteenth notes on the
+        // same instrument: the parsed note data must show the density change.
+        let sparse: Vec<(f64, u8, u8, Option<&str>)> = (0..16)
+            .map(|beat| (beat as f64, 38, 90, Some("R")))
+            .collect();
+        let dense: Vec<(f64, u8, u8, Option<&str>)> = (0..64)
+            .map(|sixteenth| (sixteenth as f64 / 4.0, 38, 90, Some("R")))
+            .collect();
+        let sparse = compute_default(
+            &crate::parse_midi(&synthetic_midi(&sparse), "sparse.mid", None).expect("parses"),
+        );
+        let dense = compute_default(
+            &crate::parse_midi(&synthetic_midi(&dense), "dense.mid", None).expect("parses"),
+        );
+        assert!(dense.features.density > sparse.features.density);
+        assert!(dense.features.peak_density > sparse.features.peak_density);
+
+        // Every bar identical versus a different pattern in each bar.
+        let mut repetitive = Vec::new();
+        let mut varied = Vec::new();
+        for bar in 0..4 {
+            for offset in [0.0, 1.0] {
+                repetitive.push((bar as f64 * 4.0 + offset, 38, 90, Some("R")));
+            }
+            for step in 0..(bar + 1) {
+                varied.push((bar as f64 * 4.0 + step as f64 * 0.5, 38, 90, Some("R")));
+            }
+        }
+        let repetitive = compute_default(
+            &crate::parse_midi(&synthetic_midi(&repetitive), "repetitive.mid", None)
+                .expect("parses"),
+        );
+        let varied = compute_default(
+            &crate::parse_midi(&synthetic_midi(&varied), "varied.mid", None).expect("parses"),
+        );
+        assert!(
+            varied.features.pattern_entropy > repetitive.features.pattern_entropy,
+            "varied {} vs repetitive {}",
+            varied.features.pattern_entropy,
+            repetitive.features.pattern_entropy
+        );
+        assert!(repetitive.features.repetition_share > varied.features.repetition_share);
+    }
+
     /// Even eighths on every beat for four bars: on-beat, one hand, repetitive.
     fn on_beat() -> Exercise {
         let mut hits = Vec::new();
