@@ -23,7 +23,7 @@ viewport or transport dependencies. It reuses the existing canonical data:
 
 ## Path definition format
 
-Two committed paths, defined declaratively with stable IDs. A pathway is a
+Three committed paths, defined declaratively with stable IDs. A pathway is a
 **view over the shared exercise pool**, not a private exercise list:
 
 ```text
@@ -33,7 +33,7 @@ SelectionRule { source, skill_tags: [WeightedSkillTag], difficulty: Option<Compo
 OrderingRule { Curated | Composite(SkillTag) }
 PoolPin/PoolExclude { exercise_id, reason }
 LearningStageDefinition { id, title, selector, focus_skill, focus_exception }
-StageSelector { Take(Option<usize>) | HandBand(Difficulty) }
+StageSelector { Take(Option<usize>) | HandBand(Difficulty) | Features([FeatureBound]) }
 ```
 
 Selection filters pool entries by source (all/PAS/non-PAS), required weighted
@@ -41,8 +41,17 @@ skill tags and an optional inclusive composite-difficulty range. Ordering is
 either the curated sequence or per-skill composite difficulty with the curated
 sequence as tie-break. Pins are explicit pedagogical inclusions; exclusions
 always win, including over a pin. Stage selectors then group the ordered view
-(`Take` claims the next N steps, `HandBand` claims a catalogue difficulty band).
-The curated order ranks view members; it does not decide membership.
+(`Take` claims the next N steps, `HandBand` claims a catalogue difficulty band,
+`Features` claims entries whose computed difficulty features satisfy every
+inclusive bound). A `FeatureBound` names one computed feature and an optional
+inclusive `min`/`max`; bounds lists must be non-empty, finite and non-inverted,
+and entries without a stored difficulty profile never match. The curated order
+ranks view members; it does not decide membership.
+
+Prerequisites are pool-wide metadata, not path-local ordering: a displayed step
+whose prerequisite sits later in the same path (or in another pathway) is still
+gated by the recommendation, which only offers it once the prerequisite has
+been mastered.
 
 ### `foundations` — "Foundations → Advanced"
 
@@ -122,6 +131,34 @@ sequence can never drift from the library. Official PAS numbering and metadata
 are untouched. Stages are consecutive runs by catalogue difficulty with stable
 IDs `pas-beginner` (6), `pas-intermediate` (12), `pas-advanced` (22) — the same
 beginner/intermediate/advanced grouping the library already displays.
+
+### `syncopation` — "Syncopation" (issue #473, stages 1–3)
+
+The pathway shell for syncopation content is a metadata view, not a new list
+type. Selection is every non-PAS pool entry weighted at least 20 for the
+`syncopation` skill tag; ordering is the syncopation composite. Stages are
+grouped by **content**, not by position: `syncopation-offbeats` claims mixed
+on-beat/offbeat reading with no rests or displaced accents (offbeat share at
+least 0.5 and below 1, so the on-beat pulse stays the anchor),
+`syncopation-rests` claims omitted downbeats, and `syncopation-displacement`
+claims displaced accents. The displacement stage is deliberately not a
+catch-all: unclassified content fails pathway validation instead of being
+silently mislabelled. The four groove fundamentals are excluded with reasons
+because displacement is *applied* in the Groove pathway.
+
+A purely on-beat stage is not possible from the current pool: outside the
+excluded groove fundamentals, no non-PAS syncopation-tagged exercise is
+on-beat-dominant. The entry stage therefore keeps on-beat onsets as the pulse
+anchor and records that gap rather than claiming a separate on-beat stage. The
+non-PAS pool also contains no rest-bearing exercise, so two PAS rudiments whose
+primary strokes fall off the downbeat (`pas22_flam_tap`, `pas38_single_ratamacue`)
+are pinned for the rests stage, alongside `pas16_single_paradiddle` and
+`pas35_single_dragadiddle` for offbeat sticking. One exercise may serve several
+pathways. Because content grouping places those harder PAS entries before the
+displacement fundamentals, the displacement stage records an explicit
+`focus_exception` for the composite dip instead of silently reordering. No
+exercise is duplicated under a new ID, and mastery stays shared with
+Foundations and PAS 40.
 
 ## Completion rule and recommendation
 
@@ -219,7 +256,7 @@ scoring engine or the results view itself:
 
 ## Tests
 
-`cargo test -p rudiment-web --locked learning_paths` (30 tests) covers:
+`cargo test -p rudiment-web --locked learning_paths` (35 tests) covers:
 catalogue/metadata validation and no duplicate steps, Foundations and PAS golden
 stage membership and order against the pre-migration sequences, the
 sixteenth-note doubles bridge's stage and order before the singles→doubles
@@ -229,6 +266,10 @@ with official numbering preserved, initial user, 0/1/2/3-star boundary,
 recommendation position with later attempts, weaker subsequent performances,
 all-complete, unknown path/retired IDs, missing/aborted/stale-version/foreign
 records, shared-exercise identity and shared mastery across two pathway views,
+the committed Syncopation view's tagged metadata, composite order, content-
+grouped stages (offbeat onsets, omitted downbeats, displaced accents), groove
+exclusions and shared mastery with Foundations, feature-bound stage selection
+and validation, prerequisite gating despite display order,
 per-tag mastery aggregation, pin/exclude validation and precedence, selection
 rules by skill/difficulty, composite ordering, prerequisite and equipment
 gating, and stage ordering consistency with each stage's focus composite
