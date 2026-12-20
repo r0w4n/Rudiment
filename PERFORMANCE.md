@@ -357,6 +357,14 @@ access, so its cost is independent of attempt length. The unit test
 `update_is_bounded_constant_state_and_work` pins the constant footprint across
 one million updates.
 
+The estimator is on the live practice path: both the transport-frame and hit
+turns feed it the authoritative scoring updates (confirmed results are
+delivered once, so each matched hit is counted once), while drain-routed
+results from an outgoing attempt are excluded. It resets at attempt start,
+tempo change, count-in, pause/resume and selection change; web tests pin every
+boundary. It remains coaching/presentation state and changes no scoring,
+precision ownership or learning decision.
+
 Isolate the native update cost with:
 
 ```sh
@@ -364,10 +372,26 @@ cargo run -p rudiment-core --locked --release --example timing_trend_study
 ```
 
 The study prints ns/update at increasing history lengths; a flat series is the
-constant-work evidence. The browser performance harness remains the authority
-for end-to-end input-to-paint latency, frame intervals and Long Tasks on the
-dense 240 BPM workload, and the fast performance suite is the gate for any
-change that puts the estimator on the live path.
+constant-work evidence.
+
+The dense 240 BPM interaction workload in the full browser tier now runs with
+the estimator enabled. Two consecutive runs (Chrome 159, Linux x64, AMD EPYC 7763) reported p95:
+
+| Observation                               |   Run 1 |   Run 2 |
+| ----------------------------------------- | ------: | ------: |
+| Input-to-paint (`midi_event_to_paint_ms`) | 32.3 ms | 32.6 ms |
+| Animation-frame interval                  | 19.2 ms | 20.4 ms |
+| Long Task                                 |   83 ms |   82 ms |
+| MIDI callback                             |  0.6 ms |  0.5 ms |
+| Score update                              |  0.3 ms |  0.2 ms |
+| Feedback paint work                       |  2.3 ms |  3.1 ms |
+
+The run-to-run differences are about a millisecond or less for input-to-paint
+and Long Tasks (and ~1 ms for frame p95), i.e. within run-to-run noise, and no
+absolute budget failed. The checked-in full baseline was recorded on
+darwin/arm64, so its relative comparison is diagnostic only rather than an
+enforced regression check. `npm run perf:fast:measure` passed its absolute
+gates with the estimator on the live path.
 
 ## Hardware-in-the-loop
 
