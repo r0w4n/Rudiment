@@ -23,7 +23,7 @@ viewport or transport dependencies. It reuses the existing canonical data:
 
 ## Path definition format
 
-Two committed paths, defined declaratively with stable IDs. A pathway is a
+Three committed paths, defined declaratively with stable IDs. A pathway is a
 **view over the shared exercise pool**, not a private exercise list:
 
 ```text
@@ -123,6 +123,19 @@ are untouched. Stages are consecutive runs by catalogue difficulty with stable
 IDs `pas-beginner` (6), `pas-intermediate` (12), `pas-advanced` (22) — the same
 beginner/intermediate/advanced grouping the library already displays.
 
+### `syncopation` — "Syncopation" (issue #473, stages 1–3)
+
+The pathway shell for syncopation content is a metadata view, not a new list
+type. Selection is every non-PAS pool entry weighted at least 20 for the
+`syncopation` skill tag; ordering is the syncopation composite; the three
+stages take the first three, next three and remaining steps. The four groove
+fundamentals are excluded with reasons because displacement is *applied* in
+the Groove pathway, and two PAS exercises (`pas16_single_paradiddle`,
+`pas35_single_dragadiddle`) are pinned because their displaced accent sticking
+is genuine syncopation reading and one exercise may serve several pathways.
+No exercise is duplicated under a new ID, and mastery stays shared with
+Foundations and PAS 40.
+
 ## Completion rule and recommendation
 
 - A step is **complete only at exactly 3 gold stars**, taken from the
@@ -219,7 +232,7 @@ scoring engine or the results view itself:
 
 ## Tests
 
-`cargo test -p rudiment-web --locked learning_paths` (30 tests) covers:
+`cargo test -p rudiment-web --locked learning_paths` (32 tests) covers:
 catalogue/metadata validation and no duplicate steps, Foundations and PAS golden
 stage membership and order against the pre-migration sequences, the
 sixteenth-note doubles bridge's stage and order before the singles→doubles
@@ -229,6 +242,8 @@ with official numbering preserved, initial user, 0/1/2/3-star boundary,
 recommendation position with later attempts, weaker subsequent performances,
 all-complete, unknown path/retired IDs, missing/aborted/stale-version/foreign
 records, shared-exercise identity and shared mastery across two pathway views,
+the committed Syncopation view's tagged metadata, composite order, three
+stages, groove exclusions and shared mastery with Foundations,
 per-tag mastery aggregation, pin/exclude validation and precedence, selection
 rules by skill/difficulty, composite ordering, prerequisite and equipment
 gating, and stage ordering consistency with each stage's focus composite

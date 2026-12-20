@@ -356,6 +356,7 @@ pub enum PathwayError {
 
 const FOUNDATIONS_ID: &str = "foundations";
 const PAS_ID: &str = "pas-40";
+const SYNCOPATION_ID: &str = "syncopation";
 
 /// Every equipment variant. Used by the default selectors, which do not gate
 /// on a particular setup; callers that know the learner's setup pass their own
@@ -500,10 +501,91 @@ fn pas_definition() -> LearningPathDefinition {
     }
 }
 
+/// The Syncopation pathway shell (issue #473, stages 1-3).
+///
+/// It is a metadata view, not a private exercise list: membership comes from
+/// the shared pool's weighted `syncopation` tag, order from that skill's
+/// composite difficulty, and only the pedagogical exceptions are explicit.
+/// The four groove fundamentals are excluded because displacement is applied
+/// in the Groove pathway, not taught there. Two PAS exercises are pinned
+/// because their displaced accent sticking is genuine syncopation reading and
+/// the same exercise may serve several pathways.
+fn syncopation_definition() -> LearningPathDefinition {
+    LearningPathDefinition {
+        id: SYNCOPATION_ID,
+        title: "Syncopation",
+        description: "Offbeat onsets, rests and ties, then accent displacement against a \
+             steady pulse, ordered by the syncopation difficulty composite.",
+        view: PoolView {
+            selection: SelectionRule::non_pas()
+                .requiring(WeightedSkillTag::new(SkillTag::Syncopation, 20)),
+            ordering: OrderingRule::Composite(SkillTag::Syncopation),
+            pins: vec![
+                PoolPin {
+                    exercise_id: "pas16_single_paradiddle",
+                    reason: "Accented paradiddle sticking trains displaced accents while reading; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas35_single_dragadiddle",
+                    reason: "Dragadiddle places a drag inside displaced sticking against a steady pulse.",
+                },
+            ],
+            excludes: vec![
+                PoolExclude {
+                    exercise_id: "f14_basic_groove_quarters",
+                    reason: "Groove foundation: steady quarters with no displacement; applied in the Groove pathway.",
+                },
+                PoolExclude {
+                    exercise_id: "f15_basic_groove_eighths",
+                    reason: "Groove foundation: steady eighth-note hat with no displacement.",
+                },
+                PoolExclude {
+                    exercise_id: "f16_basic_groove_moving_kick",
+                    reason: "Groove application with a moving kick; the displacement is practised in Groove.",
+                },
+                PoolExclude {
+                    exercise_id: "f17_groove_and_fill",
+                    reason: "Groove and fill application rather than isolated syncopation.",
+                },
+            ],
+            curated_order: Vec::new(),
+        },
+        stages: vec![
+            LearningStageDefinition {
+                id: "syncopation-offbeats",
+                title: "Offbeat onsets",
+                selector: StageSelector::Take(Some(3)),
+                focus_skill: Some(SkillTag::Syncopation),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "syncopation-rests",
+                title: "Rests and ties",
+                selector: StageSelector::Take(Some(3)),
+                focus_skill: Some(SkillTag::Syncopation),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "syncopation-displacement",
+                title: "Accent displacement",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Syncopation),
+                focus_exception: None,
+            },
+        ],
+    }
+}
+
 /// Every committed learning path, in stable definition order.
 pub fn learning_paths() -> &'static [LearningPathDefinition] {
     static PATHS: std::sync::OnceLock<Vec<LearningPathDefinition>> = std::sync::OnceLock::new();
-    PATHS.get_or_init(|| vec![foundations_definition(), pas_definition()])
+    PATHS.get_or_init(|| {
+        vec![
+            foundations_definition(),
+            pas_definition(),
+            syncopation_definition(),
+        ]
+    })
 }
 
 /// A committed path by its stable ID.
@@ -1176,6 +1258,47 @@ mod tests {
         validate_pathways().expect("committed views are valid");
     }
 
+    #[test]
+    fn syncopation_view_is_tagged_metadata_with_three_ordered_stages() {
+        let definition = path(SYNCOPATION_ID).expect("syncopation pathway exists");
+        assert_eq!(definition.stages.len(), 3);
+        let steps = path_steps(SYNCOPATION_ID).expect("steps resolve");
+        assert!(!steps.is_empty());
+        assert!(steps.iter().all(|step| step.stage_index < 3));
+        // Every member trains syncopation, and the view is ordered by that
+        // skill's composite (the pool's metadata, not a private list).
+        let mut previous = 0u8;
+        for step in &steps {
+            let entry = catalogue_entry(step.exercise_id).expect("catalogued");
+            assert!(
+                entry
+                    .metadata
+                    .skill_weight(SkillTag::Syncopation)
+                    .is_some_and(|weight| weight >= 20),
+                "{} does not train syncopation",
+                step.exercise_id
+            );
+            let composite = entry
+                .metadata
+                .difficulty
+                .as_ref()
+                .expect("difficulty features")
+                .composite(SkillTag::Syncopation)
+                .score;
+            assert!(composite >= previous, "{} out of order", step.exercise_id);
+            previous = composite;
+        }
+        // Groove fundamentals are applied in the Groove pathway, not here.
+        for excluded in [
+            "f14_basic_groove_quarters",
+            "f15_basic_groove_eighths",
+            "f16_basic_groove_moving_kick",
+            "f17_groove_and_fill",
+        ] {
+            assert!(!steps.iter().any(|step| step.exercise_id == excluded));
+        }
+    }
+
     /// The exact pre-migration Foundations sequence, copied from the previous
     /// hand-maintained definition. Duplicated on purpose: the golden test must
     /// not compare the new view with its own production constant.
@@ -1637,6 +1760,37 @@ mod tests {
             assert_eq!(progress.percent, 100.0);
             let step = &steps_of(definition)[0];
             assert_eq!(step_status(step, &history), StepStatus::Completed);
+        }
+    }
+
+    #[test]
+    fn syncopation_reuses_foundations_exercises_with_shared_mastery() {
+        // Commit-time reuse, not a fixture: the syncopation view shares
+        // exercises with Foundations, so one saved result completes them in
+        // both pathways.
+        let reused: Vec<&str> = path_steps(SYNCOPATION_ID)
+            .expect("syncopation steps")
+            .iter()
+            .map(|step| step.exercise_id)
+            .filter(|exercise_id| {
+                path_steps(FOUNDATIONS_ID)
+                    .expect("foundations steps")
+                    .iter()
+                    .any(|foundation| foundation.exercise_id == *exercise_id)
+            })
+            .collect();
+        assert!(!reused.is_empty(), "expected at least one reused exercise");
+        let exercise = reused[0];
+        // Prerequisites of the reused exercise are satisfied by its own
+        // prerequisites, or none are required.
+        let history = vec![record("done", exercise, 99.0)];
+        for path_id in [FOUNDATIONS_ID, SYNCOPATION_ID] {
+            let step = path_steps(path_id)
+                .expect("steps")
+                .into_iter()
+                .find(|step| step.exercise_id == exercise)
+                .expect("exercise is a step in both paths");
+            assert_eq!(step_status(&step, &history), StepStatus::Completed);
         }
     }
 
