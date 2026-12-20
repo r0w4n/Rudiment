@@ -126,6 +126,29 @@ impl<P: LearningPolicy> LearningSession<P> {
         self.precision.cut_over_to_policy()
     }
 
+    /// Resolve one policy tolerance request through the single owning
+    /// authority. Before cutover the legacy authority ignores the request;
+    /// after cutover the policy owns the tolerance and the mechanism only
+    /// applies its safety bounds, context cap and tempo-change hold.
+    pub fn apply_precision(
+        &self,
+        mechanism: &PrecisionMechanism,
+        request: PrecisionRequest,
+        previous_ms: f64,
+        tempo_changed: bool,
+        context_cap_ms: f64,
+        quality: AttemptQuality,
+    ) -> PrecisionCommand {
+        self.precision.command(
+            mechanism,
+            policy::requested_tolerance(request),
+            previous_ms,
+            tempo_changed,
+            context_cap_ms,
+            quality,
+        )
+    }
+
     /// Consume one completed attempt at its boundary.
     ///
     /// The observation is recorded first (it is a fact), then the policy
@@ -328,6 +351,56 @@ mod tests {
         assert!(!session.cut_over_precision());
         let decision = session.observe(&observation(2, 4)).unwrap();
         assert_eq!(decision.precision, PrecisionRequest::SetToleranceMs(52.0));
+    }
+
+    #[test]
+    fn only_the_policy_authority_mutates_tolerance_after_cutover() {
+        let mechanism = PrecisionMechanism::default();
+        let quality = AttemptQuality::new(4, 4, true);
+        let mut session = LearningSession::new(PrecisionRequestingPolicy, config()).unwrap();
+
+        // While the legacy tracker owns the tolerance, a policy request is
+        // reported as ignored and never changes the value.
+        let legacy = session.apply_precision(
+            &mechanism,
+            PrecisionRequest::SetToleranceMs(52.0),
+            60.0,
+            false,
+            100.0,
+            quality,
+        );
+        assert_eq!(legacy.owner, PrecisionAuthority::LegacyAutonomous);
+        assert!(legacy.policy_request_ignored);
+        assert_eq!(legacy.tolerance_ms, 60.0);
+
+        assert!(session.cut_over_precision());
+        assert_eq!(
+            session.precision_authority(),
+            PrecisionAuthority::PolicyOwned
+        );
+        let policy = session.apply_precision(
+            &mechanism,
+            PrecisionRequest::SetToleranceMs(52.0),
+            60.0,
+            false,
+            100.0,
+            quality,
+        );
+        assert_eq!(policy.owner, PrecisionAuthority::PolicyOwned);
+        assert!(!policy.policy_request_ignored);
+        assert_eq!(policy.tolerance_ms, 52.0);
+
+        // Even the policy owner holds across a tempo change.
+        let held = session.apply_precision(
+            &mechanism,
+            PrecisionRequest::SetToleranceMs(40.0),
+            52.0,
+            true,
+            100.0,
+            quality,
+        );
+        assert_eq!(held.tolerance_ms, 52.0);
+        assert!(held.policy_request_ignored);
     }
 
     fn difficulty_observation(attempt: u64) -> AttemptObservation {
