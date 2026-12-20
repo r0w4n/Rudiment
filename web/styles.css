@@ -308,17 +308,30 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-actions{justify-self:end}
 
 /* Issue 268: the pendulum sweep is gone. The beat lights are the metronome's
-   whole pulse display: slightly larger dots, evenly spaced across the
-   trigger's track and centred above the BPM label. The downbeat keeps its
-   amber accent and the active/inactive contrast is unchanged. */
+   whole pulse display, centred above the BPM label. Issue 522 keeps the
+   original quarter-note look while adding one light per click subdivision,
+   grouped under its beat: main-beat lights stay larger (amber downbeat, green
+   for the rest) and subdivision lights are smaller but still clearly visible
+   when active. Size, not colour alone, distinguishes the two. */
 .visual-metronome-beats{display:flex;align-items:center;justify-content:space-evenly;width:100%}
-.visual-metronome-beats i{position:relative;width:8px;height:8px;border-radius:50%;will-change:transform}
+.visual-metronome-beat-group{display:flex;flex:1 1 0;min-width:0;align-items:center;justify-content:center}
+.visual-metronome-beats i{position:relative;flex:0 0 auto;border-radius:50%;will-change:transform}
+.visual-metronome-beat{width:8px;height:8px}
+.visual-metronome-subdivision{width:4px;height:4px}
 .visual-metronome-beats i::before{content:"";position:absolute;inset:0;border-radius:inherit;background:#98a39d55;opacity:.72}
-.visual-metronome-beats i:first-child{width:9px;height:9px}.visual-metronome-beats i:first-child::before{border:1px solid #ba7f3888;background:#d69d5544}.visual-metronome-beats i:first-child .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
+.visual-metronome-beat-group:first-child .visual-metronome-beat{width:9px;height:9px}
+.visual-metronome-beat-group:first-child .visual-metronome-beat::before{border:1px solid #ba7f3888;background:#d69d5544}
+.visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
+/* Sixteenth notes need 16 lights inside the 76px trigger: a 7px main light
+   plus three 4px subdivision lights per beat is exactly 19px per group. */
+.visual-metronome-beats.subdivided .visual-metronome-beat,
+.visual-metronome-beats.subdivided .visual-metronome-beat-group:first-child .visual-metronome-beat{width:7px;height:7px}
 .visual-metronome-glow{position:absolute;inset:0;border-radius:50%;opacity:0;pointer-events:none;will-change:opacity;box-shadow:0 0 9px #72d1bd}
 .visual-metronome-highlight{position:absolute;inset:0;border-radius:inherit;background:#43ad91;box-shadow:0 0 6px #43ad9177;opacity:0;pointer-events:none;will-change:opacity}
-.visual-metronome-beats i:first-child .visual-metronome-highlight{background:#d89442;box-shadow:0 0 8px #d8944288}
+.visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-highlight{background:#d89442;box-shadow:0 0 8px #d8944288}
+.visual-metronome-subdivision .visual-metronome-highlight{background:#43ad91;box-shadow:0 0 4px #43ad9166}
 .visual-metronome-beats i.current .visual-metronome-highlight{opacity:1}
+.visual-metronome-beats i.current::before{opacity:1}
 .visual-metronome-label{grid-column:1;grid-row:2;text-align:center;font-size:11px;line-height:1;font-weight:800;color:#65706a;white-space:nowrap}
 /* The BPM label keeps its active colour for the whole run - count-in AND
    exercise playback - because the metronome stays enabled through both; the
@@ -920,17 +933,18 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .player-avatar{display:grid;place-items:center;width:88px;height:88px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#2c4a40,#16241f 70%);border:1px solid #3d5a4f;color:var(--teal)}
 .player-name{max-width:100%;overflow-wrap:anywhere}
 .player-active{color:var(--teal);font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
-.player-manage{position:absolute;z-index:1;top:9px;left:9px;right:9px;display:flex;justify-content:space-between;pointer-events:none}
+.player-manage{position:absolute;z-index:1;top:9px;left:9px;right:9px;display:flex;justify-content:flex-end;pointer-events:none}
 .player-manage-button{pointer-events:auto;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #31423a;border-radius:11px;background:#131a17e6;color:#aeb8b3;transition:border-color .15s,background .15s,color .15s}
 .player-manage-button:hover{border-color:#4a5f55;background:#1b2521;color:#dce7e1}
 .player-manage-button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.player-manage-button.danger{color:#ef968e;border-color:#5f3733}
-.player-manage-button.danger:hover{border-color:#a7655e;background:#2a1a18}
-.player-manage-button:disabled{opacity:.45;cursor:not-allowed}
 .player-card-add{border-style:dashed;border-color:#3d5a4f;background:#131a17;color:#c2cbc6}
 .player-card-add:hover{border-color:var(--teal);background:var(--teal-dark);color:var(--ink)}
 .player-avatar-add{background:#131a17;border-style:dashed;color:var(--teal)}
 .profile-dialog-backdrop{z-index:80}
+.delete-confirm-actions .profile-edit-delete{margin-right:auto;border-color:#5f3733;background:#202722;color:#ef968e}
+.delete-confirm-actions .profile-edit-delete:hover{border-color:#a7655e;background:#2a1a18}
+.delete-confirm-actions .profile-edit-delete:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:480px){#profile-dialog .delete-confirm-actions .profile-edit-delete{grid-column:1/-1;margin-right:0}}
 .profile-name-field{display:flex;flex-direction:column;gap:7px;margin:16px 0 4px;color:#aab5af;font-size:11px}
 #profile-name-input{width:100%;height:42px;padding:0 11px;color:#e8ece9;background:#0f1412;border:1px solid #303a35;border-radius:9px;font-size:14px}
 @media(max-width:560px){.player-picker{padding:14px}.player-picker-card{padding:20px}.player-picker-card h1{font-size:26px}.player-picker-grid{grid-template-columns:1fr 1fr;gap:10px}.player-card{min-height:156px;padding:52px 10px 18px}.player-avatar{width:68px;height:68px}.player-manage{top:7px;left:7px;right:7px}}

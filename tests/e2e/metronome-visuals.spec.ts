@@ -147,16 +147,16 @@ test("the first exercise bar's downbeat lights the accent dot after the count-in
   await page.evaluate(() => {
     const timeline: Array<{ at: number; dot: number }> = [];
     (window as any).__lightEvents = timeline;
-    const dots = document.querySelector('.visual-metronome-beats') as HTMLElement;
+    const dots = [...document.querySelectorAll<HTMLElement>('.visual-metronome-beats i')];
     const observer = new MutationObserver(records => {
       for (const record of records) {
         const dot = record.target as HTMLElement;
         if (dot.classList.contains('current')) {
-          timeline.push({ at: performance.now(), dot: [...(dot.parentElement as HTMLElement).children].indexOf(dot) });
+          timeline.push({ at: performance.now(), dot: dots.indexOf(dot) });
         }
       }
     });
-    observer.observe(dots, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    observer.observe(dots[0].parentElement!.parentElement!, { subtree: true, attributes: true, attributeFilter: ['class'] });
   });
   await page.getByRole('button', { name: /Start practice/ }).click();
   await page.waitForFunction(() => ((window as any).__lightEvents as unknown[]).length >= 6, undefined, { timeout: 12000 });
@@ -186,16 +186,16 @@ test('half-bar count-in lasts half a bar and hands over to the score downbeat', 
   await page.evaluate(() => {
     const timeline: Array<{ at: number; dot: number }> = [];
     (window as any).__halfBarLightEvents = timeline;
-    const dots = document.querySelector('.visual-metronome-beats') as HTMLElement;
+    const dots = [...document.querySelectorAll<HTMLElement>('.visual-metronome-beats i')];
     const observer = new MutationObserver(records => {
       for (const record of records) {
         const dot = record.target as HTMLElement;
         if (dot.classList.contains('current')) {
-          timeline.push({ at: performance.now(), dot: [...(dot.parentElement as HTMLElement).children].indexOf(dot) });
+          timeline.push({ at: performance.now(), dot: dots.indexOf(dot) });
         }
       }
     });
-    observer.observe(dots, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    observer.observe(dots[0].parentElement!.parentElement!, { subtree: true, attributes: true, attributeFilter: ['class'] });
   });
   await page.getByRole('button', { name: /Start practice/ }).click();
   await page.waitForFunction(() => ((window as any).__halfBarLightEvents as unknown[]).length >= 4, undefined, { timeout: 12000 });
@@ -293,5 +293,78 @@ test('sixteenths only change the accessible label on beat boundaries in normal p
   expect(new Set(labels.slice(0, 4)).size).toBe(4);
   for (const name of ['data-beat', 'data-step', 'data-pulse', 'data-scheduled-at']) {
     expect(await metronome.getAttribute(name)).toBeNull();
+  }
+});
+
+test('the indicator strip reflects the selected subdivision, grouped by beat', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  const groups = page.locator('.visual-metronome-beats .visual-metronome-beat-group');
+  for (const [value, steps] of [['1', 1], ['2', 2], ['4', 4]] as const) {
+    await popover.getByLabel('Subdivision').selectOption(value);
+    // The default exercise is in 4/4: four groups, one per beat.
+    await expect(groups).toHaveCount(4);
+    for (let beat = 0; beat < 4; beat++) {
+      await expect(groups.nth(beat).locator('i')).toHaveCount(steps);
+    }
+    await expect(page.locator('.visual-metronome-beats i')).toHaveCount(4 * steps);
+    await expect(page.locator('.visual-metronome-beat')).toHaveCount(4);
+    await expect(page.locator('.visual-metronome-subdivision')).toHaveCount(4 * (steps - 1));
+  }
+  // Accents: the downbeat is amber and the remaining main beats are green.
+  const accents = await page.evaluate(() => [...document.querySelectorAll('.visual-metronome-beat-group')]
+    .map(group => getComputedStyle(group.querySelector('.visual-metronome-beat .visual-metronome-highlight')!).backgroundColor));
+  expect(accents[0]).toBe('rgb(216, 148, 66)');
+  expect(accents.slice(1)).toEqual(['rgb(67, 173, 145)', 'rgb(67, 173, 145)', 'rgb(67, 173, 145)']);
+  // Subdivision lights are smaller than main-beat lights, so the distinction
+  // does not depend on colour alone.
+  const sizes = await page.evaluate(() => {
+    const main = document.querySelector('.visual-metronome-beats .visual-metronome-beat')!;
+    const sub = document.querySelector('.visual-metronome-beats .visual-metronome-subdivision')!;
+    return { main: parseFloat(getComputedStyle(main).width), sub: parseFloat(getComputedStyle(sub).width) };
+  });
+  expect(sizes.main).toBeGreaterThan(sizes.sub);
+});
+
+test('subdivision lights advance one click at a time and a reset restarts them', async ({ page }) => {
+  await startPractice(page, { bpm: '120', subdivision: '2' });
+  const readSequence = () => page.evaluate(() => new Promise<number[]>(resolve => {
+    const seen: number[] = [];
+    const root = document.querySelector('#visual-metronome')!;
+    const dots = [...root.querySelectorAll('.visual-metronome-beats i')];
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        const dot = record.target as HTMLElement;
+        if (dot.classList.contains('current')) seen.push(dots.indexOf(dot));
+      }
+      if (seen.length >= 8) { observer.disconnect(); resolve(seen); }
+    });
+    observer.observe(root, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  }));
+  const eighths = await readSequence();
+  for (let i = 1; i < eighths.length; i++) {
+    expect(eighths[i], 'eighth-note lights advance one indicator at a time').toBe((eighths[i - 1] + 1) % 8);
+  }
+  // Main beats keep their own larger indicator at every second step.
+  const mainIndexes = await page.evaluate(() => [...document.querySelectorAll('.visual-metronome-beats i')]
+    .flatMap((dot, index) => dot.classList.contains('visual-metronome-beat') ? [index] : []));
+  expect(mainIndexes).toEqual([0, 2, 4, 6]);
+
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+  await expect(page.locator('.visual-metronome-beats i.current')).toHaveCount(0);
+
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Subdivision').selectOption('4');
+  await page.getByLabel('Close metronome settings').click();
+  await expect(page.locator('.visual-metronome-beats i')).toHaveCount(16);
+  await page.locator('#restart-button').click();
+  const sixteenths = await readSequence();
+  // A restart schedules from the downbeat, but the very first step can already
+  // be due when the immediate start begins, so allow it to be skipped by the
+  // audio look-ahead; the sequence must still restart at the top of the bar.
+  expect(sixteenths[0], 'a fresh run restarts at the top of the bar').toBeLessThanOrEqual(1);
+  for (let i = 1; i < sixteenths.length; i++) {
+    expect(sixteenths[i], 'sixteenth-note lights advance one indicator at a time').toBe((sixteenths[i - 1] + 1) % 16);
   }
 });
