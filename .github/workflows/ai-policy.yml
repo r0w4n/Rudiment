@@ -1,22 +1,25 @@
-# Event-driven publication of central-ai/ai-policy (#471 review, P1). The
-# reconciliation caller (ai-review-reconciliation.yml) remains the missed-event
-# recovery sweep; this caller publishes promptly on the exact head.
+# Event-driven publication of central-ai/ai-policy. The reconciliation caller
+# (ai-review-reconciliation.yml) remains the missed-event recovery sweep; this
+# caller publishes promptly on the exact head from trusted events only.
+#
+# Public repositories' default Actions event policy blocks pull_request_target
+# (startup failure before any job). Never substitute candidate-code
+# pull_request, and do not request an event-policy opt-in: CI and review
+# wake-ups plus the hourly sweep cover pull request lifecycle changes (#507).
 #
 # Follow protected central main, or pin the same reviewed full central release
 # SHA as every other caller and update them together.
 name: AI policy publication
 on:
-  # pull_request_target runs this default-branch workflow with a write token;
-  # pull_request would run the candidate's workflow file instead. The reusable
-  # workflow never checks out or executes the pull request head.
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
   workflow_run:
     # Consumer-owned workflow display names whose activity changes policy
-    # evidence. The publisher resolves the pull request from the run head SHA;
-    # an unrelated completion does nothing.
+    # evidence, plus Central's own callers. The publisher resolves the pull
+    # request from the run head SHA; an unrelated completion does nothing.
     workflows:
-      [Quality assurance, Performance regression checks, CodeQL static security analysis, Adversarial AI review routing]
+      - Quality assurance
+      - Performance regression checks
+      - CodeQL static security analysis
+      - Adversarial AI review routing
     types: [requested, completed]
   pull_request_review:
     types: [submitted, dismissed]
