@@ -186,6 +186,42 @@ test "$(grep -cE 'uses: r0w4n/central-ai-workflow/\.github/workflows/[^ ]+@main$
 ! grep -q 'checkout\|download-artifact\|restore.*cache' "$review_recovery"
 echo 'PASS: CI, remediation and base events wake one trusted controller, draft promotion does not rerun CI, and review callers follow protected central main'
 
+# AI-policy publication uses the same trusted-event contract. The public
+# repository default event policy blocks pull_request_target; no opt-in and no
+# candidate-code pull_request may replace it. CI/review wake-ups plus the
+# hourly reconciliation sweep cover PR lifecycle changes.
+policy="$root/.github/workflows/ai-policy.yml"
+# Neither the blocked event nor candidate-code pull_request, in any YAML form.
+! grep -Eq '^  pull_request(_target)?:' "$policy"
+grep -q '^  workflow_run:$' "$policy"
+for workflow in 'Quality assurance' 'Performance regression checks' 'CodeQL static security analysis' 'Adversarial AI review routing'; do
+  grep -qF -- "- $workflow" "$policy"
+done
+grep -qF 'types: [requested, completed]' "$policy"
+grep -q '^  pull_request_review:$' "$policy"
+grep -qF 'types: [submitted, dismissed]' "$policy"
+grep -q '^  issue_comment:$' "$policy"
+grep -q '^  issues:$' "$policy"
+grep -qF 'types: [labeled, unlabeled, closed, reopened]' "$policy"
+grep -q '^  push:$' "$policy"
+grep -qF 'branches: [main]' "$policy"
+grep -q '^  workflow_dispatch:$' "$policy"
+grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/ai-policy.yml@main' "$policy"
+grep -qF 'caller_workflow: ai-policy.yml' "$policy"
+# The job is read-only against repository state except for the two scopes
+# Central needs to publish status and requeue its own caller.
+grep -qF 'permissions: {}' "$policy"
+grep -q 'actions: write' "$policy"
+grep -q 'statuses: write' "$policy"
+! grep -Eq '^      (contents|pull-requests|issues): write' "$policy"
+! grep -q 'secrets:' "$policy"
+# Fork review events run read-only and cannot publish.
+grep -qF "github.event_name != 'pull_request_review'" "$policy"
+grep -qF 'github.event.pull_request.head.repo.full_name == github.repository' "$policy"
+# The caller stays thin: Central resolves live state and owns publication.
+! grep -Eq 'checkout|download-artifact|restore.*cache|git push|gh pr merge' "$policy"
+echo 'PASS: AI-policy publication wakes on trusted events only and delegates publication to Central'
+
 # GitHub validates a reusable-workflow call before starting any job: every job
 # in the called workflow may request at most the permissions granted by the
 # calling job. A violation makes the caller a startup failure with no job to
