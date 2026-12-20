@@ -308,17 +308,30 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-actions{justify-self:end}
 
 /* Issue 268: the pendulum sweep is gone. The beat lights are the metronome's
-   whole pulse display: slightly larger dots, evenly spaced across the
-   trigger's track and centred above the BPM label. The downbeat keeps its
-   amber accent and the active/inactive contrast is unchanged. */
+   whole pulse display, centred above the BPM label. Issue 522 keeps the
+   original quarter-note look while adding one light per click subdivision,
+   grouped under its beat: main-beat lights stay larger (amber downbeat, green
+   for the rest) and subdivision lights are smaller but still clearly visible
+   when active. Size, not colour alone, distinguishes the two. */
 .visual-metronome-beats{display:flex;align-items:center;justify-content:space-evenly;width:100%}
-.visual-metronome-beats i{position:relative;width:8px;height:8px;border-radius:50%;will-change:transform}
+.visual-metronome-beat-group{display:flex;flex:1 1 0;min-width:0;align-items:center;justify-content:center}
+.visual-metronome-beats i{position:relative;flex:0 0 auto;border-radius:50%;will-change:transform}
+.visual-metronome-beat{width:8px;height:8px}
+.visual-metronome-subdivision{width:4px;height:4px}
 .visual-metronome-beats i::before{content:"";position:absolute;inset:0;border-radius:inherit;background:#98a39d55;opacity:.72}
-.visual-metronome-beats i:first-child{width:9px;height:9px}.visual-metronome-beats i:first-child::before{border:1px solid #ba7f3888;background:#d69d5544}.visual-metronome-beats i:first-child .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
+.visual-metronome-beat-group:first-child .visual-metronome-beat{width:9px;height:9px}
+.visual-metronome-beat-group:first-child .visual-metronome-beat::before{border:1px solid #ba7f3888;background:#d69d5544}
+.visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
+/* Sixteenth notes need 16 lights inside the 76px trigger: a 7px main light
+   plus three 4px subdivision lights per beat is exactly 19px per group. */
+.visual-metronome-beats.subdivided .visual-metronome-beat,
+.visual-metronome-beats.subdivided .visual-metronome-beat-group:first-child .visual-metronome-beat{width:7px;height:7px}
 .visual-metronome-glow{position:absolute;inset:0;border-radius:50%;opacity:0;pointer-events:none;will-change:opacity;box-shadow:0 0 9px #72d1bd}
 .visual-metronome-highlight{position:absolute;inset:0;border-radius:inherit;background:#43ad91;box-shadow:0 0 6px #43ad9177;opacity:0;pointer-events:none;will-change:opacity}
-.visual-metronome-beats i:first-child .visual-metronome-highlight{background:#d89442;box-shadow:0 0 8px #d8944288}
+.visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-highlight{background:#d89442;box-shadow:0 0 8px #d8944288}
+.visual-metronome-subdivision .visual-metronome-highlight{background:#43ad91;box-shadow:0 0 4px #43ad9166}
 .visual-metronome-beats i.current .visual-metronome-highlight{opacity:1}
+.visual-metronome-beats i.current::before{opacity:1}
 .visual-metronome-label{grid-column:1;grid-row:2;text-align:center;font-size:11px;line-height:1;font-weight:800;color:#65706a;white-space:nowrap}
 /* The BPM label keeps its active colour for the whole run - count-in AND
    exercise playback - because the metronome stays enabled through both; the

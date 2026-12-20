@@ -145,7 +145,7 @@ test('dark score mode keeps the accented first beat light clearly visible', asyn
 
   const { accent, background } = await page.evaluate(() => ({
     accent: getComputedStyle(
-      document.querySelector<HTMLElement>('#visual-metronome .visual-metronome-beats i:first-child')!,
+      document.querySelector<HTMLElement>('#visual-metronome .visual-metronome-beat-group:first-child .visual-metronome-beat')!,
       '::before',
     ).borderTopColor,
     background: getComputedStyle(document.querySelector<HTMLElement>('#score-card')!).backgroundColor,
@@ -164,7 +164,7 @@ test('light score mode keeps the original faint beat dot fill', async ({ page })
 
   const fill = await page.evaluate(
     () =>
-      getComputedStyle(document.querySelector<HTMLElement>('#visual-metronome .visual-metronome-beats i:nth-child(2)')!, '::before')
+      getComputedStyle(document.querySelector<HTMLElement>('#visual-metronome .visual-metronome-beat-group:nth-child(2) .visual-metronome-beat')!, '::before')
         .backgroundColor,
   );
   expect(fill).toBe('rgba(152, 163, 157, 0.333)');

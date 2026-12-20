@@ -6,6 +6,7 @@ import { createPresentationHost } from './presentation-host.mjs';
 import { createHighwaySvg } from './highway-svg.mjs';
 import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './session-history.mjs';
 import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-in-origin.mjs';
+import { isMetronomeMainBeat, metronomeIndicator } from './metronome-lights.mjs';
 
 const DB_NAME = 'rudiment';
 const DB_VERSION = 4;
@@ -670,18 +671,19 @@ const visualMetronome = {
     // pulse sub-toggle enables its own elements even when the master is off.
     // Scheduling runs when either element is enabled.
     if(!(diagnostics.metronomeVisual||diagnostics.metronomePulses))return;
-    const step=Math.round(beat*Math.max(1,subdivision));
-    const event={performanceTime,beat,meter:Math.max(1,Math.round(meter)),step};
+    const subdivisionSteps=Math.max(1,Math.round(subdivision));
+    const step=Math.round(beat*subdivisionSteps);
+    const event={performanceTime,beat,meter:Math.max(1,Math.round(meter)),step,subdivision:subdivisionSteps};
     // Visual arming is independent of the optional timestamp observation queue.
     if(diagnostics.metronomePulses&&performanceProfile.enabled)this.pending.push(event);
     if(step!==this.lastArmedStep){
       this.lastArmedStep=step;
-      // Only integer beats arm the per-beat visuals. Subdivision steps must
-      // not re-arm the beat dot's pulse: every re-seek slid the 180 ms pulse
+      // Only main beats arm the per-beat pulse. Subdivision steps must not
+      // re-arm the beat dot's pulse: every re-seek slid the 180 ms pulse
       // forward to the latest sub-step's schedule time, so at subdivision 4
       // the pulse fired up to three quarters of a beat late and was
       // restarted mid-flight two to four times per beat.
-      const onBeat=Number.isInteger(beat);
+      const onBeat=isMetronomeMainBeat(step,subdivisionSteps);
       // Optional per-channel arming-cost instrumentation, recorded only while
       // profiling is enabled: the F16 comparisons need labels/lights and
       // pulses scheduling separated from the audible beat and from
@@ -692,7 +694,9 @@ const visualMetronome = {
         this.armPulse(event);
         if(pulseStart)performanceProfile.record('metronome_pulse_arm_ms',performance.now()-pulseStart);
       }
-      if(diagnostics.metronomeVisual&&onBeat){
+      // Every click step owns its own indicator, so each subdivision light is
+      // armed in turn without re-seeking another dot's animation.
+      if(diagnostics.metronomeVisual){
         const lightStart=performanceProfile.enabled?performance.now():0;
         this.armLights(event);
         if(lightStart)performanceProfile.record('metronome_lights_arm_ms',performance.now()-lightStart);
@@ -701,8 +705,8 @@ const visualMetronome = {
   },
   armPulse(event){
     const root=this.metronomeRoot();if(!root)return;
-    const dots=this.beatDots(root);
-    const index=((Math.floor(event.beat)%event.meter)+event.meter)%event.meter;
+    const dots=this.beatDots(root,event.meter,event.subdivision);
+    const index=metronomeIndicator(event.step,event.meter,event.subdivision).index;
     const dot=dots[index];if(!dot)return;
     // One animation per dot, re-used by seeking: a future startTime discards
     // any in-flight iteration and starts the keyframes exactly at the beat's
@@ -726,17 +730,26 @@ const visualMetronome = {
     }
     if(glow)glow.glowAnimation.startTime=event.performanceTime;
   },
-  beatDots(root){
-    if(!this.dots?.[0]?.isConnected){
+  beatDots(root,meter,subdivision){
+    const key=`${Math.max(1,Math.round(meter))}:${Math.max(1,Math.round(subdivision))}`;
+    if(!this.dots?.[0]?.isConnected||this.dotsKey!==key){
+      // The reactive markup replaces the group when the metre or subdivision
+      // changes; release the previous dots' highlight before adopting the new
+      // layout so no stale indicator stays lit.
+      if(this.dots)this.dots.forEach(dot=>{
+        dot.classList.remove('current');
+        dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
+      });
       this.dots=[...root.querySelectorAll('.visual-metronome-beats i')];
+      this.dotsKey=key;
       this.lastLitIndex=null;
     }
     return this.dots;
   },
   armLights(event){
     const root=this.metronomeRoot();if(!root)return;
-    const dots=this.beatDots(root);
-    const index=((event.beat%event.meter)+event.meter)%event.meter;
+    const dots=this.beatDots(root,event.meter,event.subdivision);
+    const index=metronomeIndicator(event.step,event.meter,event.subdivision).index;
     if(!dots[index]||index===this.lastLitIndex)return;
     if(this.lastLitIndex!=null)this.lightTransition(dots[this.lastLitIndex],false,event.performanceTime);
     this.lightTransition(dots[index],true,event.performanceTime);
@@ -816,7 +829,7 @@ const visualMetronome = {
     root.setAttribute('aria-label',this.accessibleLabel());
   },
   stop(){
-    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;
+    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.dotsKey=null;this.lastLitIndex=null;
     const root=this.metronomeRoot();if(!root)return;
     root.classList.remove('active','count-in');
     delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;
@@ -836,7 +849,7 @@ const visualMetronome = {
   // transport is stopped. The next run's stop()/arming rebuilds the lit state
   // from actual playback timing; no beat is invented to restore the picture.
   freeze(){
-    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.lastLitIndex=null;
+    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.dotsKey=null;this.lastLitIndex=null;
     const root=this.metronomeRoot();if(!root)return;
     // Keep the frozen dot's 'current' class (the cancelled highlight falls
     // back to the CSS opacity, so the lit dot - including the downbeat
