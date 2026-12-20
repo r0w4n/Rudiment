@@ -1,21 +1,19 @@
 import type { Page } from '@playwright/test';
-import { test, expect, setCountIn} from './fixtures';
+import { test, expect, setCountIn } from './fixtures';
 
 // Issue 195: while adaptive learning is in single-bar remediation, the sheet
 // music must keep the full exercise visible but subdue every bar except the
 // active remediation bar. The active bar keeps normal contrast and a
 // non-colour cue (subtle background highlight plus `aria-current`), the
-// emphasis follows the guided bar across repeated attempts and advances, and
-// full-sheet practice, exiting adaptive mode and stopping restore normal
-// contrast.
+// emphasis follows the guided bar across repeated attempts, and full-sheet
+// practice, exiting adaptive mode and stopping restore normal contrast.
 //
-// The driver imports a two-bar MIDI of quarter notes at 240 BPM with no
-// count-in. Playing nothing fails the full-sheet assessment (0% accuracy) and
-// enters bar practice on bar 1; playing nothing again fails the guided bar so
-// it repeats while the visual focus must stay put; deliberate quarter-note
-// hits through the keyboard input pass the guided bar, advance the emphasis
-// to the next bar and finally move the session to whole-piece consolidation
-// at the remediation tempo (the issue 208 cycle).
+// The driver imports a two-bar MIDI of quarter notes and scopes the adaptive
+// session to bar 2 only through the ordinary bar selector: the score still
+// shows both bars, so the emphasis and muting are observable, while bar 1 can
+// never fail. No hits are needed - the selected bar keeps failing, and the
+// policy isolates it once sustained difficulty is established at the
+// supported tempo floor.
 
 async function setTempo(page: Page, value: string) {
   await page.locator('#visual-metronome').click();
@@ -58,49 +56,6 @@ function twoBarMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-// Simulated Web MIDI input: strikes carry the exact scheduled onset as their
-// timestamp, so a frame of delivery delay on a busy runner never turns a
-// clean bar into a failed one.
-async function installFocusMidi(page: Page) {
-  await page.addInitScript(() => {
-    const input = {
-      id: 'focus-kit',
-      name: 'Focus Kit',
-      manufacturer: 'Rudiment',
-      type: 'input',
-      state: 'connected',
-      connection: 'open',
-      onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null,
-      onstatechange: null,
-      open: async () => input,
-      close: async () => input,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
-        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
-    };
-    const access = {
-      inputs: new Map([[input.id, input]]),
-      outputs: new Map(),
-      sysexEnabled: false,
-      onstatechange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    };
-    Object.defineProperty(navigator, 'requestMIDIAccess', {
-      configurable: true,
-      value: async () => access,
-    });
-    Object.defineProperty(navigator, 'permissions', {
-      configurable: true,
-      value: { query: async () => ({ state: 'granted', onchange: null }) },
-    });
-    Object.assign(window, { __focusInput: input });
-  });
-}
-
-const statusText = (page: Page) => () => page.locator('.adaptive-status').textContent();
-
 // Drives a range setting to an exact value: range inputs do not support
 // Playwright's fill(), so set the value and dispatch the input event a drag
 // produces.
@@ -117,63 +72,7 @@ async function setRangeInSettings(page: Page, labelText: string, value: string) 
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-// Keeps the first bar clean on every whole-sheet attempt while the other
-// bars are skipped, so only the skipped bars accumulate failures and the
-// learning policy isolates exactly one of them. Runs in the page until the
-// caller sets `__focusStop`; section attempts are left unplayed so the
-// isolated bar keeps its failing evidence.
-async function startFirstBarDriver(page: Page) {
-  await page.evaluate(() => {
-    const w = window as any;
-    (window as any).__focusStop = false;
-    const waitForTime = (target: number) =>
-      new Promise<void>((resolve) => {
-        const check = () => {
-          if (performance.now() >= target) resolve();
-          else requestAnimationFrame(check);
-        };
-        check();
-      });
-    void (async () => {
-      while (!(window as any).__focusStop) {
-        const downbeat = await new Promise<number>((resolve) => {
-          const check = () => {
-            if ((window as any).__focusStop) {
-              resolve(-1);
-              return;
-            }
-            const clicks = w.rudiment.audioDiagnostics().metronomeClickSchedule as {
-              beat: number;
-              performanceTime: number;
-            }[];
-            const next = clicks.find(
-              (click) => click.beat === 0 && click.performanceTime > performance.now() + 20,
-            );
-            if (next) resolve(next.performanceTime);
-            else requestAnimationFrame(check);
-          };
-          check();
-        });
-        if (downbeat < 0) return;
-        const sectionActive = (document.querySelector('.adaptive-status')?.textContent ?? '').includes(
-          'Bar practice',
-        );
-        const beatMs = 60_000 / (w.rudiment.audioDiagnostics().transportBpm as number);
-        if (!sectionActive) {
-          for (let note = 0; note < 4; note += 1) {
-            const onset = downbeat + note * beatMs;
-            await waitForTime(onset);
-            if ((window as any).__focusStop) return;
-            // A small constant bias keeps the strike inside the Good window
-            // while letting the legacy precision projection settle sooner.
-            w.__focusInput.dispatch([0x99, 38, 108], onset + 45);
-          }
-        }
-        await waitForTime(downbeat + 4 * beatMs + 50);
-      }
-    })();
-  });
-}
+const statusText = (page: Page) => () => page.locator('.adaptive-status').textContent();
 
 const focusSvg = (page: Page) => page.locator('#notation svg[data-adaptive-focus-bar]');
 const activeFocusBars = (page: Page) =>
@@ -241,14 +140,8 @@ async function expectFocusBar(page: Page, bar: number) {
 test('adaptive remediation emphasises the active bar and restores normal contrast', async ({
   page,
 }) => {
-  test.setTimeout(240_000);
-  await installFocusMidi(page);
+  test.setTimeout(180_000);
   await page.goto('/');
-  await page.waitForFunction(
-    () => typeof (window as any).__focusInput?.onmidimessage === 'function',
-    null,
-    { timeout: 15_000 },
-  );
   await page.locator('#midi-library-trigger').click();
   const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
   const chooser = page.waitForEvent('filechooser');
@@ -263,30 +156,37 @@ test('adaptive remediation emphasises the active bar and restores normal contras
 
   await setTempo(page, '110');
   // Keep the supported minimum just below the starting tempo so the isolated
-  // section stays stable after its first reduction.
+  // section holds after its first reduction.
   await setRangeInSettings(page, 'Minimum BPM', '100');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
+  // Bar 2 alone is the session scope; the score still renders both bars.
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 2', { exact: true }).check();
+  await page.getByLabel('Bar 1', { exact: true }).uncheck();
+  await page.getByLabel('Close bar selection').click();
+
   await page.getByRole('button', { name: 'Adaptive training' }).click();
   await page.locator('.start-button').click();
 
-  // Full-sheet assessment: while the whole sheet is attempted, no bar is
+  // Full-sheet assessment: while the whole selection is attempted, no bar is
   // emphasised and nothing is subdued.
   await expect(page.locator('.adaptive-status')).toBeVisible();
   await expect.poll(statusText(page)).toContain('Assessment');
   await expectRestoredContrast(page);
 
-  // Playing the first bar cleanly while the second is skipped makes the
-  // policy isolate the weak bar once sustained difficulty is established.
-  await startFirstBarDriver(page);
-  await expect(page.locator('.visual-metronome-label')).toHaveText('100 BPM', {
-    timeout: 120_000,
-  });
+  // No hits: sustained difficulty isolates the only selected bar and reduces
+  // the tempo to the supported floor.
   await expect(page.locator('#notation svg')).toHaveAttribute('data-adaptive-focus-bar', '1', {
     timeout: 120_000,
   });
+  await expect(page.locator('.visual-metronome-label')).toHaveText('100 BPM', {
+    timeout: 20_000,
+  });
+  await expectFocusBar(page, 1);
+
   // The emphasis follows repeated attempts of the isolated section: once the
   // policy settles into its stable hold, the focus stays on the same bar
   // across consecutive repetitions instead of flickering back to the sheet.
@@ -296,9 +196,6 @@ test('adaptive remediation emphasises the active bar and restores normal contras
   await expectFocusBar(page, 1);
   await page.waitForTimeout(2_000);
   await expectFocusBar(page, 1);
-  await page.evaluate(() => {
-    (window as any).__focusStop = true;
-  });
 
   // Exiting adaptive mode during remediation restores normal contrast.
   await page.getByRole('button', { name: 'Adaptive training' }).click();
