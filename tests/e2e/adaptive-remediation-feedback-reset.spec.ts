@@ -301,8 +301,12 @@ async function playAttempt(page: Page, plan: PlayPlan) {
               count += 1;
               setTimeout(
                 () => {
-                  dispatched.push(performance.now());
-                  runtime.__resetInput.dispatch([0x99, 38, 108], performance.now());
+                  dispatched.push(at);
+                  // Dispatch with the intended scheduled onset (plus the
+                  // configured late offset) rather than the wall clock when
+                  // the timer happens to fire: under load the callback can be
+                  // arbitrarily late and would turn a matching hit into a miss.
+                  runtime.__resetInput.dispatch([0x99, 38, 108], at);
                 },
                 Math.max(0, at - performance.now()),
               );

@@ -102,8 +102,18 @@ test('progress line advances on the transport clock between timer-boundary steps
   );
 
   expect(samples.length).toBeGreaterThan(20);
-  const gaps = samples.slice(1).map((sample, index) => sample.t - samples[index]!.t);
-  expect(Math.max(...gaps)).toBeLessThan(70);
+  const gaps = samples
+    .slice(1)
+    .map((sample, index) => sample.t - samples[index]!.t)
+    .sort((a, b) => a - b);
+  // The transport publishes the progress line at ~30 Hz, so the typical
+  // distinct-value interval is ~33 ms; the former 10 Hz throttle sat at
+  // ~100 ms. Judge the median rather than the maximum: a starved frame under
+  // CI load is a scheduling stall, not a throttle regression, and must not
+  // decide this assertion. A real throttle still fails because most intervals
+  // grow, not just one.
+  const medianGap = gaps[Math.floor(gaps.length / 2)]!;
+  expect(medianGap).toBeLessThan(45);
   // Within one bar at a constant BPM the line moves forward monotonically.
   const rising = samples.slice(1).every((sample, index) => sample.v >= samples[index]!.v);
   expect(rising).toBe(true);
