@@ -28,8 +28,9 @@ as of that snapshot.
 
 | Workflow                                                | Trigger(s)                                                                                              | What it runs                                                                                                                                                           | Owning repo                                              | PR merge gate?                                                           |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `quality.yml` — _Code quality, unit tests, and build_   | `pull_request` (incl. `ready_for_review`), schedule, dispatch                                           | `qa:security`, `test:automation`, `qa:quick`, `qa:unit`, `npm run build`                                                                                               | Rudiment                                                 | **Yes** (listed in `required_checks`)                                    |
-| `quality.yml` — _Browser correctness and accessibility_ | same                                                                                                    | `qa:browser`, then `qa:a11y -- --skip-build`                                                                                                                           | Rudiment                                                 | **Yes** (listed in `required_checks`)                                    |
+| `quality.yml` — _Build production assets_               | `pull_request` (incl. `ready_for_review`), schedule, dispatch                                           | `npm run build`, upload the run-scoped `dist` artifact                                                                                                                 | Rudiment                                                 | No (dependency of browser QA)                                            |
+| `quality.yml` — _Code quality, unit tests, and build_   | same                                                                                                    | `qa:security`, `test:automation`, `qa:quick`, `qa:unit`                                                                                                                | Rudiment                                                 | **Yes** (listed in `required_checks`)                                    |
+| `quality.yml` — _Browser correctness and accessibility_ | same                                                                                                    | verify and reuse the shared `dist` artifact (fallback: full build), `qa:browser`, then `qa:a11y -- --skip-build`                                                        | Rudiment                                                 | **Yes** (listed in `required_checks`)                                    |
 | `performance.yml` — `fast`                              | `pull_request`, schedule, dispatch                                                                      | `qa:performance` (fast tier, enforced absolute budgets)                                                                                                                | Rudiment                                                 | **Yes** (job `fast` is listed in `required_checks`)                      |
 | `performance.yml` — `extended`                          | schedule / manual `extended=true` only                                                                  | full + 15-minute endurance profiling with trace                                                                                                                        | Rudiment                                                 | No (diagnostic)                                                          |
 | `security.yml` — _npm and RustSec advisory audits_      | schedule, `push` to `main` on dependency paths, dispatch                                                | `qa:security`                                                                                                                                                          | Rudiment                                                 | No (every PR is already audited inside the required `code-and-unit` job) |
@@ -206,13 +207,13 @@ alternative preserves the guarantee. Disposition: **retain**; do not
 path-filter (security-relevant parsers, e.g. MIDI import, are small but
 critical).
 
-### F7 — WebKit project is skipped in hosted CI — retained as designed
+### F7 — WebKit project runs only where a WebKit build is installed
 
 `playwright.config.ts` registers the `desktop-webkit` project only when a
-WebKit build is installed; hosted CI provides only runner Chrome, so the
-project is skipped there and the manual desktop-Safari keyboard checklist
-(`TESTING.md`, issue #212) remains authoritative. Disposition: **retain** +
-document (already documented). Do not claim engine-level WebKit results as
+WebKit build is installed. Quality CI now installs and caches Playwright
+WebKit, so the project runs there; the Pages release workflow keeps runner
+Chrome only. The manual desktop-Safari keyboard checklist (`TESTING.md`,
+issue #212) remains authoritative. Do not claim engine-level WebKit results as
 Safari verification.
 
 ### F8 — `test:automation` runs on every PR — retained
