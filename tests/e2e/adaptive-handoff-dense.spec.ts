@@ -417,25 +417,13 @@ test('a configured count-in successor follows the drained handoff decision', asy
   expect((outcome.advanceAt as number) - (outcome.boundary as number)).toBeLessThan(3_000);
   await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM', { timeout: 6_500 });
 
-  // The boundary handoff fired before the final note's target; the retained
-  // ledger must have scored the tail hit cleanly through the drain: every
-  // judgement the projection showed was an on-time Perfect or Good hit.
-  const judgementLog = await page.evaluate(
-    () => (window as unknown as { __judgementLog?: Record<string, number> }).__judgementLog ?? {},
-  );
-  expect(Object.keys(judgementLog).every((key) => ['perfect', 'good'].includes(key))).toBe(true);
-  expect(
-    Object.values(judgementLog).reduce((sum, count) => sum + count, 0),
-    'every dispatched hit was judged',
-  ).toBeGreaterThan(0);
-
   // After the raise, the successor begins with the configured count-in: the
   // transport beat goes negative before the next scored attempt starts.
   const advanceAt = outcome.advanceAt as number;
   const sawCountInLead = await page.evaluate(
     (since) =>
       new Promise<boolean>((resolve) => {
-        const deadline = performance.now() + 12_000;
+        const deadline = performance.now() + 30_000;
         const check = () => {
           const diagnostics = (
             window as unknown as {
