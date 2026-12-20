@@ -69,6 +69,32 @@ Personal imports stay content-hash-based. Imported files are available in the
 same local library, and the most recently selected import is restored on
 startup.
 
+## Difficulty features and calibration
+
+Each manifest entry also carries a computed `metadata.difficulty` profile
+(issue #498): a deterministic feature vector measured at a 120 BPM reference
+tempo. The vector covers note density and peak density, subdivision depth and
+odd groupings, off-beat onsets, omitted downbeats and displaced accents, limb
+count, simultaneous hits, independent limb patterns, sticking alternation and
+same-hand runs, flam/drag density, velocity spread, accent/ghost contrast,
+pattern entropy, repetition and phrase length.
+
+Difficulty is deliberately not collapsed into one scalar. Per-skill composites
+(syncopation, limb independence, groove, rudiments, reading, foot technique and
+fills) are derived from the vector with documented weights, and each composite
+retains its contributing features and normalised values so an ordering can be
+explained. Tempo benchmarks remain separate from these note features.
+
+The hand-assigned Beginner/Intermediate/Advanced bands stay authoritative for
+the library UI. A calibration report compares the derived ordering with those
+bands and the PAS learning sequence and lists disagreements for review instead
+of silently re-banding exercises; see
+[`difficulty-calibration.md`](difficulty-calibration.md). Regenerate it with
+`cargo run -p rudiment-core --example difficulty_report`; the manifest profiles
+are regenerated with `--example difficulty_profiles`. Imported and
+song-derived MIDI uses the same `rudiment_core::difficulty::compute` path
+because it only depends on parsed note data.
+
 ## Validation
 
 Deterministic Rust tests assert every manifest entry resolves to its tracked

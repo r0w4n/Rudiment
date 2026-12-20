@@ -51,6 +51,31 @@
           "gig_ready": 80,
           "stretch": 100
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 2.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -126,6 +151,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -204,6 +254,31 @@
           "gig_ready": 100,
           "stretch": 130
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 7.0,
+            "subdivision_depth": 3,
+            "odd_groupings": 1,
+            "offbeat_onset_share": 0.666667,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -281,6 +356,31 @@
           "gig_ready": 80,
           "stretch": 100
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -356,6 +456,31 @@
           "gig_ready": 80,
           "stretch": 100
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.483871,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -430,6 +555,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.492063,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -517,6 +667,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 1.0,
+            "independent_patterns": 3,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -606,6 +781,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 6.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.333333,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.666667,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -697,6 +897,31 @@
           "gig_ready": 100,
           "stretch": 130
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.0,
+            "peak_density": 9.0,
+            "subdivision_depth": 3,
+            "odd_groupings": 1,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.5,
+            "independent_patterns": 3,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "bass-drum",
@@ -787,6 +1012,31 @@
           "gig_ready": 100,
           "stretch": 130
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 10.0,
+            "peak_density": 10.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.6,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.4,
+            "independent_patterns": 3,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "bass-drum",
@@ -868,6 +1118,31 @@
           "gig_ready": 80,
           "stretch": 100
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -946,6 +1221,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.75,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -1027,6 +1327,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.952381,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.511811,
+            "accent_ghost_contrast": 0.511811,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -1121,6 +1446,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 1.0,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.680851,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -1219,6 +1569,31 @@
           "gig_ready": 80,
           "stretch": 100
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 6.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.333333,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.666667,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.405063,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "bass-drum",
@@ -1315,6 +1690,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 7.0,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.428571,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.857143,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.405063,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -1422,6 +1822,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.5,
+            "peak_density": 6.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.363636,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.545455,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.52,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.811278,
+            "repetition_share": 0.75,
+            "phrase_length": 4
+          }
         },
         "equipment": {
           "required": [
@@ -1559,6 +1984,31 @@
           "gig_ready": 80,
           "stretch": 100
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 16.0,
+            "peak_density": 16.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.875,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -1665,6 +2115,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.0,
+            "peak_density": 9.0,
+            "subdivision_depth": 6,
+            "odd_groupings": 2,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.761905,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -1791,6 +2266,31 @@
           "gig_ready": 100,
           "stretch": 130
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 7.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 6,
+            "odd_groupings": 2,
+            "offbeat_onset_share": 0.714286,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -1896,6 +2396,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -2013,6 +2538,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 12.0,
+            "peak_density": 13.0,
+            "subdivision_depth": 6,
+            "odd_groupings": 2,
+            "offbeat_onset_share": 0.833333,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.326316,
+            "longest_same_hand_run": 3,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -2146,6 +2696,31 @@
           "gig_ready": 80,
           "stretch": 100
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 16.0,
+            "peak_density": 16.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.875,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.496063,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -2265,6 +2840,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 10.0,
+            "peak_density": 10.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.8,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 1.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.594937,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -2391,6 +2991,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 12.0,
+            "peak_density": 12.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.833333,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.505263,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -2523,6 +3148,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 14.0,
+            "peak_density": 14.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.857143,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 1.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.432432,
+            "longest_same_hand_run": 3,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -2667,6 +3317,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 9.0,
+            "peak_density": 9.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.777778,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.549296,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -2817,6 +3492,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 10.0,
+            "peak_density": 10.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.8,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.506329,
+            "longest_same_hand_run": 3,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -2973,6 +3673,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 11.0,
+            "peak_density": 11.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.818182,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 1.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.45977,
+            "longest_same_hand_run": 3,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -3141,6 +3866,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 13.0,
+            "peak_density": 13.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.846154,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 1.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.533981,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -3321,6 +4071,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 15.0,
+            "peak_density": 15.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.866667,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 1.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.470588,
+            "longest_same_hand_run": 3,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -3514,6 +4289,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.5,
+            "peak_density": 16.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.823529,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.522388,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -3648,6 +4448,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.746032,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -3807,6 +4632,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.829787,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -3991,6 +4841,31 @@
           "gig_ready": 100,
           "stretch": 130
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.873016,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -4150,6 +5025,31 @@
           "gig_ready": 100,
           "stretch": 130
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.595745,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -4237,6 +5137,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 1.5,
+            "peak_density": 2.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 1.0,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 1.5,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -4362,6 +5287,31 @@
           "gig_ready": 100,
           "stretch": 130
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 3.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 1.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -4473,6 +5423,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.489362,
+            "longest_same_hand_run": 2,
+            "flam_density": 3.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -4591,6 +5566,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.5,
+            "peak_density": 5.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.8,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 1.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 1.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -4730,6 +5730,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 1.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.741935,
+            "longest_same_hand_run": 2,
+            "flam_density": 1.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -4865,6 +5890,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 1.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.741935,
+            "longest_same_hand_run": 2,
+            "flam_density": 1.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -5028,6 +6078,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.510638,
+            "longest_same_hand_run": 3,
+            "flam_density": 1.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -5164,6 +6239,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 1.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.903226,
+            "longest_same_hand_run": 2,
+            "flam_density": 2.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -5287,6 +6387,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 9.0,
+            "peak_density": 13.0,
+            "subdivision_depth": 6,
+            "odd_groupings": 2,
+            "offbeat_onset_share": 0.833333,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.507042,
+            "longest_same_hand_run": 3,
+            "flam_density": 6.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -5424,6 +6549,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.516129,
+            "longest_same_hand_run": 2,
+            "flam_density": 2.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -5536,6 +6686,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 6.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.625,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.741935,
+            "longest_same_hand_run": 2,
+            "flam_density": 1.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -5623,6 +6798,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 1.5,
+            "peak_density": 2.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 1.0,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 1.5,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -5723,6 +6923,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 3.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.521739,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 1.5,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -5830,6 +7055,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 3.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.347826,
+            "longest_same_hand_run": 3,
+            "flam_density": 0.0,
+            "drag_density": 2.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -5935,6 +7185,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.5,
+            "peak_density": 6.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.666667,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 1.5,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -6055,6 +7330,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 10.0,
+            "peak_density": 10.0,
+            "subdivision_depth": 8,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.8,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.594937,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -6174,6 +7474,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.0,
+            "peak_density": 7.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.7,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.589744,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 1.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -6301,6 +7626,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 6.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.666667,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.489362,
+            "longest_same_hand_run": 3,
+            "flam_density": 0.0,
+            "drag_density": 2.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -6412,6 +7762,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 6,
+            "odd_groupings": 2,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.765957,
+            "longest_same_hand_run": 2,
+            "flam_density": 1.5,
+            "drag_density": 1.5,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -6530,6 +7905,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 6,
+            "odd_groupings": 2,
+            "offbeat_onset_share": 0.7,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.5,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.615385,
+            "longest_same_hand_run": 3,
+            "flam_density": 1.0,
+            "drag_density": 2.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -6655,6 +8055,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 3.0,
+            "peak_density": 6.0,
+            "subdivision_depth": 6,
+            "odd_groupings": 2,
+            "offbeat_onset_share": 0.666667,
+            "omitted_downbeat_share": 1.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.521739,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.5,
+            "drag_density": 1.5,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.23622,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -6733,6 +8158,31 @@
           "gig_ready": 80,
           "stretch": 100
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.741935,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.251969,
+            "accent_ghost_contrast": 0.251969,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -6804,6 +8254,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.111111,
+            "longest_same_hand_run": 8,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -6877,6 +8352,31 @@
           "gig_ready": 100,
           "stretch": 130
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.75,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.212544,
+            "longest_same_hand_run": 16,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.944444,
+            "phrase_length": 1
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -6948,6 +8448,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.5,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.521928,
+            "repetition_share": 0.7,
+            "phrase_length": 8
+          }
         },
         "equipment": {
           "required": [
@@ -7021,6 +8546,31 @@
           "gig_ready": 100,
           "stretch": 130
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.571429,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 1,
+            "offbeat_onset_share": 0.5625,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.950212,
+            "repetition_share": 0.714286,
+            "phrase_length": 12
+          }
+        },
         "equipment": {
           "required": [
             "snare-drum"
@@ -7092,6 +8642,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.777778,
+            "peak_density": 12.0,
+            "subdivision_depth": 6,
+            "odd_groupings": 2,
+            "offbeat_onset_share": 0.653846,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.281036,
+            "repetition_share": 0.722222,
+            "phrase_length": 16
+          }
         },
         "equipment": {
           "required": [
@@ -7176,6 +8751,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 10.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.333333,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.666667,
+            "independent_patterns": 3,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.521928,
+            "repetition_share": 0.7,
+            "phrase_length": 8
+          }
         },
         "equipment": {
           "required": [
@@ -7262,6 +8862,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.571429,
+            "peak_density": 10.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 1,
+            "offbeat_onset_share": 0.391304,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.608696,
+            "independent_patterns": 3,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.950212,
+            "repetition_share": 0.714286,
+            "phrase_length": 12
+          }
         },
         "equipment": {
           "required": [
@@ -7351,6 +8976,31 @@
           "gig_ready": 120,
           "stretch": 160
         },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.777778,
+            "peak_density": 15.0,
+            "subdivision_depth": 6,
+            "odd_groupings": 2,
+            "offbeat_onset_share": 0.43038,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 4,
+            "simultaneous_hit_share": 0.56962,
+            "independent_patterns": 4,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.281036,
+            "repetition_share": 0.722222,
+            "phrase_length": 16
+          }
+        },
         "equipment": {
           "required": [
             "bass-drum",
@@ -7427,6 +9077,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 8.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.666667,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.747368,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.0,
+            "repetition_share": 0.75,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -7518,6 +9193,31 @@
           "foundation": 60,
           "gig_ready": 80,
           "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.5,
+            "peak_density": 6.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.444444,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.222222,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.811024,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.811278,
+            "repetition_share": 0.875,
+            "phrase_length": 1
+          }
         },
         "equipment": {
           "required": [
@@ -7617,6 +9317,31 @@
           "foundation": 60,
           "gig_ready": 100,
           "stretch": 130
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.0,
+            "peak_density": 10.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 1,
+            "offbeat_onset_share": 0.6875,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.125,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.799163,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.230971,
+            "pattern_entropy": 1.591917,
+            "repetition_share": 0.75,
+            "phrase_length": 16
+          }
         },
         "equipment": {
           "required": [
@@ -7736,6 +9461,31 @@
           "foundation": 60,
           "gig_ready": 120,
           "stretch": 160
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 8.333333,
+            "peak_density": 12.0,
+            "subdivision_depth": 6,
+            "odd_groupings": 2,
+            "offbeat_onset_share": 0.63,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.75,
+            "limb_count": 4,
+            "simultaneous_hit_share": 0.24,
+            "independent_patterns": 4,
+            "sticking_alternation": 0.813031,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.23622,
+            "accent_ghost_contrast": 0.228428,
+            "pattern_entropy": 2.531454,
+            "repetition_share": 0.666667,
+            "phrase_length": 24
+          }
         },
         "equipment": {
           "required": [

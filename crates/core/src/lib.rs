@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use thiserror::Error;
 
 pub mod adaptive;
+pub mod difficulty;
 pub mod dynamics;
 pub mod learning;
 pub mod metadata;
