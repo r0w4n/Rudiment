@@ -238,6 +238,8 @@ jobs:
           path: |
             quality-results
             test-results
+          # Re-running a failed attempt must not fail on its earlier artifact.
+          overwrite: true
           if-no-files-found: warn
           retention-days: 14
 
@@ -337,14 +339,17 @@ jobs:
           path: |
             quality-results
             test-results
+          # Re-running a failed attempt must not fail on its earlier artifact.
+          overwrite: true
           if-no-files-found: warn
           retention-days: 14
 
   browser-and-accessibility:
     # Required-check aggregate. It preserves the existing check name and only
     # passes when both parallel suites succeeded, or when both were skipped by
-    # the same documented PR scope decision. A failed, cancelled or
-    # unexpectedly skipped child is never a pass.
+    # the same documented PR scope decision. When validation runs, a failed,
+    # cancelled or unexpectedly skipped child is never a pass; the exact-head
+    # promotion path reuses Central's evidence as it did before the split.
     name: Browser correctness and accessibility
     needs: [validation-eligibility, build, browser, accessibility]
     if: always()
@@ -377,3 +382,17 @@ jobs:
           BROWSER_EVIDENCE: ${{ needs.browser.outputs.evidence }}
           ACCESSIBILITY_EVIDENCE: ${{ needs.accessibility.outputs.evidence }}
         run: node scripts/qa/browser-accessibility-aggregate.mjs
+      - name: Refuse an unrecognised eligibility decision
+        # Every step above is conditioned on an exact decision string. A new or
+        # malformed value must fail the required check, not skip every step.
+        if: >-
+          needs.validation-eligibility.result == 'success' &&
+          needs.validation-eligibility.outputs.run_validation != '' &&
+          needs.validation-eligibility.outputs.run_validation != 'true' &&
+          needs.validation-eligibility.outputs.run_validation != 'false' &&
+          needs.validation-eligibility.outputs.run_validation != 'blocked'
+        env:
+          RUN_VALIDATION: ${{ needs.validation-eligibility.outputs.run_validation }}
+        run: |
+          echo "::error::Unrecognised validation-eligibility decision: ${RUN_VALIDATION}"
+          exit 1

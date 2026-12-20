@@ -46,6 +46,19 @@ test('the documented scope skip passes only when both suites skip together', () 
   }
 });
 
+test('a failed build is rejected even when both suites claim the scope skip', () => {
+  const outcome = evaluateAggregate({
+    ...passing,
+    buildResult: 'failure',
+    browserSkip: 'true',
+    accessibilitySkip: 'true',
+    browserEvidence: '',
+    accessibilityEvidence: '',
+  });
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.errors.length, 1);
+});
+
 test('a successful job without executed evidence is rejected', () => {
   for (const key of ['browserEvidence', 'accessibilityEvidence']) {
     const outcome = evaluateAggregate({ ...passing, [key]: '' });
