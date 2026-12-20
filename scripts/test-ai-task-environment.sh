@@ -188,18 +188,17 @@ echo 'PASS: CI, remediation and base events wake one trusted controller, draft p
 
 # AI-policy publication uses the same trusted-event contract. The public
 # repository default event policy blocks pull_request_target; no opt-in and no
-# candidate-code pull_request may replace it. CI/review wake-ups plus the
-# hourly reconciliation sweep cover PR lifecycle changes.
+# candidate-code pull_request or pull_request_review may replace it. CI/review
+# wake-ups plus the hourly reconciliation sweep cover PR lifecycle changes.
 policy="$root/.github/workflows/ai-policy.yml"
-# Neither the blocked event nor candidate-code pull_request, in any YAML form.
-! grep -Eq '^  pull_request(_target)?:' "$policy"
+# Neither the blocked event nor any candidate-controlled pull_request* event,
+# in any YAML form.
+! grep -Eq '^  pull_request(_target|_review|_review_comment)?:' "$policy"
 grep -q '^  workflow_run:$' "$policy"
 for workflow in 'Quality assurance' 'Performance regression checks' 'CodeQL static security analysis' 'Adversarial AI review routing'; do
   grep -qF -- "- $workflow" "$policy"
 done
 grep -qF 'types: [requested, completed]' "$policy"
-grep -q '^  pull_request_review:$' "$policy"
-grep -qF 'types: [submitted, dismissed]' "$policy"
 grep -q '^  issue_comment:$' "$policy"
 grep -q '^  issues:$' "$policy"
 grep -qF 'types: [labeled, unlabeled, closed, reopened]' "$policy"
@@ -215,9 +214,10 @@ grep -q 'actions: write' "$policy"
 grep -q 'statuses: write' "$policy"
 ! grep -Eq '^      (contents|pull-requests|issues): write' "$policy"
 ! grep -q 'secrets:' "$policy"
-# Fork review events run read-only and cannot publish.
-grep -qF "github.event_name != 'pull_request_review'" "$policy"
-grep -qF 'github.event.pull_request.head.repo.full_name == github.repository' "$policy"
+# A manual dispatch runs the revision the dispatcher selects; only the
+# default branch is independently trusted.
+grep -qF "github.event_name != 'workflow_dispatch'" "$policy"
+grep -qF "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" "$policy"
 # The caller stays thin: Central resolves live state and owns publication.
 ! grep -Eq 'checkout|download-artifact|restore.*cache|git push|gh pr merge' "$policy"
 echo 'PASS: AI-policy publication wakes on trusted events only and delegates publication to Central'

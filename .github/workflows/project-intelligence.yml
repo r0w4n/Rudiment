@@ -1,0 +1,36 @@
+# Thin project-intelligence caller (#251, #562).
+#
+# Installing this caller is the opt-in: there is no workflow input, repository
+# variable or label that switches the capability on. Central's reusable
+# workflow owns event mapping, durable state, budgets, deduplication, the
+# read-only assessment sandbox and trusted publication. Rudiment owns only the
+# reviewed objectives in .central-ai/intelligence/.
+#
+# Proposals become ordinary backlog issues. They never receive ai-task, are
+# never assigned and never dispatch a worker; Central's scheduler and admission
+# gate remain the only authority that can start delivery.
+name: Project intelligence
+
+on:
+  issues:
+    types: [opened, closed]
+  schedule:
+    # Weekly bounded reconciliation; event wake-ups are the normal path.
+    - cron: '23 6 * * 1'
+  # Do not add pull_request or pull_request_target: for same-repository pull
+  # requests GitHub executes this caller file from the pull request ref while
+  # it holds a model secret and an issue-write token.
+
+permissions: {}
+
+jobs:
+  intelligence:
+    permissions:
+      # The reusable workflow narrows each job further: analysis is read-only,
+      # and only the trusted prepare/publish jobs receive issues: write.
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: r0w4n/central-ai-workflow/.github/workflows/project-intelligence.yml@main
+    secrets:
+      OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}

@@ -4,8 +4,10 @@
 #
 # Public repositories' default Actions event policy blocks pull_request_target
 # (startup failure before any job). Never substitute candidate-code
-# pull_request, and do not request an event-policy opt-in: CI and review
-# wake-ups plus the hourly sweep cover pull request lifecycle changes (#507).
+# pull_request or pull_request_review: GitHub executes those events from the
+# pull request revision, so a candidate could run its own privileged copy of
+# this caller. CI and review-completion wake-ups plus the hourly sweep cover
+# pull request lifecycle changes (#507).
 #
 # Follow protected central main, or pin the same reviewed full central release
 # SHA as every other caller and update them together.
@@ -21,8 +23,6 @@ on:
       - CodeQL static security analysis
       - Adversarial AI review routing
     types: [requested, completed]
-  pull_request_review:
-    types: [submitted, dismissed]
   issue_comment:
     types: [created]
   issues:
@@ -43,11 +43,12 @@ on:
 permissions: {}
 jobs:
   policy:
-    # Review events from fork pull requests run read-only and cannot publish;
-    # an ordinary fork PR is already not-applicable.
+    # A manual dispatch executes the workflow revision the dispatcher selects;
+    # only the default branch is independently trusted. Automatic triggers
+    # already run default-branch code with a write token.
     if: >-
-      github.event_name != 'pull_request_review' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event_name != 'workflow_dispatch' ||
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     permissions:
       contents: read
       pull-requests: read
