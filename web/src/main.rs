@@ -1885,8 +1885,9 @@ impl AdaptiveSession {
         // Coach 2/4 (#514): the adaptive session always cuts precision over to
         // the learning policy. There is no opt-in switch and no second owner:
         // after this point the legacy tracker may not move the tolerance.
+        let cut_over = learning.cut_over_precision();
         debug_assert!(
-            learning.cut_over_precision(),
+            cut_over,
             "a new learning session starts with the legacy precision authority"
         );
         Self {
