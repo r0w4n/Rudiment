@@ -1770,6 +1770,29 @@ fn adaptive_count_in_bars(
     }
 }
 
+/// Whether the running seamless placeholder already is the attempt a learning
+/// decision asks for.
+///
+/// A run's bars, tempo and metronome click are fixed when it launches, so any
+/// difference between the decision and the running attempt invalidates it.
+/// A metronome-only decision is included deliberately: keeping the placeholder
+/// would silently drop the support change the learner was supposed to hear.
+fn placeholder_matches_decision(
+    count_bars: u8,
+    filler_active: bool,
+    metronome_changed: bool,
+    decided_bpm: f64,
+    running_bpm: f64,
+    decided_bars: &[usize],
+    running_bars: &[usize],
+) -> bool {
+    count_bars == 0
+        && !filler_active
+        && !metronome_changed
+        && (decided_bpm - running_bpm).abs() < 0.000_001
+        && decided_bars == running_bars
+}
+
 /// The execution-relevant result of one learning decision. The adaptive
 /// advance applies the scope and tempo through the existing practice
 /// execution and the metronome request through the bridge-backed signals.
@@ -7527,10 +7550,14 @@ fn App() -> impl IntoView {
                                         advance_holder_for_drain.borrow().as_ref().cloned()
                                     };
                                     if let Some(advance) = advance {
-                                        if trial_owns_drain {
-                                            drained_metronome_for_drain
-                                                .set(Some(drained_metronome));
-                                        }
+                                        // The attempt that just settled
+                                        // launched with this support; its
+                                        // successor may already be running
+                                        // with another. Consuming it at the
+                                        // start of either advance keeps the
+                                        // observation attached to the right
+                                        // attempt.
+                                        drained_metronome_for_drain.set(Some(drained_metronome));
                                         advance(summary, true);
                                     }
                                     // A completed session stops the transport; no
@@ -8331,10 +8358,12 @@ fn App() -> impl IntoView {
                                             advance_holder_for_handoff.borrow().as_ref().cloned()
                                         };
                                         if let Some(advance) = advance {
-                                            if trial_handoff {
-                                                drained_metronome_for_handoff
-                                                    .set(Some(drained_metronome));
-                                            }
+                                            // Record the support this drained
+                                            // attempt actually launched with;
+                                            // the advance consumes it before
+                                            // any early return.
+                                            drained_metronome_for_handoff
+                                                .set(Some(drained_metronome));
                                             advance(summary, true);
                                         }
                                     }
@@ -9343,11 +9372,16 @@ fn App() -> impl IntoView {
         let filler_active_for_advance = placeholder_is_filler.clone();
         let metronome_for_advance = metronome;
         let subdivision_for_advance = subdivision;
+        let run_metronome_for_advance = run_metronome.clone();
+        let drained_metronome_for_advance = drained_metronome.clone();
         let precision_for_advance = precision_tolerance;
         let excellent_for_advance = excellent_ms;
         let on_time_for_advance = on_time_ms;
         let exercise_for_advance = exercise;
         Rc::new(move |summary: SessionSummary, placeholder_running: bool| {
+            // Consume any retained-attempt conditions first so an early return
+            // can never leave them to be attributed to a later attempt.
+            let drained_metronome = drained_metronome_for_advance.take();
             let mut controller_ref = controller.borrow_mut();
             let Some(controller) = controller_ref.as_mut() else {
                 // No active session: nothing will launch a successor, so the
@@ -9365,9 +9399,13 @@ fn App() -> impl IntoView {
             // produced its evidence.
             let conditions = PracticeConditions {
                 bpm: current_bpm,
-                metronome: diagnosis_metronome_support(
-                    metronome_for_advance.get_untracked(),
-                    subdivision_for_advance.get_untracked(),
+                // The support this attempt actually launched with: a drained
+                // attempt keeps its own captured value, and support applied
+                // while its seamless successor already runs is never
+                // attributed to it.
+                metronome: attempt_metronome_support(
+                    drained_metronome,
+                    run_metronome_for_advance.get(),
                 ),
                 practice_tolerance_ms: precision_for_advance.get_untracked(),
                 context_cap_ms: context_cap_ms(
@@ -9400,7 +9438,18 @@ fn App() -> impl IntoView {
             drop(controller_ref);
             // The learning policy's metronome request is applied through the
             // same bridge-backed controls the user owns; it never schedules
-            // audio itself.
+            // audio itself. A run's click is fixed when it launches, so a
+            // support change is an execution change too: the seamless
+            // placeholder shortcut below must not keep a run whose support the
+            // decision just replaced.
+            let metronome_before = diagnosis_metronome_support(
+                metronome_for_advance.get_untracked(),
+                subdivision_for_advance.get_untracked(),
+            );
+            let metronome_changed = matches!(
+                metronome_request,
+                MetronomeRequest::Set(support) if support != metronome_before
+            );
             match metronome_request {
                 MetronomeRequest::Hold => {}
                 MetronomeRequest::Set(MetronomeSupport::Off) => {
@@ -9451,26 +9500,31 @@ fn App() -> impl IntoView {
             }
             // Placeholder successor (issue 158): when the drain hands back a
             // summary after the boundary, a seamless successor at the current
-            // tempo and scope is already running. If the decision would launch
-            // exactly that attempt, keep it instead of relaunching it; any
-            // different outcome (tempo or scope change, configured count-in)
-            // replaces it with a fresh clock at the upcoming attempt's
-            // parameters.
+            // tempo, scope and metronome support is already running. If the
+            // decision would launch exactly that attempt, keep it instead of
+            // relaunching it; any different outcome (tempo, scope or support
+            // change, configured count-in) replaces it with a fresh clock at
+            // the upcoming attempt's parameters.
             if placeholder_running {
                 // A non-filler placeholder already is the decided attempt
-                // when the decision repeats it at the same tempo and scope;
-                // an assessment filler never is (issue 158): the decided
-                // attempt replaces the filler at the filler's own boundary
-                // handoff.
-                if count_bars == 0
-                    && !filler_active_for_advance.get()
-                    && (decision.bpm - current_bpm).abs() < 0.000_001
-                    && decision.bars == performed_for_placeholder
-                {
+                // when the decision repeats it at the same tempo, scope and
+                // support; an assessment filler never is (issue 158): the
+                // decided attempt replaces the filler at the filler's own
+                // boundary handoff.
+                if placeholder_matches_decision(
+                    count_bars,
+                    filler_active_for_advance.get(),
+                    metronome_changed,
+                    decision.bpm,
+                    current_bpm,
+                    &decision.bars,
+                    &performed_for_placeholder,
+                ) {
                     // The running placeholder already is the decided attempt.
                     return;
                 }
-                // The decision changed the upcoming attempt (tempo or scope).
+                // The decision changed the upcoming attempt (tempo, scope or
+                // metronome support).
                 // Launching it immediately would restart the clock mid-bar and
                 // pull its first downbeat ahead of the bar grid; instead defer
                 // the launch to the placeholder's own boundary handoff, where
@@ -12683,6 +12737,42 @@ mod tests {
             entered_bar_practice,
             Some(2),
             "entering bar practice counts in once"
+        );
+    }
+
+    #[test]
+    fn adaptive_placeholder_is_replaced_when_the_decision_changes_support() {
+        // A running seamless placeholder already is the decided attempt only
+        // when every execution dimension matches: its bars, tempo, scope and
+        // the metronome support it launched with.
+        assert!(placeholder_matches_decision(
+            0,
+            false,
+            false,
+            60.0,
+            60.0,
+            &[0],
+            &[0]
+        ));
+        assert!(
+            !placeholder_matches_decision(0, false, true, 60.0, 60.0, &[0], &[0]),
+            "a metronome-only decision must relaunch so the learner hears the support change"
+        );
+        assert!(
+            !placeholder_matches_decision(0, false, false, 54.0, 60.0, &[0], &[0]),
+            "a tempo change replaces the placeholder"
+        );
+        assert!(
+            !placeholder_matches_decision(0, false, false, 60.0, 60.0, &[2], &[0]),
+            "a scope change replaces the placeholder"
+        );
+        assert!(
+            !placeholder_matches_decision(1, false, false, 60.0, 60.0, &[0], &[0]),
+            "a configured count-in replaces the placeholder"
+        );
+        assert!(
+            !placeholder_matches_decision(0, true, false, 60.0, 60.0, &[0], &[0]),
+            "an assessment filler is never the decided attempt"
         );
     }
 
