@@ -3,3 +3,5 @@
 # capabilities, which Central validates independently.
 .central-ai/intelligence/ @r0w4n
 .github/workflows/project-intelligence.yml @r0w4n
+# The protection file itself is owner-owned so it cannot be edited away.
+.github/CODEOWNERS @r0w4n
