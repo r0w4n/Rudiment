@@ -4649,7 +4649,9 @@ fn dismiss_result(
         stats_open.set(true);
         focus_stats_close();
     } else {
-        clear_score_feedback();
+        // The completed attempt's note feedback stays on the score so the
+        // player can review it while idle. The next performance start clears
+        // it before collecting the new attempt's feedback.
         restore_result_focus();
     }
 }
