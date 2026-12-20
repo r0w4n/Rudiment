@@ -157,7 +157,7 @@ test('players is the first settings section in single-user and multi-user setups
   await expect(picker).toBeVisible();
   await expect(picker.getByRole('button', { name: 'Add player' })).toBeVisible();
   await expect(picker.getByRole('button', { name: 'Rename Rowan' })).toBeVisible();
-  await expect(picker.getByRole('button', { name: 'Delete Sam' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Delete Sam' })).toHaveCount(0);
 });
 
 test('existing single-user data migrates into the first profile and MIDI settings stay global', async ({ page }) => {
@@ -241,7 +241,8 @@ test('deleting a migrated player removes their database and leaves no personal c
   // Deleting the active player reloads into the remaining single user, so wait
   // for that navigation before reading the databases again.
   const deleteReload = page.waitForEvent('load');
-  await page.locator('#profile-picker').getByRole('button', { name: 'Delete Rowan' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rename Rowan' }).click();
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
   await deleteReload;
   await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
@@ -459,7 +460,8 @@ test('profiles can be added, renamed and deleted without affecting the others or
   await page.locator('#profile-dialog').getByRole('button', { name: 'Save name' }).click();
   await expect(picker.getByRole('button', { name: 'Rename Sammy' })).toBeVisible();
 
-  await picker.getByRole('button', { name: 'Delete Sammy' }).click();
+  await picker.getByRole('button', { name: 'Rename Sammy' }).click();
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.locator('#profile-dialog')).toContainText('permanently removes');
   await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
   await expect(picker.getByRole('button', { name: 'Rename Sammy' })).toHaveCount(0);
@@ -532,7 +534,8 @@ test('a blocked deletion keeps the player until the request can finish', async (
 
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Switch user' }).click();
-  await page.locator('#profile-picker').getByRole('button', { name: 'Delete Sam' }).click();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rename Sam' }).click();
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
   await expect(page.locator('#profile-picker .error-row')).toContainText('Close Rudiment in other tabs');
   expect(
@@ -616,10 +619,12 @@ test('the chooser manages players in place: cancellation, refresh and immediate 
   await expect(picker.getByRole('button', { name: 'Rename Rowan' })).toBeVisible();
   await expect(picker.getByRole('button', { name: 'Rename Nope' })).toHaveCount(0);
 
-  await picker.getByRole('button', { name: 'Delete Sam' }).click();
+  await picker.getByRole('button', { name: 'Rename Sam' }).click();
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.locator('#profile-dialog')).toContainText('permanently removes');
   await page.locator('#profile-dialog').getByRole('button', { name: 'Cancel' }).click();
-  await expect(picker.getByRole('button', { name: 'Delete Sam' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Rename Sam' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Delete Sam' })).toHaveCount(0);
 
   // A newly added player appears immediately and can be chosen without
   // opening Settings; the selection persists across the reload.
@@ -658,7 +663,8 @@ test('deleting from the startup chooser keeps the remaining player rehydrated', 
   // No player is selected at startup. Deleting one must not advertise the
   // remaining player as active before their settings, favourites and
   // onboarding have been reloaded: the chooser keeps blocking instead.
-  await picker.getByRole('button', { name: 'Delete Sam' }).click();
+  await picker.getByRole('button', { name: 'Rename Sam' }).click();
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
   await expect(picker.getByRole('button', { name: 'Back to practice' })).toHaveCount(0);
   await picker.getByRole('button', { name: 'Rowan', exact: true }).click();
@@ -716,7 +722,10 @@ test('the last player cannot be deleted and selecting the player returns to prac
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Switch user' }).click();
   await expect(picker).toBeVisible();
-  await expect(picker.getByRole('button', { name: 'Delete Rowan' })).toBeDisabled();
+  await expect(picker.getByRole('button', { name: 'Delete Rowan' })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Rename Rowan' }).click();
+  await expect(page.locator('#profile-dialog').getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+  await page.locator('#profile-dialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(picker.getByRole('button', { name: 'Back to practice' })).toHaveCount(0);
 
   // Selecting the player is the route back to practice; no separate Back
@@ -743,22 +752,25 @@ test('player tiles, add tile and management icons stay usable on mobile and desk
     await page.setViewportSize(viewport);
     const rowan = picker.getByRole('button', { name: /^Rowan/ });
     const rename = picker.getByRole('button', { name: 'Rename Rowan' });
-    const remove = picker.getByRole('button', { name: 'Delete Sam' });
     const add = picker.getByRole('button', { name: 'Add player' });
     await expect(rowan).toBeVisible();
     await expect(rename).toBeVisible();
-    await expect(remove).toBeVisible();
+    await expect(picker.getByRole('button', { name: 'Delete Sam' })).toHaveCount(0);
     await expect(add).toBeVisible();
 
     // Icon-only controls keep a full touch target at both sizes.
-    for (const control of [rename, remove]) {
-      const box = await control.boundingBox();
-      expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-    }
+    const box = await rename.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+    // The player card spans the tile, so its right edge is the tile's edge.
+    const playerBox = await rowan.boundingBox();
+    // Edit occupies the right-hand control position delete used to take.
+    const entryRight = (playerBox?.x ?? 0) + (playerBox?.width ?? 0);
+    const renameRight = (box?.x ?? 0) + (box?.width ?? 0);
+    expect(entryRight - renameRight).toBeLessThan(20);
 
     // The add tile matches the player tiles in the same responsive grid.
-    const playerBox = await rowan.boundingBox();
     const addBox = await add.boundingBox();
     expect(Math.abs((playerBox?.width ?? 0) - (addBox?.width ?? 0))).toBeLessThan(2);
 
@@ -774,7 +786,8 @@ test('player tiles, add tile and management icons stay usable on mobile and desk
     const renamed = picker.getByRole('button', { name: `Alex Renamed ${index}`, exact: true });
     await expect(renamed).toBeVisible();
 
-    await picker.getByRole('button', { name: `Delete Alex Renamed ${index}` }).click();
+    await picker.getByRole('button', { name: `Rename Alex Renamed ${index}` }).click();
+    await page.locator('#profile-dialog').getByRole('button', { name: 'Delete', exact: true }).click();
     await page.locator('#profile-dialog').getByRole('button', { name: 'Delete player' }).click();
     await expect(renamed).toHaveCount(0);
 
