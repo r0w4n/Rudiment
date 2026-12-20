@@ -2892,6 +2892,13 @@ fn presentation_exercise(exercise: &Exercise) -> PresentationExercise<'_> {
     }
 }
 
+/// Indicators per beat group in the visual metronome: the main-beat light
+/// followed by one light per remaining click subdivision. Grouping follows the
+/// exercise's metre, so the display is never hard-coded to four beats.
+fn metronome_indicator_groups(beats: usize, subdivision: u8) -> Vec<usize> {
+    vec![usize::from(subdivision.max(1)); beats.max(1)]
+}
+
 fn rebase_hits_for_resume(hits: &mut [ObservedHit], previous_start_ms: f64, next_start_ms: f64) {
     let shift = next_start_ms - previous_start_ms;
     for hit in hits {
@@ -10978,7 +10985,17 @@ fn App() -> impl IntoView {
                 <div class="metronome-context">
                   <div class="metronome-anchor">
                     <button id="visual-metronome" class="visual-metronome" type="button" aria-label=move || format!("Metronome settings, {:.0} BPM", bpm.get()) aria-haspopup="dialog" aria-controls="metronome-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Metronome)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Metronome){None}else{Some(ContextPopup::Metronome)})>
-                      <span class="visual-metronome-beats" aria-hidden="true">{move || (0..beats_per_bar(&exercise.get()).round().max(1.0) as usize).map(|_|view!{<i><span class="visual-metronome-glow"></span><span class="visual-metronome-highlight"></span></i>}).collect_view()}</span>
+                      <span class=move || if subdivision.get()!=1 {"visual-metronome-beats subdivided"} else {"visual-metronome-beats"} aria-hidden="true">{move || {
+                        let beats=beats_per_bar(&exercise.get()).round().max(1.0) as usize;
+                        metronome_indicator_groups(beats,subdivision.get()).into_iter().map(|steps| view!{
+                          <span class="visual-metronome-beat-group">{(0..steps).map(|step| view!{
+                            <i class={if step==0 {"visual-metronome-beat"} else {"visual-metronome-subdivision"}}>
+                              <span class="visual-metronome-glow"></span>
+                              <span class="visual-metronome-highlight"></span>
+                            </i>
+                          }).collect_view()}</span>
+                        }).collect_view()
+                      }}</span>
                       <small class="visual-metronome-label" aria-hidden="true">{move || format!("{:.0} BPM", bpm.get())}</small>
                     </button>
                     <div id="metronome-popover" class=move || if context_popup.get()==Some(ContextPopup::Metronome){"bar-selection-popover metronome-popover"}else{"bar-selection-popover metronome-popover hidden"} role="dialog" aria-label="Metronome">
@@ -11950,6 +11967,30 @@ mod default_tempo_tests {
         assert_eq!(default_tempo_of(&exercise), TEMPO_MAX);
         exercise.tempo_bpm = 5.0;
         assert_eq!(default_tempo_of(&exercise), TEMPO_MIN);
+    }
+}
+
+#[cfg(test)]
+mod metronome_indicator_tests {
+    use super::*;
+
+    #[test]
+    fn groups_follow_the_metre_and_supported_subdivision() {
+        assert_eq!(metronome_indicator_groups(4, 1), vec![1, 1, 1, 1]);
+        assert_eq!(metronome_indicator_groups(4, 2), vec![2, 2, 2, 2]);
+        assert_eq!(metronome_indicator_groups(4, 4), vec![4, 4, 4, 4]);
+    }
+
+    #[test]
+    fn groups_are_not_hard_coded_to_four_beats() {
+        assert_eq!(metronome_indicator_groups(3, 2), vec![2, 2, 2]);
+        assert_eq!(metronome_indicator_groups(6, 4), vec![4; 6]);
+    }
+
+    #[test]
+    fn groups_clamp_degenerate_inputs() {
+        assert_eq!(metronome_indicator_groups(0, 0), vec![1]);
+        assert_eq!(metronome_indicator_groups(2, 0), vec![1, 1]);
     }
 }
 
