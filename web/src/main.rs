@@ -1,8 +1,8 @@
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
-    ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Play, RotateCcw, Route,
-    Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
+    ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Pencil, Play, Plus, RotateCcw,
+    Route, Settings as SettingsIcon, Star, Trash, TrendingUp, UserRound, X,
 };
 use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
@@ -16,6 +16,7 @@ use rudiment_core::learning::{
     SupportProgressionConfig, TempoProgressionConfig, TrialAcceptanceCriteria, TrialEvent,
     TrialRestoration, TrialSession, TrialStage, bar_patterns, baseline_accuracy_pct,
 };
+use rudiment_core::metadata::ExerciseMetadata;
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
     ScoringHit, SeamlessTransition, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX,
@@ -164,6 +165,7 @@ struct BuiltinRudiment {
     difficulty: Difficulty,
     exercise_type: String,
     technique_tags: Vec<String>,
+    metadata: ExerciseMetadata,
     meter: String,
     bars: u32,
     starting_bpm: f64,
@@ -197,6 +199,7 @@ struct CatalogueEntryFile {
     exercise_type: String,
     #[serde(default)]
     technique_tags: Vec<String>,
+    metadata: ExerciseMetadata,
     #[serde(default)]
     meter: String,
     #[serde(default)]
@@ -233,7 +236,8 @@ fn builtin_catalogue() -> &'static [BuiltinRudiment] {
         let file: CatalogueManifestFile =
             serde_json::from_str(include_str!("../public/exercises/rudiments/manifest.json"))
                 .expect("built-in exercise catalogue manifest parses");
-        file.exercises
+        let entries: Vec<BuiltinRudiment> = file
+            .exercises
             .into_iter()
             .map(|entry| BuiltinRudiment {
                 difficulty: parse_difficulty_label(&entry.difficulty)
@@ -243,6 +247,7 @@ fn builtin_catalogue() -> &'static [BuiltinRudiment] {
                 description: entry.description,
                 exercise_type: entry.exercise_type,
                 technique_tags: entry.technique_tags,
+                metadata: entry.metadata,
                 meter: entry.meter,
                 bars: entry.bars,
                 starting_bpm: entry.starting_bpm,
@@ -257,7 +262,17 @@ fn builtin_catalogue() -> &'static [BuiltinRudiment] {
                 pas_tier_order: entry.pas_tier_order,
                 pas_learning_order: entry.pas_learning_order,
             })
-            .collect()
+            .collect();
+        // Every exercise source shares the canonical metadata schema; the
+        // embedded manifest is validated once at catalogue construction so an
+        // unknown tag, duplicate ID, bad prerequisite or missing field can
+        // never reach the library silently.
+        let metadata: Vec<ExerciseMetadata> =
+            entries.iter().map(|entry| entry.metadata.clone()).collect();
+        if let Err(errors) = rudiment_core::metadata::validate_catalogue(&metadata) {
+            panic!("built-in exercise metadata is invalid: {errors:?}");
+        }
+        entries
     })
 }
 
@@ -4992,6 +5007,8 @@ fn TempoSlider(
     // retiming the current tempo never moves or rewrites it. When the current
     // tempo matches the default the label says so explicitly instead of
     // relying on the marker's position or colour alone.
+    // #488: emphasise the reset control only when it would change the tempo.
+    // At the default it stays subdued; above or below it uses the bright style.
     let at_default = move || bpm.get().round() == default_bpm.get();
     view! {
       <div class="tempo-slider-wrap">
@@ -5033,7 +5050,7 @@ fn TempoSlider(
       />
         <button
           type="button"
-          class=move || if at_default(){"tempo-default-reset is-at-default"}else{"tempo-default-reset"}
+          class=move || if at_default(){"tempo-default-reset"}else{"tempo-default-reset is-away-from-default"}
           title=move || format!("Set tempo to the exercise default of {:.0} BPM", default_bpm.get())
           on:click=move |_|{reset_default(default_bpm.get_untracked());save_default();}
         >
@@ -9086,6 +9103,12 @@ fn App() -> impl IntoView {
     let cancel_for_hit = cancel_path_advance.clone();
     let hit_input: HitInput = Rc::new(
         move |timestamp, instrument, articulation, velocity, source, raw_note, raw_channel| {
+            // The player chooser is a blocking surface with the workspace inert
+            // behind it. Drum hits from any source (MIDI, keyboard demo keys)
+            // must not start or feed a hidden exercise session there.
+            if profile_picker_open.get_untracked() {
+                return;
+            }
             if result_modal_open.get_untracked() {
                 if timestamp >= result_dismiss_after_ms.get_untracked() {
                     dismiss_result(
@@ -10468,6 +10491,13 @@ fn App() -> impl IntoView {
         {
             return;
         }
+        // The player chooser is a blocking surface with the workspace inert
+        // behind it. Space (and demo drum keys, through the hit path) must not
+        // start hidden playback there, while controls inside the chooser keep
+        // their native keyboard behaviour because this handler simply returns.
+        if profile_picker_open.get_untracked() {
+            return;
+        }
         if event.key() == "Escape"
             && let Some(popup) = context_popup.get_untracked()
         {
@@ -10889,24 +10919,24 @@ fn App() -> impl IntoView {
                 view!{
                   <div class="player-entry" data-player-id=id>
                     <button class="player-card" type="button" on:click=move |_|{let id=select_id.clone();spawn_local(async move{match JsFuture::from(select_profile(&id)).await{Ok(value)=>{if value.as_bool()!=Some(true){profile_error.set(Some("That player is no longer available.".into()));}},Err(error)=>{profile_error.set(Some(format!("Player could not be opened: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}}});}>
-                      <span class="player-avatar" aria-hidden="true"><UserRound size=36/></span>
+                      <span class="player-avatar" aria-hidden="true"><UserRound size=44/></span>
                       <span class="player-name">{name.clone()}</span>
                       {is_active.then(||view!{<span class="player-active">"Playing now"</span>})}
                     </button>
                     <div class="player-manage" role="group" aria-label=format!("Manage {name}")>
-                      <button type="button" aria-label=format!("Rename {name}") on:click=move |_|{profile_error.set(None);profile_name.set(rename.name.clone());profile_prompt.set(Some(ProfilePrompt::Rename(rename.clone())));}>"Rename"</button>
-                      <button type="button" class="danger" disabled=!can_delete title=if can_delete{""}else{"The last player cannot be deleted."} aria-label=format!("Delete {name}") on:click=move |_|{profile_error.set(None);profile_prompt.set(Some(ProfilePrompt::Delete(delete.clone())));}>"Delete"</button>
+                      <button type="button" class="player-manage-button player-edit" aria-label=format!("Rename {name}") on:click=move |_|{profile_error.set(None);profile_name.set(rename.name.clone());profile_prompt.set(Some(ProfilePrompt::Rename(rename.clone())));}><Pencil size=18/></button>
+                      <button type="button" class="player-manage-button player-delete danger" disabled=!can_delete title=if can_delete{""}else{"The last player cannot be deleted."} aria-label=format!("Delete {name}") on:click=move |_|{profile_error.set(None);profile_prompt.set(Some(ProfilePrompt::Delete(delete.clone())));}><Trash size=18/></button>
                     </div>
                   </div>
                 }
               }).collect_view()
             }}
-          </div>
-          <div class="player-picker-actions">
-            <button id="add-player" type="button" on:click=move |_|{profile_error.set(None);profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Add));}>"+ Add user"</button>
-            {move || profile_registry.get().active_id.is_some().then(|| view!{
-              <button id="close-player-picker" type="button" on:click=move |_|{profile_error.set(None);profile_prompt.set(None);profile_picker_open.set(false);}>"Back to practice"</button>
-            })}
+            <div class="player-entry player-entry-add">
+              <button id="add-player" class="player-card player-card-add" type="button" on:click=move |_|{profile_error.set(None);profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Add));}>
+                <span class="player-avatar player-avatar-add" aria-hidden="true"><Plus size=44/></span>
+                <span class="player-name">"Add player"</span>
+              </button>
+            </div>
           </div>
           {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
         </div>
@@ -14305,6 +14335,38 @@ mod tests {
         // Personal imports keep their content-hash identity: byte-identical
         // content still matches sessions by hash, but the import never adopts
         // the built-in's stable id through a library-load override.
+    }
+
+    #[test]
+    fn every_builtin_exercise_has_canonical_metadata() {
+        // Issue 497: one canonical metadata record per exercise, keyed by the
+        // existing stable ID so learner progress identity is unchanged.
+        let catalogue = builtin_catalogue();
+        assert_eq!(catalogue.len(), 70);
+        let mut ids = HashSet::new();
+        for item in catalogue {
+            assert!(ids.insert(item.id.as_str()), "duplicate id {}", item.id);
+            assert_eq!(item.metadata.stable_id, item.id, "{}", item.title);
+            assert_eq!(
+                item.metadata.technique_tags, item.technique_tags,
+                "{}",
+                item.title
+            );
+            assert!(!item.metadata.skill_tags.is_empty(), "{}", item.title);
+            assert!(!item.sha256.is_empty(), "{}", item.title);
+            // Equipment gating always carries a fallback for unavailable kits.
+            assert!(item.metadata.equipment.fallback.is_some(), "{}", item.title);
+        }
+        let metadata: Vec<_> = catalogue.iter().map(|item| item.metadata.clone()).collect();
+        rudiment_core::metadata::validate_catalogue(&metadata)
+            .expect("built-in exercise metadata is valid");
+        // Weighted multi-skill membership lives on one record per exercise.
+        assert!(
+            catalogue
+                .iter()
+                .any(|item| item.metadata.skill_tags.len() >= 3),
+            "expected exercises training several skill areas"
+        );
     }
 
     #[test]

@@ -101,13 +101,31 @@ grep -q 'pull_request:' "$root/.github/workflows/codeql.yml"
 quality="$root/.github/workflows/quality.yml"
 security="$root/.github/workflows/security.yml"
 quality_triggers="$(sed -n '/^on:$/,/^permissions:$/p' "$quality")"
-code_and_unit="$(sed -n '/^  code-and-unit:$/,/^  browser-and-accessibility:$/p' "$quality")"
+code_and_unit="$(sed -n '/^  code-and-unit:$/,/^  browser:$/p' "$quality")"
 grep -q '^  pull_request:$' <<<"$quality_triggers"
 grep -q '^  workflow_dispatch:$' <<<"$quality_triggers"
 grep -q '^  schedule:$' <<<"$quality_triggers"
 ! grep -Eq '^[[:space:]]+paths(-ignore)?:' <<<"$quality_triggers"
 grep -q 'name: Code quality, unit tests, and build' <<<"$code_and_unit"
-grep -q 'name: Browser correctness and accessibility' "$quality"
+# The required browser/accessibility context is an aggregate over the two
+# parallel suites and the shared build. Pin its wiring: a rewired aggregate
+# that kept the name would otherwise pass every automation check.
+aggregate="$(sed -n '/^  browser-and-accessibility:$/,$p' "$quality")"
+grep -q 'name: Browser correctness and accessibility' <<<"$aggregate"
+grep -qF 'needs: [validation-eligibility, build, browser, accessibility]' <<<"$aggregate"
+for output in BROWSER_RESULT ACCESSIBILITY_RESULT BROWSER_SKIP ACCESSIBILITY_SKIP BROWSER_EVIDENCE ACCESSIBILITY_EVIDENCE; do
+  grep -qF "${output}:" <<<"$aggregate"
+done
+grep -qF 'run: node scripts/qa/browser-accessibility-aggregate.mjs' <<<"$aggregate"
+# Both suites consume the same scope decision, the same build artifact and
+# record executed evidence for the aggregate.
+for suite in browser accessibility; do
+  suite_job="$(sed -n "/^  ${suite}:\$/,/^  [a-z][a-z-]*:\$/p" "$quality" | sed '$d')"
+  grep -qF 'id: scope' <<<"$suite_job"
+  grep -qF 'node scripts/qa/browser-scope.mjs' <<<"$suite_job"
+  grep -qF 'name: rudiment-dist' <<<"$suite_job"
+  grep -qF 'result=executed' <<<"$suite_job"
+done
 grep -q "cargo-audit: 'true'" <<<"$code_and_unit"
 grep -q 'run: npm run qa:security$' <<<"$code_and_unit"
 grep -q "cron: '17 6 \* \* \*'" "$security"
@@ -134,7 +152,9 @@ grep -Eq 'uses: r0w4n/central-ai-workflow/\.github/workflows/reconcile-review\.y
 grep -q 'actions: write' "$review_recovery"
 ! grep -q 'secrets:' "$review_recovery"
 ! grep -q 'contents: write' "$review_recovery"
-test "$(grep 'required_checks:' "$review_router" | sed 's/^[[:space:]]*//')" = "$(grep 'required_checks:' "$review_recovery" | sed 's/^[[:space:]]*//')"
+# The recovery caller runs more than one job, so compare the unique values:
+# every job and every caller must agree on the same consumer-owned list.
+test "$(grep -h 'required_checks:' "$review_router" "$review_recovery" | sed 's/^[[:space:]]*//' | sort -u | wc -l | tr -d ' ')" -eq 1
 echo 'PASS: independent reconciliation, trusted dispatch and mandatory checks are configured'
 
 # A single default-branch metadata controller replaces the policy-blocked
@@ -165,6 +185,188 @@ grep -qF 'uses: r0w4n/central-ai-workflow/.github/workflows/adversarial-review.y
 test "$(grep -cE 'uses: r0w4n/central-ai-workflow/\.github/workflows/[^ ]+@main$' "$review_router")" -eq 2
 ! grep -q 'checkout\|download-artifact\|restore.*cache' "$review_recovery"
 echo 'PASS: CI, remediation and base events wake one trusted controller, draft promotion does not rerun CI, and review callers follow protected central main'
+
+# GitHub validates a reusable-workflow call before starting any job: every job
+# in the called workflow may request at most the permissions granted by the
+# calling job. A violation makes the caller a startup failure with no job to
+# inspect, which is how the router's nested recovery job broke the sweep.
+WORKFLOW_ROOT="$root" node --input-type=module - <<'NODE'
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+
+const directory = path.join(process.env.WORKFLOW_ROOT, '.github', 'workflows');
+const rank = { none: 0, read: 1, write: 2 };
+const indentation = (line) => line.length - line.trimStart().length;
+const ignorable = (line) => !line.trim() || /^\s*#/.test(line);
+const scalar = (value) => value.trim().replace(/^(['"])(.*)\1$/, '$2');
+
+function permissionValue(value) {
+  const parsed = scalar(value);
+  if (parsed === '{}') return {};
+  if (parsed === 'read-all') return { all: 'read' };
+  if (parsed === 'write-all') return { all: 'write' };
+  throw new Error(`unsupported permissions value ${JSON.stringify(value)}`);
+}
+
+function parsePermissions(lines, index) {
+  const parent = indentation(lines[index]);
+  const inline = lines[index].slice(lines[index].indexOf(':') + 1).replace(/\s+#.*$/, '').trim();
+  if (inline) return { value: permissionValue(inline), next: index + 1 };
+  const value = {};
+  let next = index + 1;
+  for (; next < lines.length; next++) {
+    const line = lines[next];
+    if (ignorable(line)) continue;
+    if (indentation(line) <= parent) break;
+    const entry = line.match(/^\s*([A-Za-z-]+):\s*(\S+)(?:\s+#.*)?$/);
+    if (!entry) throw new Error(`unsupported permissions entry: ${line}`);
+    value[entry[1]] = scalar(entry[2]);
+  }
+  return { value, next };
+}
+
+function parseWorkflow(source) {
+  const lines = source.split(/\r?\n/);
+  const workflow = { permissions: undefined, jobs: new Map() };
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (ignorable(line) || indentation(line) !== 0) {
+      index++;
+      continue;
+    }
+    if (/^permissions:/.test(line)) {
+      ({ value: workflow.permissions, next: index } = parsePermissions(lines, index));
+      continue;
+    }
+    if (/^jobs:\s*(?:#.*)?$/.test(line)) {
+      index++;
+      while (index < lines.length) {
+        const jobLine = lines[index];
+        if (ignorable(jobLine)) {
+          index++;
+          continue;
+        }
+        if (indentation(jobLine) < 2) break;
+        const header = jobLine.match(/^  ([\w-]+):\s*(?:#.*)?$/);
+        if (!header) {
+          index++;
+          continue;
+        }
+        const job = { permissions: undefined, uses: undefined };
+        index++;
+        while (index < lines.length) {
+          const entry = lines[index];
+          if (ignorable(entry)) {
+            index++;
+            continue;
+          }
+          if (indentation(entry) <= 2) break;
+          if (indentation(entry) === 4 && /^    permissions:/.test(entry)) {
+            ({ value: job.permissions, next: index } = parsePermissions(lines, index));
+            continue;
+          }
+          const uses = entry.match(/^    uses:\s*(\S+)(?:\s+#.*)?$/);
+          if (uses) job.uses = scalar(uses[1]);
+          index++;
+        }
+        workflow.jobs.set(header[1], job);
+      }
+      continue;
+    }
+    index++;
+  }
+  return workflow;
+}
+
+const effective = (workflow, job) => (job.permissions === undefined ? workflow.permissions : job.permissions);
+const requested = (value, permission) => value.all ?? value[permission] ?? 'none';
+
+function violations(files) {
+  const parsed = new Map([...files].map(([name, source]) => [name, parseWorkflow(source)]));
+  const found = [];
+  for (const [caller, callerWorkflow] of parsed) {
+    for (const [job, entry] of callerWorkflow.jobs) {
+      if (!entry.uses?.startsWith('./.github/workflows/')) continue;
+      const called = path.posix.normalize(entry.uses.slice(2));
+      const calledWorkflow = parsed.get(called);
+      if (!calledWorkflow) throw new Error(`${caller}:${job} calls ${called}, which is not a local workflow`);
+      const ceiling = effective(callerWorkflow, entry);
+      if (!ceiling) throw new Error(`${caller}:${job} declares no permissions`);
+      for (const [calledJob, nested] of calledWorkflow.jobs) {
+        const request = effective(calledWorkflow, nested);
+        if (!request) throw new Error(`${called}:${calledJob} declares no permissions`);
+        for (const permission of new Set([...Object.keys(ceiling), ...Object.keys(request)])) {
+          const wanted = requested(request, permission);
+          const allowed = requested(ceiling, permission);
+          if (!Object.hasOwn(rank, wanted) || !Object.hasOwn(rank, allowed)) {
+            throw new Error(`unsupported permission level for ${permission}: requested ${wanted}, allowed ${allowed}`);
+          }
+          if (rank[wanted] > rank[allowed]) found.push({ caller, job, called, calledJob, permission, wanted, allowed });
+        }
+      }
+    }
+  }
+  return found;
+}
+
+const files = new Map(
+  readdirSync(directory)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .map((name) => [`.github/workflows/${name}`, readFileSync(path.join(directory, name), 'utf8')]),
+);
+const real = violations(files);
+if (real.length) throw new Error(`nested reusable-workflow permissions exceed their caller: ${JSON.stringify(real)}`);
+if (![...parseWorkflow(files.get('.github/workflows/ai-ci-remediation.yml')).jobs].some(([, job]) => job.uses === './.github/workflows/ai-review-reconciliation.yml')) {
+  throw new Error('the remediation-to-reconciliation call was not checked');
+}
+
+// Mutation check: restore the reported defect and require rejection.
+const caller = '.github/workflows/ai-ci-remediation.yml';
+const source = files.get(caller);
+const start = source.indexOf('  reconcile_after_remediation:');
+if (start < 0) throw new Error('the reconciliation caller is missing');
+const patched = source.slice(0, start) + source.slice(start).replace(/^      issues: write$/m, '      issues: read');
+if (patched === source) throw new Error('the caller does not grant issues: write; the regression check cannot prove the defect');
+files.set(caller, patched);
+const regression = violations(files);
+if (!regression.some((v) => v.calledJob === 'recover' && v.permission === 'issues' && v.wanted === 'write' && v.allowed === 'read')) {
+  throw new Error(`the under-granted caller was not rejected: ${JSON.stringify(regression)}`);
+}
+
+// A called workflow's job inherits its workflow-level permissions when it has
+// no job-level override; the caller ceiling still applies to that effective set.
+// Quoted scalars and a comment on the permissions header are valid YAML.
+const inherited = violations(new Map([
+  ['.github/workflows/caller.yml', 'permissions: {}\njobs:\n  call:\n    permissions:\n      issues: read\n    uses: ./.github/workflows/called.yml\n'],
+  ['.github/workflows/called.yml', 'permissions: # inherited policy\n  issues: "write"\njobs:\n  work:\n    runs-on: ubuntu-latest\n'],
+]));
+if (!inherited.some((v) => v.calledJob === 'work' && v.permission === 'issues' && v.wanted === 'write' && v.allowed === 'read')) {
+  throw new Error(`workflow-level permission inheritance was not validated: ${JSON.stringify(inherited)}`);
+}
+
+// Quoted permission levels are valid YAML and must compare like bare scalars.
+const quoted = violations(new Map([
+  ['.github/workflows/caller.yml', 'permissions: {}\njobs:\n  call:\n    permissions:\n      actions: read\n    uses: ./.github/workflows/called.yml\n'],
+  ['.github/workflows/called.yml', 'permissions: {}\njobs:\n  work:\n    permissions:\n      actions: "write"\n    runs-on: ubuntu-latest\n'],
+]));
+if (!quoted.some((v) => v.permission === 'actions' && v.wanted === 'write' && v.allowed === 'read')) {
+  throw new Error(`quoted permission levels were not compared: ${JSON.stringify(quoted)}`);
+}
+
+// An inherited Object prototype key is not a permission level.
+let rejectedUnknown = false;
+try {
+  violations(new Map([
+    ['.github/workflows/caller.yml', 'permissions: {}\njobs:\n  call:\n    permissions:\n      actions: read\n    uses: ./.github/workflows/called.yml\n'],
+    ['.github/workflows/called.yml', 'permissions: {}\njobs:\n  work:\n    permissions:\n      actions: constructor\n    runs-on: ubuntu-latest\n'],
+  ]));
+} catch {
+  rejectedUnknown = true;
+}
+if (!rejectedUnknown) throw new Error('an inherited object key was accepted as a permission level');
+NODE
+echo 'PASS: every local reusable-workflow call fits inside its caller permission ceiling'
 
 # Consumers use the shared Central policy rather than interpreting lifecycle markers.
 for workflow in quality performance codeql ai-pr-preview; do
@@ -206,8 +408,10 @@ grep -qF 'approved_base: ${{ github.event.repository.default_branch }}' "$root/.
 grep -qF 'approved_base_branch: ${{ github.event.repository.default_branch }}' "$root/.github/workflows/opencode-ai-task.yml"
 # Native event filters cannot use expressions, so `branches: [main]` is a
 # documented exception. Pin its exact extent so a new hardcoded default branch
-# cannot appear silently.
-test "$(grep -rh 'branches: \[main\]' "$root/.github/workflows"/*.yml | wc -l | tr -d ' ')" -eq 5
+# cannot appear silently. The event-driven AI-policy caller is the sixth: its
+# push wake-up republishes policy after a base merge, alongside the
+# reconciliation sweep.
+test "$(grep -rh 'branches: \[main\]' "$root/.github/workflows"/*.yml | wc -l | tr -d ' ')" -eq 6
 # When the repository variable is set, its live value must be a usable list;
 # Central's checker compares it with native protection during rollout.
 if [ -n "${AI_REQUIRED_CHECKS:-}" ]; then

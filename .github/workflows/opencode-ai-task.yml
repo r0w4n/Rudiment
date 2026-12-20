@@ -55,6 +55,11 @@ on:
         required: false
         default: ''
         type: string
+      admission_comment_id:
+        description: Trusted admission claim for a fresh continuation dispatch
+        required: false
+        default: ''
+        type: string
       dry_run:
         description: Run authorisation checks only
         required: false
@@ -96,6 +101,9 @@ jobs:
       remediation_run_id: ${{ inputs.remediation_run_id }}
       conflict_head: ${{ inputs.conflict_head }}
       conflict_base: ${{ inputs.conflict_base }}
+      # Fresh continuation dispatches carry a trusted admission claim; Central
+      # verifies it against the live issue before starting the agent.
+      admission_comment_id: ${{ inputs.admission_comment_id }}
       # Lets Central dispatch bounded automatic retries after a failed
       # remediation attempt.
       caller_workflow: opencode-ai-task.yml
