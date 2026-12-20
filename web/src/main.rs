@@ -5,16 +5,17 @@ use lucide_leptos::{
     Route, Settings as SettingsIcon, Star, Trash, TrendingUp, UserRound, X,
 };
 use rudiment_core::adaptive::{
-    AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
-    AdaptiveSettings,
+    AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings,
 };
 use rudiment_core::learning::{
-    AttemptObservation, BarObservation, BarPattern, BarRange, CanonicalAttemptResult,
-    CanonicalWindows, CountInChoice, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy,
-    DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, LearningState,
-    MetronomeSupport, PracticeConditions, PracticeMode, PrecisionHold, ReassessmentVerdict,
-    SupportProgressionConfig, TempoProgressionConfig, TrialAcceptanceCriteria, TrialEvent,
-    TrialRestoration, TrialSession, TrialStage, bar_patterns, baseline_accuracy_pct,
+    AdaptiveLearningPolicy, AttemptObservation, BarObservation, BarPattern, BarRange,
+    CanonicalAttemptResult, CanonicalWindows, CountInChoice, DiagnosisChoice, DiagnosisOutcome,
+    DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation,
+    LearningPolicyConfig, LearningSession, LearningState, MetronomeRequest, MetronomeSupport,
+    PracticeConditions, PracticeIntent, PracticeMode, PracticeScope, PrecisionHold,
+    ReassessmentVerdict, SupportProgressionConfig, TempoPolicyConfig, TempoProgressionConfig,
+    TempoRequest, TrialAcceptanceCriteria, TrialEvent, TrialRestoration, TrialSession, TrialStage,
+    bar_patterns, baseline_accuracy_pct,
 };
 use rudiment_core::metadata::ExerciseMetadata;
 use rudiment_core::practice::{
@@ -1758,6 +1759,345 @@ fn adaptive_count_in_bars(
             | AdaptiveAction::BeginDiagnostic => 0,
         },
         AdaptivePhase::Inactive => 0,
+    }
+}
+
+/// The execution-relevant result of one learning decision. The adaptive
+/// advance applies the scope and tempo through the existing practice
+/// execution and the metronome request through the bridge-backed signals.
+struct AdaptiveStep {
+    decision: AdaptiveDecision,
+    metronome: MetronomeRequest,
+}
+
+/// Adaptive-mode integration of the composable learning policy.
+///
+/// This is the runtime boundary the architecture reserves for the
+/// application: it assembles an [`AttemptObservation`] from authoritative
+/// scoring evidence and the actual attempt conditions, feeds
+/// [`LearningSession<AdaptiveLearningPolicy>`], and translates the returned
+/// [`LearningDecision`] into the existing execution settings at the attempt
+/// boundary. It never matches hits, scores, schedules audio or owns the
+/// transport clock, and it keeps the legacy precision tracker authoritative
+/// (no precision cutover in this slice).
+struct AdaptiveSession {
+    learning: LearningSession<AdaptiveLearningPolicy>,
+    /// The user's active selection, in score order.
+    selection: Vec<usize>,
+    total_bars: usize,
+    bar_beats: f64,
+    exercise: String,
+    content_hash: String,
+    selected_track: usize,
+    attempt: u64,
+    phase: AdaptivePhase,
+    current_bpm: f64,
+    target_bpm: f64,
+    scope: Vec<usize>,
+    metronome: MetronomeSupport,
+    last_attempt_accuracy: Option<f64>,
+    last_attempt_bpm: f64,
+    recent_full_accuracy: Option<(f64, f64)>,
+    last_improvement: Option<f64>,
+}
+
+impl AdaptiveSession {
+    fn new(
+        settings: AdaptiveSettings,
+        target_bpm: f64,
+        original_bars: Vec<usize>,
+        total_bars: usize,
+        _expected_per_bar: Vec<usize>,
+        bar_beats: f64,
+    ) -> Self {
+        let settings = settings.normalized();
+        let target_bpm = target_bpm.max(1.0);
+        let total_bars = total_bars.max(1);
+        let mut selection = original_bars
+            .into_iter()
+            .filter(|bar| *bar < total_bars)
+            .collect::<Vec<_>>();
+        selection.sort_unstable();
+        selection.dedup();
+        if selection.is_empty() {
+            selection = (0..total_bars).collect();
+        }
+        let min_bpm = settings.min_bpm.min(target_bpm);
+        let max_bpm = settings.max_bpm.max(target_bpm);
+        let config = LearningPolicyConfig {
+            max_consecutive_reductions: settings.failures_before_slowdown,
+            tempo: TempoPolicyConfig {
+                start_bpm: target_bpm,
+                min_bpm,
+                max_bpm,
+                step_bpm: settings.tempo_increase_bpm,
+            },
+            ..LearningPolicyConfig::default()
+        };
+        // The normalized settings keep the start tempo inside its range and
+        // the default acceptance/precision parameters are valid, so this only
+        // fails if the defaults themselves become invalid.
+        let learning = LearningSession::new(AdaptiveLearningPolicy, config)
+            .expect("adaptive settings must produce a valid learning configuration");
+        Self {
+            learning,
+            scope: selection.clone(),
+            selection,
+            total_bars,
+            bar_beats: bar_beats.max(0.000_001),
+            exercise: String::new(),
+            content_hash: String::new(),
+            selected_track: 0,
+            attempt: 0,
+            phase: AdaptivePhase::Inactive,
+            current_bpm: target_bpm,
+            target_bpm,
+            metronome: MetronomeSupport::Off,
+            last_attempt_accuracy: None,
+            last_attempt_bpm: target_bpm,
+            recent_full_accuracy: None,
+            last_improvement: None,
+        }
+    }
+
+    /// Attach the material identity the observation records, so a track or
+    /// material change cannot reuse mastery evidence from another piece.
+    fn identify(&mut self, exercise: &str, content_hash: &str, selected_track: usize) {
+        self.exercise = exercise.to_string();
+        self.content_hash = content_hash.to_string();
+        self.selected_track = selected_track;
+    }
+
+    fn phase(&self) -> AdaptivePhase {
+        self.phase
+    }
+
+    /// Begin a fresh adaptive session with the full selection at the original
+    /// tempo. The learning policy starts deciding from the first completed
+    /// attempt; no decision is invented here beyond the launch itself.
+    fn start(&mut self) -> AdaptiveDecision {
+        self.phase = AdaptivePhase::Assessment;
+        self.current_bpm = self.target_bpm;
+        self.scope = self.selection.clone();
+        self.attempt = 0;
+        self.last_attempt_accuracy = None;
+        self.last_attempt_bpm = self.target_bpm;
+        self.recent_full_accuracy = None;
+        self.last_improvement = None;
+        let bars = self.selection.clone();
+        self.decision(
+            AdaptiveAction::Start,
+            self.target_bpm,
+            bars,
+            format!(
+                "Full-piece assessment: play the whole selection at the original {} BPM.",
+                splash_bpm(self.target_bpm)
+            ),
+        )
+    }
+
+    /// Consume one completed attempt and apply the learning decision to the
+    /// next attempt's scope, tempo and metronome support.
+    fn observe(
+        &mut self,
+        attempt: &AdaptiveAttempt,
+        conditions: PracticeConditions,
+    ) -> AdaptiveStep {
+        self.attempt += 1;
+        self.last_attempt_bpm = conditions.bpm;
+        self.last_attempt_accuracy = None;
+        self.last_improvement = None;
+        let performed = attempt.performed_bars.clone();
+        let full_scope = performed.len() == self.selection.len()
+            && self.selection.iter().all(|bar| performed.contains(bar));
+        let observation = self.observation(&attempt.summary, &performed, conditions);
+        if full_scope {
+            let accuracy = observation.canonical.accuracy_pct();
+            self.last_attempt_accuracy = Some(accuracy);
+            self.last_improvement =
+                self.recent_full_accuracy
+                    .and_then(|(recent_accuracy, recent_bpm)| {
+                        if (recent_bpm - conditions.bpm).abs() <= 0.000_001 {
+                            let delta = accuracy - recent_accuracy;
+                            (delta.round().abs() >= 1.0).then_some(delta)
+                        } else {
+                            None
+                        }
+                    });
+            self.recent_full_accuracy = Some((accuracy, conditions.bpm));
+        }
+
+        let previous_phase = self.phase;
+        let previous_bpm = conditions.bpm;
+        let previous_scope = self.scope.clone();
+        let (intent, requested_scope, tempo_request, metronome_request, explanation) =
+            match self.learning.observe(&observation) {
+                Ok(decision) => (
+                    decision.intent,
+                    decision.scope,
+                    decision.tempo,
+                    decision.metronome,
+                    decision.explanation.summary,
+                ),
+                Err(_) => (
+                    PracticeIntent::Hold,
+                    PracticeScope::FullSelection,
+                    TempoRequest::Hold,
+                    MetronomeRequest::Hold,
+                    "Holding the current practice conditions at this boundary.".to_string(),
+                ),
+            };
+
+        let bpm = match tempo_request {
+            TempoRequest::Hold => conditions.bpm,
+            TempoRequest::Set(bpm) => bpm,
+        };
+        let bars = match requested_scope {
+            PracticeScope::FullSelection => self.selection.clone(),
+            PracticeScope::Section(range) => self.scoped_bars(range),
+        };
+        self.metronome = match metronome_request {
+            MetronomeRequest::Hold => self.metronome,
+            MetronomeRequest::Set(metronome) => metronome,
+        };
+        self.current_bpm = bpm;
+        self.phase = phase_for_decision(intent, requested_scope, previous_phase, previous_bpm, bpm);
+        self.scope = bars.clone();
+        let action = action_for_decision(
+            intent,
+            requested_scope,
+            previous_bpm,
+            bpm,
+            &bars,
+            &previous_scope,
+        );
+        AdaptiveStep {
+            decision: self.decision(action, bpm, bars, explanation),
+            metronome: metronome_request,
+        }
+    }
+
+    fn observation(
+        &self,
+        summary: &SessionSummary,
+        performed: &[usize],
+        conditions: PracticeConditions,
+    ) -> AttemptObservation {
+        let mut observation = diagnosis_observation(
+            self.attempt,
+            &self.exercise,
+            performed,
+            conditions,
+            self.bar_beats,
+            summary,
+        );
+        observation.content_hash = self.content_hash.clone();
+        observation.selected_track = self.selected_track;
+        observation
+    }
+
+    fn scoped_bars(&self, range: BarRange) -> Vec<usize> {
+        let selected = self
+            .selection
+            .iter()
+            .copied()
+            .filter(|bar| range.contains(*bar))
+            .collect::<Vec<_>>();
+        if !selected.is_empty() {
+            return selected;
+        }
+        let within_material = range
+            .bars()
+            .filter(|bar| *bar < self.total_bars)
+            .collect::<Vec<_>>();
+        if within_material.is_empty() {
+            self.selection.clone()
+        } else {
+            within_material
+        }
+    }
+
+    fn decision(
+        &self,
+        action: AdaptiveAction,
+        bpm: f64,
+        bars: Vec<usize>,
+        explanation: String,
+    ) -> AdaptiveDecision {
+        AdaptiveDecision {
+            phase: self.phase,
+            action,
+            bpm,
+            bars,
+            explanation,
+            attempt_accuracy: self.last_attempt_accuracy,
+            attempt_bpm: self.last_attempt_bpm,
+            improvement_points: self.last_improvement,
+            baseline_accuracy: None,
+        }
+    }
+}
+
+/// Presentation phase for a learning decision. A section scope is the
+/// established bar-practice presentation; full-selection intents keep the
+/// existing phase vocabulary so count-in and announcement behaviour stay
+/// unchanged.
+fn phase_for_decision(
+    intent: PracticeIntent,
+    scope: PracticeScope,
+    previous_phase: AdaptivePhase,
+    previous_bpm: f64,
+    bpm: f64,
+) -> AdaptivePhase {
+    if matches!(scope, PracticeScope::Section(_)) {
+        return AdaptivePhase::BarPractice;
+    }
+    match intent {
+        PracticeIntent::Familiarise | PracticeIntent::Repeat | PracticeIntent::Hold => {
+            AdaptivePhase::Assessment
+        }
+        PracticeIntent::Consolidate => AdaptivePhase::Consolidation,
+        PracticeIntent::Advance => AdaptivePhase::Acceleration,
+        PracticeIntent::Revisit => {
+            if bpm < previous_bpm - 0.000_001 {
+                AdaptivePhase::Deceleration
+            } else {
+                AdaptivePhase::Assessment
+            }
+        }
+        PracticeIntent::AddSupport | PracticeIntent::RemoveSupport => previous_phase,
+        PracticeIntent::Complete => AdaptivePhase::Consolidation,
+    }
+}
+
+/// Execution action for a learning decision, preserving the existing
+/// count-in/continuity rules (a scope or tempo change restarts; an unchanged
+/// single-bar repeat continues seamlessly).
+fn action_for_decision(
+    intent: PracticeIntent,
+    scope: PracticeScope,
+    previous_bpm: f64,
+    bpm: f64,
+    bars: &[usize],
+    previous_bars: &[usize],
+) -> AdaptiveAction {
+    if bpm > previous_bpm + 0.000_001 {
+        return AdaptiveAction::IncreaseTempo;
+    }
+    if bpm < previous_bpm - 0.000_001 {
+        return AdaptiveAction::ReduceTempo;
+    }
+    match intent {
+        PracticeIntent::Consolidate => AdaptiveAction::BeginConsolidation,
+        PracticeIntent::Complete => AdaptiveAction::BeginReassessment,
+        _ if matches!(scope, PracticeScope::Section(_)) => {
+            if bars != previous_bars && bars.len() == 1 {
+                AdaptiveAction::AdvanceBar
+            } else {
+                AdaptiveAction::Repeat
+            }
+        }
+        _ => AdaptiveAction::Repeat,
     }
 }
 
@@ -5241,7 +5581,7 @@ fn App() -> impl IntoView {
     let adaptive_splash = RwSignal::new(None::<AdaptiveSplash>);
     let adaptive_original_bpm = RwSignal::new(60.0);
     let adaptive_original_loops = RwSignal::new(1u8);
-    let adaptive_controller = Rc::new(RefCell::new(None::<AdaptiveController>));
+    let adaptive_controller = Rc::new(RefCell::new(None::<AdaptiveSession>));
     // Adaptive precision projection (issue 209): persistent, robust timing
     // capability estimate and practice-only Good tolerance. Canonical scoring
     // is never affected; the tolerance only changes at whole-attempt
@@ -8491,13 +8831,18 @@ fn App() -> impl IntoView {
                     let bars = sequence.bars().to_vec();
                     let total_bars = sequence.total_bars();
                     let counts = expected_notes_per_bar(&current_exercise);
-                    let mut controller = AdaptiveController::new(
+                    let mut controller = AdaptiveSession::new(
                         adaptive_settings.get_untracked(),
                         target_bpm,
                         bars.clone(),
                         total_bars,
                         counts,
                         sequence.bar_beats(),
+                    );
+                    controller.identify(
+                        &current_exercise.id,
+                        &current_exercise.content_hash,
+                        current_exercise.selected_track,
                     );
                     let decision = controller.start();
                     adaptive_original_bpm.set(target_bpm);
@@ -8979,6 +9324,12 @@ fn App() -> impl IntoView {
         let adaptive_splash_signal = adaptive_splash;
         let pending_launch_for_advance = pending_launch.clone();
         let filler_active_for_advance = placeholder_is_filler.clone();
+        let metronome_for_advance = metronome;
+        let subdivision_for_advance = subdivision;
+        let precision_for_advance = precision_tolerance;
+        let excellent_for_advance = excellent_ms;
+        let on_time_for_advance = on_time_ms;
+        let exercise_for_advance = exercise;
         Rc::new(move |summary: SessionSummary, placeholder_running: bool| {
             let mut controller_ref = controller.borrow_mut();
             let Some(controller) = controller_ref.as_mut() else {
@@ -8990,18 +9341,65 @@ fn App() -> impl IntoView {
             let performed = bar_sequence.get_untracked().bars().to_vec();
             let performed_for_placeholder = performed.clone();
             let current_bpm = bpm_signal.get_untracked();
+            let current_exercise = exercise_for_advance.get_untracked();
+            // The conditions the completed attempt actually ran with are part
+            // of the observation: a conclusion can never be detached from the
+            // tempo, metronome support, tolerance and material cap that
+            // produced its evidence.
+            let conditions = PracticeConditions {
+                bpm: current_bpm,
+                metronome: diagnosis_metronome_support(
+                    metronome_for_advance.get_untracked(),
+                    subdivision_for_advance.get_untracked(),
+                ),
+                practice_tolerance_ms: precision_for_advance.get_untracked(),
+                context_cap_ms: context_cap_ms(
+                    &current_exercise.hits,
+                    current_bpm,
+                    &current_exercise.tempo_map,
+                ),
+                canonical: CanonicalWindows {
+                    perfect_ms: excellent_for_advance.get_untracked(),
+                    good_ms: on_time_for_advance.get_untracked(),
+                    match_ms: DEFAULT_MATCH_MS,
+                },
+            };
             // The controller phase before `observe` is the phase the completed
             // attempt was performed in; it distinguishes a full-sheet attempt
             // ending in remediation entry (issue 193) from a repeat inside
             // remediation.
             let previous_phase = controller.phase();
-            let decision = controller.observe(&AdaptiveAttempt {
-                summary: summary.clone(),
-                performed_bars: performed,
-                current_bpm,
-            });
+            let step = controller.observe(
+                &AdaptiveAttempt {
+                    summary: summary.clone(),
+                    performed_bars: performed,
+                    current_bpm,
+                },
+                conditions,
+            );
+            let decision = step.decision;
+            let metronome_request = step.metronome;
             adaptive_status_signal.set(Some(AdaptiveStatus::from_decision(&decision)));
             drop(controller_ref);
+            // The learning policy's metronome request is applied through the
+            // same bridge-backed controls the user owns; it never schedules
+            // audio itself.
+            match metronome_request {
+                MetronomeRequest::Hold => {}
+                MetronomeRequest::Set(MetronomeSupport::Off) => {
+                    metronome_for_advance.set(false);
+                }
+                MetronomeRequest::Set(MetronomeSupport::Click) => {
+                    metronome_for_advance.set(true);
+                    subdivision_for_advance.set(1);
+                }
+                MetronomeRequest::Set(MetronomeSupport::Subdivision) => {
+                    metronome_for_advance.set(true);
+                    if subdivision_for_advance.get_untracked() < 2 {
+                        subdivision_for_advance.set(2);
+                    }
+                }
+            }
             let start = start.clone();
             // Full-sheet attempts (the initial assessment, repeats, tempo
             // changes and the return from bar practice) always begin with the
@@ -12061,8 +12459,177 @@ mod precision_projection_tests {
 mod tests {
     use super::*;
     use crate::learning_paths::same_exercise;
+    use rudiment_core::adaptive::AdaptiveController;
+    use rudiment_core::learning::PrecisionAuthority;
     use rudiment_core::practice::loop_label;
     use rudiment_core::{Hand, PerformanceAward};
+
+    fn adaptive_conditions(bpm: f64, metronome: MetronomeSupport) -> PracticeConditions {
+        PracticeConditions::new(bpm, metronome, DEFAULT_GOOD_MS, 200.0)
+    }
+
+    #[test]
+    fn adaptive_session_applies_learning_decision_at_attempt_boundary() {
+        // The Adaptive toggle path uses the composable policy: each completed
+        // attempt becomes an observation, and the returned decision changes at
+        // most one difficulty dimension, eventually lowering tempo after
+        // support has been tried.
+        let expected = two_note_bar();
+        let failed = score_session_with_tempo_map(
+            &expected,
+            &[],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        session.identify("exercise", "hash", 0);
+        let start = session.start();
+        assert_eq!(start.phase, AdaptivePhase::Assessment);
+        assert_eq!(start.action, AdaptiveAction::Start);
+        assert_eq!(
+            session.learning.precision_authority(),
+            PrecisionAuthority::LegacyAutonomous,
+            "this slice keeps the legacy precision tracker authoritative"
+        );
+
+        let mut bpm = 60.0;
+        let mut metronome = MetronomeSupport::Off;
+        let mut metronome_added = false;
+        let mut tempo_reduced = false;
+        for _ in 0..12 {
+            let previous_bpm = bpm;
+            let previous_metronome = metronome;
+            let step = session.observe(
+                &AdaptiveAttempt {
+                    summary: failed.clone(),
+                    performed_bars: vec![0],
+                    current_bpm: bpm,
+                },
+                adaptive_conditions(bpm, metronome),
+            );
+            bpm = step.decision.bpm;
+            if let MetronomeRequest::Set(support) = step.metronome {
+                metronome = support;
+            }
+            let changed = [bpm != previous_bpm, metronome != previous_metronome]
+                .into_iter()
+                .filter(|changed| *changed)
+                .count();
+            assert!(
+                changed <= 1,
+                "a boundary changes at most one difficulty dimension, got {changed}"
+            );
+            metronome_added |= metronome != previous_metronome;
+            tempo_reduced |= bpm < previous_bpm;
+        }
+        assert!(metronome_added, "sustained difficulty first adds support");
+        assert!(
+            tempo_reduced,
+            "sustained difficulty eventually reduces tempo"
+        );
+    }
+
+    #[test]
+    fn adaptive_session_preserves_noncontiguous_selection() {
+        let expected = two_note_bar();
+        let clean = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(0.0), observed_at(1_000.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut session = AdaptiveSession::new(
+            AdaptiveSettings::default(),
+            60.0,
+            vec![2, 0],
+            4,
+            vec![2, 0, 2, 0],
+            4.0,
+        );
+        session.identify("exercise", "hash", 0);
+        session.start();
+        let step = session.observe(
+            &AdaptiveAttempt {
+                summary: clean,
+                performed_bars: vec![0, 2],
+                current_bpm: 60.0,
+            },
+            adaptive_conditions(60.0, MetronomeSupport::Off),
+        );
+        assert_eq!(
+            step.decision.bars,
+            vec![0, 2],
+            "the active noncontiguous selection stays the practice scope"
+        );
+    }
+
+    #[test]
+    fn adaptive_session_count_in_preserves_entry_and_seamless_repeats() {
+        let expected = two_note_bar();
+        let empty = score_session_with_tempo_map(
+            &expected,
+            &[],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        session.identify("exercise", "hash", 0);
+        let start = session.start();
+        assert_eq!(
+            adaptive_count_in_bars(&start, AdaptivePhase::Inactive, 2),
+            2,
+            "the initial assessment counts in"
+        );
+        let mut bpm = 60.0;
+        let mut metronome = MetronomeSupport::Off;
+        let mut entered_bar_practice = None;
+        for _ in 0..8 {
+            let previous_phase = session.phase();
+            let step = session.observe(
+                &AdaptiveAttempt {
+                    summary: empty.clone(),
+                    performed_bars: vec![0],
+                    current_bpm: bpm,
+                },
+                adaptive_conditions(bpm, metronome),
+            );
+            if let MetronomeRequest::Set(support) = step.metronome {
+                metronome = support;
+            }
+            bpm = step.decision.bpm;
+            if step.decision.phase == AdaptivePhase::BarPractice
+                && previous_phase != AdaptivePhase::BarPractice
+            {
+                entered_bar_practice =
+                    Some(adaptive_count_in_bars(&step.decision, previous_phase, 2));
+            } else if step.decision.phase == AdaptivePhase::BarPractice
+                && entered_bar_practice.is_some()
+            {
+                assert_eq!(
+                    adaptive_count_in_bars(&step.decision, previous_phase, 2),
+                    0,
+                    "unchanged bar repeats continue seamlessly"
+                );
+                break;
+            }
+        }
+        assert_eq!(
+            entered_bar_practice,
+            Some(2),
+            "entering bar practice counts in once"
+        );
+    }
 
     #[test]
     fn midi_learn_is_disarmed_only_when_its_surface_closes() {
