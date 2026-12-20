@@ -2,7 +2,7 @@ use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
     ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Pencil, Play, Plus, RotateCcw,
-    Route, Settings as SettingsIcon, Star, Trash, TrendingUp, UserRound, X,
+    Route, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
 };
 use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveController, AdaptiveDecision, AdaptivePhase,
@@ -4656,7 +4656,9 @@ fn dismiss_result(
         stats_open.set(true);
         focus_stats_close();
     } else {
-        clear_score_feedback();
+        // The completed attempt's note feedback stays on the score so the
+        // player can review it while idle. The next performance start clears
+        // it before collecting the new attempt's feedback.
         restore_result_focus();
     }
 }
@@ -5148,7 +5150,7 @@ fn MetronomeSharedFields(
     let save_subdivision = save.clone();
     let save_timbre = save.clone();
     view! {
-      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_stored(event_target_value(&event).parse().unwrap_or(1)).stored());save_count();}><option value="0">"Off"</option><option value="3" aria-label="Half a bar">"½"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
+      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_stored(event_target_value(&event).parse().unwrap_or(1)).stored());save_count();}><option value="0">"Off"</option><option value="3">"Half bar"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
       <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(Subdivision::from_stored(event_target_value(&event).parse().unwrap_or(1)).steps());save_subdivision();}><option value="1">"Quarter notes"</option><option value="2">"Eighth notes"</option><option value="4">"Sixteenth notes"</option></select></label>
       <label class="metronome-timbre">"Click timbre"<div class="inline-select"><select prop:value=move || timbre.get() on:change=move |event|{timbre.set(event_target_value(&event));save_timbre();}><option value="woodblock">"Warm woodblock"</option><option value="crisp">"Crisp click"</option><option value="cowbell">"Cowbell"</option></select><button type="button" on:click=move |_|{
         error.set(None);
@@ -10913,14 +10915,10 @@ fn App() -> impl IntoView {
             {move || {
               let registry=profile_registry.get();
               let active=registry.active_id;
-              // The last remaining player keeps the installation's data;
-              // deleting it would leave no personal database at all.
-              let can_delete=registry.profiles.len()>1;
               registry.profiles.into_iter().map(|profile| {
                 let id=profile.id.clone();
                 let select_id=id.clone();
                 let rename=profile.clone();
-                let delete=profile.clone();
                 let name=profile.name.clone();
                 let is_active=active.as_deref()==Some(id.as_str());
                 view!{
@@ -10932,7 +10930,6 @@ fn App() -> impl IntoView {
                     </button>
                     <div class="player-manage" role="group" aria-label=format!("Manage {name}")>
                       <button type="button" class="player-manage-button player-edit" aria-label=format!("Rename {name}") on:click=move |_|{profile_error.set(None);profile_name.set(rename.name.clone());profile_prompt.set(Some(ProfilePrompt::Rename(rename.clone())));}><Pencil size=18/></button>
-                      <button type="button" class="player-manage-button player-delete danger" disabled=!can_delete title=if can_delete{""}else{"The last player cannot be deleted."} aria-label=format!("Delete {name}") on:click=move |_|{profile_error.set(None);profile_prompt.set(Some(ProfilePrompt::Delete(delete.clone())));}><Trash size=18/></button>
                     </div>
                   </div>
                 }
@@ -11886,6 +11883,9 @@ fn App() -> impl IntoView {
           ProfilePrompt::Delete(profile) => (format!("Delete {}?", profile.name), "This permanently removes this player's personal progress, statistics, scores, favourites and settings from this device. Other players and the shared MIDI setup are not affected. This cannot be undone.".to_string(), "Delete player".to_string(), true, false),
         };
         let prompt_for_confirm=prompt.clone();
+        // Editing a player also offers deletion; it opens the same confirmation
+        // prompt the chooser used to provide directly.
+        let delete_target=match &prompt{ProfilePrompt::Rename(profile)=>Some(profile.clone()),_=>None};
         view!{
           <div class="delete-confirm-backdrop profile-dialog-backdrop" on:click=move |_|{profile_prompt.set(None);}>
             <section id="profile-dialog" class="delete-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-dialog-title" on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{match event.key().as_str(){"Escape"=>{event.prevent_default();profile_prompt.set(None);},"Tab"=>trap_dialog_tab(&event,"#profile-dialog"),_=>{}}}>
@@ -11894,6 +11894,12 @@ fn App() -> impl IntoView {
               <p>{description}</p>
               {if needs_name { view!{<label class="profile-name-field">"Name"<input id="profile-name-input" type="text" maxlength="40" prop:value=move || profile_name.get() on:input=move |event|profile_name.set(event_target_value(&event))/></label>}.into_any() } else { ().into_any() }}
               <div class="delete-confirm-actions">
+                {delete_target.map(|profile| {
+                  let delete_name=profile.name.clone();
+                  view!{
+                    <button type="button" class="profile-edit-delete" disabled=move || {profile_registry.get().profiles.len()<=1} title=move || {if profile_registry.get().profiles.len()>1{format!("Delete {delete_name}")}else{"The last player cannot be deleted.".to_string()}} on:click=move |_|{profile_error.set(None);profile_prompt.set(Some(ProfilePrompt::Delete(profile.clone())));}>"Delete"</button>
+                  }
+                })}
                 <button on:click=move |_|{profile_prompt.set(None);}>"Cancel"</button>
                 <button class=if danger{"delete-confirm-danger"}else{""} disabled=move || profile_busy.get() on:click=move |_|{
                   let prompt=prompt_for_confirm.clone();

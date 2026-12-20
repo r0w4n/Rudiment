@@ -300,13 +300,14 @@ test('a MIDI drum hit dismisses a completed warm-up and the next hit continues',
   // The hit that completed the run is inside the dismiss grace, so wait it out
   // before sending the deliberate dismissal hit.
   await page.waitForTimeout(550);
+  const reviewedFeedback = await page.locator('.score-note[data-judgement]').count();
   await page.evaluate(() => (window as any).__warmUpResultInput.dispatch([0x99, 38, 100]));
   await expect(page.locator('.result-backdrop')).toBeHidden();
   await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
   // One hit performs exactly one action: it neither scores nor starts the next
-  // warm-up performance.
+  // warm-up performance. The completed attempt's feedback stays for review.
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
-  await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
+  await expect(page.locator('.score-note[data-judgement]')).toHaveCount(reviewedFeedback);
   await page.evaluate(() => (window as any).__warmUpResultInput.dispatch([0x99, 38, 100]));
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
