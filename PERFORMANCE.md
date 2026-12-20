@@ -346,6 +346,29 @@ The per-hit cost is now independent of the retained expected-set size. The
 browser `score_update_ms` and `midi_callback_ms` measurements remain the
 production budgets; this native diagnostic isolates the core work.
 
+### Live timing-trend estimator (issue 532)
+
+The signed timing-trend estimator (`crates/core/src/timing_trend.rs`) keeps
+fixed scalar state only: an exponentially weighted mean error, a weighted
+least-squares slope against musical position, and a weighted error spread. One
+confirmed matched hit performs a constant number of arithmetic operations with
+no allocation, `Vec` growth, sorting, string formatting, layout read or DOM
+access, so its cost is independent of attempt length. The unit test
+`update_is_bounded_constant_state_and_work` pins the constant footprint across
+one million updates.
+
+Isolate the native update cost with:
+
+```sh
+cargo run -p rudiment-core --locked --release --example timing_trend_study
+```
+
+The study prints ns/update at increasing history lengths; a flat series is the
+constant-work evidence. The browser performance harness remains the authority
+for end-to-end input-to-paint latency, frame intervals and Long Tasks on the
+dense 240 BPM workload, and the fast performance suite is the gate for any
+change that puts the estimator on the live path.
+
 ## Hardware-in-the-loop
 
 Simulation validates Rudiment's browser event path, filtering, matching and rendering, not physical latency. Use the USB drum-kit checklist in `TESTING.md` for actual devices. Record Chrome/OS, interface and drum module, connection type, audio route, calibration, at least 100 strikes at each tested tempo, and p50/p95/p99/max arrival-to-processing and acoustic/loopback measurements. Do not merge hardware results with simulated delivery latency.

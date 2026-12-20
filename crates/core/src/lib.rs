@@ -14,6 +14,7 @@ pub mod metadata;
 pub mod practice;
 pub mod precision;
 pub mod scoring;
+pub mod timing_trend;
 pub mod warm_up;
 
 pub use scoring::*;
