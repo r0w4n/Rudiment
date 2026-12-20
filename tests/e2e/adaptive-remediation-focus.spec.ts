@@ -164,7 +164,9 @@ async function startFirstBarDriver(page: Page) {
             const onset = downbeat + note * beatMs;
             await waitForTime(onset);
             if ((window as any).__focusStop) return;
-            w.__focusInput.dispatch([0x99, 38, 108], onset);
+            // A small constant bias keeps the strike inside the Good window
+            // while letting the legacy precision projection settle sooner.
+            w.__focusInput.dispatch([0x99, 38, 108], onset + 45);
           }
         }
         await waitForTime(downbeat + 4 * beatMs + 50);

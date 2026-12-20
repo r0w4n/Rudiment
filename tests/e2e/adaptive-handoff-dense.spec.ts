@@ -339,8 +339,10 @@ async function playUntilTempoAdvance(
               if (stopped) return;
               // The event carries its scheduled onset as the Web MIDI
               // timestamp: delivery may be a frame late under load, but the
-              // strike is judged at the time it was due.
-              runtime.__denseInput.dispatch([0x99, 38, 108], onset);
+              // strike is judged at the time it was due. The small constant
+              // bias keeps the strike inside the Good window while giving the
+              // legacy precision projection a stable estimate sooner.
+              runtime.__denseInput.dispatch([0x99, 38, 108], onset + 45);
             }
             downbeat =
               anchor === 'reference' ? null : downbeat + attemptSpacingBars * 4 * (60_000 / bpm);

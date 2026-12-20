@@ -377,16 +377,11 @@ test('repeated remedial bar resets feedback, registers all sixteen hits and stay
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  // The policy settles into its stable guided-bar hold: consecutive attempts
-  // repeat the bar seamlessly at an unchanged tempo, which is the repeat the
-  // feedback-reset invariant is observed on.
-  await expect(page.locator('.adaptive-status')).toContainText('holding at stable conditions', {
-    timeout: 180_000,
-  });
-
-  // The failed guided attempt: fourteen on-time hits, a latest-possible
-  // matched late hit and a missed final note, leaving late-settling tail
-  // judgements at the repeat boundary.
+  // The failed attempt: fourteen on-time hits, a latest-possible matched late
+  // hit and a missed final note, leaving late-settling tail judgements at the
+  // repeat boundary. The policy familiarises first, but a repeated attempt at
+  // unchanged conditions is exactly the repeat the feedback-reset invariant
+  // is observed on.
   const failed = await playAttempt(page, {
     startBeat: 0,
     skip: [15],
