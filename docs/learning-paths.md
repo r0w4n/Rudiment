@@ -1,4 +1,4 @@
-# Learning Paths — domain/data layer (stage 1 of 3, issue 165)
+# Learning Paths — domain/data layer (stage 1 of 3, issue 165; pool views, issue #499)
 
 Stage 1 of the Learning Paths parent specification (#164). This document records
 the path definition format, design decisions and the exact selector contract
@@ -23,12 +23,26 @@ viewport or transport dependencies. It reuses the existing canonical data:
 
 ## Path definition format
 
-Two committed paths, defined declaratively with stable IDs:
+Two committed paths, defined declaratively with stable IDs. A pathway is a
+**view over the shared exercise pool**, not a private exercise list:
 
 ```text
-LearningPathDefinition { id, title, description, stages }
-LearningStageDefinition { id, title, exercise_ids }   // canonical built-in IDs, curated order
+LearningPathDefinition { id, title, description, view, stages }
+PoolView { selection, ordering, pins, excludes, curated_order }
+SelectionRule { source, skill_tags: [WeightedSkillTag], difficulty: Option<CompositeRange> }
+OrderingRule { Curated | Composite(SkillTag) }
+PoolPin/PoolExclude { exercise_id, reason }
+LearningStageDefinition { id, title, selector, focus_skill, focus_exception }
+StageSelector { Take(Option<usize>) | HandBand(Difficulty) }
 ```
+
+Selection filters pool entries by source (all/PAS/non-PAS), required weighted
+skill tags and an optional inclusive composite-difficulty range. Ordering is
+either the curated sequence or per-skill composite difficulty with the curated
+sequence as tie-break. Pins are explicit pedagogical inclusions; exclusions
+always win, including over a pin. Stage selectors then group the ordered view
+(`Take` claims the next N steps, `HandBand` claims a catalogue difficulty band).
+The curated order ranks view members; it does not decide membership.
 
 ### `foundations` — "Foundations → Advanced"
 
@@ -127,12 +141,19 @@ beginner/intermediate/advanced grouping the library already displays.
 learning_paths() -> &[LearningPathDefinition]           // enumerate paths
 path(path_id) -> Option<&LearningPathDefinition>        // one path by stable ID
 path_steps(path_id) -> Option<Vec<PathStep>>            // ordered, catalogue-backed steps
+path_steps_with_equipment(path_id, available) -> Option<Vec<PathStep>>
 catalogue_entry(exercise_id) -> Option<&BuiltinRudiment>// step → catalogue metadata
 best_gold_stars(exercise_id, history) -> u8             // best-ever 0–3 gold stars
 step_status(step, history) -> StepStatus                // Unattempted | Attempted{best_stars} | Completed
 path_progress(path_id, history) -> Option<PathProgress> // {completed_steps, total_steps, percent}
 next_recommended_step(path_id, history) -> Option<PathStep>
+next_recommended_step_with_equipment(path_id, history, available) -> Option<PathStep>
 path_complete(path_id, history) -> bool                 // ≥1 step and all 3-star
+prerequisites_met(exercise_id, history) -> bool
+equipment_satisfied(profile, available) -> bool
+skill_mastery(history) -> Vec<SkillMastery>             // one entry per SkillTag
+skill_mastery_for(skill, history) -> SkillMastery       // {skill, exercises, completed, percent}
+validate_pathways() -> Result<(), Vec<PathwayError>>
 ```
 
 `PathStep { path_id, stage_id, stage_index, position, exercise_id,
@@ -160,7 +181,14 @@ stage 2 can key navigation, progress visuals and Continue/launch to these.
 
 Shared exercises (e.g. `single-paradiddle` in Foundations, or the same PAS
 entry reached from both paths in stage 2) derive the same best score from the
-same history and contribute independently to each path's progress.
+same history and contribute independently to each path's progress. Mastery is
+stored once per exercise: completing an exercise counts in every pathway that
+contains it and in every skill tag it trains. `skill_mastery` aggregates that
+shared per-exercise mastery per skill (weighted by each exercise's skill weight)
+so a learner can see strengths and gaps and detour into a focused pathway.
+Pathway views are validated at definition time: curated entries must be view
+members, pins/excludes must reference real exercises with non-empty reasons,
+they cannot conflict, and stage grouping must cover every selected exercise.
 
 ## Stage 3 integration (issue 167)
 
@@ -191,16 +219,20 @@ scoring engine or the results view itself:
 
 ## Tests
 
-`cargo test -p rudiment-web --locked learning_paths` (18 tests) covers:
-catalogue validation and no duplicate steps, Foundations stage order and full
-non-PAS coverage, the sixteenth-note doubles bridge's stage and order before
-the singles→doubles transition, accent control before the accented paradiddle,
-the beginner subdivision pyramid before triplets, PAS 40 exactly-40 in
-`pas_learning_order` with official numbering preserved, initial user, 0/1/2/3-star
-boundary, recommendation position with later attempts, weaker subsequent
-performances, all-complete, unknown path/retired IDs,
-missing/aborted/stale-version/foreign records, and shared-exercise identity
-across paths.
+`cargo test -p rudiment-web --locked learning_paths` (30 tests) covers:
+catalogue/metadata validation and no duplicate steps, Foundations and PAS golden
+stage membership and order against the pre-migration sequences, the
+sixteenth-note doubles bridge's stage and order before the singles→doubles
+transition, accent control before the accented paradiddle, the beginner
+subdivision pyramid before triplets, PAS 40 exactly-40 in `pas_learning_order`
+with official numbering preserved, initial user, 0/1/2/3-star boundary,
+recommendation position with later attempts, weaker subsequent performances,
+all-complete, unknown path/retired IDs, missing/aborted/stale-version/foreign
+records, shared-exercise identity and shared mastery across two pathway views,
+per-tag mastery aggregation, pin/exclude validation and precedence, selection
+rules by skill/difficulty, composite ordering, prerequisite and equipment
+gating, and stage ordering consistency with each stage's focus composite
+(explicit exceptions only).
 
 `npx playwright test tests/e2e/learning-paths.spec.ts` additionally covers the
 integrated journey (issue 167): path-initiated performance shows path context

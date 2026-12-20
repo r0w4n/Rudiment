@@ -933,6 +933,12 @@ pub fn validate_pathway(definition: &LearningPathDefinition) -> Result<(), Vec<P
             }
         }
 
+        // Curated order only ranks view members; it never decides membership.
+        // Pins can therefore contribute curated entries the selection rule did
+        // not match, while an excluded entry is not part of the view at all.
+        let entries = view_entries(view);
+        let members: std::collections::HashSet<&str> =
+            entries.iter().map(|entry| entry.id.as_str()).collect();
         let mut curated = std::collections::HashSet::new();
         for exercise_id in &view.curated_order {
             if !curated.insert(*exercise_id) {
@@ -946,7 +952,7 @@ pub fn validate_pathway(definition: &LearningPathDefinition) -> Result<(), Vec<P
                     path_id,
                     exercise_id,
                 }),
-                Some(entry) if !view.selection.matches(entry) => {
+                Some(_) if !members.contains(*exercise_id) => {
                     errors.push(PathwayError::CuratedExerciseNotSelected {
                         path_id,
                         exercise_id,
@@ -1006,7 +1012,6 @@ pub fn validate_pathway(definition: &LearningPathDefinition) -> Result<(), Vec<P
             }
         }
 
-        let entries = view_entries(view);
         let (_, ungrouped) = assign_stage_indices(&entries, &definition.stages);
         for index in ungrouped {
             errors.push(PathwayError::UngroupedExercise {
@@ -1868,6 +1873,25 @@ mod tests {
     fn pin_and_exclude_overrides_are_validated_and_exclusion_wins() {
         // Valid overrides on the committed paths.
         validate_pathways().expect("committed views valid");
+
+        // A pin contributes a view member, so it may also appear in the
+        // curated order even though the selection rule did not match it.
+        let pinned_fixture = fixture_path("fixture-pinned", &["single-paradiddle"]);
+        validate_pathway(&pinned_fixture).expect("pinned curated entries are view members");
+
+        // An excluded entry is not a view member, so curating it is rejected
+        // rather than silently ignored.
+        let mut excluded_fixture = fixture_path("fixture-excluded", &["single-paradiddle"]);
+        excluded_fixture.view.excludes.push(PoolExclude {
+            exercise_id: "single-paradiddle",
+            reason: "not in this view",
+        });
+        let errors =
+            validate_pathway(&excluded_fixture).expect_err("excluded curated entry rejected");
+        assert!(errors.contains(&PathwayError::CuratedExerciseNotSelected {
+            path_id: "fixture-excluded",
+            exercise_id: "single-paradiddle",
+        }));
 
         // Exclusion wins over both the rule and a pin.
         let view = PoolView {
