@@ -58,6 +58,47 @@ function twoBarMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
+// Simulated Web MIDI input: strikes carry the exact scheduled onset as their
+// timestamp, so a frame of delivery delay on a busy runner never turns a
+// clean bar into a failed one.
+async function installFocusMidi(page: Page) {
+  await page.addInitScript(() => {
+    const input = {
+      id: 'focus-kit',
+      name: 'Focus Kit',
+      manufacturer: 'Rudiment',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatch: (data: number[], timestamp = performance.now()) =>
+        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', {
+      configurable: true,
+      value: async () => access,
+    });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+    Object.assign(window, { __focusInput: input });
+  });
+}
+
 const statusText = (page: Page) => () => page.locator('.adaptive-status').textContent();
 
 // Drives a range setting to an exact value: range inputs do not support
@@ -120,9 +161,10 @@ async function startFirstBarDriver(page: Page) {
         const beatMs = 60_000 / (w.rudiment.audioDiagnostics().transportBpm as number);
         if (!sectionActive) {
           for (let note = 0; note < 4; note += 1) {
-            await waitForTime(downbeat + note * beatMs);
+            const onset = downbeat + note * beatMs;
+            await waitForTime(onset);
             if ((window as any).__focusStop) return;
-            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+            w.__focusInput.dispatch([0x99, 38, 108], onset);
           }
         }
         await waitForTime(downbeat + 4 * beatMs + 50);
@@ -197,8 +239,14 @@ async function expectFocusBar(page: Page, bar: number) {
 test('adaptive remediation emphasises the active bar and restores normal contrast', async ({
   page,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
+  await installFocusMidi(page);
   await page.goto('/');
+  await page.waitForFunction(
+    () => typeof (window as any).__focusInput?.onmidimessage === 'function',
+    null,
+    { timeout: 15_000 },
+  );
   await page.locator('#midi-library-trigger').click();
   const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
   const chooser = page.waitForEvent('filechooser');
