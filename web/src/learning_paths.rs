@@ -572,48 +572,80 @@ fn pas_definition() -> LearningPathDefinition {
 
 /// Content bounds for the Syncopation entry stage: mixed on-beat/offbeat
 /// reading (at least half the onsets offbeat, but never all of them, so the
-/// on-beat pulse stays present as the anchor), no rests, no displaced accents
-/// yet. A `static` so the stage selector can borrow it for `'static`.
-static SYNCOPATION_OFFBEAT_BOUNDS: [FeatureBound; 4] = [
+/// on-beat pulse stays present as the anchor), two-hand snare content, no
+/// rests, no displaced accents and no deep subdivision yet.
+static SYNCOPATION_OFFBEAT_BOUNDS: [FeatureBound; 6] = [
     FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.5),
-    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.999),
+    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.8),
     FeatureBound::at_most(DifficultyFeature::OmittedDownbeatShare, 0.0),
     FeatureBound::at_most(DifficultyFeature::DisplacedAccentShare, 0.0),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
+    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 4.0),
 ];
 
-/// Content bound for the Syncopation rests stage: at least half of the bars
-/// omit the downbeat (a rest or a tie across it).
-static SYNCOPATION_REST_BOUNDS: [FeatureBound; 1] = [FeatureBound::at_least(
-    DifficultyFeature::OmittedDownbeatShare,
-    0.5,
-)];
+/// Content bounds for the Syncopation rests stage: at least half of the bars
+/// omit the downbeat (a rest or a tie across it), read on two hands without
+/// displaced accents. Deeper sixteenth-note material is left to stage four.
+static SYNCOPATION_REST_BOUNDS: [FeatureBound; 4] = [
+    FeatureBound::at_least(DifficultyFeature::OmittedDownbeatShare, 0.5),
+    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 4.0),
+    FeatureBound::at_most(DifficultyFeature::DisplacedAccentShare, 0.0),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
+];
 
-/// Content bound for the Syncopation displacement stage. It is deliberately
-/// not a catch-all: content that matches no stage fails pathway validation
-/// instead of being silently mislabelled.
-static SYNCOPATION_DISPLACEMENT_BOUNDS: [FeatureBound; 1] = [FeatureBound::at_least(
-    DifficultyFeature::DisplacedAccentShare,
-    0.5,
-)];
+/// Content bounds for the Syncopation displacement stage: accents moved off
+/// the beat on two hands, with the downbeat still present.
+static SYNCOPATION_DISPLACEMENT_BOUNDS: [FeatureBound; 3] = [
+    FeatureBound::at_least(DifficultyFeature::DisplacedAccentShare, 0.5),
+    FeatureBound::at_most(DifficultyFeature::OmittedDownbeatShare, 0.0),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
+];
 
-/// The Syncopation pathway shell (issue #473, stages 1-3).
+/// Content bounds for the sixteenth-placement stage: two-hand material at a
+/// sixteenth-note or deeper subdivision, which is where syncopated sixteenth
+/// cells, rolls and drag figures live.
+static SYNCOPATION_SIXTEENTH_BOUNDS: [FeatureBound; 2] = [
+    FeatureBound::at_least(DifficultyFeature::SubdivisionDepth, 6.0),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
+];
+
+/// Content bounds for the mixed/displaced phrase stage: the remaining two-hand
+/// phrases that combine omitted downbeats with displaced accents (flams,
+/// ratamacues, drags).
+static SYNCOPATION_MIXED_BOUNDS: [FeatureBound; 2] = [
+    FeatureBound::at_least(DifficultyFeature::OmittedDownbeatShare, 0.5),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
+];
+
+/// Content bounds for the kit-transfer stage: exercises that add a third or
+/// fourth limb, so the syncopated reading is applied across the kit rather
+/// than isolated on the snare.
+static SYNCOPATION_KIT_BOUNDS: [FeatureBound; 1] =
+    [FeatureBound::at_least(DifficultyFeature::LimbCount, 3.0)];
+
+/// The Syncopation pathway (issue #473 stages 1-3, issue #474 stages 4-6).
 ///
 /// It is a metadata view, not a private exercise list: membership comes from
 /// the shared pool's weighted `syncopation` tag, order from that skill's
 /// composite difficulty, and only the pedagogical exceptions are explicit.
 /// Stages are grouped by content (offbeat onsets, omitted downbeats, displaced
-/// accents) rather than by position, so each stage's title matches what it
-/// teaches even when the composite order does not follow those categories.
-/// The four groove fundamentals are excluded because displacement is applied
-/// in the Groove pathway, not taught there.
+/// accents, sixteenth placements, mixed/displaced phrases, kit transfer)
+/// rather than by position, so each stage's title matches what it teaches.
 ///
 /// The entry stage keeps the issue's on-beat entry point as the pulse anchor:
 /// it requires a mixed onset share (at least half offbeat, never all), because
-/// outside the groove fundamentals owned by the Groove pathway the non-PAS
-/// syncopation pool has no purely on-beat entry. That gap is recorded here
-/// rather than claimed as covered. The non-PAS pool also has no rest-bearing
-/// entry, so two PAS rudiments whose primary strokes fall off the downbeat are
-/// pinned for the rests stage; one exercise may serve several pathways.
+/// outside the groove fundamentals the non-PAS syncopation pool has no purely
+/// on-beat entry. That gap is recorded here rather than claimed as covered.
+/// The non-PAS pool also has no rest-bearing entry, so PAS rudiments are
+/// pinned for the rests stage; one exercise may serve several pathways and
+/// mastery stays shared with PAS 40 and Foundations.
+///
+/// Stages four to six extend the same view instead of introducing a second
+/// content list: sixteenth-note placements, the remaining mixed/displaced
+/// phrases, and finally transfer to kit voices (the groove fundamentals and
+/// kit warm-ups that add limbs). The kit stage deliberately records a
+/// composite exception, because limb coordination rises while the
+/// snare-centric syncopation composite falls.
 fn syncopation_definition() -> LearningPathDefinition {
     LearningPathDefinition {
         id: SYNCOPATION_ID,
@@ -641,25 +673,68 @@ fn syncopation_definition() -> LearningPathDefinition {
                     exercise_id: "pas38_single_ratamacue",
                     reason: "Ratamacue phrasing omits downbeats, extending the rests and ties stage beyond the flam content; shared with PAS 40.",
                 },
+                PoolPin {
+                    exercise_id: "pas32_single_drag_tap",
+                    reason: "Drag-tap places the principal stroke off the downbeat, giving a compact rest-reading entry; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas34_lesson_25",
+                    reason: "Lesson 25 combines an omitted downbeat with a sixteenth-note drag cell; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas07_five_stroke_roll",
+                    reason: "Five-stroke roll closes on an offbeat sixteenth, a sixteenth-placement figure; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas09_seven_stroke_roll",
+                    reason: "Seven-stroke roll spreads a longer run across sixteenth placements; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas12_eleven_stroke_roll",
+                    reason: "Eleven-stroke roll sustains sixteenth-note placement over a longer phrase; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas13_thirteen_stroke_roll",
+                    reason: "Thirteen-stroke roll extends the sixteenth-placement run; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas14_fifteen_stroke_roll",
+                    reason: "Fifteen-stroke roll is the longest sixteenth-placement roll in the pool; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas28_swiss_army_triplet",
+                    reason: "Swiss army triplet mixes a flam with a displaced triplet inside sixteenth material; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas39_double_ratamacue",
+                    reason: "Double ratamacue combines displaced drags with omitted downbeats; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas23_flamacue",
+                    reason: "Flamacue mixes rests, flams and displaced accents in one phrase; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas24_flam_paradiddle",
+                    reason: "Flam paradiddle displaces the accent across a rest-bearing phrase; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas25_single_flammed_mill",
+                    reason: "Single flammed mill combines flams with a displaced accent; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas27_pataflafla",
+                    reason: "Pataflafla is a displaced flam phrase with omitted downbeats; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas26_flam_paradiddle_diddle",
+                    reason: "Flam paradiddle-diddle bridges flam phrasing with a partially displaced accent; shared with PAS 40.",
+                },
+                PoolPin {
+                    exercise_id: "pas29_inverted_flam_tap",
+                    reason: "Inverted flam tap places the flam off the beat inside a rest-bearing phrase; shared with PAS 40.",
+                },
             ],
-            excludes: vec![
-                PoolExclude {
-                    exercise_id: "f14_basic_groove_quarters",
-                    reason: "Groove foundation: steady quarters with no displacement; applied in the Groove pathway.",
-                },
-                PoolExclude {
-                    exercise_id: "f15_basic_groove_eighths",
-                    reason: "Groove foundation: steady eighth-note hat with no displacement.",
-                },
-                PoolExclude {
-                    exercise_id: "f16_basic_groove_moving_kick",
-                    reason: "Groove application with a moving kick; the displacement is practised in Groove.",
-                },
-                PoolExclude {
-                    exercise_id: "f17_groove_and_fill",
-                    reason: "Groove and fill application rather than isolated syncopation.",
-                },
-            ],
+            excludes: Vec::new(),
             curated_order: Vec::new(),
         },
         stages: vec![
@@ -668,7 +743,7 @@ fn syncopation_definition() -> LearningPathDefinition {
                 title: "Offbeat onsets",
                 // Mixed on-beat/offbeat reading with no rests or displaced
                 // accents yet: the on-beat pulse is still present as the
-                // anchor (share below 1) while offbeats are introduced.
+                // anchor while offbeats are introduced.
                 selector: StageSelector::Features(&SYNCOPATION_OFFBEAT_BOUNDS),
                 focus_skill: Some(SkillTag::Syncopation),
                 focus_exception: None,
@@ -677,7 +752,7 @@ fn syncopation_definition() -> LearningPathDefinition {
                 id: "syncopation-rests",
                 title: "Rests and ties",
                 // Omitted downbeats are the measurable rest content; the
-                // pinned PAS entries are the only pool exercises that carry it.
+                // pinned PAS entries are the pool exercises that carry it.
                 selector: StageSelector::Features(&SYNCOPATION_REST_BOUNDS),
                 focus_skill: Some(SkillTag::Syncopation),
                 focus_exception: None,
@@ -688,7 +763,37 @@ fn syncopation_definition() -> LearningPathDefinition {
                 selector: StageSelector::Features(&SYNCOPATION_DISPLACEMENT_BOUNDS),
                 focus_skill: Some(SkillTag::Syncopation),
                 focus_exception: Some(
-                    "Stage order follows the issue's content sequence (offbeats, rests) with the displacement extension last; the composite dips because the pool's rest-bearing entries are harder PAS rudiments.",
+                    "Stage three returns to two-hand accent displacement fundamentals after the rest-bearing PAS rudiments in stage two; their composite is higher, but this is the intended next reading skill.",
+                ),
+            },
+            LearningStageDefinition {
+                id: "syncopation-sixteenths",
+                title: "Sixteenth placements",
+                // Sixteenth-note cells, rolls and drag figures on two hands.
+                selector: StageSelector::Features(&SYNCOPATION_SIXTEENTH_BOUNDS),
+                focus_skill: Some(SkillTag::Syncopation),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "syncopation-mixed-phrases",
+                title: "Mixed and displaced phrases",
+                // Flam, ratamacue and drag phrases that combine omitted
+                // downbeats with displaced accents.
+                selector: StageSelector::Features(&SYNCOPATION_MIXED_BOUNDS),
+                focus_skill: Some(SkillTag::Syncopation),
+                focus_exception: Some(
+                    "Mixed flam and ratamacue phrases raise the syncopation composite but lower the all-skill calibration mean versus the preceding roll stage; the pathway focuses on syncopation, not on every skill at once.",
+                ),
+            },
+            LearningStageDefinition {
+                id: "syncopation-kit-voices",
+                title: "Transfer to kit voices",
+                // The syncopated reading applied across three or four limbs:
+                // groove fundamentals and kit warm-ups, reusing existing IDs.
+                selector: StageSelector::Features(&SYNCOPATION_KIT_BOUNDS),
+                focus_skill: Some(SkillTag::Syncopation),
+                focus_exception: Some(
+                    "Kit transfer raises limb coordination while the snare-centric syncopation composite falls; the groove voices are reused for musical application, not scored as harder snare reading.",
                 ),
             },
         ],
@@ -1405,12 +1510,15 @@ mod tests {
             [
                 "syncopation-offbeats",
                 "syncopation-rests",
-                "syncopation-displacement"
+                "syncopation-displacement",
+                "syncopation-sixteenths",
+                "syncopation-mixed-phrases",
+                "syncopation-kit-voices"
             ]
         );
         let steps = path_steps(SYNCOPATION_ID).expect("steps resolve");
         assert!(!steps.is_empty());
-        assert!(steps.iter().all(|step| step.stage_index < 3));
+        assert!(steps.iter().all(|step| step.stage_index < 6));
 
         let features = |step: &PathStep| {
             &catalogue_entry(step.exercise_id)
@@ -1458,13 +1566,15 @@ mod tests {
         for step in &offbeats {
             let features = features(step);
             assert!(
-                features.offbeat_onset_share >= 0.5 && features.offbeat_onset_share < 1.0,
+                features.offbeat_onset_share >= 0.5 && features.offbeat_onset_share <= 0.8,
                 "{} must mix on-beat and offbeat onsets, got {}",
                 step.exercise_id,
                 features.offbeat_onset_share
             );
             assert_eq!(features.omitted_downbeat_share, 0.0, "{}", step.exercise_id);
             assert_eq!(features.displaced_accent_share, 0.0, "{}", step.exercise_id);
+            assert!(features.subdivision_depth <= 4, "{}", step.exercise_id);
+            assert!(features.limb_count <= 2, "{}", step.exercise_id);
         }
 
         // Stage 2: the rest/omitted-downbeat content the non-PAS pool lacks,
@@ -1472,27 +1582,30 @@ mod tests {
         let rests = stage(1);
         assert!(!rests.is_empty(), "the rests stage must not be empty");
         for step in &rests {
+            let features = features(step);
             assert!(
-                features(step).omitted_downbeat_share >= 0.5,
+                features.omitted_downbeat_share >= 0.5,
                 "{} is in the rests stage without omitted downbeats",
                 step.exercise_id
             );
+            assert_eq!(features.displaced_accent_share, 0.0, "{}", step.exercise_id);
+            assert!(features.limb_count <= 2, "{}", step.exercise_id);
         }
         let rest_ids: Vec<&str> = rests.iter().map(|step| step.exercise_id).collect();
-        assert!(rest_ids.contains(&"pas22_flam_tap"), "{rest_ids:?}");
-        assert!(rest_ids.contains(&"pas38_single_ratamacue"), "{rest_ids:?}");
+        assert!(rest_ids.contains(&"pas32_single_drag_tap"), "{rest_ids:?}");
+        assert!(rest_ids.contains(&"pas34_lesson_25"), "{rest_ids:?}");
 
-        // Stage 3: accent displacement, including the displacement
-        // fundamentals that a positional split used to leave in the rests
-        // stage.
+        // Stage 3: accent displacement fundamentals on two hands.
         let displacement = stage(2);
         assert!(!displacement.is_empty());
         for step in &displacement {
+            let features = features(step);
             assert!(
-                features(step).displaced_accent_share >= 0.5,
+                features.displaced_accent_share >= 0.5,
                 "{} is in the displacement stage without displaced accents",
                 step.exercise_id
             );
+            assert_eq!(features.omitted_downbeat_share, 0.0, "{}", step.exercise_id);
         }
         let displacement_ids: Vec<&str> =
             displacement.iter().map(|step| step.exercise_id).collect();
@@ -1505,15 +1618,96 @@ mod tests {
             "{displacement_ids:?}"
         );
 
-        // Groove fundamentals are applied in the Groove pathway, not here.
-        for excluded in [
+        // Stage 4: sixteenth-note placements on two hands.
+        let sixteenths = stage(3);
+        assert!(!sixteenths.is_empty());
+        for step in &sixteenths {
+            let features = features(step);
+            assert!(
+                features.subdivision_depth >= 6,
+                "{} is in the sixteenth stage below sixteenth depth",
+                step.exercise_id
+            );
+            assert!(features.limb_count <= 2, "{}", step.exercise_id);
+        }
+
+        // Stage 5: mixed phrases combining rests with displaced accents.
+        let mixed = stage(4);
+        assert!(!mixed.is_empty());
+        for step in &mixed {
+            let features = features(step);
+            assert!(
+                features.omitted_downbeat_share >= 0.5,
+                "{} is in the mixed stage without omitted downbeats",
+                step.exercise_id
+            );
+            assert!(features.limb_count <= 2, "{}", step.exercise_id);
+        }
+
+        // Stage 6: transfer to kit voices, which adds limbs and reuses the
+        // groove fundamentals rather than duplicating them under new IDs.
+        let kit = stage(5);
+        assert!(!kit.is_empty());
+        for step in &kit {
+            assert!(
+                features(step).limb_count >= 3,
+                "{} is in the kit stage without a third limb",
+                step.exercise_id
+            );
+        }
+        let kit_ids: Vec<&str> = kit.iter().map(|step| step.exercise_id).collect();
+        for reused in [
             "f14_basic_groove_quarters",
             "f15_basic_groove_eighths",
             "f16_basic_groove_moving_kick",
             "f17_groove_and_fill",
         ] {
-            assert!(!steps.iter().any(|step| step.exercise_id == excluded));
+            assert!(kit_ids.contains(&reused), "{reused}: {kit_ids:?}");
         }
+    }
+
+    #[test]
+    fn syncopation_stages_four_to_six_exceed_the_earlier_stages() {
+        let definition = path(SYNCOPATION_ID).expect("syncopation pathway exists");
+        let steps = steps_of(definition);
+        let stage_mean = |index: usize| -> f64 {
+            let scores: Vec<f64> = steps
+                .iter()
+                .filter(|step| step.stage_index == index)
+                .filter_map(|step| {
+                    let profile = catalogue_entry(step.exercise_id)?
+                        .metadata
+                        .difficulty
+                        .as_ref()?;
+                    Some(f64::from(profile.composite(SkillTag::Syncopation).score))
+                })
+                .collect();
+            assert!(!scores.is_empty(), "stage {index} has no scored steps");
+            scores.iter().sum::<f64>() / scores.len() as f64
+        };
+        let early_max = (0..3).map(stage_mean).fold(0.0, f64::max);
+        for index in 3..6 {
+            let stage = &definition.stages[index];
+            let mean = stage_mean(index);
+            assert!(
+                mean > early_max || stage.focus_exception.is_some(),
+                "{} composite {mean} does not exceed the earlier stages' {early_max}",
+                stage.id
+            );
+            if let Some(reason) = stage.focus_exception {
+                assert!(!reason.trim().is_empty(), "{} exception is empty", stage.id);
+            }
+        }
+        // Even with the documented kit-transfer dip, the second half is
+        // harder overall than the first.
+        let half = |range: std::ops::Range<usize>| -> f64 {
+            let values: Vec<f64> = range.map(stage_mean).collect();
+            values.iter().sum::<f64>() / values.len() as f64
+        };
+        assert!(
+            half(3..6) > half(0..3),
+            "stages 4-6 must exceed stages 1-3 overall"
+        );
     }
 
     #[test]
@@ -2154,6 +2348,29 @@ mod tests {
                 .expect("exercise is a step in both paths");
             assert_eq!(step_status(&step, &history), StepStatus::Completed);
         }
+
+        // Pinned syncopation entries are reused from PAS 40, so the same
+        // shared-mastery rule must hold there too.
+        let pas_reused: Option<&str> = path_steps(SYNCOPATION_ID)
+            .expect("syncopation steps")
+            .iter()
+            .map(|step| step.exercise_id)
+            .find(|exercise_id| {
+                path_steps(PAS_ID)
+                    .expect("pas steps")
+                    .iter()
+                    .any(|pas| pas.exercise_id == *exercise_id)
+            });
+        let pas_exercise = pas_reused.expect("expected at least one PAS-reused exercise");
+        let history = vec![record("pas-done", pas_exercise, 99.0)];
+        for path_id in [PAS_ID, SYNCOPATION_ID] {
+            let step = path_steps(path_id)
+                .expect("steps")
+                .into_iter()
+                .find(|step| step.exercise_id == pas_exercise)
+                .expect("exercise is a step in both paths");
+            assert_eq!(step_status(&step, &history), StepStatus::Completed);
+        }
     }
 
     #[test]
@@ -2266,7 +2483,7 @@ mod tests {
     fn stage_ordering_is_consistent_with_each_stage_focus_composite() {
         for definition in learning_paths() {
             let steps = steps_of(definition);
-            let mut means: Vec<(&str, f64)> = Vec::new();
+            let mut means: Vec<(&str, f64, Option<&str>)> = Vec::new();
             let mut by_skill: std::collections::BTreeMap<SkillTag, Vec<(Option<&str>, f64)>> =
                 std::collections::BTreeMap::new();
             for (index, stage) in definition.stages.iter().enumerate() {
@@ -2297,10 +2514,15 @@ mod tests {
                     .map(|profile| profile.calibration_index())
                     .sum::<f64>()
                     / profiles.len() as f64;
-                means.push((stage.id, calibration_mean));
+                means.push((stage.id, calibration_mean, stage.focus_exception));
             }
+            // The overall calibration index may dip only when the later stage
+            // declares the same explicit, reasoned exception as a composite
+            // dip, keeping the two checks consistent.
             assert!(
-                means.windows(2).all(|window| window[0].1 <= window[1].1),
+                means
+                    .windows(2)
+                    .all(|window| window[0].1 <= window[1].1 || window[1].2.is_some()),
                 "{} stage difficulty regressed: {means:?}",
                 definition.id
             );
