@@ -73,11 +73,17 @@ pub enum DifficultyFeature {
     RepetitionShare,
     /// Detected phrase length in bars.
     PhraseLength,
+    /// Consistency of the most repetitive limb's bar pattern: the ostinato
+    /// anchor's load.
+    OstinatoLoad,
+    /// Variation of the least repetitive limb's bar pattern: the reading
+    /// line's load.
+    ReadingLineLoad,
 }
 
 impl DifficultyFeature {
     /// Every feature in stable declaration order.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::Density,
         Self::PeakDensity,
         Self::SubdivisionDepth,
@@ -97,6 +103,8 @@ impl DifficultyFeature {
         Self::PatternEntropy,
         Self::RepetitionShare,
         Self::PhraseLength,
+        Self::OstinatoLoad,
+        Self::ReadingLineLoad,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -120,6 +128,8 @@ impl DifficultyFeature {
             Self::PatternEntropy => "pattern-entropy",
             Self::RepetitionShare => "repetition-share",
             Self::PhraseLength => "phrase-length",
+            Self::OstinatoLoad => "ostinato-load",
+            Self::ReadingLineLoad => "reading-line-load",
         }
     }
 }
@@ -147,6 +157,10 @@ pub struct DifficultyFeatures {
     pub pattern_entropy: f64,
     pub repetition_share: f64,
     pub phrase_length: u32,
+    /// Consistency of the most repetitive limb's bar pattern.
+    pub ostinato_load: f64,
+    /// Variation of the least repetitive limb's bar pattern.
+    pub reading_line_load: f64,
 }
 
 impl Default for DifficultyFeatures {
@@ -171,6 +185,8 @@ impl Default for DifficultyFeatures {
             pattern_entropy: 0.0,
             repetition_share: 0.0,
             phrase_length: 0,
+            ostinato_load: 0.0,
+            reading_line_load: 0.0,
         }
     }
 }
@@ -197,6 +213,8 @@ impl DifficultyFeatures {
             DifficultyFeature::PatternEntropy => self.pattern_entropy,
             DifficultyFeature::RepetitionShare => self.repetition_share,
             DifficultyFeature::PhraseLength => f64::from(self.phrase_length),
+            DifficultyFeature::OstinatoLoad => self.ostinato_load,
+            DifficultyFeature::ReadingLineLoad => self.reading_line_load,
         }
     }
 
@@ -228,6 +246,8 @@ impl DifficultyFeatures {
             DifficultyFeature::PatternEntropy => self.pattern_entropy / 3.0,
             DifficultyFeature::RepetitionShare => self.repetition_share,
             DifficultyFeature::PhraseLength => f64::from(self.phrase_length) / 16.0,
+            DifficultyFeature::OstinatoLoad => self.ostinato_load,
+            DifficultyFeature::ReadingLineLoad => self.reading_line_load,
         };
         value.clamp(0.0, 1.0)
     }
@@ -542,6 +562,7 @@ fn features(exercise: &Exercise, reference_bpm: f64) -> DifficultyFeatures {
     let bar_tokens = bar_tokens(hits, bars, bar_beats);
     let (pattern_entropy, repetition_share) = entropy_and_repetition(&bar_tokens);
     let phrase_length = phrase_length(&bar_tokens);
+    let (ostinato_load, reading_line_load) = ostinato_and_reading_load(&sounding, bars, bar_beats);
 
     DifficultyFeatures {
         density: round6(density),
@@ -563,6 +584,8 @@ fn features(exercise: &Exercise, reference_bpm: f64) -> DifficultyFeatures {
         pattern_entropy: round6(pattern_entropy),
         repetition_share: round6(repetition_share),
         phrase_length,
+        ostinato_load: round6(ostinato_load),
+        reading_line_load: round6(reading_line_load),
     }
 }
 
@@ -680,6 +703,48 @@ fn accent_contrast(hits: &[&ExpectedHit]) -> f64 {
     }
     let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len() as f64;
     ((mean(&accents) - mean(&ghosts)) / 127.0).clamp(0.0, 1.0)
+}
+
+/// Ostinato load versus reading-line load.
+///
+/// Each limb's bar-by-bar pattern is reduced to a token. A limb whose token
+/// repeats across bars is an ostinato anchor; a limb whose token changes is a
+/// reading line. The ostinato load is the highest repetition share, the
+/// reading-line load the highest variation share. A fixed foot under a moving
+/// hand therefore scores high on both, while a fully repeating exercise scores
+/// high only on the ostinato.
+fn ostinato_and_reading_load(hits: &[&ExpectedHit], bars: usize, bar_beats: f64) -> (f64, f64) {
+    if hits.is_empty() || bars == 0 {
+        return (0.0, 0.0);
+    }
+    let mut per_limb: BTreeMap<String, Vec<Vec<String>>> = BTreeMap::new();
+    for hit in hits {
+        let bar = ((hit.beat / bar_beats).floor().max(0.0)) as usize;
+        if bar >= bars {
+            continue;
+        }
+        let position = hit.beat - bar as f64 * bar_beats;
+        per_limb
+            .entry(limb_key(hit))
+            .or_insert_with(|| vec![Vec::new(); bars])[bar]
+            .push(format!("{position:.3}:{:?}", hit.instrument));
+    }
+    let mut ostinato = 0.0f64;
+    let mut reading = 0.0f64;
+    for tokens in per_limb.values() {
+        let unique: BTreeSet<String> = tokens
+            .iter()
+            .map(|token| {
+                let mut sorted = token.clone();
+                sorted.sort();
+                sorted.join("|")
+            })
+            .collect();
+        let repetition = 1.0 - unique.len() as f64 / bars as f64;
+        ostinato = ostinato.max(repetition);
+        reading = reading.max(1.0 - repetition);
+    }
+    (ostinato, reading)
 }
 
 fn bar_tokens(hits: &[ExpectedHit], bars: usize, bar_beats: f64) -> Vec<String> {
@@ -1330,5 +1395,40 @@ mod tests {
                 sample.stable_id == item.stable_id && sample.hand_band == item.hand_band
             })
         }));
+    }
+
+    #[test]
+    fn ostinato_and_reading_line_loads_distinguish_fixed_from_moving_limbs() {
+        // A kick on every downbeat repeats in every bar; the hand line changes
+        // shape each bar. The same exercise therefore carries a strong
+        // ostinato anchor and a strong reading line.
+        let mut mixed = Vec::new();
+        for bar in 0..4 {
+            mixed.push(hit(bar as f64 * 4.0, Instrument::Kick, Hand::Unknown, 90));
+            for offset in 0..=bar {
+                mixed.push(hit(
+                    bar as f64 * 4.0 + offset as f64 * 0.5,
+                    Instrument::Snare,
+                    Hand::R,
+                    90,
+                ));
+            }
+        }
+        let mixed = compute_default(&exercise("mixed", 4, 4, mixed)).features;
+        assert!(mixed.ostinato_load >= 0.7, "{mixed:?}");
+        assert!(mixed.reading_line_load >= 0.9, "{mixed:?}");
+
+        // A fully repeating two-limb pattern has the same anchor but no moving
+        // reading line.
+        let mut repeating = Vec::new();
+        for bar in 0..4 {
+            repeating.push(hit(bar as f64 * 4.0, Instrument::Kick, Hand::Unknown, 90));
+            repeating.push(hit(bar as f64 * 4.0, Instrument::Snare, Hand::R, 90));
+            repeating.push(hit(bar as f64 * 4.0 + 2.0, Instrument::Snare, Hand::R, 90));
+        }
+        let repeating = compute_default(&exercise("repeating", 4, 4, repeating)).features;
+        assert!(repeating.ostinato_load >= 0.7, "{repeating:?}");
+        assert!(repeating.reading_line_load <= 0.3, "{repeating:?}");
+        assert!(mixed.reading_line_load > repeating.reading_line_load);
     }
 }

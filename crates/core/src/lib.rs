@@ -9,11 +9,13 @@ use thiserror::Error;
 pub mod adaptive;
 pub mod difficulty;
 pub mod dynamics;
+pub mod event_log;
 pub mod learning;
 pub mod metadata;
 pub mod practice;
 pub mod precision;
 pub mod scoring;
+pub mod timing_cue;
 pub mod timing_trend;
 pub mod warm_up;
 

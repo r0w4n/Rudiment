@@ -426,6 +426,7 @@ pub enum PathwayError {
 const FOUNDATIONS_ID: &str = "foundations";
 const PAS_ID: &str = "pas-40";
 const SYNCOPATION_ID: &str = "syncopation";
+const LIMB_INDEPENDENCE_ID: &str = "limb-independence";
 
 /// Every equipment variant. Used by the default selectors, which do not gate
 /// on a particular setup; callers that know the learner's setup pass their own
@@ -800,6 +801,113 @@ fn syncopation_definition() -> LearningPathDefinition {
     }
 }
 
+/// Content bounds for the limb-independence ostinato stage: on-beat-dominant
+/// material where the foot ostinato lands together with the hand line, read on
+/// at most three limbs. The simultaneous-hit bound is what makes it an
+/// ostinato stage rather than a free reading exercise.
+static LIMB_INDEPENDENCE_OSTINATO_BOUNDS: [FeatureBound; 3] = [
+    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.4),
+    FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.5),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
+];
+
+/// Content bounds for the limb-independence reading stage: the reading line
+/// moves off the beat while the same three-limb setup is kept. Deeper
+/// four-limb coordination belongs to later stages.
+static LIMB_INDEPENDENCE_READING_BOUNDS: [FeatureBound; 2] = [
+    FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.5),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
+];
+
+/// The Limb Independence pathway shell (issue #475, stages 1-2).
+///
+/// It is a metadata view over the shared pool, not a private exercise list.
+/// Membership is the pool's weighted `limb-independence` tag, ordering is that
+/// skill's composite, and only pedagogical exceptions are explicit. Stages are
+/// grouped by content:
+///
+/// 1. an on-beat foot ostinato under a hand line, where the limbs strike
+///    together;
+/// 2. the same setup with the reading line moving off the beat, so the hands
+///    stop tracking the foot.
+///
+/// Groove fundamentals are excluded because they are musical application, not
+/// preparatory drills. Four-limb capstones and mixed warm-ups are excluded
+/// because stages 1-2 are the single/two-limb ostinato stages; they return in
+/// later limb-independence stages.
+///
+/// `ostinato_load` and `reading_line_load` in each exercise's canonical
+/// difficulty profile record the two structures separately, so a fixed anchor
+/// and a moving reading line are distinguishable instead of collapsing into
+/// one coordination score.
+fn limb_independence_definition() -> LearningPathDefinition {
+    LearningPathDefinition {
+        id: LIMB_INDEPENDENCE_ID,
+        title: "Limb Independence",
+        description: "A fixed foot ostinato under a hand reading line, first on the beat and \
+             then with the reading line moving independently.",
+        view: PoolView {
+            selection: SelectionRule::non_pas()
+                .requiring(WeightedSkillTag::new(SkillTag::LimbIndependence, 20)),
+            ordering: OrderingRule::Composite(SkillTag::LimbIndependence),
+            pins: Vec::new(),
+            excludes: vec![
+                PoolExclude {
+                    exercise_id: "f14_basic_groove_quarters",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "f15_basic_groove_eighths",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "f16_basic_groove_moving_kick",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "f17_groove_and_fill",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "w08_advanced_coordination_pyramid",
+                    reason: "Four-limb coordination belongs to a later limb-independence stage.",
+                },
+                PoolExclude {
+                    exercise_id: "w10_beginner_warmup",
+                    reason: "Mixed warm-up vocabulary, not a focused ostinato drill.",
+                },
+                PoolExclude {
+                    exercise_id: "w11_intermediate_warmup",
+                    reason: "Mixed warm-up vocabulary, not a focused ostinato drill.",
+                },
+                PoolExclude {
+                    exercise_id: "w12_advanced_warmup",
+                    reason: "Four-limb mixed warm-up belongs to a later stage.",
+                },
+            ],
+            curated_order: Vec::new(),
+        },
+        stages: vec![
+            LearningStageDefinition {
+                id: "limb-independence-ostinato",
+                title: "On-beat ostinato",
+                selector: StageSelector::Features(&LIMB_INDEPENDENCE_OSTINATO_BOUNDS),
+                focus_skill: Some(SkillTag::LimbIndependence),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "limb-independence-reading",
+                title: "Independent reading line",
+                selector: StageSelector::Features(&LIMB_INDEPENDENCE_READING_BOUNDS),
+                focus_skill: Some(SkillTag::LimbIndependence),
+                focus_exception: Some(
+                    "The reading line moves off the beat, so simultaneous hits fall even though limb independence rises; the composite therefore dips at the transfer from a tracked ostinato to an independent line.",
+                ),
+            },
+        ],
+    }
+}
+
 /// Every committed learning path, in stable definition order.
 pub fn learning_paths() -> &'static [LearningPathDefinition] {
     static PATHS: std::sync::OnceLock<Vec<LearningPathDefinition>> = std::sync::OnceLock::new();
@@ -808,6 +916,7 @@ pub fn learning_paths() -> &'static [LearningPathDefinition] {
             foundations_definition(),
             pas_definition(),
             syncopation_definition(),
+            limb_independence_definition(),
         ]
     })
 }
@@ -2881,5 +2990,121 @@ mod tests {
             path_progress(PAS_ID, &pas_history).unwrap().completed_steps,
             1
         );
+    }
+
+    #[test]
+    fn limb_independence_view_is_tagged_pool_content_with_two_content_stages() {
+        let definition = path(LIMB_INDEPENDENCE_ID).expect("limb-independence path exists");
+        validate_pathway(definition).expect("committed limb-independence view is valid");
+        assert_eq!(definition.stages.len(), 2);
+        let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("steps resolve");
+        assert!(!steps.is_empty());
+
+        // Pool membership, not a private list: every step carries the primary
+        // tag and the canonical metadata/difficulty vector the pathway reads.
+        for step in &steps {
+            let entry = catalogue_entry(step.exercise_id).expect("catalogued");
+            assert!(
+                entry
+                    .metadata
+                    .skill_weight(SkillTag::LimbIndependence)
+                    .is_some_and(|weight| weight >= 20),
+                "{} is not limb-independence tagged",
+                step.exercise_id
+            );
+            assert!(!entry.metadata.skill_tags.is_empty());
+            assert!(entry.metadata.difficulty.is_some());
+            assert!(entry.pas_number.is_none());
+        }
+
+        // Stage one is the on-beat, simultaneous ostinato anchor; stage two is
+        // the same setup with a moving reading line.
+        let by_stage = |index: usize| -> Vec<&PathStep> {
+            steps
+                .iter()
+                .filter(|step| step.stage_index == index)
+                .collect()
+        };
+        let ostinato = by_stage(0);
+        let reading = by_stage(1);
+        assert!(!ostinato.is_empty());
+        assert!(!reading.is_empty());
+        for step in &ostinato {
+            let features = &catalogue_entry(step.exercise_id)
+                .unwrap()
+                .metadata
+                .difficulty
+                .as_ref()
+                .unwrap()
+                .features;
+            assert!(features.offbeat_onset_share <= 0.4, "{}", step.exercise_id);
+            assert!(
+                features.simultaneous_hit_share >= 0.5,
+                "{}",
+                step.exercise_id
+            );
+            assert!(features.limb_count <= 3, "{}", step.exercise_id);
+        }
+        for step in &reading {
+            let features = &catalogue_entry(step.exercise_id)
+                .unwrap()
+                .metadata
+                .difficulty
+                .as_ref()
+                .unwrap()
+                .features;
+            assert!(features.offbeat_onset_share >= 0.5, "{}", step.exercise_id);
+            assert!(features.limb_count <= 3, "{}", step.exercise_id);
+        }
+
+        // Ostinato and reading-line structure are recorded separately instead
+        // of collapsing into one coordination value.
+        let anchor = catalogue_entry(ostinato[0].exercise_id)
+            .unwrap()
+            .metadata
+            .difficulty
+            .as_ref()
+            .unwrap()
+            .features
+            .clone();
+        assert!(anchor.ostinato_load > 0.0);
+        assert!(
+            reading.iter().any(|step| {
+                catalogue_entry(step.exercise_id)
+                    .unwrap()
+                    .metadata
+                    .difficulty
+                    .as_ref()
+                    .unwrap()
+                    .features
+                    .reading_line_load
+                    > 0.0
+            }),
+            "the reading stage must carry reading-line load"
+        );
+    }
+
+    #[test]
+    fn limb_independence_reuses_foundations_exercises_with_shared_mastery() {
+        let exercise = path_steps(LIMB_INDEPENDENCE_ID)
+            .expect("limb-independence steps")
+            .into_iter()
+            .map(|step| step.exercise_id)
+            .find(|exercise_id| {
+                path_steps(FOUNDATIONS_ID)
+                    .expect("foundations steps")
+                    .iter()
+                    .any(|foundation| foundation.exercise_id == *exercise_id)
+            })
+            .expect("expected at least one reused exercise");
+        let history = vec![record("done", exercise, 99.0)];
+        for path_id in [FOUNDATIONS_ID, LIMB_INDEPENDENCE_ID] {
+            let step = path_steps(path_id)
+                .expect("steps")
+                .into_iter()
+                .find(|step| step.exercise_id == exercise)
+                .expect("exercise is a step in both paths");
+            assert_eq!(step_status(&step, &history), StepStatus::Completed);
+        }
     }
 }

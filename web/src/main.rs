@@ -1,8 +1,8 @@
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
-    ChartGantt, ChartNoAxesCombined, FolderOpen, ListMusic, Pause, Pencil, Play, Plus, RotateCcw,
-    Route, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
+    ChartGantt, ChartNoAxesCombined, FastForward, FolderOpen, ListMusic, Pause, Pencil, Play, Plus,
+    Rewind, RotateCcw, Route, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
 };
 use rudiment_core::adaptive::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings,
@@ -34,7 +34,10 @@ use rudiment_core::precision::{
 };
 #[cfg(test)]
 use rudiment_core::score_session_with_tempo_map;
-use rudiment_core::timing_trend::{TimingTrendEstimator, TimingTrendSnapshot};
+use rudiment_core::timing_cue::{TimingCue, TimingCueState};
+use rudiment_core::timing_trend::TimingTrendEstimator;
+#[cfg(test)]
+use rudiment_core::timing_trend::TimingTrendSnapshot;
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, DeliveryOutcome, Exercise,
     ExpectedHit, HitResult, IncrementalScorer, InputSource, Instrument, Judgement,
@@ -2934,16 +2937,31 @@ enum TimingTrendBoundary {
     SelectionChange,
 }
 
-/// Shared handle to the pure core [`TimingTrendEstimator`] on the practice
-/// path. The estimator is fed exactly once per confirmed scoring result and
-/// reset at every attempt-lifecycle boundary. It is presentation/coaching
-/// state: it never changes scoring, precision ownership or learning decisions.
+/// Shared handle to the pure core [`TimingTrendEstimator`] and its hysteretic
+/// [`TimingCueState`] on the practice path. The estimator is fed exactly once
+/// per confirmed scoring result and reset at every attempt-lifecycle boundary.
+/// It is presentation/coaching state: it never changes scoring, precision
+/// ownership or learning decisions. The optional cue signal is published only
+/// when the cue actually changes, so a steady trend performs no DOM work.
 #[derive(Clone, Default)]
-struct TimingTrendHandle(Rc<RefCell<TimingTrendEstimator>>);
+struct TimingTrendHandle {
+    estimator: Rc<RefCell<TimingTrendEstimator>>,
+    cue: Rc<RefCell<TimingCueState>>,
+    cue_signal: Option<RwSignal<TimingCue>>,
+}
 
 impl TimingTrendHandle {
+    #[cfg(test)]
     fn new() -> Self {
         Self::default()
+    }
+
+    /// Production constructor: publish cue transitions to the overlay.
+    fn with_cue(cue_signal: RwSignal<TimingCue>) -> Self {
+        Self {
+            cue_signal: Some(cue_signal),
+            ..Self::default()
+        }
     }
 
     /// Feed one authoritative scoring update from `take_feedback_update`.
@@ -2960,22 +2978,51 @@ impl TimingTrendHandle {
         if feedback.is_empty() || outgoing_attempt {
             return;
         }
-        let mut estimator = self.0.borrow_mut();
+        let mut estimator = self.estimator.borrow_mut();
+        let mut cue = self.cue.borrow_mut();
         for item in feedback {
-            estimator.observe_feedback(item);
+            if estimator.observe_feedback(item) {
+                let next = cue.observe(estimator.snapshot());
+                self.publish_cue(next);
+            }
+        }
+    }
+
+    /// Publish only real transitions. With no signal (unit tests) this is a
+    /// no-op, so the pure handle needs no reactive runtime.
+    fn publish_cue(&self, next: TimingCue) {
+        let Some(signal) = self.cue_signal else {
+            return;
+        };
+        if signal.get_untracked() != next {
+            signal.set(next);
         }
     }
 
     /// Discard all history at a lifecycle boundary. `boundary` documents the
     /// owner at the call site and keeps the reset rule in one place.
     fn reset_for(&self, _boundary: TimingTrendBoundary) {
-        self.0.borrow_mut().reset();
+        self.estimator.borrow_mut().reset();
+        self.reset_cue();
+    }
+
+    /// Clear only the visible cue, keeping the estimator history. Used when the
+    /// Coach mode is switched, so a stale cue can never reappear.
+    fn reset_cue(&self) {
+        let next = self.cue.borrow_mut().reset();
+        self.publish_cue(next);
     }
 
     /// Read-only snapshot for the coaching cue (slice 2/2).
-    #[allow(dead_code)]
+    #[cfg(test)]
     fn snapshot(&self) -> TimingTrendSnapshot {
-        self.0.borrow().snapshot()
+        self.estimator.borrow().snapshot()
+    }
+
+    /// Current coaching cue (neutral when inactive or before enough hits).
+    #[cfg(test)]
+    fn cue(&self) -> TimingCue {
+        self.cue.borrow().cue()
     }
 }
 
@@ -5881,9 +5928,12 @@ fn App() -> impl IntoView {
     let failed_repeat_attempts = RwSignal::new(Vec::<(usize, Vec<LiveJudgement>)>::new());
     let repeat_attempt_aggregate = RwSignal::new(RepeatAttemptAggregate::default());
     let live = RwSignal::new(Vec::<LiveJudgement>::new());
-    // Live signed timing trend (issue 532): fixed-size coaching state fed by
-    // confirmed scoring results and reset at every attempt-lifecycle boundary.
-    let timing_trend = TimingTrendHandle::new();
+    // Live signed timing trend (issue 532) and its hysteretic rushing/dragging
+    // cue (issue 533): fixed-size coaching state fed by confirmed scoring
+    // results and reset at every attempt-lifecycle boundary. The cue signal
+    // changes only on a transition, never per hit.
+    let coach_cue = RwSignal::new(TimingCue::Neutral);
+    let timing_trend = TimingTrendHandle::with_cue(coach_cue);
     // Keyed, revisioned presentation state over `live`: see FeedbackPresenter.
     let presenter = Rc::new(FeedbackPresenter::new(live));
     {
@@ -8710,9 +8760,13 @@ fn App() -> impl IntoView {
     let drain_for_toggle = drain_slot.clone();
     let pending_launch_for_toggle = pending_launch.clone();
     let trial_session_for_toggle = trial_session.clone();
+    let timing_trend_for_toggle = timing_trend.clone();
     let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
         let enable = !adaptive_mode.get_untracked();
         adaptive_mode.set(enable);
+        // Coach cues are mode-scoped: switching either way starts clean, and
+        // the overlay is absent entirely while Coach is off.
+        timing_trend_for_toggle.reset_cue();
         if enable {
             // #362: only one controller may own execution or tolerance for a
             // session. Starting an adaptive session cancels the focused trial
@@ -11570,6 +11624,20 @@ fn App() -> impl IntoView {
                 </div>
               </div>
               <div id="notation" class="notation" role="region" aria-label="Musical notation" aria-live="off" tabindex="0"></div>
+              // Coach drift cue (issue 533): the visual is pre-rendered while
+              // Coach is on and only its data-cue attribute changes on a
+              // transition, so CSS animates opacity/transform alone. It never
+              // takes pointer events and the polite live region carries the
+              // plain-language equivalent without announcing per hit.
+              {move || adaptive_mode.get().then(|| view!{
+                <div class="coach-cue" data-cue=move || coach_cue.get().as_str() aria-hidden="true">
+                  <span class="coach-cue-icon coach-cue-rushing"><Rewind size=96/></span>
+                  <span class="coach-cue-icon coach-cue-dragging"><FastForward size=96/></span>
+                  <span class="coach-cue-label coach-cue-rushing">"Rushing"</span>
+                  <span class="coach-cue-label coach-cue-dragging">"Dragging"</span>
+                </div>
+              })}
+              <p class="coach-cue-live sr-only" aria-live="polite" aria-atomic="true">{move || if adaptive_mode.get() { coach_cue.get().announcement() } else { "" }}</p>
               <div id="highway" class=move || if highway.get() && !diagnostic_highway_disabled.get(){"highway-view"}else{"highway-view hidden"} role="region" aria-label="Drum highway">
                 <div id="highway-timeline" class="highway-timeline"></div>
                 <p id="highway-error" class="highway-error hidden" role="status"></p>
@@ -17190,6 +17258,26 @@ mod timing_trend_lifecycle_tests {
         trend.observe_update(&[feedback(Judgement::Late, Some(40.0), true)], true);
         assert_eq!(trend.snapshot().samples, 1);
         assert!((trend.snapshot().bias_ms - 30.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_live_handle_publishes_a_cue_only_after_sustained_evidence_and_resets_it() {
+        let trend = TimingTrendHandle::new();
+        assert_eq!(trend.cue(), TimingCue::Neutral);
+        // Strong late hits: the cue waits for enough samples and sustained
+        // evidence before entering, and late results routed from an outgoing
+        // attempt never advance it.
+        for _ in 0..7 {
+            trend.observe_update(&[feedback(Judgement::Late, Some(30.0), true)], false);
+        }
+        assert_eq!(trend.cue(), TimingCue::Neutral);
+        trend.observe_update(&[feedback(Judgement::Late, Some(30.0), true)], false);
+        assert_eq!(trend.cue(), TimingCue::Dragging);
+        trend.observe_update(&[feedback(Judgement::Early, Some(-60.0), true)], true);
+        assert_eq!(trend.cue(), TimingCue::Dragging);
+        trend.reset_for(TimingTrendBoundary::CountIn);
+        assert_eq!(trend.cue(), TimingCue::Neutral);
+        assert!(trend.snapshot().is_empty());
     }
 
     #[test]
