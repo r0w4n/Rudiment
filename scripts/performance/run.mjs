@@ -17,6 +17,12 @@ const trace=flag('--trace');
 const fixtureManifest=JSON.parse(await readFile('web/public/exercises/performance/manifest.json','utf8'));
 const tierFixtures={fast:['small','medium'],full:['small','medium','large','extreme','dense'],endurance:['medium']};
 if(!tierFixtures[tier])throw new Error(`Unknown tier: ${tier}`);
+// Optional comma-separated subset for one focused workload (for example a
+// dense-fixture Coach comparison) without running the whole tier. Gated runs
+// keep their complete tier signature; a subset is diagnostic output only.
+const requestedFixtures=argument('--fixtures',null);
+const selectedFixtures=requestedFixtures?requestedFixtures.split(',').filter(Boolean):tierFixtures[tier];
+for(const fixtureId of selectedFixtures)if(!tierFixtures[tier].includes(fixtureId))throw new Error(`Fixture ${fixtureId} is not part of tier ${tier}`);
 
 const percentile=(values,p)=>{
   if(!values.length)return null;
@@ -238,6 +244,90 @@ async function runInteractions(page,fixtureId){
   }};
 }
 
+// Coach cue overhead (issue 533): the same dense 240 BPM workload with Coach
+// off and on, driving deliberately late hits so the hysteretic cue path is
+// exercised. Each hit waits for its own mutation (or a timeout), so a sparse
+// result cannot be charged to the following hit, and every pass restarts the
+// exercise so the trend starts clean instead of inheriting the previous pass.
+// It records the per-hit mutation latency, callback pacing, Long Tasks, cue
+// transitions and the final cue; it is a diagnostic comparison like the
+// highway renderer, not a new gated baseline.
+async function setCoach(page,coach){
+  const button=page.getByRole('button',{name:'Adaptive training'});
+  const pressed=(await button.getAttribute('aria-pressed'))==='true';
+  if(pressed!==coach)await button.click();
+}
+
+async function driveCoachPass(page,coach){
+  // Both passes run the same ordinary-practice exercise. Restarting while
+  // Coach is on can launch an adaptive session that picks a different tempo or
+  // bar scope, which would swamp the cue cost being measured, so turn Coach
+  // off before the restart and switch it back on only once the run is paused.
+  await setCoach(page,false);
+  const restart=page.getByRole('button',{name:/Restart/});
+  if(await restart.isVisible().catch(()=>false))await restart.click();
+  else if(!(await page.getByRole('button',{name:/Pause/}).isVisible().catch(()=>false))){
+    const resume=page.getByRole('button',{name:/Resume|Start practice/}).first();
+    if(await resume.isVisible().catch(()=>false))await resume.click();
+  }
+  await page.waitForFunction(()=>window.rudiment?.currentAudioBeat?.()>0.05,null,{timeout:15_000}).catch(()=>{});
+  // Pause, switch Coach, resume: the pause boundary resets the trend and cue,
+  // so the only difference between the two passes is the overlay itself.
+  const pause=page.getByRole('button',{name:/Pause/});
+  if(await pause.isVisible().catch(()=>false))await pause.click();
+  await setCoach(page,coach);
+  const resume=page.getByRole('button',{name:/Resume/}).first();
+  if(await resume.isVisible().catch(()=>false))await resume.click();
+  await page.waitForFunction(()=>window.rudiment?.currentAudioBeat?.()>0.05,null,{timeout:15_000}).catch(()=>{});
+  const sample=await page.evaluate(async ()=>{
+    const app=window.rudiment;
+    window.rudiment.resetPerformanceDiagnostics();
+    const observed=window.__rudimentObserved;
+    observed.longTasks.length=0;observed.frames.length=0;observed.frameSamples.length=0;
+    const root=document.querySelector('#notation'),cueElement=document.querySelector('.coach-cue');
+    const cueTransitions=[];
+    const cueObserver=new MutationObserver(()=>cueTransitions.push(cueElement.dataset.cue));
+    if(cueElement)cueObserver.observe(cueElement,{attributes:true,attributeFilter:['data-cue']});
+    const bpm=app.audioDiagnostics().transportBpm||240,beatMs=60000/bpm;
+    const raf=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    let beat=Math.ceil(app.currentAudioBeat())+1,hitsDriven=0;
+    const mutationLatencyMs=[],mutationTimeouts=[];
+    const deadline=performance.now()+20_000;
+    for(let index=0;index<16&&performance.now()<deadline;index++){
+      const target=beat+28/beatMs;
+      while(app.currentAudioBeat()<target&&performance.now()<deadline)await raf();
+      if(performance.now()>=deadline)break;
+      const latency=await new Promise(resolve=>{
+        const start=performance.now();let settled=false;
+        const finish=value=>{if(settled)return;settled=true;observer.disconnect();resolve(value);};
+        const observer=new MutationObserver(()=>finish(performance.now()-start));
+        observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-judgement']});
+        const input=window.__rudimentPerfInput;
+        if(input?.dispatch)input.dispatch([0x99,38,96]);
+        else window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true}));
+        setTimeout(()=>finish(null),250);
+      });
+      if(latency===null)mutationTimeouts.push(index);else mutationLatencyMs.push(latency);
+      hitsDriven+=1;
+      await new Promise(resolve=>setTimeout(resolve,0));
+      beat+=1;
+    }
+    cueObserver.disconnect();
+    await new Promise(resolve=>setTimeout(resolve,300));
+    const diagnostics=app.performanceDiagnostics?.()??{};
+    return {hitsDriven,mutationLatencyMs,mutationTimeouts,cueTransitions,cue:cueElement?.dataset.cue??null,frameIntervalMs:observed.frames.filter(value=>value<1000),longTaskMs:[...observed.longTasks],midiCallbackMs:diagnostics.midi_callback_ms??[],scoreUpdateMs:diagnostics.score_update_ms??[]};
+  });
+  return {coach,cue:sample.cue,cueTransitions:sample.cueTransitions,hitsDriven:sample.hitsDriven,mutationLatency:summary(sample.mutationLatencyMs),mutationTimeouts:sample.mutationTimeouts.length,frameInterval:summary(sample.frameIntervalMs),longTask:summary(sample.longTaskMs),midiCallback:summary(sample.midiCallbackMs),scoreUpdate:summary(sample.scoreUpdateMs)};
+}
+
+async function measureCoachCue(page){
+  const off=await driveCoachPass(page,false);
+  const on=await driveCoachPass(page,true);
+  await driveCoachPass(page,false);
+  const delta=(a,b)=>a===null||b===null?null:b-a;
+  return {off,on,delta:{mutationLatencyP95Ms:delta(off.mutationLatency.p95,on.mutationLatency.p95),frameIntervalP95Ms:delta(off.frameInterval.p95,on.frameInterval.p95),longTaskP95Ms:delta(off.longTask.p95,on.longTask.p95),midiCallbackP95Ms:delta(off.midiCallback.p95,on.midiCallback.p95),scoreUpdateP95Ms:delta(off.scoreUpdate.p95,on.scoreUpdate.p95)},note:'Dense 240 BPM workload with deliberately late hits, each awaited to its own mutation or a 250 ms timeout. Every pass restarts the exercise. The dense eight-per-beat onset grid at 240 BPM keeps the nearest-note signed error inside half an onset (about 15 ms), so the cue can stay neutral here; cueTransitions records whether it actually changed. Mutation latency is event-to-DOM-mutation, not paint.'};
+}
+
 // Instrumentation-overhead comparison (#42): the identical steady-playback
 // scenario with performance counters on versus off. Positions and diagnostics
 // recording only exist in the instrumented context, so the comparison bounds
@@ -290,7 +380,7 @@ async function runEndurance(page){
 }
 
 try{
-  for(const fixtureId of tierFixtures[tier]){
+  for(const fixtureId of selectedFixtures){
     for(let repeat=0;repeat<repeats;repeat++){
       const context=await createContext(`${tier}-${fixtureId}-${repeat+1}`),page=await context.newPage();
       await page.goto(baseURL,{waitUntil:'networkidle'});await page.locator('.score-note').first().waitFor();
@@ -298,6 +388,7 @@ try{
       const loaded=await loadFixture(page,fixtureId);loaded.repeat=repeat+1;loaded.deviceIdentity=identity;results.push(loaded);
       if((tier==='fast'&&fixtureId==='medium'&&repeat===0)||(tier==='full'&&['large','extreme','dense'].includes(fixtureId))){
         const interactions=await runInteractions(page,fixtureId);interactions.deviceIdentity=identity;
+        if(tier==='full'&&fixtureId==='dense')interactions.coachCue=await measureCoachCue(page);
         // The overhead comparison rides on the interactions scenario instead of
         // being its own top-level scenario: compare.mjs enforces that the
         // scenario list matches the baseline workload signature, and an extra
