@@ -23,7 +23,7 @@ viewport or transport dependencies. It reuses the existing canonical data:
 
 ## Path definition format
 
-Three committed paths, defined declaratively with stable IDs. A pathway is a
+Four committed paths, defined declaratively with stable IDs. A pathway is a
 **view over the shared exercise pool**, not a private exercise list:
 
 ```text
@@ -169,6 +169,32 @@ syncopation composite dips for a pedagogical reason. A dedicated calibration
 test requires every stage from four to six to beat the earlier stages'
 syncopation composite unless it declares such an exception, and requires the
 second half to beat the first overall.
+
+### `limb-independence` — "Limb Independence" (issue #475, stages 1–2)
+
+The pathway shell is a metadata view over the shared pool: selection is every
+non-PAS entry weighted at least 20 for the `limb-independence` skill tag,
+ordering is that skill's composite, and stages are grouped by content.
+
+| Stage ID | Title | Content |
+| --- | --- | --- |
+| `limb-independence-ostinato` | On-beat ostinato | Foot ostinato under a hand line, on-beat dominant (offbeat share ≤ 0.4) with simultaneous hits (≥ 0.5) on at most three limbs. |
+| `limb-independence-reading` | Independent reading line | The same three-limb setup with the reading line moving off the beat (offbeat share ≥ 0.5), so the hands stop tracking the foot. |
+
+Groove fundamentals are excluded: groove is musical application, not a
+preparatory drill. Four-limb capstones and mixed warm-ups are excluded because
+stages 1–2 are the single/two-limb ostinato stages. The pool has no simple
+hi-hat-pedal drill (`w08` is the only pedal-hat entry and it is a four-limb
+advanced capstone), so the hi-hat-foot stage is recorded as a gap rather than
+mislabeling an advanced exercise here.
+
+Each exercise's canonical difficulty profile records `ostinato-load` and
+`reading-line-load` separately (the most repetitive limb's bar-pattern
+consistency versus the least repetitive limb's variation), so a fixed anchor
+and a moving reading line are distinguishable instead of collapsing into one
+coordination value. The second stage declares a focus exception because
+simultaneous hits fall as the reading line becomes independent, even though
+the exercise is pedagogically harder.
 
 ## Completion rule and recommendation
 

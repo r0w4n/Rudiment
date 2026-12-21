@@ -73,7 +73,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -174,7 +176,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -276,7 +280,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -378,7 +384,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -478,7 +486,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -578,7 +588,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -690,7 +702,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.875,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
           }
         },
         "equipment": {
@@ -804,7 +818,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.875,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
           }
         },
         "equipment": {
@@ -919,7 +935,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.875,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
           }
         },
         "equipment": {
@@ -1034,7 +1052,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.875,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
           }
         },
         "equipment": {
@@ -1140,7 +1160,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -1244,7 +1266,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -1350,7 +1374,9 @@
             "accent_ghost_contrast": 0.511811,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -1469,7 +1495,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.875,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
           }
         },
         "equipment": {
@@ -1591,7 +1619,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.875,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
           }
         },
         "equipment": {
@@ -1713,7 +1743,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.875,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
           }
         },
         "equipment": {
@@ -1845,7 +1877,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.811278,
             "repetition_share": 0.75,
-            "phrase_length": 4
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -2006,7 +2040,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -2138,7 +2174,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -2288,7 +2326,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -2419,7 +2459,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -2561,7 +2603,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -2718,7 +2762,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -2863,7 +2909,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -3014,7 +3062,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -3171,7 +3221,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -3340,7 +3392,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -3515,7 +3569,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -3696,7 +3752,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -3889,7 +3947,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -4094,7 +4154,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -4311,7 +4373,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -4471,7 +4535,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -4655,7 +4721,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -4863,7 +4931,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -5047,7 +5117,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -5160,7 +5232,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -5309,7 +5383,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -5446,7 +5522,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -5589,7 +5667,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -5752,7 +5832,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -5913,7 +5995,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -6100,7 +6184,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -6261,7 +6347,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -6410,7 +6498,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -6571,7 +6661,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -6708,7 +6800,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -6821,7 +6915,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -6946,7 +7042,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -7077,7 +7175,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -7208,7 +7308,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -7352,7 +7454,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -7497,7 +7601,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -7648,7 +7754,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -7785,7 +7893,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -7928,7 +8038,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -8077,7 +8189,9 @@
             "accent_ghost_contrast": 0.23622,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -8180,7 +8294,9 @@
             "accent_ghost_contrast": 0.251969,
             "pattern_entropy": 0.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -8277,7 +8393,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.875,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.25
           }
         },
         "equipment": {
@@ -8374,7 +8492,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.0,
             "repetition_share": 0.944444,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.111111,
+            "reading_line_load": 0.888889
           }
         },
         "equipment": {
@@ -8471,7 +8591,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 1.521928,
             "repetition_share": 0.7,
-            "phrase_length": 8
+            "phrase_length": 8,
+            "ostinato_load": 0.7,
+            "reading_line_load": 0.3
           }
         },
         "equipment": {
@@ -8568,7 +8690,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 1.950212,
             "repetition_share": 0.714286,
-            "phrase_length": 12
+            "phrase_length": 12,
+            "ostinato_load": 0.714286,
+            "reading_line_load": 0.285714
           }
         },
         "equipment": {
@@ -8665,7 +8789,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 2.281036,
             "repetition_share": 0.722222,
-            "phrase_length": 16
+            "phrase_length": 16,
+            "ostinato_load": 0.722222,
+            "reading_line_load": 0.277778
           }
         },
         "equipment": {
@@ -8774,7 +8900,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 1.521928,
             "repetition_share": 0.7,
-            "phrase_length": 8
+            "phrase_length": 8,
+            "ostinato_load": 0.9,
+            "reading_line_load": 0.3
           }
         },
         "equipment": {
@@ -8885,7 +9013,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 1.950212,
             "repetition_share": 0.714286,
-            "phrase_length": 12
+            "phrase_length": 12,
+            "ostinato_load": 0.928571,
+            "reading_line_load": 0.285714
           }
         },
         "equipment": {
@@ -8998,7 +9128,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 2.281036,
             "repetition_share": 0.722222,
-            "phrase_length": 16
+            "phrase_length": 16,
+            "ostinato_load": 0.944444,
+            "reading_line_load": 0.277778
           }
         },
         "equipment": {
@@ -9100,7 +9232,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 1.0,
             "repetition_share": 0.75,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
           }
         },
         "equipment": {
@@ -9216,7 +9350,9 @@
             "accent_ghost_contrast": 0.0,
             "pattern_entropy": 0.811278,
             "repetition_share": 0.875,
-            "phrase_length": 1
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.1875
           }
         },
         "equipment": {
@@ -9340,7 +9476,9 @@
             "accent_ghost_contrast": 0.230971,
             "pattern_entropy": 1.591917,
             "repetition_share": 0.75,
-            "phrase_length": 16
+            "phrase_length": 16,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.3125
           }
         },
         "equipment": {
@@ -9484,7 +9622,9 @@
             "accent_ghost_contrast": 0.228428,
             "pattern_entropy": 2.531454,
             "repetition_share": 0.666667,
-            "phrase_length": 24
+            "phrase_length": 24,
+            "ostinato_load": 0.916667,
+            "reading_line_load": 0.333333
           }
         },
         "equipment": {
