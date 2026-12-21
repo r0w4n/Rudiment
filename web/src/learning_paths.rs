@@ -812,14 +812,37 @@ static LIMB_INDEPENDENCE_OSTINATO_BOUNDS: [FeatureBound; 3] = [
 ];
 
 /// Content bounds for the limb-independence reading stage: the reading line
-/// moves off the beat while the same three-limb setup is kept. Deeper
-/// four-limb coordination belongs to later stages.
-static LIMB_INDEPENDENCE_READING_BOUNDS: [FeatureBound; 2] = [
+/// moves off the beat while the same three-limb setup is kept. The simultaneous
+/// floor keeps a coupled anchor in this stage; fully alternating limbs are the
+/// next stage. Deeper four-limb coordination belongs to later stages.
+static LIMB_INDEPENDENCE_READING_BOUNDS: [FeatureBound; 3] = [
     FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.5),
+    FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.3),
     FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
 ];
 
-/// The Limb Independence pathway shell (issue #475, stages 1-2).
+/// Content bounds for the limb-independence third-limb stage: the offbeat line
+/// is played across three limbs with little simultaneous striking, so the
+/// second and third limbs alternate independently instead of tracking an
+/// anchor.
+static LIMB_INDEPENDENCE_THIRD_LIMB_BOUNDS: [FeatureBound; 4] = [
+    FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.4),
+    FeatureBound::at_most(DifficultyFeature::SimultaneousHitShare, 0.3),
+    FeatureBound::at_least(DifficultyFeature::LimbCount, 3.0),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
+];
+
+/// Content bounds for the limb-independence four-way stage: a fourth limb joins
+/// and every limb runs its own pattern. The stage deliberately holds both a
+/// simultaneous-heavy capstone and an alternating-heavy one so the contrast is
+/// practised rather than assumed.
+static LIMB_INDEPENDENCE_FOUR_WAY_BOUNDS: [FeatureBound; 2] = [
+    FeatureBound::at_least(DifficultyFeature::IndependentPatterns, 4.0),
+    FeatureBound::at_least(DifficultyFeature::LimbCount, 4.0),
+];
+
+/// The Limb Independence pathway (issue #475 stages 1-2, issue #476 stages
+/// 3-4).
 ///
 /// It is a metadata view over the shared pool, not a private exercise list.
 /// Membership is the pool's weighted `limb-independence` tag, ordering is that
@@ -828,13 +851,18 @@ static LIMB_INDEPENDENCE_READING_BOUNDS: [FeatureBound; 2] = [
 ///
 /// 1. an on-beat foot ostinato under a hand line, where the limbs strike
 ///    together;
-/// 2. the same setup with the reading line moving off the beat, so the hands
-///    stop tracking the foot.
+/// 2. the same setup with the reading line moving off the beat while a
+///    simultaneous anchor remains;
+/// 3. the offbeat line spread across three alternating limbs;
+/// 4. four independent limb patterns, contrasting simultaneous-heavy and
+///    alternating-heavy coordination.
+///
+/// Each stage adds one principal dimension: reading independence, then a third
+/// alternating limb, then a fourth independent pattern. Independent-pattern
+/// count therefore rises from stage three to stage four.
 ///
 /// Groove fundamentals are excluded because they are musical application, not
-/// preparatory drills. Four-limb capstones and mixed warm-ups are excluded
-/// because stages 1-2 are the single/two-limb ostinato stages; they return in
-/// later limb-independence stages.
+/// preparatory drills.
 ///
 /// `ostinato_load` and `reading_line_load` in each exercise's canonical
 /// difficulty profile record the two structures separately, so a fixed anchor
@@ -844,8 +872,8 @@ fn limb_independence_definition() -> LearningPathDefinition {
     LearningPathDefinition {
         id: LIMB_INDEPENDENCE_ID,
         title: "Limb Independence",
-        description: "A fixed foot ostinato under a hand reading line, first on the beat and \
-             then with the reading line moving independently.",
+        description: "A fixed foot ostinato under a hand reading line, moving from a tracked \
+             on-beat anchor to three alternating limbs and finally four independent patterns.",
         view: PoolView {
             selection: SelectionRule::non_pas()
                 .requiring(WeightedSkillTag::new(SkillTag::LimbIndependence, 20)),
@@ -868,22 +896,6 @@ fn limb_independence_definition() -> LearningPathDefinition {
                     exercise_id: "f17_groove_and_fill",
                     reason: "Groove application, not a preparatory limb-independence drill.",
                 },
-                PoolExclude {
-                    exercise_id: "w08_advanced_coordination_pyramid",
-                    reason: "Four-limb coordination belongs to a later limb-independence stage.",
-                },
-                PoolExclude {
-                    exercise_id: "w10_beginner_warmup",
-                    reason: "Mixed warm-up vocabulary, not a focused ostinato drill.",
-                },
-                PoolExclude {
-                    exercise_id: "w11_intermediate_warmup",
-                    reason: "Mixed warm-up vocabulary, not a focused ostinato drill.",
-                },
-                PoolExclude {
-                    exercise_id: "w12_advanced_warmup",
-                    reason: "Four-limb mixed warm-up belongs to a later stage.",
-                },
             ],
             curated_order: Vec::new(),
         },
@@ -903,6 +915,22 @@ fn limb_independence_definition() -> LearningPathDefinition {
                 focus_exception: Some(
                     "The reading line moves off the beat, so simultaneous hits fall even though limb independence rises; the composite therefore dips at the transfer from a tracked ostinato to an independent line.",
                 ),
+            },
+            LearningStageDefinition {
+                id: "limb-independence-third-limb",
+                title: "Third alternating limb",
+                selector: StageSelector::Features(&LIMB_INDEPENDENCE_THIRD_LIMB_BOUNDS),
+                focus_skill: Some(SkillTag::LimbIndependence),
+                focus_exception: Some(
+                    "Little simultaneous striking remains once three limbs alternate independently, so the limb-independence composite dips even though the coordination demand rises; the composite weights simultaneous hits as difficulty.",
+                ),
+            },
+            LearningStageDefinition {
+                id: "limb-independence-four-way",
+                title: "Four-way coordination",
+                selector: StageSelector::Features(&LIMB_INDEPENDENCE_FOUR_WAY_BOUNDS),
+                focus_skill: Some(SkillTag::LimbIndependence),
+                focus_exception: None,
             },
         ],
     }
@@ -2993,10 +3021,10 @@ mod tests {
     }
 
     #[test]
-    fn limb_independence_view_is_tagged_pool_content_with_two_content_stages() {
+    fn limb_independence_view_is_tagged_pool_content_with_four_content_stages() {
         let definition = path(LIMB_INDEPENDENCE_ID).expect("limb-independence path exists");
         validate_pathway(definition).expect("committed limb-independence view is valid");
-        assert_eq!(definition.stages.len(), 2);
+        assert_eq!(definition.stages.len(), 4);
         let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("steps resolve");
         assert!(!steps.is_empty());
 
@@ -3054,8 +3082,89 @@ mod tests {
                 .unwrap()
                 .features;
             assert!(features.offbeat_onset_share >= 0.5, "{}", step.exercise_id);
+            assert!(
+                features.simultaneous_hit_share >= 0.3,
+                "{}",
+                step.exercise_id
+            );
             assert!(features.limb_count <= 3, "{}", step.exercise_id);
         }
+
+        // Stage three spreads the offbeat line over three alternating limbs;
+        // stage four adds a fourth independent pattern.
+        let third = by_stage(2);
+        let four_way = by_stage(3);
+        assert!(!third.is_empty());
+        assert!(!four_way.is_empty());
+        for step in &third {
+            let features = &catalogue_entry(step.exercise_id)
+                .unwrap()
+                .metadata
+                .difficulty
+                .as_ref()
+                .unwrap()
+                .features;
+            assert!(features.offbeat_onset_share >= 0.4, "{}", step.exercise_id);
+            assert!(
+                features.simultaneous_hit_share <= 0.3,
+                "{}",
+                step.exercise_id
+            );
+            assert_eq!(features.limb_count, 3, "{}", step.exercise_id);
+        }
+        for step in &four_way {
+            let features = &catalogue_entry(step.exercise_id)
+                .unwrap()
+                .metadata
+                .difficulty
+                .as_ref()
+                .unwrap()
+                .features;
+            assert!(features.independent_patterns >= 4, "{}", step.exercise_id);
+            assert!(features.limb_count >= 4, "{}", step.exercise_id);
+        }
+        let independent = |stage: &[&PathStep]| -> Vec<u8> {
+            stage
+                .iter()
+                .map(|step| {
+                    catalogue_entry(step.exercise_id)
+                        .unwrap()
+                        .metadata
+                        .difficulty
+                        .as_ref()
+                        .unwrap()
+                        .features
+                        .independent_patterns
+                })
+                .collect()
+        };
+        let third_patterns = independent(&third);
+        let four_way_patterns = independent(&four_way);
+        assert!(
+            four_way_patterns.iter().min() > third_patterns.iter().max(),
+            "independent-pattern count must increase from stage 3 to 4: \
+             {third_patterns:?} -> {four_way_patterns:?}"
+        );
+        // The four-way stage deliberately contrasts a simultaneous-heavy
+        // capstone with an alternating-heavy one.
+        let simultaneous = |stage: &[&PathStep]| -> Vec<f64> {
+            stage
+                .iter()
+                .map(|step| {
+                    catalogue_entry(step.exercise_id)
+                        .unwrap()
+                        .metadata
+                        .difficulty
+                        .as_ref()
+                        .unwrap()
+                        .features
+                        .simultaneous_hit_share
+                })
+                .collect()
+        };
+        let four_way_simultaneous = simultaneous(&four_way);
+        assert!(four_way_simultaneous.iter().any(|share| *share >= 0.5));
+        assert!(four_way_simultaneous.iter().any(|share| *share <= 0.3));
 
         // Ostinato and reading-line structure are recorded separately instead
         // of collapsing into one coordination value.
@@ -3081,6 +3190,43 @@ mod tests {
                     > 0.0
             }),
             "the reading stage must carry reading-line load"
+        );
+    }
+
+    #[test]
+    fn limb_independence_later_stages_are_ordered_or_pinned() {
+        let definition = path(LIMB_INDEPENDENCE_ID).expect("limb-independence path exists");
+        let steps = steps_of(definition);
+        let stage_mean = |index: usize| -> f64 {
+            let scores: Vec<f64> = steps
+                .iter()
+                .filter(|step| step.stage_index == index)
+                .filter_map(|step| {
+                    let profile = catalogue_entry(step.exercise_id)?
+                        .metadata
+                        .difficulty
+                        .as_ref()?;
+                    Some(f64::from(
+                        profile.composite(SkillTag::LimbIndependence).score,
+                    ))
+                })
+                .collect();
+            assert!(!scores.is_empty(), "stage {index} has no scored steps");
+            scores.iter().sum::<f64>() / scores.len() as f64
+        };
+        let earlier_max = (0..2).map(stage_mean).fold(0.0, f64::max);
+        for index in 2..4 {
+            let stage = &definition.stages[index];
+            let mean = stage_mean(index);
+            assert!(
+                mean > earlier_max || stage.focus_exception.is_some(),
+                "{} composite {mean} does not exceed the earlier stages' {earlier_max}",
+                stage.id
+            );
+        }
+        assert!(
+            stage_mean(3) > stage_mean(2),
+            "four-way coordination must outrank the third-limb stage"
         );
     }
 
