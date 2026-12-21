@@ -143,7 +143,9 @@ async function installMidiInput(page: Page) {
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
+      // Callers pass the scheduled onset (plus any configured late offset);
+      // the wall clock is never a strike time.
+      dispatch: (data: number[], timestamp: number) =>
         input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
     };
     const access = {
@@ -301,8 +303,12 @@ async function playAttempt(page: Page, plan: PlayPlan) {
               count += 1;
               setTimeout(
                 () => {
-                  dispatched.push(performance.now());
-                  runtime.__resetInput.dispatch([0x99, 38, 108], performance.now());
+                  dispatched.push(at);
+                  // Dispatch with the intended scheduled onset (plus the
+                  // configured late offset) rather than the wall clock when
+                  // the timer happens to fire: under load the callback can be
+                  // arbitrarily late and would turn a matching hit into a miss.
+                  runtime.__resetInput.dispatch([0x99, 38, 108], at);
                 },
                 Math.max(0, at - performance.now()),
               );

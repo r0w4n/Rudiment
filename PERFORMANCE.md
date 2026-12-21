@@ -346,6 +346,71 @@ The per-hit cost is now independent of the retained expected-set size. The
 browser `score_update_ms` and `midi_callback_ms` measurements remain the
 production budgets; this native diagnostic isolates the core work.
 
+### Live timing-trend estimator (issue 532)
+
+The signed timing-trend estimator (`crates/core/src/timing_trend.rs`) keeps
+fixed scalar state only: an exponentially weighted mean error, a weighted
+least-squares slope against musical position, and a weighted error spread. One
+confirmed matched hit performs a constant number of arithmetic operations with
+no allocation, `Vec` growth, sorting, string formatting, layout read or DOM
+access, so its cost is independent of attempt length. The unit test
+`update_is_bounded_constant_state_and_work` pins the constant footprint across
+one million updates.
+
+The estimator is now on the live practice path. Both scoring drains (the
+transport frame and the MIDI hit turn) feed the same `TimingTrendHandle` from
+`take_feedback_update`. That method returns each newly confirmed result exactly
+once plus the current provisional projection (pinned by the core test
+`v4_confirmed_updates_are_emitted_once_from_the_single_result_store`), and the
+estimator itself ignores provisional, extra, wrong-instrument and missed
+results. Results routed through the retained ledger of an outgoing attempt are
+explicitly excluded, so a boundary tail never joins the successor's trend. The
+trend resets at attempt start, tempo change, count-in, pause, resume and
+selection change; web tests pin both the discard behaviour and that every
+boundary is wired in production source. It remains coaching/presentation state
+and changes no scoring, precision ownership or learning decision.
+
+Isolate the native update cost with:
+
+```sh
+cargo run -p rudiment-core --locked --release --example timing_trend_study
+```
+
+The study prints ns/update at increasing history lengths; a flat series is the
+constant-work evidence. The browser performance harness remains the authority
+for end-to-end input-to-paint latency, frame intervals and Long Tasks on the
+dense 240 BPM workload.
+
+#### Dense 240 BPM browser evidence
+
+Two consecutive `full`-tier runs with the estimator enabled (Chrome 159,
+Linux x64, AMD EPYC 9V74, 4 CPUs) on the dense 64-bar / 240 BPM / subdivision-8
+highway workload, p95 of the raw samples:
+
+| Observation              | Run 1   | Run 2   | Difference   |
+| ------------------------ | ------- | ------- | ------------ |
+| Input-to-paint (MIDI)    | 32.8 ms | 32.5 ms | 0.3 ms       |
+| Animation-frame interval | 27.9 ms | 27.0 ms | 0.9 ms       |
+| Long Task                | 1425 ms | 1446 ms | 21 ms (1.5%) |
+| MIDI callback            | 1.00 ms | 0.80 ms | 0.20 ms      |
+| Score update             | 0.30 ms | 0.30 ms | 0.00 ms      |
+| Feedback paint work      | 4.60 ms | 4.80 ms | 0.20 ms      |
+
+The two runs differ by well under a millisecond for input-to-paint and by about
+one millisecond for frame intervals; the Long Task samples (two per run) are
+dominated by exercise import/render setup at the start of the scenario, not by
+per-hit work, and differ by 1.5%. These are run-to-run noise, and the per-hit
+channels (score update, MIDI callback, feedback paint) are unchanged within
+noise. No on/off baseline was available on this host: the checked-in full
+baseline was recorded on darwin/arm64 and is not comparable, and the linux fast
+baseline does not include the dense fixture. The fast suite
+(`perf:fast:measure`) ran with the estimator live and passed every absolute
+budget: `midi_event_to_paint` p95 39.70 ms, frame interval p95 17.96 ms, Long
+Task p95 380.15 ms, MIDI callback p95 0.70 ms and score update p95 0.20 ms.
+Its relative midi-to-paint comparison (+22.0% against the Chrome 158 / EPYC
+7763 baseline) is diagnostic only because the browser major and CPU differ;
+score update was unchanged at 0.20 ms.
+
 ## Hardware-in-the-loop
 
 Simulation validates Rudiment's browser event path, filtering, matching and rendering, not physical latency. Use the USB drum-kit checklist in `TESTING.md` for actual devices. Record Chrome/OS, interface and drum module, connection type, audio route, calibration, at least 100 strikes at each tested tempo, and p50/p95/p99/max arrival-to-processing and acoustic/loopback measurements. Do not merge hardware results with simulated delivery latency.

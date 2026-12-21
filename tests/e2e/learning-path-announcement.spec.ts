@@ -128,7 +128,9 @@ async function installScoredHitHarness(page: Page, hitsEnabled: boolean) {
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
+      // The driver below passes each scheduled onset; the wall clock is not a
+      // strike time.
+      dispatch: (data: number[], timestamp: number) =>
         input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
     };
     const access = {

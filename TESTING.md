@@ -16,6 +16,35 @@ The legacy commands above remain available. New automation and hooks use the `qa
 
 Rust tests cover SMF parsing, absolute tick conversion, metadata, lyric ambiguity, Note On velocity zero, instrument mapping, onset-derived quarter/eighth/sixteenth/triplet values, mixed subdivisions and rests, short-gate quarter-note imports, deterministic optimal one-to-one matching, exact timing boundaries, continuous piecewise scores, input offsets, score rounding, aggregate timing statistics, simultaneous and rapid hits, misses, duplicates, extras and wrong instruments. Browser tests cover the first-run workspace, bundled and file import, saved MIDI library restoration/deletion, readable non-scrolling results, two-hit result dismissal/start behavior, hit-to-start and statistics dialog behavior and persisted Perfect/Good/Early/Late/Miss totals, removed snare demo controls, score-integrated timing feedback, continuous playhead/pause/resume, rapid independent audio voices, keyboard lifecycle, local persistence, responsive layout (including Pixel 8 Pro portrait and landscape viewports), looping and simulated MIDI permission/device/message/reconnect states.
 
+## Deterministic browser-test drivers
+
+New browser specs must not measure wall-clock jitter to decide whether musical behaviour is
+correct. Under CI load a callback, animation frame or timer can be arbitrarily late even when the
+product is behaving exactly as scheduled, so a wall-clock threshold turns load into a flake.
+
+Use these patterns instead (see `tests/e2e/metronome-visuals.spec.ts`,
+`tests/e2e/performance-correctness.spec.ts` and `tests/e2e/adaptive-*.spec.ts` for examples):
+
+- **Drive simulated MIDI input with scheduled onsets.** Read the authoritative
+  `audioDiagnostics().referenceSchedule` (or the expected-note beat) and pass the scheduled
+  `performanceTime` (plus any intended early/late offset) as the MIDI `timeStamp`. Do not stamp a
+  hit with `performance.now()` inside a `setTimeout`/rAF callback: the callback may run late and
+  turn an intended matching hit into a miss.
+- **Assert against the scheduled/animation timeline, not callback arrival.** Animation
+  `startTime`, `data-scheduled-at` and the reference schedule are exact transport values. Compare
+  them directly (for example, membership in the scheduled beat grid) instead of deriving a beat
+  duration from observed deltas and multiplying its error.
+- **Prefer scale-free invariants.** Assertions such as "the correction moves the origin strictly
+  closer" or "the value stays monotonic" keep their meaning under load, while a fixed millisecond
+  budget does not.
+- **Use robust statistics for cadence, never a single worst-case gap.** A median update interval
+  distinguishes a real 10 Hz throttle from a 30 Hz tick even when one frame stalls. Do not raise a
+  threshold merely until a flaky assertion passes: the changed assertion must still fail when the
+  behaviour it guards regresses.
+
+The current per-file audit, including the remaining wall-clock entries and their justifications,
+is in [`docs/browser-timing-inventory.md`](docs/browser-timing-inventory.md).
+
 ## Demo checklist (no hardware)
 
 1. Open `http://127.0.0.1:5173` in Chrome. Confirm Single Paradiddle, 60 BPM, Demo input and “Hit your drum to start” are visible.
