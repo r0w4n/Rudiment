@@ -3,14 +3,14 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect, setCountIn} from './fixtures';
 
 // Issue 138: the transport carries exactly three controls - an icon-only
-// Restart, the Adaptive training toggle and one contextual primary action
+// Restart, the Coach toggle and one contextual primary action
 // (Start/Pause/Resume). The separate Stop button is gone: leaving adaptive
 // training is the toggle itself, and playback cleanup keeps living in the
 // existing Reset/pause lifecycle rather than a second halt control.
 
 const startButton = (page: Page) => page.locator('.start-button');
 const restartButton = (page: Page) => page.locator('.restart-button');
-const adaptiveToggle = (page: Page) => page.getByRole('button', { name: 'Adaptive training' });
+const adaptiveToggle = (page: Page) => page.getByRole('button', { name: 'Coach' });
 
 const idleDiagnostics = (page: Page) =>
   page.evaluate(() => {
@@ -174,7 +174,7 @@ test('toggle and restart keep their accessible names consistent with their conte
   await page.goto('/');
   await expect(adaptiveToggle(page)).toBeVisible();
   // Regression guard for the axe label-content-name-mismatch rule: the
-  // adaptive toggle names itself "Adaptive training" while showing "Adaptive",
+  // coach toggle's accessible name matches its visible "Coach" label,
   // and the icon-only restart has no visible text to contradict its label.
   const results = await new AxeBuilder({ page }).withRules(['label-content-name-mismatch']).analyze();
   expect(

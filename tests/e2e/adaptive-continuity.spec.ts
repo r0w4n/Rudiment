@@ -128,7 +128,7 @@ test('repeated failing adaptive bars keep consecutive downbeats one bar duration
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountIn(page);
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
@@ -271,7 +271,7 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttleRate });
   }
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 

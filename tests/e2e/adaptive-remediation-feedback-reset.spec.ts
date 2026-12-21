@@ -373,7 +373,7 @@ test('repeated remedial bar resets feedback, registers all sixteen hits and stay
 
   await installSessionRecorder(page);
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 

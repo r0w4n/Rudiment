@@ -753,7 +753,7 @@ test('entering a pathway resets adaptive mode, partial bar selection and looping
 
   // Stage stale practice state from an earlier session: Adaptive Learning on,
   // a partial bar range and continuous looping.
-  const adaptive = page.getByRole('button', { name: 'Adaptive training' });
+  const adaptive = page.getByRole('button', { name: 'Coach' });
   await adaptive.click();
   await expect(adaptive).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('Select bars').click();
@@ -777,7 +777,7 @@ test('entering a pathway resets adaptive mode, partial bar selection and looping
   await page.getByRole('button', { name: /^Practise Basic groove - quarters$/ }).click();
   await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
   await expect(page.locator('.exercise-heading')).toContainText('Basic groove - quarters');
-  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#loop-control-trigger')).toHaveText('1/1 LOOPS');
   // Full sheet plus a single pass is the "Start performance" configuration.
   await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();

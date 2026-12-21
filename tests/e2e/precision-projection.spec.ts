@@ -104,14 +104,14 @@ test('adaptive mode shows the combined Good projection and standard practice kee
   // Adaptive Learning on (the practice-only projection applies to the same
   // matched hits without changing their canonical judgements): the same
   // ~0 ms in-window hits collapse Perfect/Good into the single visible Good.
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await expect(page.locator('.adaptive-button')).toHaveAttribute('aria-pressed', 'true');
   await expect(assessedNote).toHaveAttribute('data-judgement', 'good');
   await expect(perfectFeedback(page)).toHaveCount(0);
 
   // Leaving adaptive training mid-session restores the canonical judgement
   // on the next visual commit; playback continues unchanged.
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await expect(page.locator('.adaptive-button')).toHaveAttribute('aria-pressed', 'false');
   await expect(perfectFeedback(page).first()).toBeVisible();
   await expect(assessedNote).toHaveAttribute('data-judgement', 'perfect');

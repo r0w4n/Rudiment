@@ -130,7 +130,7 @@ test('an active adaptive session swaps the key for live status and leaving resto
   await disableCountIn(page);
   await expect(legend(page)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
@@ -139,7 +139,7 @@ test('an active adaptive session swaps the key for live status and leaving resto
   // the same fourth transport column, and no duplicate feedback line is left
   // behind.
   await expect(status(page)).toBeVisible();
-  await expect(status(page)).toContainText('Assessment');
+  await expect(status(page)).toContainText('Coach ready');
   await expect(legend(page)).toHaveCount(0);
   const slot = await page.evaluate(() => {
     const bounds = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
@@ -161,7 +161,7 @@ test('an active adaptive session swaps the key for live status and leaving resto
 
   // Leaving adaptive training tears the session down: the key returns and no
   // stale status message survives.
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await expect(page.locator('.adaptive-button')).toHaveAttribute('aria-pressed', 'false');
   await expect(legend(page)).toBeVisible();
   await expect(status(page)).toHaveCount(0);
@@ -176,11 +176,11 @@ test('narrow mobile portrait keeps the key hidden and the adaptive status fits',
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   await disableCountIn(page);
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
   await expect(status(page)).toBeVisible();
-  await expect(status(page)).toContainText('Assessment');
+  await expect(status(page)).toContainText('Coach ready');
   const fits = await status(page).evaluate((element) => {
     const bounds = element.getBoundingClientRect();
     const start = document.querySelector('.start-button')!.getBoundingClientRect();

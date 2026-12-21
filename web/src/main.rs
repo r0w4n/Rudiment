@@ -1559,6 +1559,21 @@ impl AdaptiveStatus {
             baseline_accuracy: decision.baseline_accuracy,
         }
     }
+
+    /// The coach announcement for this decision: the learning policy's own
+    /// reason text, never an internal phase name. A focused-bar decision says
+    /// so in learner terms, and the upcoming tempo is appended only when the
+    /// reason does not already state it.
+    fn reason(&self) -> String {
+        let mut reason = match self.phase {
+            AdaptivePhase::BarPractice => format!("Focused bars \u{2014} {}", self.explanation),
+            _ => self.explanation.clone(),
+        };
+        if !reason.contains("BPM") {
+            reason.push_str(&format!(" \u{00b7} {} BPM", splash_bpm(self.bpm)));
+        }
+        reason
+    }
 }
 
 /// The brief centrally positioned phase announcement shown during the
@@ -1586,7 +1601,7 @@ impl AdaptiveSplash {
     /// improvement when one exists — factual data only, no praise.
     fn detail_from_status(status: &AdaptiveStatus) -> String {
         let Some(accuracy) = status.attempt_accuracy else {
-            return status.explanation.clone();
+            return String::new();
         };
         // Issue 241: a diagnostic result reports the two comparable
         // original-tempo scores beside each other with the signed
@@ -1622,9 +1637,8 @@ impl AdaptiveSplash {
     /// factual explanation for guided bar attempts, which keeps bar and
     /// full-piece scopes distinct.
     fn from_status(status: &AdaptiveStatus) -> Self {
-        let heading = format!("{} · {} BPM", status.phase.label(), splash_bpm(status.bpm));
         Self {
-            heading,
+            heading: status.reason(),
             detail: Self::detail_from_status(status),
         }
     }
@@ -1635,12 +1649,15 @@ impl AdaptiveSplash {
     /// what will be repeated before the count-in starts, with the completed
     /// attempt's factual detail underneath.
     fn bar_practice_entry(status: &AdaptiveStatus) -> Self {
+        let accuracy = Self::detail_from_status(status);
+        let bars = displayed_bar_list(&status.bars);
         Self {
-            heading: format!(
-                "Entering bar practice mode — {}",
-                displayed_bar_list(&status.bars)
-            ),
-            detail: Self::detail_from_status(status),
+            heading: status.reason(),
+            detail: if accuracy.is_empty() {
+                bars
+            } else {
+                format!("{bars} \u{00b7} {accuracy}")
+            },
         }
     }
 
@@ -1650,12 +1667,15 @@ impl AdaptiveSplash {
     /// confirmation is required; the completed consolidation run's factual
     /// detail stays underneath.
     fn diagnostic_entry(status: &AdaptiveStatus) -> Self {
+        let accuracy = Self::detail_from_status(status);
+        let target = format!("Target tempo check \u{00b7} {} BPM", splash_bpm(status.bpm));
         Self {
-            heading: format!(
-                "Let's check your progress at the target tempo: {} BPM",
-                splash_bpm(status.bpm)
-            ),
-            detail: Self::detail_from_status(status),
+            heading: status.reason(),
+            detail: if accuracy.is_empty() {
+                target
+            } else {
+                format!("{target} \u{00b7} {accuracy}")
+            },
         }
     }
 
@@ -1944,7 +1964,7 @@ impl AdaptiveSession {
             self.target_bpm,
             bars,
             format!(
-                "Full-piece assessment: play the whole selection at the original {} BPM.",
+                "Coach ready at {} BPM: play the whole selection; the first decision follows your attempt.",
                 splash_bpm(self.target_bpm)
             ),
         )
@@ -11810,13 +11830,13 @@ fn App() -> impl IntoView {
               <div class="transport">
                 <button id="restart-button" class=move || { if restart_shows_defaults_hint() {"restart-button exercise-modified"} else {"restart-button"} } type="button" aria-label=move || if restart_shows_defaults_hint() {"Restart practice. Double-tap for defaults"} else {"Restart practice"} aria-describedby="restart-defaults-hint" title="Restart practice. Double-tap, or press Shift+R, to restore exercise defaults" on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap for defaults"</small><span id="restart-defaults-hint" class="sr-only">"Double-tap to restore exercise defaults, or press Shift+R."</span></button>
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
-                <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Adaptive training" title="Adaptive training" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Adaptive"</span></span></button>
+                <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Coach" title="Coach" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Coach"</span></span></button>
               // The adaptive status replaces the timing key while an adaptive
               // session owns the run, and the key returns when the session
               // ends. Both occupy the fourth transport column beside the
               // compact Adaptive toggle, which now sits immediately to the
               // right of the Start button (issue 168).
-              {move || if adaptive_session_active.get(){adaptive_status.get().map(|status|view!{<p class="adaptive-status" role="status">{format!("{} · {}", status.phase.label(), status.explanation)}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
+              {move || if adaptive_session_active.get(){adaptive_status.get().map(|status|view!{<p class="adaptive-status" role="status">{status.reason()}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
               {move || if adaptive_session_active.get(){().into_any()}else{view!{
                 <aside class="timing-key" aria-label="Timing feedback key">
                   <span class="perfect"><i aria-hidden="true"></i>"Perfect"</span>
@@ -13191,26 +13211,28 @@ mod tests {
         );
     }
 
-    /// The entry announcement (issue 230) names the upcoming remedial bars in
-    /// the displayed 1-based numbering — "bar 3" for a single bar and
-    /// "bars 3–5" for a span — while ordinary transition announcements keep
-    /// their phase heading.
+    /// The entry announcement names the upcoming remedial bars in the
+    /// displayed 1-based numbering and carries the policy's reason text, not
+    /// an internal phase name.
     #[test]
-    fn adaptive_bar_practice_entry_announces_displayed_bars() {
+    fn adaptive_bar_practice_entry_announces_displayed_bars_and_reason() {
+        let reason = "Difficult attempts: reducing tempo to 72 BPM after exhausting support and precision options.";
         let status = AdaptiveStatus {
             phase: AdaptivePhase::BarPractice,
             bpm: 72.0,
             bars: vec![2],
-            explanation: "65% accuracy — reducing tempo by 10% to 72 BPM; starting bar practice."
-                .into(),
+            explanation: reason.into(),
             attempt_accuracy: Some(65.0),
             attempt_bpm: 80.0,
             improvement_points: Some(4.0),
             baseline_accuracy: None,
         };
         let splash = AdaptiveSplash::bar_practice_entry(&status);
-        assert_eq!(splash.heading, "Entering bar practice mode — bar 3");
-        assert_eq!(splash.detail, "65% accuracy at 80 BPM (+4 pp)");
+        assert_eq!(splash.heading, format!("Focused bars \u{2014} {reason}"));
+        assert_eq!(
+            splash.detail,
+            "bar 3 \u{00b7} 65% accuracy at 80 BPM (+4 pp)"
+        );
 
         // Several remedial bars read as a displayed 1-based span.
         let status = AdaptiveStatus {
@@ -13218,10 +13240,7 @@ mod tests {
             ..status
         };
         let splash = AdaptiveSplash::bar_practice_entry(&status);
-        assert_eq!(
-            splash.heading,
-            "Entering bar practice mode — bars 3\u{2013}5"
-        );
+        assert!(splash.detail.starts_with("bars 3\u{2013}5 \u{00b7} "));
 
         // Noncontiguous and unsorted selections stay complete and ordered.
         let status = AdaptiveStatus {
@@ -13229,62 +13248,110 @@ mod tests {
             ..status
         };
         let splash = AdaptiveSplash::bar_practice_entry(&status);
-        assert_eq!(
-            splash.heading,
-            "Entering bar practice mode — bars 1, 3\u{2013}4"
-        );
+        assert!(splash.detail.starts_with("bars 1, 3\u{2013}4 \u{00b7} "));
 
-        // The unchanged transition announcement keeps its phase heading so
-        // later bar-practice tempo changes stay distinct from the entry.
+        // The ordinary transition announcement uses the same reason text.
         assert_eq!(
             AdaptiveSplash::from_status(&status).heading,
-            "Bar practice · 72 BPM"
+            status.reason()
         );
     }
 
-    /// The transition announcement (issue 208) reports the upcoming phase
-    /// and tempo, the completed whole-selection attempt's accuracy at the
-    /// previous tempo plus the comparable improvement, and keeps guided bar
-    /// attempts on their factual explanation so unlike scopes never compare.
+    /// The transition announcement reports the policy reason, the completed
+    /// whole-selection attempt's accuracy at the previous tempo plus the
+    /// comparable improvement, and keeps guided bar attempts on their
+    /// factual detail so unlike scopes never compare.
     #[test]
-    fn adaptive_splash_reports_accuracy_tempo_and_improvement() {
+    fn adaptive_splash_reports_reason_accuracy_and_improvement() {
+        let reason = "Difficult attempts: reducing tempo to 72 BPM after exhausting support and precision options.";
         let status = AdaptiveStatus {
             phase: AdaptivePhase::BarPractice,
             bpm: 72.0,
             bars: vec![0],
-            explanation: "65% accuracy — reducing tempo by 10% to 72 BPM; starting bar practice."
-                .into(),
+            explanation: reason.into(),
             attempt_accuracy: Some(65.0),
             attempt_bpm: 80.0,
             improvement_points: Some(4.0),
             baseline_accuracy: None,
         };
         let splash = AdaptiveSplash::from_status(&status);
-        assert_eq!(splash.heading, "Bar practice · 72 BPM");
+        assert_eq!(splash.heading, format!("Focused bars \u{2014} {reason}"));
         assert_eq!(splash.detail, "65% accuracy at 80 BPM (+4 pp)");
 
         // A guided bar attempt has no comparable full-piece accuracy: the
-        // announcement keeps the factual explanation and the scopes apart.
+        // announcement keeps no unrelated detail.
         let status = AdaptiveStatus {
             attempt_accuracy: None,
             attempt_bpm: 72.0,
             improvement_points: None,
-            explanation: "Bar 2: missed note — repeating at 72 BPM.".into(),
+            explanation: "Practice conditions changed at this boundary.".into(),
             ..status
         };
         let splash = AdaptiveSplash::from_status(&status);
-        assert_eq!(splash.heading, "Bar practice · 72 BPM");
-        assert_eq!(splash.detail, "Bar 2: missed note — repeating at 72 BPM.");
+        assert_eq!(
+            splash.heading,
+            "Focused bars \u{2014} Practice conditions changed at this boundary. \u{00b7} 72 BPM"
+        );
+        assert_eq!(splash.detail, "");
 
-        // Fractional tempos keep their decimal in the heading.
+        // Fractional tempos keep their decimal when the reason has no tempo.
         let status = AdaptiveStatus {
             bpm: 77.5,
             ..status
         };
         assert_eq!(
             AdaptiveSplash::from_status(&status).heading,
-            "Bar practice · 77.5 BPM"
+            "Focused bars \u{2014} Practice conditions changed at this boundary. \u{00b7} 77.5 BPM"
         );
+    }
+
+    /// Coach announcements carry the policy reason and never an internal
+    /// phase name, for every phase.
+    #[test]
+    fn coach_announcements_never_use_phase_names() {
+        let phases = [
+            AdaptivePhase::Inactive,
+            AdaptivePhase::Assessment,
+            AdaptivePhase::BarPractice,
+            AdaptivePhase::Consolidation,
+            AdaptivePhase::Acceleration,
+            AdaptivePhase::Deceleration,
+            AdaptivePhase::Reassessment,
+            AdaptivePhase::Diagnostic,
+        ];
+        for phase in phases {
+            let status = AdaptiveStatus {
+                phase,
+                bpm: 90.0,
+                bars: vec![0],
+                explanation: "The policy's own reason.".into(),
+                attempt_accuracy: None,
+                attempt_bpm: 90.0,
+                improvement_points: None,
+                baseline_accuracy: None,
+            };
+            let text = format!(
+                "{} {} {}",
+                status.reason(),
+                AdaptiveSplash::from_status(&status).heading,
+                AdaptiveSplash::bar_practice_entry(&status).heading
+            );
+            for name in [
+                "Inactive",
+                "Assessment",
+                "Bar practice",
+                "Consolidation",
+                "Acceleration",
+                "Deceleration",
+                "Reassessment",
+                "Progress check",
+            ] {
+                assert!(
+                    !text.contains(name),
+                    "phase name {name:?} leaked into {text:?}"
+                );
+            }
+        }
     }
 
     /// Issue 241: the diagnostic transition announces the progress check at
@@ -13305,13 +13372,16 @@ mod tests {
         let splash = AdaptiveSplash::diagnostic_entry(&status);
         assert_eq!(
             splash.heading,
-            "Let's check your progress at the target tempo: 100 BPM"
+            "Let's check your progress at the target tempo: 100 BPM."
         );
-        assert_eq!(splash.detail, "99% accuracy at 70 BPM");
-        // The plain transition announcement keeps the phase heading.
+        assert_eq!(
+            splash.detail,
+            "Target tempo check \u{00b7} 100 BPM \u{00b7} 99% accuracy at 70 BPM"
+        );
+        // The plain transition announcement uses the same reason text.
         assert_eq!(
             AdaptiveSplash::from_status(&status).heading,
-            "Progress check · 100 BPM"
+            status.reason()
         );
     }
 
@@ -13334,7 +13404,7 @@ mod tests {
         };
         assert_eq!(
             AdaptiveSplash::from_status(&status).heading,
-            "Progress check · 70 BPM"
+            "30% at 100 BPM against a 12% baseline \u{2014} resuming training at 70 BPM."
         );
         assert_eq!(
             AdaptiveSplash::from_status(&status).detail,

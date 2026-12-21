@@ -203,7 +203,7 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
   await setRangeInSettings(page, 'Minimum BPM', '100');
 
   // The initial full-sheet attempt has a count-in.
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   const initialStart = await nextRunStart(page, cursor);
   expect(initialStart, 'initial attempt begins with a count-in').toBeLessThan(START_THRESHOLD);
@@ -246,7 +246,7 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
     const nextStart = await nextRunStart(page, cursor, false);
     if (nextStart >= START_THRESHOLD) {
       const status = await page.locator('.adaptive-status').textContent();
-      seamlessRepeat = status?.includes('Bar practice') ?? false;
+      seamlessRepeat = status?.includes('Focused bars') ?? false;
     }
   }
   const secondSeamlessStart = await nextRunStart(page, cursor, false);

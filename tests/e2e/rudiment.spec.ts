@@ -108,7 +108,7 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   // separate Stop control is gone; transport-controls.spec.ts covers the
   // toggle behaviour and layout.
   await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveCount(1);
   const transportButtons=await page.locator('.transport').evaluate(element=>{
     const restart=element.querySelector('.restart-button')!.getBoundingClientRect();
     const start=element.querySelector('.start-button')!.getBoundingClientRect();
@@ -4127,7 +4127,7 @@ test('Restart after adaptive training keeps the adapted tempo (issue 248)', asyn
 
   // Run an adaptive session and let the engine lower the tempo: play nothing
   // so the assessment evidence drives a reduction.
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect
@@ -4141,8 +4141,8 @@ test('Restart after adaptive training keeps the adapted tempo (issue 248)', asyn
   expect(Number.parseFloat(adaptedTempo!)).toBeLessThan(240);
 
   // Disabling adaptive training keeps the adapted tempo ...
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
-  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.visual-metronome-label')).toHaveText(adaptedTempo!);
 
   // ... and Reset keeps it too, instead of restoring the exercise's original

@@ -167,11 +167,11 @@ test('full reset drops transient adaptive overrides but keeps Adaptive selected'
 }) => {
   await page.goto('/');
   await disableCountIn(page);
-  const adaptive = page.getByRole('button', { name: 'Adaptive training' });
+  const adaptive = page.getByRole('button', { name: 'Coach' });
   await adaptive.click();
   await expect(adaptive).toHaveAttribute('aria-pressed', 'true');
   await page.locator('.start-button').click();
-  await expect(page.locator('.adaptive-status')).toContainText('Assessment');
+  await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
 
   await openFullReset(page);
   await resetDialog(page).getByRole('button', { name: 'Reset exercise' }).click();
@@ -187,5 +187,5 @@ test('full reset drops transient adaptive overrides but keeps Adaptive selected'
   ).toBe(false);
   // A fresh adaptive session can still be started.
   await page.locator('.start-button').click();
-  await expect(page.locator('.adaptive-status')).toContainText('Assessment');
+  await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
 });

@@ -49,11 +49,11 @@ test('full-sheet reset keeps the assessment session, tempo and scope', async ({ 
   const initial = await tempoLabel(page).textContent();
   expect(initial).toMatch(/BPM$/);
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
-  await expect(page.locator('.adaptive-status')).toContainText('Assessment');
+  await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
 
   // Reset (keyboard shortcut "r") clears the transient attempt but must keep
   // the adaptive session, its tempo and the full-sheet scope. Before issue
@@ -61,7 +61,7 @@ test('full-sheet reset keeps the assessment session, tempo and scope', async ({ 
   await page.keyboard.press('r');
   expect(await sessionActive(page)).toBe(true);
   await expect(tempoLabel(page)).toHaveText(initial!);
-  await expect(page.locator('.adaptive-status')).toContainText('Assessment');
+  await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
 
   // The next start resumes the same activity instead of initialising a new
   // adaptive session at the original tempo.
@@ -69,7 +69,7 @@ test('full-sheet reset keeps the assessment session, tempo and scope', async ({ 
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
   await expect(tempoLabel(page)).toHaveText(initial!);
-  await expect(page.locator('.adaptive-status')).toContainText('Assessment');
+  await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
 });
 
 test('single-bar reset keeps the guided bar and the adjusted tempo', async ({ page }) => {
@@ -85,7 +85,7 @@ test('single-bar reset keeps the guided bar and the adjusted tempo', async ({ pa
   // transition.
   await setRangeInSettings(page, 'Minimum BPM', '230');
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
@@ -96,7 +96,7 @@ test('single-bar reset keeps the guided bar and the adjusted tempo', async ({ pa
   await expect
     .poll(async () => tempoLabel(page).textContent(), { timeout: 120_000, intervals: [100] })
     .toBe('230 BPM');
-  await expect(page.locator('.adaptive-status')).toContainText('Bar practice', {
+  await expect(page.locator('.adaptive-status')).toContainText('Focused bars', {
     timeout: 120_000,
   });
 
@@ -105,13 +105,13 @@ test('single-bar reset keeps the guided bar and the adjusted tempo', async ({ pa
   await page.keyboard.press('r');
   expect(await sessionActive(page)).toBe(true);
   await expect(tempoLabel(page)).toHaveText('230 BPM');
-  await expect(page.locator('.adaptive-status')).toContainText('Bar practice');
+  await expect(page.locator('.adaptive-status')).toContainText('Focused bars');
 
   await page.getByRole('button', { name: /Restart/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
   await expect(tempoLabel(page)).toHaveText('230 BPM');
-  await expect(page.locator('.adaptive-status')).toContainText('Bar practice');
+  await expect(page.locator('.adaptive-status')).toContainText('Focused bars');
 });
 
 test('non-adaptive reset stays standard and keeps the tempo', async ({ page }) => {

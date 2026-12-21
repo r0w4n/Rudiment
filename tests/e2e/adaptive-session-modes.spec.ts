@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, setCountIn} from './fixtures';
 
-// Adaptive training is a transport toggle (issue 138): selecting it is
+// Coach is a transport toggle (issue 138): selecting it is
 // independent of playback, and Start then opens an adaptive session. These
 // tests cover the toggle, mode persistence across pause/restart, legacy
 // persisted settings and the responsive transport.
@@ -21,7 +21,7 @@ const sessionActive = (page: Page) =>
 
 test('transport exposes the Adaptive toggle and settings keeps configuration without the persisted toggle', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Adaptive training' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Coach' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Restart/ })).toBeVisible();
 
@@ -75,7 +75,7 @@ test('the Adaptive toggle engages the adaptive engine and Restart, Pause and Res
   await disableCountIn(page);
   await expect(page.locator('.settings-drawer.open, #settings-drawer.open')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
@@ -139,7 +139,7 @@ test('leaving an adaptive session via the library keeps the Adaptive toggle for 
   await disableCountIn(page);
   await expect(page.locator('.settings-drawer.open, #settings-drawer.open')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
 
@@ -154,7 +154,7 @@ test('leaving an adaptive session via the library keeps the Adaptive toggle for 
   await expect(libraryDialog).toHaveCount(0);
   await expect(page.getByText('eight-bars', { exact: true }).first()).toBeVisible();
 
-  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -163,8 +163,8 @@ test('leaving an adaptive session via the library keeps the Adaptive toggle for 
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
 
   // Switching the toggle off returns to standard practice for the next Start.
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
-  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveAttribute(
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute(
     'aria-pressed',
     'false',
   );
@@ -174,14 +174,14 @@ test('leaving an adaptive session via the library keeps the Adaptive toggle for 
 
   // The toggle is independent of playback: selecting it while running must not
   // restart, pause or end the standard session.
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   expect(await sessionActive(page)).toBe(false);
 });
 
 test('transport stays reachable and unclipped across viewports and notation themes', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Adaptive training' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Coach' })).toBeVisible();
   const viewports = [
     { name: 'desktop', width: 1440, height: 900 },
     { name: 'tablet-landscape', width: 915, height: 412 },
@@ -217,7 +217,7 @@ test('transport stays reachable and unclipped across viewports and notation them
       expect(layout.adaptive.right, `${theme} ${size.name}: adaptive button visible`).toBeLessThanOrEqual(
         size.width + 1,
       );
-      await expect(page.getByRole('button', { name: 'Adaptive training' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Coach' })).toBeVisible();
       if (size.name === 'desktop') {
         if (theme === 'light') {
           // Switch the only themed surface (the notation) to light, reload-free.

@@ -114,7 +114,7 @@ test('a full adaptive session applies the learning policy decisions at attempt b
     requestAnimationFrame(tick);
   });
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
@@ -130,7 +130,7 @@ test('a full adaptive session applies the learning policy decisions at attempt b
     timeout: 30_000,
   });
   // A later decision proves the session continues after the cutover.
-  await expect(page.locator('.adaptive-status')).toContainText('Bar practice', {
+  await expect(page.locator('.adaptive-status')).toContainText('Focused bars', {
     timeout: 60_000,
   });
   await expect(page.locator('.adaptive-status')).toContainText('Practice conditions changed', {
@@ -145,14 +145,30 @@ test('a full adaptive session applies the learning policy decisions at attempt b
   const firstStatuses = samples
     .map((sample) => sample.status)
     .filter((status, index, all) => status.length > 0 && status !== all[index - 1]);
+  // Every announcement is the learning policy's reason text: internal phase
+  // names must never be the coach's user-facing message.
+  for (const status of firstStatuses) {
+    for (const phase of [
+      'Inactive',
+      'Assessment',
+      'Bar practice',
+      'Consolidation',
+      'Acceleration',
+      'Deceleration',
+      'Reassessment',
+      'Progress check',
+    ]) {
+      expect(status.startsWith(`${phase} · `), `phase name ${phase} in ${status}`).toBe(false);
+    }
+  }
   const firstNonFamiliar = firstStatuses.findIndex(
-    (status) => !status.includes('Familiarisation') && !status.includes('Full-piece assessment'),
+    (status) => !status.includes('Familiarisation') && !status.includes('Coach ready'),
   );
   expect(firstNonFamiliar).toBeGreaterThanOrEqual(1);
   expect(firstStatuses.slice(0, firstNonFamiliar).join('\n')).toContain('Familiarisation: 2');
   expect(firstStatuses.slice(0, firstNonFamiliar).join('\n')).toContain('Familiarisation: 1');
   for (const status of firstStatuses.slice(0, firstNonFamiliar)) {
-    expect(status).not.toContain('Bar practice');
+    expect(status).not.toContain('Focused bars');
   }
   const familiarTempos = samples
     .filter((sample) => sample.status.includes('Familiarisation'))

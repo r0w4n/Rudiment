@@ -366,7 +366,7 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
   await disableCountIn(page);
   await installJudgementRecorder(page);
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
@@ -408,7 +408,7 @@ test('a configured count-in successor follows the drained handoff decision', asy
   await installJudgementRecorder(page);
   await installBeatRecorder(page);
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
@@ -467,7 +467,7 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
   await disableCountIn(page);
   await installBeatRecorder(page);
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
@@ -533,7 +533,7 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
     })
     .toBeGreaterThan(0);
   const decisionAt = await page.evaluate(() => (window as unknown as { __decisionAt: number }).__decisionAt);
-  await expect(page.locator('.adaptive-status')).toContainText('Bar practice');
+  await expect(page.locator('.adaptive-status')).toContainText('Focused bars');
   await expect
     .poll(async () => page.locator('.visual-metronome-label').textContent(), { timeout: 10_000, intervals: [100] })
     .toBe('50 BPM');

@@ -168,13 +168,13 @@ test('adaptive remediation emphasises the active bar and restores normal contras
   await page.getByLabel('Bar 1', { exact: true }).uncheck();
   await page.getByLabel('Close bar selection').click();
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
 
   // Full-sheet assessment: while the whole selection is attempted, no bar is
   // emphasised and nothing is subdued.
   await expect(page.locator('.adaptive-status')).toBeVisible();
-  await expect.poll(statusText(page)).toContain('Assessment');
+  await expect.poll(statusText(page)).toContain('Coach ready');
   await expectRestoredContrast(page);
 
   // No hits: sustained difficulty isolates the only selected bar and reduces
@@ -198,7 +198,7 @@ test('adaptive remediation emphasises the active bar and restores normal contras
   await expectFocusBar(page, 1);
 
   // Exiting adaptive mode during remediation restores normal contrast.
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await expect(page.locator('.adaptive-status')).toHaveCount(0);
   await expectRestoredContrast(page);
 });
