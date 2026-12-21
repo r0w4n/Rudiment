@@ -252,16 +252,32 @@ async function runInteractions(page,fixtureId){
 // It records the per-hit mutation latency, callback pacing, Long Tasks, cue
 // transitions and the final cue; it is a diagnostic comparison like the
 // highway renderer, not a new gated baseline.
-async function driveCoachPass(page,coach){
+async function setCoach(page,coach){
   const button=page.getByRole('button',{name:'Adaptive training'});
   const pressed=(await button.getAttribute('aria-pressed'))==='true';
   if(pressed!==coach)await button.click();
+}
+
+async function driveCoachPass(page,coach){
+  // Both passes run the same ordinary-practice exercise. Restarting while
+  // Coach is on can launch an adaptive session that picks a different tempo or
+  // bar scope, which would swamp the cue cost being measured, so turn Coach
+  // off before the restart and switch it back on only once the run is paused.
+  await setCoach(page,false);
   const restart=page.getByRole('button',{name:/Restart/});
   if(await restart.isVisible().catch(()=>false))await restart.click();
   else if(!(await page.getByRole('button',{name:/Pause/}).isVisible().catch(()=>false))){
     const resume=page.getByRole('button',{name:/Resume|Start practice/}).first();
     if(await resume.isVisible().catch(()=>false))await resume.click();
   }
+  await page.waitForFunction(()=>window.rudiment?.currentAudioBeat?.()>0.05,null,{timeout:15_000}).catch(()=>{});
+  // Pause, switch Coach, resume: the pause boundary resets the trend and cue,
+  // so the only difference between the two passes is the overlay itself.
+  const pause=page.getByRole('button',{name:/Pause/});
+  if(await pause.isVisible().catch(()=>false))await pause.click();
+  await setCoach(page,coach);
+  const resume=page.getByRole('button',{name:/Resume/}).first();
+  if(await resume.isVisible().catch(()=>false))await resume.click();
   await page.waitForFunction(()=>window.rudiment?.currentAudioBeat?.()>0.05,null,{timeout:15_000}).catch(()=>{});
   const sample=await page.evaluate(async ()=>{
     const app=window.rudiment;

@@ -65,26 +65,39 @@ async function setCountIn(page: import('@playwright/test').Page, value: string) 
 
 async function driveHits(
   page: import('@playwright/test').Page,
-  { hits, offsetMs }: { hits: number; offsetMs: number },
+  { hits, offsetMs, stopAtCue }: { hits: number; offsetMs: number; stopAtCue?: string },
 ) {
-  await page.evaluate(
-    async ({ hits, offsetMs }) => {
+  return page.evaluate(
+    async ({ hits, offsetMs, stopAtCue }) => {
       const app = (window as any).rudiment;
       const raf = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const currentCue = () =>
+        document.querySelector('.coach-cue')?.getAttribute('data-cue') ?? null;
       const deadline = performance.now() + 20_000;
       while (!(app.currentAudioBeat() > 0.05) && performance.now() < deadline) await raf();
       const bpm = app.audioDiagnostics().transportBpm || 120;
       const beatMs = 60_000 / bpm;
       let beat = Math.ceil(app.currentAudioBeat()) + 1;
+      let driven = 0;
       for (let index = 0; index < hits; index += 1) {
         const target = beat + offsetMs / beatMs;
         while (app.currentAudioBeat() < target) await raf();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
         await new Promise((resolve) => setTimeout(resolve, 0));
         beat += 1;
+        driven += 1;
+        if (stopAtCue) {
+          // Give the reactive attribute update two frames, then stop on the
+          // first hit that reaches the requested cue so a later overcorrection
+          // cannot re-enter the opposite cue.
+          await raf();
+          await raf();
+          if (currentCue() === stopAtCue) break;
+        }
       }
+      return { driven, cue: currentCue() };
     },
-    { hits, offsetMs },
+    { hits, offsetMs, stopAtCue },
   );
 }
 
@@ -125,11 +138,12 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   await page.locator('#notation').focus();
   expect(await page.locator('#notation').evaluate((element) => document.activeElement === element)).toBe(true);
 
-  // Early hits pull the signed bias back, and the cue clears after its dwell.
-  await driveHits(page, { hits: 24, offsetMs: -35 });
-  await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral', {
-    timeout: 20_000,
-  });
+  // Early hits pull the signed bias back. Stop at the first neutral result so
+  // the check proves the cue clears without depending on where a longer
+  // overcorrection would leave it.
+  const recovery = await driveHits(page, { hits: 30, offsetMs: -20, stopAtCue: 'neutral' });
+  expect(recovery.cue).toBe('neutral');
+  await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
   await expect(page.locator('.coach-cue-live')).toHaveText('');
 
   // Coach off removes the overlay entirely.
