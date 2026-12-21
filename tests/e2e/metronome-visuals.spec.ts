@@ -41,34 +41,45 @@ test('beat dot pulses arm exactly on integer beats under sixteenth subdivision',
   await startPractice(page, { bpm: '120', subdivision: '4' });
   const result = await page.evaluate(() => new Promise(resolve => {
     const root = document.querySelector('#visual-metronome') as HTMLElement;
-    const steps = new Map<number, number>();
+    const steps: Array<[number, number]> = [];
     const observer = new MutationObserver(() => {
-      steps.set(Number(root.getAttribute('data-pulse')), Number(root.getAttribute('data-scheduled-at')));
+      steps.push([Number(root.getAttribute('data-pulse')), Number(root.getAttribute('data-scheduled-at'))]);
     });
     observer.observe(root, { attributes: true, attributeFilter: ['data-pulse'] });
     setTimeout(() => {
       observer.disconnect();
       const dots = [...root.querySelectorAll('.visual-metronome-beats i')] as (HTMLElement & { pulseAnimation?: Animation })[];
-      const times = [...steps.entries()].sort((a, b) => a[0] - b[0]);
-      resolve({ times, pulses: dots.map(dot => dot.pulseAnimation ? dot.pulseAnimation.startTime : null) });
+      resolve({ steps, pulses: dots.map(dot => dot.pulseAnimation ? dot.pulseAnimation.startTime : null) });
     }, 2400);
   }));
-  const { times, pulses } = result as { times: Array<[number, number]>; pulses: Array<number | null> };
-  expect(times.length).toBeGreaterThan(8);
+  const { steps, pulses } = result as { steps: Array<[number, number]>; pulses: Array<number | null> };
+  expect(steps.length).toBeGreaterThan(8);
   expect(pulses.some(start => start !== null)).toBe(true);
-  // One-beat duration from the STEADY-STATE beats (early beats can straddle
-  // audio warm-up), using the median delta to reject outliers.
+  // Compare each arm directly with the scheduled beat times. Estimating a
+  // beat duration from observed deltas multiplied its error by the beat
+  // distance (an 11.297 ms measurement once exceeded the 10 ms tolerance),
+  // while membership in the scheduled grid is exact and independent of
+  // callback jitter. Only integer beats are eligible, so an off-beat arm
+  // still fails.
   const subdivision = 4;
-  const beatTimes = times.filter(([step]) => step % subdivision === 0);
+  const beatTimes = steps.filter(([step]) => step % subdivision === 0).map(([, at]) => at);
   expect(beatTimes.length).toBeGreaterThan(3);
-  const deltas = beatTimes.slice(1).map(([, t], i) => t - beatTimes[i][1]).sort((a, b) => a - b);
-  const beatMs = deltas[Math.floor(deltas.length / 2)];
-  const firstBeatTime = beatTimes[beatTimes.length - 4][1];
+  // The grid period comes from the recorded scheduled times themselves, so
+  // this stays correct if the tempo changes. Comparing modulo the period (not
+  // only with already-recorded beats) keeps an animation armed for the next
+  // beat on the grid even when a loaded mutation callback has not run yet.
+  const beatMs = Math.min(
+    ...beatTimes.slice(1).map((at, index) => at - beatTimes[index]!).filter(delta => delta > 0),
+  );
   for (const startTime of pulses) {
     if (startTime === null) continue;
-    const beats = (startTime - firstBeatTime) / beatMs;
-    // The arm must land on a whole beat, within scheduling tolerance.
-    expect(Math.abs(beats - Math.round(beats)) * beatMs).toBeLessThan(10);
+    const phase = Math.min(
+      ...beatTimes.map(at => {
+        const delta = Math.abs(startTime - at) % beatMs;
+        return Math.min(delta, beatMs - delta);
+      }),
+    );
+    expect(phase, `pulse armed at ${startTime} must coincide with a scheduled beat`).toBeLessThan(0.5);
   }
 });
 
@@ -77,30 +88,38 @@ test('current-dot highlight is pre-armed at the scheduled beat', async ({ page }
   await startPractice(page, { bpm: '120' });
   const result = await page.evaluate(() => new Promise(resolve => {
     const root = document.querySelector('#visual-metronome') as HTMLElement;
-    const steps = new Map<number, number>();
+    const steps: number[] = [];
     const observer = new MutationObserver(() => {
-      steps.set(Number(root.getAttribute('data-pulse')), Number(root.getAttribute('data-scheduled-at')));
+      steps.push(Number(root.getAttribute('data-scheduled-at')));
     });
     observer.observe(root, { attributes: true, attributeFilter: ['data-pulse'] });
     setTimeout(() => {
       observer.disconnect();
       const dots = [...root.querySelectorAll('.visual-metronome-beats i')] as (HTMLElement & { lightAnimation?: Animation })[];
       resolve({
-        times: [...steps.entries()].sort((a, b) => a[0] - b[0]),
+        steps,
         lights: dots.map(dot => dot.lightAnimation ? dot.lightAnimation.startTime : null),
       });
     }, 2400);
   }));
-  const { times, lights } = result as { times: Array<[number, number]>; lights: Array<number | null> };
+  const { steps, lights } = result as { steps: number[]; lights: Array<number | null> };
   expect(lights.some(start => start !== null)).toBe(true);
-  const beatTimes = times.filter(([step]) => step % 1 === 0);
-  const deltas = beatTimes.slice(1).map(([, t], i) => t - beatTimes[i][1]).sort((a, b) => a - b);
-  const beatMs = deltas[Math.floor(deltas.length / 2)];
-  const anchorTime = beatTimes[beatTimes.length - 4][1];
+  expect(steps.length).toBeGreaterThan(3);
+  // Same scheduled-grid membership as the pulse test: the highlight is armed
+  // at the event's own performance time, so no beat-duration estimate (and
+  // no accumulated jitter) sits between the two values. Compare modulo the
+  // grid period so a highlight armed for the next, not-yet-recorded beat is
+  // still recognised; an off-beat arm (for example half a beat late) fails.
+  const beatMs = Math.min(...steps.slice(1).map((at, index) => at - steps[index]!).filter(delta => delta > 0));
   for (const startTime of lights) {
     if (startTime === null) continue;
-    const beats = (startTime - anchorTime) / beatMs;
-    expect(Math.abs(beats - Math.round(beats)) * beatMs).toBeLessThan(10);
+    const phase = Math.min(
+      ...steps.map(at => {
+        const delta = Math.abs(startTime - at) % beatMs;
+        return Math.min(delta, beatMs - delta);
+      }),
+    );
+    expect(phase, `highlight armed at ${startTime} must coincide with a scheduled beat`).toBeLessThan(0.5);
   }
   // The highlight settles on exactly one dot, as before.
   await expect(page.locator('.visual-metronome-beats i.current')).toHaveCount(1);
@@ -152,7 +171,9 @@ test("the first exercise bar's downbeat lights the accent dot after the count-in
       for (const record of records) {
         const dot = record.target as HTMLElement;
         if (dot.classList.contains('current')) {
-          timeline.push({ at: performance.now(), dot: dots.indexOf(dot) });
+          // The animation's scheduled start, not the callback's wall clock:
+          // the seam assertion then measures the musical handoff itself.
+          timeline.push({ at: Number((dot as HTMLElement & { lightAnimation?: Animation }).lightAnimation?.startTime ?? 0), dot: dots.indexOf(dot) });
         }
       }
     });
@@ -191,7 +212,9 @@ test('half-bar count-in lasts half a bar and hands over to the score downbeat', 
       for (const record of records) {
         const dot = record.target as HTMLElement;
         if (dot.classList.contains('current')) {
-          timeline.push({ at: performance.now(), dot: dots.indexOf(dot) });
+          // The animation's scheduled start, not the callback's wall clock:
+          // the seam assertion then measures the musical handoff itself.
+          timeline.push({ at: Number((dot as HTMLElement & { lightAnimation?: Animation }).lightAnimation?.startTime ?? 0), dot: dots.indexOf(dot) });
         }
       }
     });

@@ -88,7 +88,10 @@ async function installMidiHarness(page: Page) {
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
+      // Every hit is delivered with the scheduled beat time below; no caller
+      // may fall back to the wall clock, which would turn a late frame into a
+      // late strike.
+      dispatch: (data: number[], timestamp: number) =>
         input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
     };
     const access = {

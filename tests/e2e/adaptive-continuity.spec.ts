@@ -229,7 +229,10 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
+      // Every hit is delivered with the scheduled onset it represents (the
+      // metronome entry's performanceTime); no caller may fall back to the
+      // wall clock, which would turn a late frame into a late strike.
+      dispatch: (data: number[], timestamp: number) =>
         input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
     };
     const access = {
