@@ -58,6 +58,7 @@
     "tests/e2e/sticking-system-clearance.spec.ts",
     "tests/e2e/player-profiles.spec.ts",
     "tests/e2e/exercise-reset.spec.ts",
-    "tests/e2e/adaptive-learning-session.spec.ts"
+    "tests/e2e/adaptive-learning-session.spec.ts",
+    "tests/e2e/coach-timing-cue.spec.ts"
   ]
 }

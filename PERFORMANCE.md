@@ -381,6 +381,24 @@ constant-work evidence. The browser performance harness remains the authority
 for end-to-end input-to-paint latency, frame intervals and Long Tasks on the
 dense 240 BPM workload.
 
+### Hysteretic Coach drift cue (issue 533)
+
+The cue state machine (`crates/core/src/timing_cue.rs`) runs once per confirmed
+matched hit over the estimator snapshot: a handful of scalar comparisons with
+no allocation, no formatting and no DOM access. The overlay is pre-rendered
+while Coach is on; only a cue transition changes its `data-cue` attribute, and
+CSS animates opacity and transform alone. It is `pointer-events:none`, the
+visual is `aria-hidden`, and a polite live region carries the plain wording.
+
+The full-tier performance harness extends the dense 240 BPM interaction
+scenario with a Coach off/on comparison (`coachCue` in the report): the same
+running exercise and the same deliberately late keyboard hit pattern, recording
+per-hit event-to-DOM-mutation latency, animation-frame intervals, Long Tasks,
+MIDI callback and score-update work for each pass. It is a diagnostic
+comparison, like the Highway renderer measurement, not a new gated baseline.
+Coach on must stay within run-to-run noise of Coach off; the raw per-channel
+p95 values and their deltas are reported in the pull request.
+
 #### Dense 240 BPM browser evidence
 
 Two consecutive `full`-tier runs with the estimator enabled (Chrome 159,

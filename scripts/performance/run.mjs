@@ -17,6 +17,12 @@ const trace=flag('--trace');
 const fixtureManifest=JSON.parse(await readFile('web/public/exercises/performance/manifest.json','utf8'));
 const tierFixtures={fast:['small','medium'],full:['small','medium','large','extreme','dense'],endurance:['medium']};
 if(!tierFixtures[tier])throw new Error(`Unknown tier: ${tier}`);
+// Optional comma-separated subset for one focused workload (for example a
+// dense-fixture Coach comparison) without running the whole tier. Gated runs
+// keep their complete tier signature; a subset is diagnostic output only.
+const requestedFixtures=argument('--fixtures',null);
+const selectedFixtures=requestedFixtures?requestedFixtures.split(',').filter(Boolean):tierFixtures[tier];
+for(const fixtureId of selectedFixtures)if(!tierFixtures[tier].includes(fixtureId))throw new Error(`Fixture ${fixtureId} is not part of tier ${tier}`);
 
 const percentile=(values,p)=>{
   if(!values.length)return null;
@@ -238,6 +244,61 @@ async function runInteractions(page,fixtureId){
   }};
 }
 
+// Coach cue overhead (issue 533): the same dense 240 BPM workload with Coach
+// off and on, driving deliberately late keyboard hits so the hysteretic cue is
+// exercised. It records the per-hit mutation latency, callback pacing, Long
+// Tasks and the final cue value; it is a diagnostic comparison like the
+// highway renderer, not a new gated baseline.
+async function driveCoachPass(page,coach){
+  const button=page.getByRole('button',{name:'Adaptive training'});
+  const pressed=(await button.getAttribute('aria-pressed'))==='true';
+  if(pressed!==coach)await button.click();
+  if(!(await page.getByRole('button',{name:/Pause/}).isVisible().catch(()=>false))){
+    const resume=page.getByRole('button',{name:/Resume|Start practice/}).first();
+    if(await resume.isVisible().catch(()=>false))await resume.click();
+  }
+  await page.waitForFunction(()=>window.rudiment?.currentAudioBeat?.()>0.05,null,{timeout:15_000}).catch(()=>{});
+  const sample=await page.evaluate(async ()=>{
+    const app=window.rudiment;
+    window.rudiment.resetPerformanceDiagnostics();
+    const observed=window.__rudimentObserved;
+    observed.longTasks.length=0;observed.frames.length=0;observed.frameSamples.length=0;
+    const root=document.querySelector('#notation');
+    const mutationLatencyMs=[];let pending=null;
+    const observer=new MutationObserver(()=>{if(pending!==null){mutationLatencyMs.push(performance.now()-pending);pending=null;}});
+    observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-judgement']});
+    const bpm=app.audioDiagnostics().transportBpm||240,beatMs=60000/bpm;
+    let beat=Math.ceil(app.currentAudioBeat())+1,hitsDriven=0;
+    const deadline=performance.now()+20_000;
+    for(let index=0;index<16&&performance.now()<deadline;index++){
+      const target=beat+28/beatMs;
+      while(app.currentAudioBeat()<target&&performance.now()<deadline)await new Promise(resolve=>requestAnimationFrame(resolve));
+      if(performance.now()>=deadline)break;
+      pending=performance.now();
+      const input=window.__rudimentPerfInput;
+      if(input?.dispatch)input.dispatch([0x99,38,96]);
+      else window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true}));
+      hitsDriven+=1;
+      await new Promise(resolve=>setTimeout(resolve,0));
+      beat+=1;
+    }
+    observer.disconnect();
+    await new Promise(resolve=>setTimeout(resolve,300));
+    const diagnostics=app.performanceDiagnostics?.()??{};
+    return {hitsDriven,mutationLatencyMs,frameIntervalMs:observed.frames.filter(value=>value<1000),longTaskMs:[...observed.longTasks],midiCallbackMs:diagnostics.midi_callback_ms??[],scoreUpdateMs:diagnostics.score_update_ms??[]};
+  });
+  const cue=await page.locator('.coach-cue').getAttribute('data-cue').catch(()=>null);
+  return {coach,cue,hitsDriven:sample.hitsDriven,mutationLatency:summary(sample.mutationLatencyMs),frameInterval:summary(sample.frameIntervalMs),longTask:summary(sample.longTaskMs),midiCallback:summary(sample.midiCallbackMs),scoreUpdate:summary(sample.scoreUpdateMs)};
+}
+
+async function measureCoachCue(page){
+  const off=await driveCoachPass(page,false);
+  const on=await driveCoachPass(page,true);
+  await driveCoachPass(page,false);
+  const delta=(a,b)=>a===null||b===null?null:b-a;
+  return {off,on,delta:{mutationLatencyP95Ms:delta(off.mutationLatency.p95,on.mutationLatency.p95),frameIntervalP95Ms:delta(off.frameInterval.p95,on.frameInterval.p95),longTaskP95Ms:delta(off.longTask.p95,on.longTask.p95),midiCallbackP95Ms:delta(off.midiCallback.p95,on.midiCallback.p95),scoreUpdateP95Ms:delta(off.scoreUpdate.p95,on.scoreUpdate.p95)},note:'Dense 240 BPM workload with deliberately late keyboard hits. Coach off/on use the same run and hit pattern; mutation latency is event-to-DOM-mutation, not paint.'};
+}
+
 // Instrumentation-overhead comparison (#42): the identical steady-playback
 // scenario with performance counters on versus off. Positions and diagnostics
 // recording only exist in the instrumented context, so the comparison bounds
@@ -290,7 +351,7 @@ async function runEndurance(page){
 }
 
 try{
-  for(const fixtureId of tierFixtures[tier]){
+  for(const fixtureId of selectedFixtures){
     for(let repeat=0;repeat<repeats;repeat++){
       const context=await createContext(`${tier}-${fixtureId}-${repeat+1}`),page=await context.newPage();
       await page.goto(baseURL,{waitUntil:'networkidle'});await page.locator('.score-note').first().waitFor();
@@ -298,6 +359,7 @@ try{
       const loaded=await loadFixture(page,fixtureId);loaded.repeat=repeat+1;loaded.deviceIdentity=identity;results.push(loaded);
       if((tier==='fast'&&fixtureId==='medium'&&repeat===0)||(tier==='full'&&['large','extreme','dense'].includes(fixtureId))){
         const interactions=await runInteractions(page,fixtureId);interactions.deviceIdentity=identity;
+        if(tier==='full'&&fixtureId==='dense')interactions.coachCue=await measureCoachCue(page);
         // The overhead comparison rides on the interactions scenario instead of
         // being its own top-level scenario: compare.mjs enforces that the
         // scenario list matches the baseline workload signature, and an extra
