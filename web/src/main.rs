@@ -1331,6 +1331,10 @@ extern "C" {
     fn load_practice_time() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = exportHistory)]
     fn export_history() -> Promise;
+    // Issue 463: merge a validated JSON export into this player's history.
+    // Resolves to null when the file picker is cancelled.
+    #[wasm_bindgen(js_namespace = rudiment, js_name = importHistory)]
+    fn import_history() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveSettings)]
     fn save_settings(value: JsValue) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = loadSettings)]
@@ -5956,6 +5960,84 @@ fn MetronomeSettings(
     }
 }
 
+/// Counts returned by the bridge after a history import merge (issue 463).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct HistoryImportSummary {
+    added: usize,
+    updated: usize,
+    unchanged: usize,
+    file_name: String,
+    schema_version: u32,
+}
+
+/// Message of a rejected JS promise, whether it rejected with a string or an
+/// Error object.
+fn js_error_message(error: &JsValue) -> String {
+    error
+        .as_string()
+        .or_else(|| {
+            js_sys::Reflect::get(error, &JsValue::from_str("message"))
+                .ok()
+                .and_then(|message| message.as_string())
+        })
+        .unwrap_or_else(|| format!("{error:?}"))
+}
+
+/// Reads the session index in bounded pages and publishes the compact records.
+///
+/// Issue 380 revision: each page is a small JS array; every record is
+/// deserialised, compacted and dropped before the next one, so legacy inline
+/// detail is never held for the whole store at once. Reused after a history
+/// import so the views see the merged store without a reload.
+async fn reload_history(
+    history: RwSignal<Vec<SessionRecord>>,
+    incomplete_history: RwSignal<usize>,
+    warm_up_history_ready: RwSignal<bool>,
+) {
+    const SESSION_PAGE_SIZE: usize = 20;
+    let mut items = Vec::new();
+    let mut total = 0usize;
+    let mut after: Option<String> = None;
+    loop {
+        let Ok(value) = JsFuture::from(load_session_page(after.clone(), SESSION_PAGE_SIZE)).await
+        else {
+            break;
+        };
+        let records = Array::from(&value);
+        let count = records.length() as usize;
+        if count == 0 {
+            break;
+        }
+        total += count;
+        for record in records.iter() {
+            if let Ok(parsed) = serde_wasm_bindgen::from_value::<SessionRecord>(record) {
+                items.push(parsed.into_compact());
+            }
+        }
+        let last_id = records.iter().last().and_then(|record| {
+            js_sys::Reflect::get(&record, &JsValue::from_str("id"))
+                .ok()
+                .and_then(|id| id.as_string())
+        });
+        if count < SESSION_PAGE_SIZE {
+            break;
+        }
+        match last_id {
+            Some(id) => after = Some(id),
+            None => break,
+        }
+    }
+    incomplete_history.set(total.saturating_sub(items.len()));
+    items.sort_by(|left, right| {
+        left.ended_at
+            .cmp(&right.ended_at)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    history.set(items);
+    warm_up_history_ready.set(true);
+}
+
 #[component]
 fn App() -> impl IntoView {
     let exercise = RwSignal::new(paradiddle());
@@ -6228,6 +6310,7 @@ fn App() -> impl IntoView {
     let pending_path_load: RwSignal<Option<String>> = RwSignal::new(None);
     let pending_import_delete = RwSignal::new(None::<(String, String)>);
     let pending_clear_history = RwSignal::new(false);
+    let history_import_status = RwSignal::new(None::<String>);
     let pending_reset_settings = RwSignal::new(false);
     // Issue 393: a rapid double activation of Reset asks whether to restore the
     // loaded exercise's own configuration. The dialog is only a request: no
@@ -10957,54 +11040,11 @@ fn App() -> impl IntoView {
             imports_restored.set(true);
         });
     }
-    spawn_local(async move {
-        // Issue 380 revision: read the store in bounded pages. Each page is a
-        // small JS array; every record is deserialised, compacted and dropped
-        // before the next one, so legacy inline detail is never held for the
-        // whole store at once. The compact records are all that is retained.
-        const SESSION_PAGE_SIZE: usize = 20;
-        let mut items = Vec::new();
-        let mut total = 0usize;
-        let mut after: Option<String> = None;
-        loop {
-            let Ok(value) =
-                JsFuture::from(load_session_page(after.clone(), SESSION_PAGE_SIZE)).await
-            else {
-                break;
-            };
-            let records = Array::from(&value);
-            let count = records.length() as usize;
-            if count == 0 {
-                break;
-            }
-            total += count;
-            for record in records.iter() {
-                if let Ok(parsed) = serde_wasm_bindgen::from_value::<SessionRecord>(record) {
-                    items.push(parsed.into_compact());
-                }
-            }
-            let last_id = records.iter().last().and_then(|record| {
-                js_sys::Reflect::get(&record, &JsValue::from_str("id"))
-                    .ok()
-                    .and_then(|id| id.as_string())
-            });
-            if count < SESSION_PAGE_SIZE {
-                break;
-            }
-            match last_id {
-                Some(id) => after = Some(id),
-                None => break,
-            }
-        }
-        incomplete_history.set(total.saturating_sub(items.len()));
-        items.sort_by(|left, right| {
-            left.ended_at
-                .cmp(&right.ended_at)
-                .then_with(|| left.id.cmp(&right.id))
-        });
-        history.set(items);
-        warm_up_history_ready.set(true);
-    });
+    spawn_local(reload_history(
+        history,
+        incomplete_history,
+        warm_up_history_ready,
+    ));
     // Warm-up history is independent of ordinary exercise history: it powers
     // only the warm-up completion chart and never feeds high scores or paths.
     spawn_local(async move {
@@ -12717,7 +12757,25 @@ fn App() -> impl IntoView {
               <label>"Required accuracy"<select aria-label="Repeat tolerance" prop:value=move || match repeat_tolerance.get(){RepeatTolerance::Relaxed=>"relaxed",RepeatTolerance::Standard=>"standard",RepeatTolerance::Strict=>"strict"} on:change=move |event|{repeat_tolerance.set(match event_target_value(&event).as_str(){"relaxed"=>RepeatTolerance::Relaxed,"strict"=>RepeatTolerance::Strict,_=>RepeatTolerance::Standard});save_repeat_tolerance();}><option value="relaxed">"Relaxed · no misses"</option><option value="standard">"Standard · Good or Perfect"</option><option value="strict">"Strict · Perfect only"</option></select><small class="help">"Extra hits and wrong drums always fail the current attempt. This setting does not change the timing windows."</small></label>
             </section>
             <section><h3>"Timing feedback"</h3><p class="help">{format!("Perfect hits are green (±{DEFAULT_PERFECT_MS:.0} ms by default), Good hits light green, Early hits orange and Late hits purple. Unplayed notes remain neutral. Matching closes outside ±{DEFAULT_MATCH_MS:.0} ms.")}</p><label>{move || format!("Perfect window · ±{:.0} ms",excellent_ms.get())}<input type="range" min="5" max="40" step="1" prop:value=move || excellent_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_PERFECT_MS).min(on_time_ms.get_untracked());excellent_ms.set(value);save_excellent();}/></label><label>{move || format!("Good window · ±{:.0} ms",on_time_ms.get())}<input type="range" min="20" max="60" step="1" prop:value=move || on_time_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_GOOD_MS);on_time_ms.set(value);if excellent_ms.get_untracked()>value{excellent_ms.set(value);}save_on_time();}/></label></section>
-            <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p><div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button class="danger" on:click=move |_|{pending_clear_history.set(true);}>"Clear history"</button></div><button class="wide-button" on:click=move |_|{pending_reset_settings.set(true);}>"Reset settings & mappings"</button></section>
+            <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p><div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button id="import-history" on:click=move |_|{
+              history_import_status.set(None);
+              let promise=import_history();
+              spawn_local(async move{
+                match JsFuture::from(promise).await{
+                  Ok(value) if !value.is_null() && !value.is_undefined() => {
+                    match serde_wasm_bindgen::from_value::<HistoryImportSummary>(value){
+                      Ok(summary) => {
+                        reload_history(history,incomplete_history,warm_up_history_ready).await;
+                        history_import_status.set(Some(format!("Imported {} new and {} updated performance(s) from {} ({} unchanged).",summary.added,summary.updated,summary.file_name,summary.unchanged)));
+                      }
+                      Err(error) => history_import_status.set(Some(format!("History was imported, but the result could not be read: {error}"))),
+                    }
+                  }
+                  Ok(_) => {}
+                  Err(error) => history_import_status.set(Some(format!("History could not be imported: {}",js_error_message(&error)))),
+                }
+              });
+            }>"Import JSON"</button><button class="danger" on:click=move |_|{pending_clear_history.set(true);}>"Clear history"</button></div>{move || history_import_status.get().map(|status| view!{<p class="help" role="status">{status}</p>})}<button class="wide-button" on:click=move |_|{pending_reset_settings.set(true);}>"Reset settings & mappings"</button></section>
             <details id="diagnostics-settings" class="settings-diagnostics" prop:open=move || diagnostics_open.get() on:toggle=move |event|{let open=event.target().and_then(|target|target.dyn_into::<web_sys::HtmlDetailsElement>().ok()).map(|details|details.open()).unwrap_or(false);diagnostics_open.set(open);}><summary>"Diagnostics"</summary>
               <p class="help">{format!("Session-only diagnostic switches for investigating playhead smoothness. They are never saved with your settings, and reloading the page restores normal operation. The ?playhead-debug=1, visual-hits, metronome-animation and highway-disable URL parameters still work and these toggles reflect them. Bridge build: {}.", bridge_build())}</p>
               <label class="toggle-row"><span>"Reference playhead overlay + trace"<small>"Blue wall-clock comparison line. It adds a moving overlay of its own, so enable Performance counters alone when you want undisturbed measurements. Export the full trace from a tethered console with rudiment.exportPlayheadDebugCsv()."</small></span><input type="checkbox" aria-label="Reference playhead overlay" prop:checked=move || diagnostic_reference_overlay.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_reference_overlay.set(value);set_diagnostic("referenceOverlay",value);}/></label>
