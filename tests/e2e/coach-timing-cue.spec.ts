@@ -114,12 +114,15 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   await expect(page.locator('.coach-cue')).toHaveCount(0);
   await page.getByRole('button', { name: /Pause/ }).click();
 
-  // Coach on with a count-in: no cue is shown while the count-in runs.
+  // Coach on with a count-in: restart a fresh run (the resume path passes zero
+  // count beats), prove the transport is in its count-in phase, and that the
+  // cue stays neutral for it.
   await setCountIn(page, '1');
   await page.getByRole('button', { name: 'Adaptive training' }).click();
-  await page.getByRole('button', { name: /Resume|Start practice/ }).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: /Restart/ }).click();
+  await expect(page.locator('#visual-metronome')).toHaveClass(/count-in/, { timeout: 15_000 });
   await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
+  await expect(page.locator('#visual-metronome')).not.toHaveClass(/count-in/, { timeout: 15_000 });
   await expect
     .poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat()), {
       timeout: 15_000,
@@ -133,6 +136,9 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
     timeout: 15_000,
   });
   await expect(page.locator('.coach-cue-live')).toHaveText('Dragging. Push on.');
+  // Only the active label is visible; the two labels share a grid cell.
+  await expect(page.locator('.coach-cue-label.coach-cue-dragging')).toHaveCSS('opacity', '0.72');
+  await expect(page.locator('.coach-cue-label.coach-cue-rushing')).toHaveCSS('opacity', '0');
   expect(await page.locator('.coach-cue').evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none');
   await expect(page.locator('#notation svg')).toBeVisible();
   await page.locator('#notation').focus();

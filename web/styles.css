@@ -821,7 +821,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .coach-cue-label{grid-row:2;font:800 15px var(--font-ui);letter-spacing:.02em;text-transform:uppercase}
 .coach-cue[data-cue=rushing] .coach-cue-rushing{opacity:.5;transform:translateX(-5px)}
 .coach-cue[data-cue=dragging] .coach-cue-dragging{opacity:.5;transform:translateX(5px)}
-.coach-cue[data-cue=rushing] .coach-cue-label,.coach-cue[data-cue=dragging] .coach-cue-label{opacity:.72;transform:none}
+.coach-cue[data-cue=rushing] .coach-cue-label.coach-cue-rushing,.coach-cue[data-cue=dragging] .coach-cue-label.coach-cue-dragging{opacity:.72;transform:none}
 @media(max-width:700px){.coach-cue{width:30%;max-width:140px}.coach-cue-label{font-size:12px}}
 @media(prefers-reduced-motion:reduce){.coach-cue-icon,.coach-cue-label{transition:none}}
 /* #361: dismissible practice diagnosis. A quiet inline card, never a modal,
