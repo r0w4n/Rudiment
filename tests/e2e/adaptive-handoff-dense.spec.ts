@@ -85,7 +85,7 @@ async function installMidiInput(page: Page) {
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
+      dispatch: (data: number[], timestamp: number) =>
         input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
     };
     const access = {
@@ -201,10 +201,13 @@ async function playDenseAttempts(page: Page, attempts: number): Promise<number[]
             const sixteenth = 60_000 / runtime.rudiment.audioDiagnostics().transportBpm / 4;
             const dispatched: number[] = [];
             for (let index = 0; index < NOTES_PER_BAR; index += 1) {
-              await waitForTime(downbeat + index * sixteenth);
-              const timestamp = performance.now();
-              dispatched.push(timestamp);
-              runtime.__denseInput.dispatch([0x99, 38, 108], timestamp);
+              const onset = downbeat + index * sixteenth;
+              await waitForTime(onset);
+              // The event carries its scheduled onset as the Web MIDI
+              // timestamp: a late frame under load may delay delivery, but the
+              // strike is still judged at the time it was due.
+              dispatched.push(onset);
+              runtime.__denseInput.dispatch([0x99, 38, 108], onset);
             }
             all.push(dispatched);
           }

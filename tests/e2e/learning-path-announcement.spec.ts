@@ -128,7 +128,7 @@ async function installScoredHitHarness(page: Page, hitsEnabled: boolean) {
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
+      dispatch: (data: number[], timestamp: number) =>
         input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
     };
     const access = {

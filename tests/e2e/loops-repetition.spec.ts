@@ -162,6 +162,9 @@ test('bar retries stay on tempo and pause/resume preserves position without scor
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect(page.getByText(/BAR 1 \/ 4 · TRY 5/)).toBeVisible({ timeout: 20_000 });
   const attempts = await page.evaluate(() => (window as any).__attemptTimes as { attempt: number; at: number }[]);
+  // Bounded wall-clock window around one 4/4 bar at 72 BPM. The window is a
+  // cadence check on the retry boundary, not a scoring tolerance; it has a
+  // 250 ms span so ordinary frame lateness does not change the verdict.
   for (let attempt = 3; attempt <= 5; attempt += 1) {
     const previous = attempts.find(item => item.attempt === attempt - 1)!;
     const current = attempts.find(item => item.attempt === attempt)!;

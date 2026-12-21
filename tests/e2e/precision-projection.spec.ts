@@ -24,7 +24,7 @@ async function installMidiKit(page: Page) {
       onmidimessage: null as null | ((event: unknown) => void), onstatechange: null,
       open: async () => input, close: async () => input,
       addEventListener: () => {}, removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
+      dispatch: (data: number[], timestamp: number) =>
         input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
     };
     const access = {
