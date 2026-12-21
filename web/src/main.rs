@@ -33,6 +33,7 @@ use rudiment_core::precision::{
 };
 #[cfg(test)]
 use rudiment_core::score_session_with_tempo_map;
+use rudiment_core::timing_trend::{TimingTrendEstimator, TimingTrendSnapshot};
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, DeliveryOutcome, Exercise,
     ExpectedHit, HitResult, IncrementalScorer, InputSource, Instrument, Judgement,
@@ -2849,6 +2850,64 @@ struct LiveJudgement {
     event_id: Option<String>,
     #[serde(default)]
     confirmed: bool,
+}
+
+/// Attempt-lifecycle boundaries that must discard the live timing trend
+/// (issue 532): a trend never spans attempts, tempos, count-ins, pauses or
+/// selections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TimingTrendBoundary {
+    AttemptStart,
+    TempoChange,
+    CountIn,
+    Pause,
+    Resume,
+    SelectionChange,
+}
+
+/// Shared handle to the pure core [`TimingTrendEstimator`] on the practice
+/// path. The estimator is fed exactly once per confirmed scoring result and
+/// reset at every attempt-lifecycle boundary. It is presentation/coaching
+/// state: it never changes scoring, precision ownership or learning decisions.
+#[derive(Clone, Default)]
+struct TimingTrendHandle(Rc<RefCell<TimingTrendEstimator>>);
+
+impl TimingTrendHandle {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    /// Feed one authoritative scoring update from `take_feedback_update`.
+    ///
+    /// The scorer delivers each newly confirmed result exactly once (its
+    /// feedback cursor is pinned by the core test
+    /// `v4_confirmed_updates_are_emitted_once_from_the_single_result_store`)
+    /// plus the current provisional projection, so feeding every update counts
+    /// a confirmed matched hit once and provisional hits are ignored by the
+    /// estimator itself. `outgoing_attempt` marks results routed through the
+    /// retained ledger of an attempt that already handed off: they settle the
+    /// previous attempt and must never join the successor's trend.
+    fn observe_update(&self, feedback: &[ScoringFeedback], outgoing_attempt: bool) {
+        if feedback.is_empty() || outgoing_attempt {
+            return;
+        }
+        let mut estimator = self.0.borrow_mut();
+        for item in feedback {
+            estimator.observe_feedback(item);
+        }
+    }
+
+    /// Discard all history at a lifecycle boundary. `boundary` documents the
+    /// owner at the call site and keeps the reset rule in one place.
+    fn reset_for(&self, _boundary: TimingTrendBoundary) {
+        self.0.borrow_mut().reset();
+    }
+
+    /// Read-only snapshot for the coaching cue (slice 2/2).
+    #[allow(dead_code)]
+    fn snapshot(&self) -> TimingTrendSnapshot {
+        self.0.borrow().snapshot()
+    }
 }
 
 fn format_practice_time(milliseconds: f64) -> String {
@@ -5758,6 +5817,9 @@ fn App() -> impl IntoView {
     let failed_repeat_attempts = RwSignal::new(Vec::<(usize, Vec<LiveJudgement>)>::new());
     let repeat_attempt_aggregate = RwSignal::new(RepeatAttemptAggregate::default());
     let live = RwSignal::new(Vec::<LiveJudgement>::new());
+    // Live signed timing trend (issue 532): fixed-size coaching state fed by
+    // confirmed scoring results and reset at every attempt-lifecycle boundary.
+    let timing_trend = TimingTrendHandle::new();
     // Keyed, revisioned presentation state over `live`: see FeedbackPresenter.
     let presenter = Rc::new(FeedbackPresenter::new(live));
     {
@@ -7227,6 +7289,7 @@ fn App() -> impl IntoView {
         let launch_holder = launch_holder.clone();
         let scoring_for_launch = scoring_engine.clone();
         let presenter_frame = presenter.clone();
+        let timing_trend_for_frame = timing_trend.clone();
         let drain_slot_for_launch = drain_slot.clone();
         let drain_slot_for_handoff = drain_slot.clone();
         let adaptive_controller_for_handoff = adaptive_controller.clone();
@@ -7444,6 +7507,7 @@ fn App() -> impl IntoView {
             let trial_session_for_frame_diagnosis = trial_session_for_launch_diagnosis.clone();
             let trial_begin_for_frame = trial_begin_for_launch.clone();
             let pending_trial_for_frame = pending_trial_for_launch.clone();
+            let timing_trend_for_frame = timing_trend_for_frame.clone();
             let frame = Closure::wrap(Box::new(
                 move |beat: f64, now: f64, start: f64, origin_correction_ms: f64| {
                     // Tone can still deliver a frame callback that was already
@@ -7777,6 +7841,10 @@ fn App() -> impl IntoView {
                         };
                         match scoring_result {
                             Ok(Some(feedback)) => {
+                                // The successor's own settled results; the
+                                // retained outgoing attempt drains separately
+                                // above and is deliberately not fed here.
+                                timing_trend_for_frame.observe_update(&feedback, false);
                                 let mut update = live_feedback_from_scoring(
                                     &feedback,
                                     &frame_sequence,
@@ -8531,7 +8599,10 @@ fn App() -> impl IntoView {
     let filler_slot_for_pause = filler_sequence_slot.clone();
     let filler_active_for_pause = placeholder_is_filler.clone();
     let scoring_for_pause = scoring_engine.clone();
+    let timing_trend_for_pause = timing_trend.clone();
     let pause_run: Rc<dyn Fn()> = Rc::new(move || {
+        // A pause ends the measured segment; the resumed segment starts fresh.
+        timing_trend_for_pause.reset_for(TimingTrendBoundary::Pause);
         set_practice_active(false);
         // A pause stops the transport frames that drive a retained boundary
         // ledger (issue 158); drop it so the resumed run cannot route hits to
@@ -8600,8 +8671,14 @@ fn App() -> impl IntoView {
     let resume_run: Rc<dyn Fn()> = {
         let launch = launch_run.clone();
         let start_holder = start_holder.clone();
+        let timing_trend_for_resume = timing_trend.clone();
         Rc::new(move || {
             if phase.get_untracked() == "paused" {
+                timing_trend_for_resume.reset_for(if selection_changed.get_untracked() {
+                    TimingTrendBoundary::SelectionChange
+                } else {
+                    TimingTrendBoundary::Resume
+                });
                 if selection_changed.get_untracked() {
                     if let Some(start) = start_holder.borrow().as_ref() {
                         start(ExecutionStart::resolve(
@@ -8670,7 +8747,9 @@ fn App() -> impl IntoView {
     let drain_for_reset = drain_slot.clone();
     let pending_launch_for_reset = pending_launch.clone();
     let presenter_for_reset = presenter.clone();
+    let timing_trend_for_reset = timing_trend.clone();
     let reset_run: Rc<dyn Fn()> = Rc::new(move || {
+        timing_trend_for_reset.reset_for(TimingTrendBoundary::AttemptStart);
         set_practice_active(false);
         selection_changed.set(false);
         stop_audio();
@@ -8744,7 +8823,9 @@ fn App() -> impl IntoView {
     let toggle_bar: Rc<dyn Fn(usize)> = {
         let pause = pause_run.clone();
         let save = save_current_settings.clone();
+        let timing_trend_for_selection = timing_trend.clone();
         Rc::new(move |bar| {
+            timing_trend_for_selection.reset_for(TimingTrendBoundary::SelectionChange);
             if matches!(
                 phase.get_untracked().as_str(),
                 "running" | "count_in" | "starting"
@@ -8774,6 +8855,7 @@ fn App() -> impl IntoView {
     }
 
     let scoring_for_tempo = scoring_engine.clone();
+    let timing_trend_for_tempo = timing_trend.clone();
     let change_tempo: Rc<dyn Fn(f64)> = Rc::new(move |value| {
         if adaptive_session_active.get_untracked() {
             return;
@@ -8783,6 +8865,9 @@ fn App() -> impl IntoView {
         let value = Tempo::clamped(value);
         if adaptive_mode.get_untracked() {
             adaptive_original_bpm.set(value.bpm());
+        }
+        if (bpm.get_untracked() - value.bpm()).abs() > f64::EPSILON {
+            timing_trend_for_tempo.reset_for(TimingTrendBoundary::TempoChange);
         }
         bpm.set(value.bpm());
         if matches!(
@@ -8825,7 +8910,14 @@ fn App() -> impl IntoView {
         let clear_announcement_for_start = clear_path_announcement.clone();
         let trial_session_for_start = trial_session.clone();
         let trial_pending_for_start = trial_pending.clone();
+        let timing_trend_for_start = timing_trend.clone();
         Rc::new(move |execution: ExecutionStart| {
+            // Every launch - manual, adaptive, trial, restart and selection
+            // change - is a new measured segment.
+            timing_trend_for_start.reset_for(TimingTrendBoundary::AttemptStart);
+            if !execution.count_in().is_off() {
+                timing_trend_for_start.reset_for(TimingTrendBoundary::CountIn);
+            }
             // A new run starts with a fresh dismissal scope; the previous run's
             // suppressed section must not silence this one.
             diagnosis_run_dismissed.set(None);
@@ -9563,6 +9655,7 @@ fn App() -> impl IntoView {
     let drain_for_hit = drain_slot.clone();
     let pending_launch_for_hit = pending_launch.clone();
     let presenter_hit = presenter.clone();
+    let timing_trend_for_hit = timing_trend.clone();
     // The hit turn annotates the diagnostics row of a recovered or quarantined
     // delivery (issue 376/416), so it needs its own handle to the shared
     // bounded ring.
@@ -9839,6 +9932,10 @@ fn App() -> impl IntoView {
             match scoring_result {
                 (Ok(feedback), drain_origin_ms) => {
                     observed.update(|items| items.push(event));
+                    // Drain-routed results settle the outgoing attempt after
+                    // its successor already reset the trend, so they must not
+                    // be attributed to the new attempt.
+                    timing_trend_for_hit.observe_update(&feedback, drain_origin_ms.is_some());
                     let mut update = live_feedback_from_scoring(
                         &feedback,
                         &sequence,
@@ -16869,5 +16966,106 @@ mod tests {
         };
         assert_eq!(reassessment.verdict, ReassessmentVerdict::Improved);
         assert_eq!(trial.stage(), rudiment_core::learning::TrialStage::Finished);
+    }
+}
+
+#[cfg(test)]
+mod timing_trend_lifecycle_tests {
+    use super::*;
+
+    const ALL_BOUNDARIES: [TimingTrendBoundary; 6] = [
+        TimingTrendBoundary::AttemptStart,
+        TimingTrendBoundary::TempoChange,
+        TimingTrendBoundary::CountIn,
+        TimingTrendBoundary::Pause,
+        TimingTrendBoundary::Resume,
+        TimingTrendBoundary::SelectionChange,
+    ];
+
+    fn feedback(judgement: Judgement, error_ms: Option<f64>, confirmed: bool) -> ScoringFeedback {
+        ScoringFeedback {
+            result: HitResult {
+                expected_id: Some("note-1".into()),
+                expected_beat: Some(4.0),
+                expected_timestamp_ms: Some(4000.0),
+                observed_ms: Some(4000.0 + error_ms.unwrap_or(0.0)),
+                actual_timestamp_ms: Some(4000.0 + error_ms.unwrap_or(0.0)),
+                error_ms,
+                window_ms: 100.0,
+                instrument: Instrument::Snare,
+                midi_note: Some(38),
+                judgement,
+                excellent: false,
+                note_score: 100.0,
+                missed: judgement == Judgement::Missed,
+            },
+            confirmed,
+        }
+    }
+
+    #[test]
+    fn the_live_handle_counts_only_confirmed_matched_hits() {
+        let trend = TimingTrendHandle::new();
+        trend.observe_update(
+            &[
+                feedback(Judgement::Perfect, Some(5.0), true),
+                feedback(Judgement::Perfect, Some(6.0), false),
+                feedback(Judgement::Missed, None, true),
+            ],
+            false,
+        );
+        assert_eq!(trend.snapshot().samples, 1);
+        trend.observe_update(&[feedback(Judgement::Good, Some(7.0), true)], false);
+        assert_eq!(trend.snapshot().samples, 2);
+    }
+
+    #[test]
+    fn outgoing_attempt_results_never_join_the_successor_trend() {
+        let trend = TimingTrendHandle::new();
+        trend.observe_update(&[feedback(Judgement::Late, Some(30.0), true)], false);
+        assert_eq!(trend.snapshot().samples, 1);
+        // The retained ledger of the attempt that handed off settles after the
+        // successor started; those results are routed, not attributed here.
+        trend.observe_update(&[feedback(Judgement::Late, Some(40.0), true)], true);
+        assert_eq!(trend.snapshot().samples, 1);
+        assert!((trend.snapshot().bias_ms - 30.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_attempt_lifecycle_boundary_discards_the_prior_trend() {
+        for boundary in ALL_BOUNDARIES {
+            let trend = TimingTrendHandle::new();
+            for index in 0..8 {
+                trend.observe_update(
+                    &[feedback(Judgement::Late, Some(20.0 + index as f64), true)],
+                    false,
+                );
+            }
+            assert!(!trend.snapshot().is_empty(), "{boundary:?} needs history");
+            trend.reset_for(boundary);
+            assert!(
+                trend.snapshot().is_empty(),
+                "{boundary:?} must discard the prior trend"
+            );
+        }
+    }
+
+    /// The boundary behaviour above only matters if the app actually invokes
+    /// each boundary. Production source is checked as a whole (the enum
+    /// definition has no `TimingTrendBoundary::` prefix), so an unwired
+    /// variant fails here even though it would still reset when called.
+    #[test]
+    fn production_wires_every_timing_trend_boundary() {
+        let production_source = include_str!("main.rs")
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .expect("production source");
+        for boundary in ALL_BOUNDARIES {
+            let marker = format!("TimingTrendBoundary::{boundary:?}");
+            assert!(
+                production_source.contains(&marker),
+                "{marker} is not wired into the app lifecycle"
+            );
+        }
     }
 }
