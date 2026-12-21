@@ -11,9 +11,10 @@ use rudiment_core::learning::{
     AdaptiveLearningPolicy, AttemptObservation, AttemptQuality, BarObservation, BarPattern,
     BarRange, CanonicalAttemptResult, CanonicalWindows, CountInChoice, DiagnosisChoice,
     DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
-    DiagnosisRecommendation, LearningPolicyConfig, LearningSession, LearningState,
-    MetronomeRequest, MetronomeSupport, PracticeConditions, PracticeIntent, PracticeMode,
-    PracticeScope, PrecisionCommand, PrecisionHold, PrecisionMechanism, PrecisionRequest,
+    DiagnosisRecommendation, EvidenceSample, ExplanationCode, LearningDecision, LearningPolicy,
+    LearningPolicyConfig, LearningSession, LearningState, MetronomeRequest, MetronomeSupport,
+    PracticeConditions, PracticeIntent, PracticeMode, PracticeScope, PrecisionAuthority,
+    PrecisionCommand, PrecisionHold, PrecisionMechanism, PrecisionPolicyConfig, PrecisionRequest,
     ReassessmentVerdict, SupportProgressionConfig, TempoPolicyConfig, TempoProgressionConfig,
     TempoRequest, TrialAcceptanceCriteria, TrialEvent, TrialRestoration, TrialSession, TrialStage,
     bar_patterns, baseline_accuracy_pct,
@@ -1699,6 +1700,203 @@ impl AdaptiveSplash {
             detail: format!("{path_title} complete \u{2014} every step earned."),
         }
     }
+}
+
+/// URL-gated Coach explanation preview (`?coach-preview=<Code>`).
+///
+/// Diagnostic only, in the spirit of the existing `?playhead-debug=1`
+/// channel: the requested code is fed through the real learning policy and
+/// the resulting decision is rendered by the ordinary status/splash views. It
+/// never mutates practice state or saved settings, and is dormant without the
+/// parameter.
+fn coach_preview_code() -> Option<ExplanationCode> {
+    let search = web_sys::window()?.location().search().ok()?;
+    let query = search.strip_prefix('?').unwrap_or(&search);
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        (key == "coach-preview")
+            .then(|| ExplanationCode::from_name(value))
+            .flatten()
+    })
+}
+
+fn preview_conditions(
+    bpm: f64,
+    metronome: MetronomeSupport,
+    tolerance_ms: f64,
+) -> PracticeConditions {
+    PracticeConditions::new(bpm, metronome, tolerance_ms, 100.0)
+}
+
+fn preview_observation(
+    attempt: u64,
+    conditions: PracticeConditions,
+    perfect: usize,
+    expected: usize,
+) -> AttemptObservation {
+    let mut observation = AttemptObservation::new(attempt, "coach-preview", vec![0], conditions);
+    observation.canonical = CanonicalAttemptResult {
+        expected,
+        perfect,
+        ..CanonicalAttemptResult::default()
+    };
+    observation
+}
+
+/// A state whose evidence window is exactly the supplied samples, so each
+/// preview scenario is deterministic and independent of scoring replay.
+fn preview_state(conditions: PracticeConditions, samples: &[(f64, bool, usize)]) -> LearningState {
+    let mut state = LearningState::new(8);
+    for (index, (accuracy_pct, clean, bar_failures)) in samples.iter().enumerate() {
+        state.evidence_mut().push(EvidenceSample {
+            attempt: index as u64 + 1,
+            accuracy_pct: *accuracy_pct,
+            clean: *clean,
+            bar_failures: *bar_failures,
+            conditions,
+        });
+    }
+    state
+}
+
+/// Run one deterministic scenario through the real adaptive policy. The
+/// match is exhaustive: a new [`ExplanationCode`] variant fails compilation
+/// until it has a scenario here.
+fn coach_preview_decision(code: ExplanationCode) -> Option<LearningDecision> {
+    // Scenarios other than Familiarising start after familiarisation so they
+    // reach the assessed branches; their evidence is supplied directly.
+    let config = LearningPolicyConfig {
+        familiarisation_attempts: 0,
+        ..LearningPolicyConfig::default()
+    }
+    .validated()
+    .ok()?;
+    let off = preview_conditions(60.0, MetronomeSupport::Off, 60.0);
+    let click = preview_conditions(60.0, MetronomeSupport::Click, 60.0);
+    let observation = preview_observation(1, off, 4, 4);
+    let decide = |state: &LearningState, observation: &AttemptObservation, config| {
+        AdaptiveLearningPolicy.decide(state, observation, config, PrecisionAuthority::PolicyOwned)
+    };
+    let decision = match code {
+        ExplanationCode::Familiarising => {
+            let config = LearningPolicyConfig {
+                familiarisation_attempts: 3,
+                ..config
+            };
+            decide(
+                &LearningState::new(config.evidence_capacity),
+                &observation,
+                &config,
+            )
+        }
+        ExplanationCode::ConditionBoundaryHold => {
+            let mut state = LearningState::new(config.evidence_capacity);
+            let changed = preview_observation(
+                2,
+                preview_conditions(65.0, MetronomeSupport::Off, 60.0),
+                4,
+                4,
+            );
+            state.record(&observation, 0);
+            state.record(&changed, 0);
+            decide(&state, &changed, &config)
+        }
+        ExplanationCode::EvidenceInsufficient => {
+            let config = LearningPolicyConfig {
+                familiarisation_attempts: 0,
+                ..config
+            };
+            decide(
+                &LearningState::new(config.evidence_capacity),
+                &observation,
+                &config,
+            )
+        }
+        ExplanationCode::SupportRemoved => {
+            let state = preview_state(click, &[(100.0, true, 0); 3]);
+            decide(&state, &preview_observation(4, click, 4, 4), &config)
+        }
+        ExplanationCode::TempoAdvanced => {
+            let state = preview_state(off, &[(100.0, true, 0); 3]);
+            decide(&state, &observation, &config)
+        }
+        ExplanationCode::MasteryUnderConditions | ExplanationCode::Complete => {
+            let top = preview_conditions(200.0, MetronomeSupport::Off, 60.0);
+            let mut state = preview_state(top, &[(100.0, true, 0); 3]);
+            if code == ExplanationCode::Complete {
+                state.record_mastery(top, 100.0, 4);
+            }
+            decide(&state, &preview_observation(4, top, 4, 4), &config)
+        }
+        ExplanationCode::SustainedSuccess | ExplanationCode::PrecisionAdjusted => {
+            // Two sustained successes are not yet enough for acceptance, so
+            // the decision reaches the precision branch. With adaptation off
+            // it holds (SustainedSuccess); with it on it tightens the window.
+            let config = LearningPolicyConfig {
+                sustained_attempts: 2,
+                precision: PrecisionPolicyConfig {
+                    adapt_on_success: code == ExplanationCode::PrecisionAdjusted,
+                    ..config.precision
+                },
+                ..config
+            };
+            let state = preview_state(off, &[(100.0, true, 0); 2]);
+            decide(&state, &observation, &config)
+        }
+        ExplanationCode::SupportAdded => {
+            let state = preview_state(off, &[(50.0, true, 1); 3]);
+            decide(&state, &observation, &config)
+        }
+        ExplanationCode::TempoReduced | ExplanationCode::PolicyHold => {
+            let bpm = if code == ExplanationCode::PolicyHold {
+                config.tempo.min_bpm
+            } else {
+                60.0
+            };
+            let conditions = preview_conditions(bpm, MetronomeSupport::Click, 60.0);
+            let config = LearningPolicyConfig {
+                precision: PrecisionPolicyConfig {
+                    adapt_on_difficulty: false,
+                    ..config.precision
+                },
+                ..config
+            };
+            let state = preview_state(conditions, &[(50.0, true, 1); 3]);
+            decide(&state, &preview_observation(4, conditions, 4, 4), &config)
+        }
+    };
+    (decision.explanation.code == code).then_some(decision)
+}
+
+/// Preview status built from the real decision, using the same presentation
+/// mapping as a live Coach session.
+fn coach_preview_status(code: ExplanationCode) -> Option<AdaptiveStatus> {
+    let decision = coach_preview_decision(code)?;
+    let bpm = match decision.tempo {
+        TempoRequest::Set(bpm) => bpm,
+        TempoRequest::Hold => 60.0,
+    };
+    let phase = phase_for_decision(
+        decision.intent,
+        decision.scope,
+        AdaptivePhase::Assessment,
+        60.0,
+        bpm,
+    );
+    let bars = match decision.scope {
+        PracticeScope::Section(range) => range.bars().collect(),
+        PracticeScope::FullSelection => Vec::new(),
+    };
+    Some(AdaptiveStatus {
+        phase,
+        bpm,
+        bars,
+        explanation: decision.explanation.summary.clone(),
+        attempt_accuracy: None,
+        attempt_bpm: 60.0,
+        improvement_points: None,
+        baseline_accuracy: None,
+    })
 }
 
 /// Displayed (1-based) description of the announced bars: "bar 3" for a
@@ -5747,6 +5945,23 @@ fn App() -> impl IntoView {
     // moment the transport starts running so it never obscures playing notes
     // or adds playback delay.
     let adaptive_splash = RwSignal::new(None::<AdaptiveSplash>);
+    // Diagnostic-only explanation preview (`?coach-preview=<Code>`): it feeds
+    // a real policy decision into the ordinary status/splash rendering and is
+    // dormant without the parameter. It never touches practice state or saved
+    // settings.
+    let coach_preview = coach_preview_code().and_then(coach_preview_status);
+    let coach_preview_active = coach_preview.is_some();
+    // The splash signal is cleared by the ordinary session lifecycle, so the
+    // preview keeps its own immutable announcement as a dormant fallback.
+    let coach_preview_splash = coach_preview.as_ref().map(AdaptiveSplash::from_status);
+    let coach_preview_codes = ExplanationCode::ALL
+        .iter()
+        .map(|code| code.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    if let Some(status) = coach_preview {
+        adaptive_status.set(Some(status));
+    }
     let adaptive_original_bpm = RwSignal::new(60.0);
     let adaptive_original_loops = RwSignal::new(1u8);
     let adaptive_controller = Rc::new(RefCell::new(None::<AdaptiveSession>));
@@ -11579,7 +11794,7 @@ fn App() -> impl IntoView {
               // non-interactive and cleared when the transport runs. It never
               // blocks input or playback; the existing status line keeps the
               // current phase visible throughout.
-              {move || adaptive_splash.get().map(|splash| view!{
+              {move || adaptive_splash.get().or_else(|| coach_preview_splash.clone()).map(|splash| view!{
                 <aside class="adaptive-splash" role="status">
                   <strong class="adaptive-splash-heading">{splash.heading}</strong>
                   <span class="adaptive-splash-detail">{splash.detail}</span>
@@ -11933,7 +12148,8 @@ fn App() -> impl IntoView {
               // ends. Both occupy the fourth transport column beside the
               // compact Adaptive toggle, which now sits immediately to the
               // right of the Start button (issue 168).
-              {move || if adaptive_session_active.get(){adaptive_status.get().map(|status|view!{<p class="adaptive-status" role="status">{status.reason()}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
+              {move || if adaptive_session_active.get() || coach_preview_active {adaptive_status.get().map(|status|view!{<p class="adaptive-status" role="status">{status.reason()}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
+              {coach_preview_active.then(|| view!{<span class="sr-only" data-coach-preview-codes=coach_preview_codes.clone()>{coach_preview_codes.clone()}</span>})}
               {move || if adaptive_session_active.get(){().into_any()}else{view!{
                 <aside class="timing-key" aria-label="Timing feedback key">
                   <span class="perfect"><i aria-hidden="true"></i>"Perfect"</span>
@@ -12371,8 +12587,8 @@ fn App() -> impl IntoView {
             </section>
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
             <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label><div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{onboarding_from_settings.set(true);settings_open.set(false);onboarding_open.set(true);focus_onboarding_heading();}>"MIDI connection setup…"</button></div></section>
-            <section><h3>"Adaptive training"</h3>
-              <p class="help">"Adaptive training assesses the whole exercise uninterrupted. It observes a few familiarisation attempts, then changes one difficulty dimension at a time: it adds metronome support before lowering the tempo, raises the tempo after sustained clean success and isolates the bars that keep failing. Select it with the Adaptive toggle in the transport controls; while the toggle is on, Start and Restart run adaptive sessions, and switching it off returns to normal practice without stopping playback."</p>
+            <section><h3>"Coach"</h3>
+              <p class="help">"Coach assesses the whole exercise uninterrupted. It observes a few familiarisation attempts, then changes one difficulty dimension at a time: it adds metronome support before lowering the tempo, raises the tempo after sustained clean success and isolates the bars that keep failing. Select it with the Coach toggle in the transport controls; while the toggle is on, Start and Restart run Coach sessions, and switching it off returns to normal practice without stopping playback."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Maximum BPM · {}", adaptive_settings.get().max_bpm)}<input type="range" min="100" max="250" step="1" prop:value=move || adaptive_settings.get().max_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(250.0); adaptive_settings.update(|s| s.max_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Tempo increase after a clean pass · {} BPM", adaptive_settings.get().tempo_increase_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().tempo_increase_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(10.0); adaptive_settings.update(|s| s.tempo_increase_bpm=v); save_adaptive_settings();}/></label>
@@ -13400,6 +13616,40 @@ mod tests {
             AdaptiveSplash::from_status(&status).heading,
             "Focused bars \u{2014} Practice conditions changed at this boundary. \u{00b7} 77.5 BPM"
         );
+    }
+
+    /// Every constructible explanation code has a deterministic preview
+    /// produced by the real policy, with a non-empty reason that never names
+    /// an internal phase, and the preview names stay unique.
+    #[test]
+    fn coach_preview_covers_every_explanation_code() {
+        let mut names = HashSet::new();
+        for code in ExplanationCode::ALL {
+            assert!(
+                names.insert(code.as_str()),
+                "duplicate code name for {code:?}"
+            );
+            let status = coach_preview_status(*code)
+                .unwrap_or_else(|| panic!("no preview decision for {code:?}"));
+            let reason = status.reason();
+            assert!(!reason.is_empty(), "empty reason for {code:?}");
+            for name in [
+                "Inactive",
+                "Assessment",
+                "Bar practice",
+                "Consolidation",
+                "Acceleration",
+                "Deceleration",
+                "Reassessment",
+                "Progress check",
+            ] {
+                assert!(
+                    !reason.contains(name),
+                    "phase name {name:?} leaked into {reason:?}"
+                );
+            }
+        }
+        assert_eq!(names.len(), ExplanationCode::ALL.len());
     }
 
     /// Coach announcements carry the policy reason and never an internal
