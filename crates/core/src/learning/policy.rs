@@ -296,12 +296,43 @@ pub struct DecisionExplanation {
     pub summary: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExplanationCode {
+/// Every explanation code, defined once so the full set can never drift from
+/// the enum: adding a variant to the invocation below also adds it to
+/// [`ExplanationCode::ALL`] and the exhaustive [`ExplanationCode::as_str`]
+/// match.
+macro_rules! explanation_codes {
+    ($($variant:ident),* $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum ExplanationCode {
+            $($variant),*
+        }
+
+        impl ExplanationCode {
+            /// Every constructible explanation code, in declaration order.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),*];
+
+            /// Stable diagnostic name, also used by the URL-gated preview.
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => stringify!($variant)),*
+                }
+            }
+
+            /// Resolve a diagnostic name back to its code.
+            pub fn from_name(name: &str) -> Option<Self> {
+                Self::ALL
+                    .iter()
+                    .copied()
+                    .find(|code| code.as_str() == name)
+            }
+        }
+    };
+}
+
+explanation_codes! {
     Familiarising,
     EvidenceInsufficient,
     SustainedSuccess,
-    SustainedDifficulty,
     MasteryUnderConditions,
     ConditionBoundaryHold,
     SupportAdded,
