@@ -92,6 +92,72 @@ test('rejects malformed files and records before anything is written', () => {
   );
 });
 
+test('rejects records the Rust reload would drop', () => {
+  const base = record('a');
+  // `stars` is a u8 and the summary counts are usize (u32 on wasm32).
+  assert.throws(
+    () =>
+      parseHistoryExport(
+        JSON.stringify([
+          record('a', {
+            aggregates: { perfect: 0, good: 0, early: 0, late: 0, mastery: false, stars: 300 },
+          }),
+        ]),
+      ),
+    /session aggregates/,
+  );
+  assert.throws(
+    () =>
+      parseHistoryExport(
+        JSON.stringify([
+          record('a', { summary: { ...base.summary, matched: 0x1_0000_0000 } }),
+        ]),
+      ),
+    /session summary/,
+  );
+  // HitResult requires window_ms, instrument and judgement.
+  assert.throws(
+    () =>
+      parseHistoryExport(
+        JSON.stringify([record('a', { summary: { ...base.summary, results: [{}] } })]),
+      ),
+    /summary result/,
+  );
+  // ObservedHit requires timestamp_ms, instrument, velocity and source.
+  assert.throws(
+    () => parseHistoryExport(JSON.stringify([record('a', { observed: [{}] })])),
+    /observed hit/,
+  );
+  assert.throws(
+    () =>
+      parseHistoryExport(
+        JSON.stringify([
+          record('a', {
+            observed: [{ timestamp_ms: 1000, instrument: 'snare', velocity: 256, source: 'demo' }],
+          }),
+        ]),
+      ),
+    /observed hit/,
+  );
+});
+
+test('accepts the stored HitResult and ObservedHit shape', () => {
+  const base = record('a');
+  const parsed = parseHistoryExport(
+    JSON.stringify([
+      record('a', {
+        summary: {
+          ...base.summary,
+          results: [{ window_ms: 100, instrument: 'snare', judgement: 'perfect' }],
+        },
+        observed: [{ timestamp_ms: 1000, instrument: 'snare', velocity: 100, source: 'demo' }],
+        aggregates: { perfect: 1, good: 0, early: 0, late: 0, mastery: false, stars: 255 },
+      }),
+    ]),
+  );
+  assert.equal(parsed.records.length, 1);
+});
+
 test('duplicate ids collapse deterministically regardless of file order', () => {
   const older = record('same', { endedAt: '2026-11-10T18:00:00Z' });
   const newer = record('same', { endedAt: '2026-11-10T19:00:00Z' });
