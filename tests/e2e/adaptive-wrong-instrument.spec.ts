@@ -228,6 +228,7 @@ test('wrong-instrument hits block the adaptive clean pass and fail the guided ba
     (status) =>
       !status.includes('Familiarisation') &&
       !status.includes('Full-piece assessment') &&
+      !status.includes('Coach ready') &&
       status.length > 0,
     60_000,
   );
