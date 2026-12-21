@@ -24,7 +24,9 @@ async function installMidiKit(page: Page) {
       onmidimessage: null as null | ((event: unknown) => void), onstatechange: null,
       open: async () => input, close: async () => input,
       addEventListener: () => {}, removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
+      // Callers pass the scheduled audible time; the wall clock is not a
+      // strike time.
+      dispatch: (data: number[], timestamp: number) =>
         input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
     };
     const access = {
@@ -63,7 +65,7 @@ async function installAlignedInput(page: Page) {
         setTimeout(() => {
           (window as unknown as { __beatError?: number }).__beatError =
             app.currentAudioBeat() - 1 - (performance.now() - audible) / 1000;
-          (window as unknown as { __precisionInput: { dispatch(data: number[], at?: number): void } })
+          (window as unknown as { __precisionInput: { dispatch(data: number[], at: number): void } })
             .__precisionInput.dispatch([0x99, 38, 100], audible + 150);
         }, (audible + 150) - performance.now());
       }

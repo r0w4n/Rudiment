@@ -143,7 +143,9 @@ async function installMidiInput(page: Page) {
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
+      // Callers pass the scheduled onset (plus any configured late offset);
+      // the wall clock is never a strike time.
+      dispatch: (data: number[], timestamp: number) =>
         input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
     };
     const access = {

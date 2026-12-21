@@ -63,11 +63,14 @@ test('progress line advances on the transport clock between timer-boundary steps
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
   // Sample the composited progress-line transform on animation frames once
-  // the count-in has handed over to the scored bar. Distinct value gaps must
-  // track the ~30 Hz transport tick, not the former 10 Hz throttle (100 ms).
+  // the count-in has handed over to the scored bar, pairing each distinct
+  // value with the authoritative transport beat read in the same frame. The
+  // assertion is tempo-relative (updates per beat), not wall-clock: a starved
+  // frame slows the transport read and the update count together, while a
+  // 10 Hz throttle still produces far fewer distinct values per beat.
   const samples = await page.evaluate(
     () =>
-      new Promise<{ t: number; v: number }[]>(resolve => {
+      new Promise<{ beat: number; v: number }[]>(resolve => {
         const line = document.querySelector('.timeline i');
         if (!(line instanceof HTMLElement)) {
           resolve([]);
@@ -77,18 +80,19 @@ test('progress line advances on the transport clock between timer-boundary steps
           const matrix = /matrix\(([-\d.]+)/.exec(getComputedStyle(line).transform);
           return matrix ? Number.parseFloat(matrix[1]) : -1;
         };
-        const collected: { t: number; v: number }[] = [];
+        const collected: { beat: number; v: number }[] = [];
         let startedAt = 0;
         let started = false;
         let last = -1;
         const tick = () => {
           const value = read();
-          if (!started && value > 0.001) {
+          const beat = (window as any).rudiment?.currentAudioBeat?.();
+          if (!started && value > 0.001 && Number.isFinite(beat)) {
             started = true;
             startedAt = performance.now();
           }
-          if (started && value !== last) {
-            collected.push({ t: performance.now() - startedAt, v: value });
+          if (started && Number.isFinite(beat) && value !== last) {
+            collected.push({ beat, v: value });
             last = value;
           }
           if (started && performance.now() - startedAt > 2000) {
@@ -101,19 +105,17 @@ test('progress line advances on the transport clock between timer-boundary steps
       }),
   );
 
-  expect(samples.length).toBeGreaterThan(20);
-  const gaps = samples
-    .slice(1)
-    .map((sample, index) => sample.t - samples[index]!.t)
-    .sort((a, b) => a - b);
-  // The transport publishes the progress line at ~30 Hz, so the typical
-  // distinct-value interval is ~33 ms; the former 10 Hz throttle sat at
-  // ~100 ms. Judge the median rather than the maximum: a starved frame under
-  // CI load is a scheduling stall, not a throttle regression, and must not
-  // decide this assertion. A real throttle still fails because most intervals
-  // grow, not just one.
-  const medianGap = gaps[Math.floor(gaps.length / 2)]!;
-  expect(medianGap).toBeLessThan(45);
+  expect(samples.length).toBeGreaterThan(5);
+  const first = samples[0]!;
+  const last = samples.at(-1)!;
+  const beats = last.beat - first.beat;
+  expect(beats, 'the transport advances while sampling').toBeGreaterThan(0.5);
+  const bpm = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm);
+  // A 10 Hz throttle yields 10 * 60 / bpm distinct values per beat. Require
+  // 1.5x that, so the removed throttle still fails while a loaded 20 Hz frame
+  // cadence passes. The former 30 Hz tick sits at 3x.
+  const updatesPerBeat = (samples.length - 1) / beats;
+  expect(updatesPerBeat).toBeGreaterThan((1.5 * 10 * 60) / bpm);
   // Within one bar at a constant BPM the line moves forward monotonically.
   const rising = samples.slice(1).every((sample, index) => sample.v >= samples[index]!.v);
   expect(rising).toBe(true);

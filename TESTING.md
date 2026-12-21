@@ -42,6 +42,9 @@ Use these patterns instead (see `tests/e2e/metronome-visuals.spec.ts`,
   threshold merely until a flaky assertion passes: the changed assertion must still fail when the
   behaviour it guards regresses.
 
+The current per-file audit, including the remaining wall-clock entries and their justifications,
+is in [`docs/browser-timing-inventory.md`](docs/browser-timing-inventory.md).
+
 ## Demo checklist (no hardware)
 
 1. Open `http://127.0.0.1:5173` in Chrome. Confirm Single Paradiddle, 60 BPM, Demo input and “Hit your drum to start” are visible.
