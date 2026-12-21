@@ -19,6 +19,7 @@ import { test, expect } from './fixtures';
 type Sample = {
   t: number;
   status: string;
+  splash: string;
   tempo: string;
   metronome: boolean;
   focus: string | null;
@@ -105,6 +106,7 @@ test('a full adaptive session applies the learning policy decisions at attempt b
       (runtime.__sessionSamples as Sample[]).push({
         t: performance.now(),
         status: document.querySelector('.adaptive-status')?.textContent?.trim() ?? '',
+        splash: document.querySelector('.adaptive-splash-heading')?.textContent?.trim() ?? '',
         tempo: document.querySelector('.visual-metronome-label')?.textContent?.trim() ?? '',
         metronome: diagnostics?.runMetronome ?? false,
         focus: document.querySelector('#notation svg')?.getAttribute('data-adaptive-focus-bar') ?? null,
@@ -161,6 +163,22 @@ test('a full adaptive session applies the learning policy decisions at attempt b
       expect(status.startsWith(`${phase} · `), `phase name ${phase} in ${status}`).toBe(false);
     }
   }
+  // Every captured status is non-empty and the splash shows the same policy
+  // reason as the status line (the splash and status are fed by one decision;
+  // compare as sets so a sampling frame cannot race the pair).
+  expect(firstStatuses.length).toBeGreaterThan(0);
+  expect(firstStatuses.every((status) => status.length > 0)).toBe(true);
+  const splashHeadings = samples
+    .map((sample) => sample.splash)
+    .filter((heading, index, all) => heading.length > 0 && heading !== all[index - 1]);
+  for (const heading of splashHeadings) {
+    expect(firstStatuses, `splash heading ${heading} is a rendered reason`).toContain(heading);
+  }
+  // The no-input session deterministically passes through these decision
+  // kinds before the tempo reduction it waits for.
+  const beforeReduction = firstStatuses.slice(0, firstStatuses.findIndex((status) => status.includes('reducing tempo'))).join('\n');
+  expect(beforeReduction).toContain('Not enough comparable settled evidence');
+
   const firstNonFamiliar = firstStatuses.findIndex(
     (status) => !status.includes('Familiarisation') && !status.includes('Coach ready'),
   );
