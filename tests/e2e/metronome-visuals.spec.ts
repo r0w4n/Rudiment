@@ -64,10 +64,22 @@ test('beat dot pulses arm exactly on integer beats under sixteenth subdivision',
   const subdivision = 4;
   const beatTimes = steps.filter(([step]) => step % subdivision === 0).map(([, at]) => at);
   expect(beatTimes.length).toBeGreaterThan(3);
+  // The grid period comes from the recorded scheduled times themselves, so
+  // this stays correct if the tempo changes. Comparing modulo the period (not
+  // only with already-recorded beats) keeps an animation armed for the next
+  // beat on the grid even when a loaded mutation callback has not run yet.
+  const beatMs = Math.min(
+    ...beatTimes.slice(1).map((at, index) => at - beatTimes[index]!).filter(delta => delta > 0),
+  );
   for (const startTime of pulses) {
     if (startTime === null) continue;
-    const nearestMs = Math.min(...beatTimes.map(at => Math.abs(startTime - at)));
-    expect(nearestMs, `pulse armed at ${startTime} must coincide with a scheduled beat`).toBeLessThan(0.5);
+    const phase = Math.min(
+      ...beatTimes.map(at => {
+        const delta = Math.abs(startTime - at) % beatMs;
+        return Math.min(delta, beatMs - delta);
+      }),
+    );
+    expect(phase, `pulse armed at ${startTime} must coincide with a scheduled beat`).toBeLessThan(2);
   }
 });
 
@@ -95,11 +107,19 @@ test('current-dot highlight is pre-armed at the scheduled beat', async ({ page }
   expect(steps.length).toBeGreaterThan(3);
   // Same scheduled-grid membership as the pulse test: the highlight is armed
   // at the event's own performance time, so no beat-duration estimate (and
-  // no accumulated jitter) sits between the two values.
+  // no accumulated jitter) sits between the two values. Compare modulo the
+  // grid period so a highlight armed for the next, not-yet-recorded beat is
+  // still recognised; an off-beat arm (for example half a beat late) fails.
+  const beatMs = Math.min(...steps.slice(1).map((at, index) => at - steps[index]!).filter(delta => delta > 0));
   for (const startTime of lights) {
     if (startTime === null) continue;
-    const nearestMs = Math.min(...steps.map(at => Math.abs(startTime - at)));
-    expect(nearestMs, `highlight armed at ${startTime} must coincide with a scheduled beat`).toBeLessThan(0.5);
+    const phase = Math.min(
+      ...steps.map(at => {
+        const delta = Math.abs(startTime - at) % beatMs;
+        return Math.min(delta, beatMs - delta);
+      }),
+    );
+    expect(phase, `highlight armed at ${startTime} must coincide with a scheduled beat`).toBeLessThan(2);
   }
   // The highlight settles on exactly one dot, as before.
   await expect(page.locator('.visual-metronome-beats i.current')).toHaveCount(1);

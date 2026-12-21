@@ -24,7 +24,9 @@ async function installMidiKit(page: Page) {
       onmidimessage: null as null | ((event: unknown) => void), onstatechange: null,
       open: async () => input, close: async () => input,
       addEventListener: () => {}, removeEventListener: () => {},
-      dispatch: (data: number[], timestamp = performance.now()) =>
+      // Callers pass the scheduled audible time; the wall clock is not a
+      // strike time.
+      dispatch: (data: number[], timestamp: number) =>
         input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
     };
     const access = {

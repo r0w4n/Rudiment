@@ -145,6 +145,12 @@ test('cold-start scoring origin is reconciled with the usable output clock',asyn
   const correctedGap=Math.abs(origin.originPerformanceMs-origin.projection);
   const uncorrectedGap=Math.abs(origin.originPerformanceMs-origin.originCorrectionMs-origin.projection);
   expect(correctedGap).toBeLessThan(1000/60);
+  // The applied correction must account for the discrepancy, not merely move
+  // the origin in the right direction: the residual may not exceed half the
+  // correction. With the one-shot correction (~20-26 ms here) this is
+  // stricter than the one-frame bound above, and it still fails when the
+  // reconciliation is disabled (residual equals the correction) or overshoots.
+  expect(correctedGap).toBeLessThan(Math.abs(origin.originCorrectionMs)/2);
   expect(correctedGap).toBeLessThan(uncorrectedGap);
   // A hit at the audible time of a future note is Perfect once the origin is
   // reconciled. The timestamp is the predicted audible time, so dispatch
@@ -180,7 +186,11 @@ test('high-rate MIDI feedback paints by the next frame and Restart clears it',as
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.05);
-  await page.evaluate(()=>{const input=(window as any).__performanceInput;for(let index=0;index<64;index++)input.dispatch([0x99,index%8===0?36:38,40+index%88],performance.now()+index*.1);});
+  // Stamp the stress hits ahead of delivery: the scoring watermark advances
+  // with the wall clock, so a hit stamped "now" and delivered a frame late
+  // under load can be rejected as a late delivery before it ever paints. The
+  // hits are deliberately unmatched, so the lead changes no assertion.
+  await page.evaluate(()=>{const input=(window as any).__performanceInput;for(let index=0;index<64;index++)input.dispatch([0x99,index%8===0?36:38,40+index%88],performance.now()+600+index*.1);});
   await expect(page.locator('.score-note[data-judgement],.unmatched-hit-marker').first()).toBeVisible();
   await page.getByRole('button',{name:/Restart/}).click();
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
@@ -216,7 +226,11 @@ test('feedback SVG paint runs as a task after the coalescing frame renders, not 
   await expect(page.getByRole('button',{name:/Pause/})).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   await expect.poll(()=>page.evaluate(()=>(window as any).rudiment.currentAudioBeat())).toBeGreaterThan(0.05);
-  await page.evaluate(()=>{const input=(window as any).__performanceInput;for(let index=0;index<64;index++)input.dispatch([0x99,index%8===0?36:38,40+index%88],performance.now()+index*.1);});
+  // Stamp the stress hits ahead of delivery: the scoring watermark advances
+  // with the wall clock, so a hit stamped "now" and delivered a frame late
+  // under load can be rejected as a late delivery before it ever paints. The
+  // hits are deliberately unmatched, so the lead changes no assertion.
+  await page.evaluate(()=>{const input=(window as any).__performanceInput;for(let index=0;index<64;index++)input.dispatch([0x99,index%8===0?36:38,40+index%88],performance.now()+600+index*.1);});
   // The paint still happens (no dropped or stale feedback), and every
   // judgement mutation ran in a task after the coalescing frame's rendering
   // steps rather than inside the frame's callback batch, where it would
