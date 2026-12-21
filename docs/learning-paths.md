@@ -23,7 +23,7 @@ viewport or transport dependencies. It reuses the existing canonical data:
 
 ## Path definition format
 
-Four committed paths, defined declaratively with stable IDs. A pathway is a
+Five committed paths, defined declaratively with stable IDs. A pathway is a
 **view over the shared exercise pool**, not a private exercise list:
 
 ```text
@@ -196,6 +196,27 @@ coordination value. The second stage declares a focus exception because
 simultaneous hits fall as the reading line becomes independent, even though
 the exercise is pedagogically harder.
 
+### `groove` — "Groove" (issue #478, stages 1–2)
+
+Groove is **musical application**, not a preparatory drill: it consumes the
+limb-independence and syncopation foundations and reuses their exercise IDs
+rather than duplicating them. The pathway shell is a metadata view over the
+shared pool: selection is every non-PAS entry weighted at least 20 for the
+`groove` skill tag, ordering is that skill's composite, and stages are grouped
+by content.
+
+| Stage ID | Title | Content |
+| --- | --- | --- |
+| `groove-backbeat` | Backbeat foundation | Quarter-note hi-hat with kick and snare stating the backbeat; all limbs land together (subdivision depth ≤ 1, simultaneous hits ≥ 0.5). |
+| `groove-steady-hat` | Steady hi-hat | Continuous eighth-note hi-hat while the kick begins to move independently (subdivision depth ≥ 2, at most three limbs). |
+
+The fill exercise (`f17`) is excluded because fill vocabulary belongs to the
+later musical-application stage, and `w12` because it is a four-limb capstone.
+Every delivered exercise keeps its canonical metadata, weighted skill tags,
+prerequisites, tempo benchmarks and computed difficulty vector. Mastery is
+shared: the same saved result completes `f14`–`f16` in Foundations, Syncopation
+and Groove alike.
+
 ## Completion rule and recommendation
 
 - A step is **complete only at exactly 3 gold stars**, taken from the
@@ -292,7 +313,7 @@ scoring engine or the results view itself:
 
 ## Tests
 
-`cargo test -p rudiment-web --locked learning_paths` (36 tests) covers:
+`cargo test -p rudiment-web --locked learning_paths` (40 tests) covers:
 catalogue/metadata validation and no duplicate steps, Foundations and PAS golden
 stage membership and order against the pre-migration sequences, the
 sixteenth-note doubles bridge's stage and order before the singles→doubles
@@ -306,7 +327,9 @@ the committed Syncopation view's tagged metadata, composite order, six
 content-grouped stages (offbeat onsets, omitted downbeats, displaced accents,
 sixteenth placements, mixed/displaced phrases, kit transfer), stage 4–6
 calibration against stages 1–3 with justified exceptions, shared mastery with
-Foundations and PAS 40, feature-bound stage selection
+Foundations and PAS 40, the committed Groove view's tagged metadata, two
+content-grouped stages and shared mastery with Foundations and Syncopation,
+feature-bound stage selection
 and validation, prerequisite gating despite display order,
 per-tag mastery aggregation, pin/exclude validation and precedence, selection
 rules by skill/difficulty, composite ordering, prerequisite and equipment

@@ -427,6 +427,7 @@ const FOUNDATIONS_ID: &str = "foundations";
 const PAS_ID: &str = "pas-40";
 const SYNCOPATION_ID: &str = "syncopation";
 const LIMB_INDEPENDENCE_ID: &str = "limb-independence";
+const GROOVE_ID: &str = "groove";
 
 /// Every equipment variant. Used by the default selectors, which do not gate
 /// on a particular setup; callers that know the learner's setup pass their own
@@ -908,6 +909,80 @@ fn limb_independence_definition() -> LearningPathDefinition {
     }
 }
 
+/// Content bounds for the groove backbeat stage: the quarter-note hi-hat
+/// foundation, where kick, snare and hat state the backbeat together. Eighth
+/// subdivisions belong to the steady-hi-hat stage.
+static GROOVE_BACKBEAT_BOUNDS: [FeatureBound; 2] = [
+    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 1.0),
+    FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.5),
+];
+
+/// Content bounds for the groove steady-hi-hat stage: a continuous eighth-note
+/// hat while the kick starts moving independently. The limb bound keeps the
+/// four-limb capstones in later stages.
+static GROOVE_STEADY_HAT_BOUNDS: [FeatureBound; 2] = [
+    FeatureBound::at_least(DifficultyFeature::SubdivisionDepth, 2.0),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
+];
+
+/// The Groove pathway shell (issue #478, stages 1-2).
+///
+/// Groove is musical application, not a preparatory drill: it consumes
+/// prerequisites from the limb-independence and syncopation paths. It is a
+/// metadata view over the shared pool, so one saved result completes an
+/// exercise in Groove, Foundations and Syncopation alike. Membership is the
+/// weighted `groove` tag, ordering is that skill's composite, and only
+/// pedagogical exceptions are explicit. Stages are grouped by content:
+///
+/// 1. the quarter-note backbeat foundation, where the limbs state the pulse
+///    together;
+/// 2. the steady eighth-note hi-hat with the kick beginning to move
+///    independently.
+///
+/// The fill exercise is excluded because fill vocabulary belongs to the later
+/// musical-application stage, and the advanced warm-up because it is a
+/// four-limb capstone rather than a stage 1-2 groove.
+fn groove_definition() -> LearningPathDefinition {
+    LearningPathDefinition {
+        id: GROOVE_ID,
+        title: "Groove",
+        description: "Backbeat foundation and steady hi-hat, applied over the shared exercise pool.",
+        view: PoolView {
+            selection: SelectionRule::non_pas()
+                .requiring(WeightedSkillTag::new(SkillTag::Groove, 20)),
+            ordering: OrderingRule::Composite(SkillTag::Groove),
+            pins: Vec::new(),
+            excludes: vec![
+                PoolExclude {
+                    exercise_id: "f17_groove_and_fill",
+                    reason: "Fill vocabulary belongs to the later musical-application stage, not steady hi-hat.",
+                },
+                PoolExclude {
+                    exercise_id: "w12_advanced_warmup",
+                    reason: "Four-limb mixed warm-up belongs to a later groove stage.",
+                },
+            ],
+            curated_order: Vec::new(),
+        },
+        stages: vec![
+            LearningStageDefinition {
+                id: "groove-backbeat",
+                title: "Backbeat foundation",
+                selector: StageSelector::Features(&GROOVE_BACKBEAT_BOUNDS),
+                focus_skill: Some(SkillTag::Groove),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "groove-steady-hat",
+                title: "Steady hi-hat",
+                selector: StageSelector::Features(&GROOVE_STEADY_HAT_BOUNDS),
+                focus_skill: Some(SkillTag::Groove),
+                focus_exception: None,
+            },
+        ],
+    }
+}
+
 /// Every committed learning path, in stable definition order.
 pub fn learning_paths() -> &'static [LearningPathDefinition] {
     static PATHS: std::sync::OnceLock<Vec<LearningPathDefinition>> = std::sync::OnceLock::new();
@@ -917,6 +992,7 @@ pub fn learning_paths() -> &'static [LearningPathDefinition] {
             pas_definition(),
             syncopation_definition(),
             limb_independence_definition(),
+            groove_definition(),
         ]
     })
 }
@@ -3104,6 +3180,122 @@ mod tests {
                 .into_iter()
                 .find(|step| step.exercise_id == exercise)
                 .expect("exercise is a step in both paths");
+            assert_eq!(step_status(&step, &history), StepStatus::Completed);
+        }
+    }
+
+    #[test]
+    fn groove_view_is_tagged_pool_content_with_two_content_stages() {
+        let definition = path(GROOVE_ID).expect("groove path exists");
+        validate_pathway(definition).expect("committed groove view is valid");
+        assert_eq!(definition.stages.len(), 2);
+        let steps = path_steps(GROOVE_ID).expect("steps resolve");
+        assert!(!steps.is_empty());
+
+        // Pool membership, not a private list: every step carries the primary
+        // tag and the canonical metadata/difficulty vector the pathway reads.
+        for step in &steps {
+            let entry = catalogue_entry(step.exercise_id).expect("catalogued");
+            assert!(
+                entry
+                    .metadata
+                    .skill_weight(SkillTag::Groove)
+                    .is_some_and(|weight| weight >= 20),
+                "{} is not groove tagged",
+                step.exercise_id
+            );
+            assert!(!entry.metadata.skill_tags.is_empty());
+            assert!(entry.metadata.difficulty.is_some());
+            assert!(!entry.metadata.prerequisites.is_empty());
+            let tempo = entry.metadata.tempo_benchmarks;
+            assert!(tempo.foundation > 0);
+            assert!(tempo.foundation <= tempo.gig_ready);
+            assert!(tempo.gig_ready <= tempo.stretch);
+            assert!(entry.pas_number.is_none());
+        }
+
+        // Stage one is the quarter-note backbeat shell; stage two keeps the
+        // eighth-note hat going while the kick starts moving.
+        let by_stage = |index: usize| -> Vec<&PathStep> {
+            steps
+                .iter()
+                .filter(|step| step.stage_index == index)
+                .collect()
+        };
+        let backbeat = by_stage(0);
+        let steady_hat = by_stage(1);
+        assert!(!backbeat.is_empty());
+        assert!(!steady_hat.is_empty());
+        for step in &backbeat {
+            let features = &catalogue_entry(step.exercise_id)
+                .unwrap()
+                .metadata
+                .difficulty
+                .as_ref()
+                .unwrap()
+                .features;
+            assert!(features.subdivision_depth <= 1, "{}", step.exercise_id);
+            assert!(
+                features.simultaneous_hit_share >= 0.5,
+                "{}",
+                step.exercise_id
+            );
+        }
+        for step in &steady_hat {
+            let features = &catalogue_entry(step.exercise_id)
+                .unwrap()
+                .metadata
+                .difficulty
+                .as_ref()
+                .unwrap()
+                .features;
+            assert!(features.subdivision_depth >= 2, "{}", step.exercise_id);
+            assert!(features.limb_count <= 3, "{}", step.exercise_id);
+        }
+
+        // Stage ordering follows the groove composite: the steady hat with a
+        // moving kick is harder than the quarter-note shell.
+        let stage_mean = |steps: &[&PathStep]| -> f64 {
+            steps
+                .iter()
+                .map(|step| {
+                    f64::from(
+                        catalogue_entry(step.exercise_id)
+                            .unwrap()
+                            .metadata
+                            .difficulty
+                            .as_ref()
+                            .unwrap()
+                            .composite(SkillTag::Groove)
+                            .score,
+                    )
+                })
+                .sum::<f64>()
+                / steps.len() as f64
+        };
+        assert!(stage_mean(&backbeat) < stage_mean(&steady_hat));
+    }
+
+    #[test]
+    fn groove_reuses_foundations_exercises_with_shared_mastery() {
+        let exercise = path_steps(GROOVE_ID)
+            .expect("groove steps")
+            .into_iter()
+            .map(|step| step.exercise_id)
+            .find(|exercise_id| {
+                path_steps(FOUNDATIONS_ID)
+                    .expect("foundations steps")
+                    .iter()
+                    .any(|foundation| foundation.exercise_id == *exercise_id)
+            })
+            .expect("expected at least one reused exercise");
+        let history = vec![record("done", exercise, 99.0)];
+        for path_id in [FOUNDATIONS_ID, SYNCOPATION_ID, GROOVE_ID] {
+            let step = path_steps(path_id)
+                .expect("steps")
+                .into_iter()
+                .find(|step| step.exercise_id == exercise)
+                .expect("exercise is a step in every reusing path");
             assert_eq!(step_status(&step, &history), StepStatus::Completed);
         }
     }
