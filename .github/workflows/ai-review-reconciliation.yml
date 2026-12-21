@@ -56,7 +56,9 @@ jobs:
     permissions:
       contents: read
       issues: write
-      pull-requests: read
+      # The recovery pass posts durable episode and outcome comments on pull
+      # requests; GitHub governs pull request conversations by this scope.
+      pull-requests: write
       checks: read
       actions: write
     uses: r0w4n/central-ai-workflow/.github/workflows/delivery-watchdog-recovery.yml@main
