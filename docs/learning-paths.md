@@ -209,7 +209,7 @@ even though it is harder; the composite weights simultaneous hits as
 difficulty. The pedal-coordination stage clears the earlier stages' composite
 without an exception.
 
-### `groove` — "Groove" (issue #478, stages 1–2)
+### `groove` — "Groove" (issue #478 stages 1–2, issue #479 stages 3–4)
 
 Groove is **musical application**, not a preparatory drill: it consumes the
 limb-independence and syncopation foundations and reuses their exercise IDs
@@ -221,14 +221,24 @@ by content.
 | Stage ID | Title | Content |
 | --- | --- | --- |
 | `groove-backbeat` | Backbeat foundation | Quarter-note hi-hat with kick and snare stating the backbeat; all limbs land together (subdivision depth ≤ 1, simultaneous hits ≥ 0.5). |
-| `groove-steady-hat` | Steady hi-hat | Continuous eighth-note hi-hat while the kick begins to move independently (subdivision depth ≥ 2, at most three limbs). |
+| `groove-steady-hat` | Steady hi-hat | Continuous eighth-note hi-hat with the kick still on the beat (subdivision depth ≥ 2, offbeat share ≤ 0.35, at most three limbs). |
+| `groove-kick-variation` | Kick placement variation | The kick leaves the downbeat while the hat keeps moving across three limbs (offbeat share ≥ 0.35), with no dynamic accents yet (accent/ghost contrast ≤ 0.1). |
+| `groove-dynamics` | Snare accents and ghost notes | Accent and ghost-note material (accent/ghost contrast ≥ 0.2), the stage where MIDI velocity is assessed. |
 
-The fill exercise (`f17`) is excluded because fill vocabulary belongs to the
-later musical-application stage, and `w12` because it is a four-limb capstone.
+Each stage adds one principal dimension: backbeat, then hat independence, then
+kick placement, then snare dynamics. The accent/ghost control exercise keeps
+its rudiment/syncopation ownership and gains a weighted `groove` tag instead of
+being duplicated under a new ID; the fill exercise and the advanced warm-up are
+reused rather than excluded, so fill vocabulary and four-limb accents join the
+later stages.
+
 Every delivered exercise keeps its canonical metadata, weighted skill tags,
-prerequisites, tempo benchmarks and computed difficulty vector. Mastery is
-shared: the same saved result completes `f14`–`f16` in Foundations, Syncopation
-and Groove alike.
+prerequisites, tempo benchmarks and computed difficulty vector. The dynamics
+stage's velocity-assessment position is recorded in that metadata, not only in
+prose: both `velocity-spread` and `accent-ghost-contrast` are non-zero and
+contribute to the groove composite, and the technique tags name accents and
+ghost notes. Mastery is shared: the same saved result completes a reused
+exercise in Foundations, Syncopation and Groove alike.
 
 ## Completion rule and recommendation
 
@@ -326,7 +336,7 @@ scoring engine or the results view itself:
 
 ## Tests
 
-`cargo test -p rudiment-web --locked learning_paths` (41 tests) covers:
+`cargo test -p rudiment-web --locked learning_paths` (42 tests) covers:
 catalogue/metadata validation and no duplicate steps, Foundations and PAS golden
 stage membership and order against the pre-migration sequences, the
 sixteenth-note doubles bridge's stage and order before the singles→doubles
