@@ -10066,7 +10066,10 @@ fn App() -> impl IntoView {
                 return;
             }
             if context_popup.get_untracked().is_some() {
-                context_popup.set(None);
+                // A context popover (loops, bars) is not a modal: the hit is
+                // consumed so it cannot reach the transport, but the popover
+                // stays open for the player to finish choosing (results-input
+                // regression: changing loops during playback).
                 return;
             }
             if settings_open.get_untracked() {
