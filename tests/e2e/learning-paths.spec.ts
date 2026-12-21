@@ -525,7 +525,8 @@ test('entering a pathway highlights the trigger, survives practice and reload, a
 // Issue 180: the roadmap marks the exercise currently loaded in the workspace
 // and offers an unambiguous Exit Pathway action; exiting clears the active
 // context and returns to standalone practice while the saved pathway progress
-// stays intact, and re-entering the pathway restores it.
+// stays intact, and re-entering the pathway restores it. Issue 561: exiting
+// keeps the Learning Paths modal open on the overview.
 test('the roadmap shows the current exercise, and exiting clears the context but never the saved progress', async ({ page }) => {
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');
@@ -557,10 +558,14 @@ test('the roadmap shows the current exercise, and exiting clears the context but
     })
     .toEqual([]);
 
-  // Exiting closes the panel, clears the active context and returns to the
-  // standalone workspace with the same exercise still loaded — no autoplay.
+  // Exiting returns to the overview inside the still-open modal, clears the
+  // active context and leaves the loaded exercise as standalone practice with
+  // no autoplay or new pathway started.
   await exit.click();
-  await expect(modal).toBeHidden();
+  await expect(modal).toBeVisible();
+  await expect(page.locator('.learning-path-overview')).toBeVisible();
+  await expect(page.locator('#learning-path-step-list')).toHaveCount(0);
+  await expect(page.locator('#learning-paths-close')).toBeFocused();
   const trigger = page.locator('#learning-paths-trigger');
   await expect(trigger).toHaveClass(/stats-trigger/);
   await expect(trigger).not.toHaveClass(/pathway-active/);
@@ -569,17 +574,57 @@ test('the roadmap shows the current exercise, and exiting clears the context but
   await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
 
   // Exiting deletes nothing: the saved history and pathway progress remain,
-  // and re-entering the pathway restores the same state, exit action included.
+  // and re-entering the pathway from the open overview restores the same
+  // state, exit action included.
   await expect
     .poll(async () => page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length))
     .toBe(COMPLETED_FOUNDATIONS_STEPS.length);
-  await trigger.click();
-  await expect(modal).toBeVisible();
   await expect(modal.getByText('11 of 30 completed · 37% complete')).toBeVisible();
   await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
   await expect(page.locator('.learning-path-step.recommended')).toContainText('Basic groove - quarters');
   await expect(modal.getByRole('button', { name: 'Exit Pathway · Foundations → Advanced' })).toBeVisible();
   await expect(trigger).toHaveClass(/pathway-active/);
+});
+
+// Issue 561: Exit Pathway is a navigation action inside the Learning Paths
+// modal. It ends the active pathway but keeps the modal open on the overview,
+// so the learner can immediately browse or choose another pathway without
+// reopening the dialog. Close still dismisses it.
+test('exiting a pathway keeps the learning paths modal open on the overview', async ({ page }) => {
+  await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+
+  const trigger = page.locator('#learning-paths-trigger');
+  const modal = await openLearningPaths(page);
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  await expect(trigger).toHaveClass(/pathway-active/);
+  await expect(page.locator('#learning-path-step-list')).toBeVisible();
+
+  const loadedHeading = await page.locator('.exercise-heading').innerText();
+
+  await modal.getByRole('button', { name: 'Exit Pathway · Foundations → Advanced' }).click();
+
+  // The modal stays open on the overview and the active context is cleared.
+  await expect(modal).toBeVisible();
+  await expect(page.locator('.learning-path-overview')).toBeVisible();
+  await expect(page.locator('#learning-path-step-list')).toHaveCount(0);
+  await expect(trigger).not.toHaveClass(/pathway-active/);
+  await expect(trigger).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#learning-paths-close')).toBeFocused();
+  // No new pathway or exercise starts automatically.
+  await expect(page.locator('.exercise-heading')).toHaveText(loadedHeading);
+  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+
+  // Another pathway can be selected without reopening the modal.
+  await modal.getByRole('button', { name: 'Continue Syncopation' }).click();
+  await expect(page.locator('#learning-path-step-list')).toBeVisible();
+  await expect(modal.getByRole('heading', { name: 'Syncopation' })).toBeVisible();
+  await expect(trigger).toHaveClass(/pathway-active/);
+
+  // The ordinary Close action still dismisses the modal.
+  await page.locator('#learning-paths-close').click();
+  await expect(modal).toBeHidden();
 });
 
 // Issue 192: each roadmap step must paint its actual persisted best star
@@ -728,11 +773,13 @@ test('the active pathway context fits and works on narrow mobile and iPad viewpo
       )
       .toEqual({ documentOverflow: false, modalOverflow: false });
 
-    // Exiting still clears the context on the narrow viewport, leaving the
-    // loaded exercise as standalone practice. Wait for the debounced settings
-    // save to commit before the next viewport reloads the persisted state.
+    // Exiting still clears the context on the narrow viewport, returning to
+    // the overview in the open modal and leaving the loaded exercise as
+    // standalone practice. Wait for the debounced settings save to commit
+    // before the next viewport reloads the persisted state.
     await exit.click();
-    await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+    await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeVisible();
+    await expect(page.locator('.learning-path-overview')).toBeVisible();
     await expect(trigger).not.toHaveClass(/pathway-active/);
     await expect(page.locator('.exercise-heading')).toContainText('Singles - quarters');
     await expect
@@ -867,10 +914,12 @@ test('the pathway trigger keeps its turquoise active treatment and reports it vi
   await expect(trigger).toHaveAttribute('aria-pressed', 'true');
   await expect(trigger).toHaveClass(/pathway-active/);
 
-  // Exiting returns the trigger to its normal inactive appearance.
+  // Exiting returns the trigger to its normal inactive appearance while the
+  // modal stays open on the overview (issue 561).
   await trigger.click();
   await modal.getByRole('button', { name: 'Exit Pathway · Foundations → Advanced' }).click();
-  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeVisible();
+  await expect(page.locator('.learning-path-overview')).toBeVisible();
   await expect(trigger).toHaveAttribute('aria-pressed', 'false');
   await expect(trigger).not.toHaveClass(/pathway-active/);
   await expect

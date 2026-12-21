@@ -12523,13 +12523,16 @@ fn App() -> impl IntoView {
                           // reopen and result-dialog context) and returns to
                           // standalone practice; saved pathway progress in the
                           // performance history is never touched.
+                          // Issue 561: exiting keeps the Learning Paths modal
+                          // open and returns to its overview so another path
+                          // can be browsed or chosen immediately. Focus stays
+                          // inside the still-open dialog.
                           let exit_title=definition.title;
                           view!{<button class="learning-path-exit" aria-label=format!("Exit Pathway · {exit_title}") on:click=move |_|{
                             active_pathway.set(None);
                             learning_path_origin.set(None);
-                            learning_paths_open.set(false);
                             learning_paths_detail.set(false);
-                            restore_learning_paths_focus();
+                            focus_learning_paths_close();
                           }>"Exit Pathway"</button>}.into_any()
                         }else{().into_any()}}
                       </div>
