@@ -245,15 +245,20 @@ async function runInteractions(page,fixtureId){
 }
 
 // Coach cue overhead (issue 533): the same dense 240 BPM workload with Coach
-// off and on, driving deliberately late keyboard hits so the hysteretic cue is
-// exercised. It records the per-hit mutation latency, callback pacing, Long
-// Tasks and the final cue value; it is a diagnostic comparison like the
+// off and on, driving deliberately late hits so the hysteretic cue path is
+// exercised. Each hit waits for its own mutation (or a timeout), so a sparse
+// result cannot be charged to the following hit, and every pass restarts the
+// exercise so the trend starts clean instead of inheriting the previous pass.
+// It records the per-hit mutation latency, callback pacing, Long Tasks, cue
+// transitions and the final cue; it is a diagnostic comparison like the
 // highway renderer, not a new gated baseline.
 async function driveCoachPass(page,coach){
   const button=page.getByRole('button',{name:'Adaptive training'});
   const pressed=(await button.getAttribute('aria-pressed'))==='true';
   if(pressed!==coach)await button.click();
-  if(!(await page.getByRole('button',{name:/Pause/}).isVisible().catch(()=>false))){
+  const restart=page.getByRole('button',{name:/Restart/});
+  if(await restart.isVisible().catch(()=>false))await restart.click();
+  else if(!(await page.getByRole('button',{name:/Pause/}).isVisible().catch(()=>false))){
     const resume=page.getByRole('button',{name:/Resume|Start practice/}).first();
     if(await resume.isVisible().catch(()=>false))await resume.click();
   }
@@ -263,32 +268,40 @@ async function driveCoachPass(page,coach){
     window.rudiment.resetPerformanceDiagnostics();
     const observed=window.__rudimentObserved;
     observed.longTasks.length=0;observed.frames.length=0;observed.frameSamples.length=0;
-    const root=document.querySelector('#notation');
-    const mutationLatencyMs=[];let pending=null;
-    const observer=new MutationObserver(()=>{if(pending!==null){mutationLatencyMs.push(performance.now()-pending);pending=null;}});
-    observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-judgement']});
+    const root=document.querySelector('#notation'),cueElement=document.querySelector('.coach-cue');
+    const cueTransitions=[];
+    const cueObserver=new MutationObserver(()=>cueTransitions.push(cueElement.dataset.cue));
+    if(cueElement)cueObserver.observe(cueElement,{attributes:true,attributeFilter:['data-cue']});
     const bpm=app.audioDiagnostics().transportBpm||240,beatMs=60000/bpm;
+    const raf=()=>new Promise(resolve=>requestAnimationFrame(resolve));
     let beat=Math.ceil(app.currentAudioBeat())+1,hitsDriven=0;
+    const mutationLatencyMs=[],mutationTimeouts=[];
     const deadline=performance.now()+20_000;
     for(let index=0;index<16&&performance.now()<deadline;index++){
       const target=beat+28/beatMs;
-      while(app.currentAudioBeat()<target&&performance.now()<deadline)await new Promise(resolve=>requestAnimationFrame(resolve));
+      while(app.currentAudioBeat()<target&&performance.now()<deadline)await raf();
       if(performance.now()>=deadline)break;
-      pending=performance.now();
-      const input=window.__rudimentPerfInput;
-      if(input?.dispatch)input.dispatch([0x99,38,96]);
-      else window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true}));
+      const latency=await new Promise(resolve=>{
+        const start=performance.now();let settled=false;
+        const finish=value=>{if(settled)return;settled=true;observer.disconnect();resolve(value);};
+        const observer=new MutationObserver(()=>finish(performance.now()-start));
+        observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-judgement']});
+        const input=window.__rudimentPerfInput;
+        if(input?.dispatch)input.dispatch([0x99,38,96]);
+        else window.dispatchEvent(new KeyboardEvent('keydown',{key:'j',bubbles:true}));
+        setTimeout(()=>finish(null),250);
+      });
+      if(latency===null)mutationTimeouts.push(index);else mutationLatencyMs.push(latency);
       hitsDriven+=1;
       await new Promise(resolve=>setTimeout(resolve,0));
       beat+=1;
     }
-    observer.disconnect();
+    cueObserver.disconnect();
     await new Promise(resolve=>setTimeout(resolve,300));
     const diagnostics=app.performanceDiagnostics?.()??{};
-    return {hitsDriven,mutationLatencyMs,frameIntervalMs:observed.frames.filter(value=>value<1000),longTaskMs:[...observed.longTasks],midiCallbackMs:diagnostics.midi_callback_ms??[],scoreUpdateMs:diagnostics.score_update_ms??[]};
+    return {hitsDriven,mutationLatencyMs,mutationTimeouts,cueTransitions,cue:cueElement?.dataset.cue??null,frameIntervalMs:observed.frames.filter(value=>value<1000),longTaskMs:[...observed.longTasks],midiCallbackMs:diagnostics.midi_callback_ms??[],scoreUpdateMs:diagnostics.score_update_ms??[]};
   });
-  const cue=await page.locator('.coach-cue').getAttribute('data-cue').catch(()=>null);
-  return {coach,cue,hitsDriven:sample.hitsDriven,mutationLatency:summary(sample.mutationLatencyMs),frameInterval:summary(sample.frameIntervalMs),longTask:summary(sample.longTaskMs),midiCallback:summary(sample.midiCallbackMs),scoreUpdate:summary(sample.scoreUpdateMs)};
+  return {coach,cue:sample.cue,cueTransitions:sample.cueTransitions,hitsDriven:sample.hitsDriven,mutationLatency:summary(sample.mutationLatencyMs),mutationTimeouts:sample.mutationTimeouts.length,frameInterval:summary(sample.frameIntervalMs),longTask:summary(sample.longTaskMs),midiCallback:summary(sample.midiCallbackMs),scoreUpdate:summary(sample.scoreUpdateMs)};
 }
 
 async function measureCoachCue(page){
@@ -296,7 +309,7 @@ async function measureCoachCue(page){
   const on=await driveCoachPass(page,true);
   await driveCoachPass(page,false);
   const delta=(a,b)=>a===null||b===null?null:b-a;
-  return {off,on,delta:{mutationLatencyP95Ms:delta(off.mutationLatency.p95,on.mutationLatency.p95),frameIntervalP95Ms:delta(off.frameInterval.p95,on.frameInterval.p95),longTaskP95Ms:delta(off.longTask.p95,on.longTask.p95),midiCallbackP95Ms:delta(off.midiCallback.p95,on.midiCallback.p95),scoreUpdateP95Ms:delta(off.scoreUpdate.p95,on.scoreUpdate.p95)},note:'Dense 240 BPM workload with deliberately late keyboard hits. Coach off/on use the same run and hit pattern; mutation latency is event-to-DOM-mutation, not paint.'};
+  return {off,on,delta:{mutationLatencyP95Ms:delta(off.mutationLatency.p95,on.mutationLatency.p95),frameIntervalP95Ms:delta(off.frameInterval.p95,on.frameInterval.p95),longTaskP95Ms:delta(off.longTask.p95,on.longTask.p95),midiCallbackP95Ms:delta(off.midiCallback.p95,on.midiCallback.p95),scoreUpdateP95Ms:delta(off.scoreUpdate.p95,on.scoreUpdate.p95)},note:'Dense 240 BPM workload with deliberately late hits, each awaited to its own mutation or a 250 ms timeout. Every pass restarts the exercise. The dense eight-per-beat onset grid at 240 BPM keeps the nearest-note signed error inside half an onset (about 15 ms), so the cue can stay neutral here; cueTransitions records whether it actually changed. Mutation latency is event-to-DOM-mutation, not paint.'};
 }
 
 // Instrumentation-overhead comparison (#42): the identical steady-playback

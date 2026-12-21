@@ -392,12 +392,17 @@ visual is `aria-hidden`, and a polite live region carries the plain wording.
 
 The full-tier performance harness extends the dense 240 BPM interaction
 scenario with a Coach off/on comparison (`coachCue` in the report): the same
-running exercise and the same deliberately late keyboard hit pattern, recording
-per-hit event-to-DOM-mutation latency, animation-frame intervals, Long Tasks,
-MIDI callback and score-update work for each pass. It is a diagnostic
-comparison, like the Highway renderer measurement, not a new gated baseline.
-Coach on must stay within run-to-run noise of Coach off; the raw per-channel
-p95 values and their deltas are reported in the pull request.
+restarted exercise and the same deliberately late hit pattern, recording
+per-hit event-to-DOM-mutation latency (each hit awaited to its own mutation or
+a 250 ms timeout), animation-frame intervals, Long Tasks, MIDI callback and
+score-update work, cue transitions and the final cue for each pass. It is a
+diagnostic comparison, like the Highway renderer measurement, not a new gated
+baseline. Coach on must stay within run-to-run noise of Coach off; the raw
+per-channel p95 values and their deltas are reported in the pull request. The
+dense eight-onset-per-beat grid at 240 BPM bounds a blind hit's nearest-note
+signed error to about half an onset (roughly 15 ms), so this workload can keep
+the cue neutral; `cueTransitions` records whether it actually changed, and the
+active-transition path is covered by the browser test.
 
 #### Dense 240 BPM browser evidence
 
