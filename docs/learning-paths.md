@@ -23,7 +23,7 @@ viewport or transport dependencies. It reuses the existing canonical data:
 
 ## Path definition format
 
-Four committed paths, defined declaratively with stable IDs. A pathway is a
+Five committed paths, defined declaratively with stable IDs. A pathway is a
 **view over the shared exercise pool**, not a private exercise list:
 
 ```text
@@ -170,7 +170,7 @@ test requires every stage from four to six to beat the earlier stages'
 syncopation composite unless it declares such an exception, and requires the
 second half to beat the first overall.
 
-### `limb-independence` — "Limb Independence" (issue #475, stages 1–2)
+### `limb-independence` — "Limb Independence" (issue #475 stages 1–2, issue #476 stages 3–4)
 
 The pathway shell is a metadata view over the shared pool: selection is every
 non-PAS entry weighted at least 20 for the `limb-independence` skill tag,
@@ -179,22 +179,49 @@ ordering is that skill's composite, and stages are grouped by content.
 | Stage ID | Title | Content |
 | --- | --- | --- |
 | `limb-independence-ostinato` | On-beat ostinato | Foot ostinato under a hand line, on-beat dominant (offbeat share ≤ 0.4) with simultaneous hits (≥ 0.5) on at most three limbs. |
-| `limb-independence-reading` | Independent reading line | The same three-limb setup with the reading line moving off the beat (offbeat share ≥ 0.5), so the hands stop tracking the foot. |
+| `limb-independence-reading` | Independent reading line | The same three-limb setup with the reading line moving off the beat (offbeat share ≥ 0.5) while a simultaneous anchor remains (≥ 0.3), so the hands stop tracking the foot without becoming fully alternating. |
+| `limb-independence-third-limb` | Third alternating limb | The offbeat line spread across three limbs with little simultaneous striking (≤ 0.3), so the second and third limbs alternate independently. |
+| `limb-independence-four-way` | Four-way coordination | Four limbs, each running its own pattern (independent patterns = 4), deliberately pairing a simultaneous-heavy capstone with an alternating-heavy one. |
 
 Groove fundamentals are excluded: groove is musical application, not a
-preparatory drill. Four-limb capstones and mixed warm-ups are excluded because
-stages 1–2 are the single/two-limb ostinato stages. The pool has no simple
-hi-hat-pedal drill (`w08` is the only pedal-hat entry and it is a four-limb
-advanced capstone), so the hi-hat-foot stage is recorded as a gap rather than
-mislabeling an advanced exercise here.
+preparatory drill. Each stage adds one principal dimension: reading
+independence, then a third alternating limb, then a fourth independent pattern.
+The independent-pattern count therefore rises from 3 in stage three to 4 in
+stage four. The pool has no simple hi-hat-pedal drill (`w08` is the only
+pedal-hat entry and it is a four-limb advanced capstone), so a dedicated
+hi-hat-foot stage is recorded as a gap rather than mislabeling an advanced
+exercise earlier.
 
 Each exercise's canonical difficulty profile records `ostinato-load` and
 `reading-line-load` separately (the most repetitive limb's bar-pattern
 consistency versus the least repetitive limb's variation), so a fixed anchor
 and a moving reading line are distinguishable instead of collapsing into one
-coordination value. The second stage declares a focus exception because
-simultaneous hits fall as the reading line becomes independent, even though
-the exercise is pedagogically harder.
+coordination value. The second and third stages declare focus exceptions
+because simultaneous hits fall as the reading line becomes independent, even
+though the exercises are pedagogically harder; the composite weights
+simultaneous hits as difficulty. Four-way coordination clears the earlier
+stages' composite without an exception.
+
+### `groove` — "Groove" (issue #478, stages 1–2)
+
+Groove is **musical application**, not a preparatory drill: it consumes the
+limb-independence and syncopation foundations and reuses their exercise IDs
+rather than duplicating them. The pathway shell is a metadata view over the
+shared pool: selection is every non-PAS entry weighted at least 20 for the
+`groove` skill tag, ordering is that skill's composite, and stages are grouped
+by content.
+
+| Stage ID | Title | Content |
+| --- | --- | --- |
+| `groove-backbeat` | Backbeat foundation | Quarter-note hi-hat with kick and snare stating the backbeat; all limbs land together (subdivision depth ≤ 1, simultaneous hits ≥ 0.5). |
+| `groove-steady-hat` | Steady hi-hat | Continuous eighth-note hi-hat while the kick begins to move independently (subdivision depth ≥ 2, at most three limbs). |
+
+The fill exercise (`f17`) is excluded because fill vocabulary belongs to the
+later musical-application stage, and `w12` because it is a four-limb capstone.
+Every delivered exercise keeps its canonical metadata, weighted skill tags,
+prerequisites, tempo benchmarks and computed difficulty vector. Mastery is
+shared: the same saved result completes `f14`–`f16` in Foundations, Syncopation
+and Groove alike.
 
 ## Completion rule and recommendation
 
@@ -292,7 +319,7 @@ scoring engine or the results view itself:
 
 ## Tests
 
-`cargo test -p rudiment-web --locked learning_paths` (36 tests) covers:
+`cargo test -p rudiment-web --locked learning_paths` (41 tests) covers:
 catalogue/metadata validation and no duplicate steps, Foundations and PAS golden
 stage membership and order against the pre-migration sequences, the
 sixteenth-note doubles bridge's stage and order before the singles→doubles
@@ -306,7 +333,9 @@ the committed Syncopation view's tagged metadata, composite order, six
 content-grouped stages (offbeat onsets, omitted downbeats, displaced accents,
 sixteenth placements, mixed/displaced phrases, kit transfer), stage 4–6
 calibration against stages 1–3 with justified exceptions, shared mastery with
-Foundations and PAS 40, feature-bound stage selection
+Foundations and PAS 40, the committed Groove view's tagged metadata, two
+content-grouped stages and shared mastery with Foundations and Syncopation,
+feature-bound stage selection
 and validation, prerequisite gating despite display order,
 per-tag mastery aggregation, pin/exclude validation and precedence, selection
 rules by skill/difficulty, composite ordering, prerequisite and equipment
