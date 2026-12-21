@@ -132,33 +132,43 @@ are untouched. Stages are consecutive runs by catalogue difficulty with stable
 IDs `pas-beginner` (6), `pas-intermediate` (12), `pas-advanced` (22) — the same
 beginner/intermediate/advanced grouping the library already displays.
 
-### `syncopation` — "Syncopation" (issue #473, stages 1–3)
+### `syncopation` — "Syncopation" (issue #473 stages 1–3, issue #474 stages 4–6)
 
-The pathway shell for syncopation content is a metadata view, not a new list
-type. Selection is every non-PAS pool entry weighted at least 20 for the
-`syncopation` skill tag; ordering is the syncopation composite. Stages are
-grouped by **content**, not by position: `syncopation-offbeats` claims mixed
-on-beat/offbeat reading with no rests or displaced accents (offbeat share at
-least 0.5 and below 1, so the on-beat pulse stays the anchor),
-`syncopation-rests` claims omitted downbeats, and `syncopation-displacement`
-claims displaced accents. The displacement stage is deliberately not a
-catch-all: unclassified content fails pathway validation instead of being
-silently mislabelled. The four groove fundamentals are excluded with reasons
-because displacement is *applied* in the Groove pathway.
+The pathway is a metadata view, not a new list type. Selection is every non-PAS
+pool entry weighted at least 20 for the `syncopation` skill tag plus explicit
+PAS pins; ordering is the syncopation composite. Stages are grouped by
+**content**, not by position:
 
-A purely on-beat stage is not possible from the current pool: outside the
-excluded groove fundamentals, no non-PAS syncopation-tagged exercise is
-on-beat-dominant. The entry stage therefore keeps on-beat onsets as the pulse
-anchor and records that gap rather than claiming a separate on-beat stage. The
-non-PAS pool also contains no rest-bearing exercise, so two PAS rudiments whose
-primary strokes fall off the downbeat (`pas22_flam_tap`, `pas38_single_ratamacue`)
-are pinned for the rests stage, alongside `pas16_single_paradiddle` and
-`pas35_single_dragadiddle` for offbeat sticking. One exercise may serve several
-pathways. Because content grouping places those harder PAS entries before the
-displacement fundamentals, the displacement stage records an explicit
-`focus_exception` for the composite dip instead of silently reordering. No
-exercise is duplicated under a new ID, and mastery stays shared with
-Foundations and PAS 40.
+| Stage ID | Title | Content |
+| --- | --- | --- |
+| `syncopation-offbeats` | Offbeat onsets | Mixed on-beat/offbeat two-hand reading (offbeat share 0.5–0.8), no rests, no displaced accents, subdivision at most eighths/sixteenths. |
+| `syncopation-rests` | Rests and ties | Omitted downbeats read on two hands without displaced accents; shallow subdivision so deeper material stays in stage four. |
+| `syncopation-displacement` | Accent displacement | Accents moved off the beat on two hands with the downbeat still present. |
+| `syncopation-sixteenths` | Sixteenth placements | Two-hand sixteenth-note material: rolls, drag figures and other deep-subdivision placements. |
+| `syncopation-mixed-phrases` | Mixed and displaced phrases | Flam, ratamacue and drag phrases combining omitted downbeats with displaced accents. |
+| `syncopation-kit-voices` | Transfer to kit voices | Three- and four-limb material: the groove fundamentals and kit warm-ups, applied across the kit. |
+
+Each stage is a `Features` selector over computed difficulty features, so a
+stage's membership matches its title even when composite order does not follow
+those categories. Content that matches no stage fails pathway validation
+rather than being silently mislabelled.
+
+A purely on-beat stage is not possible from the current pool: outside the groove
+fundamentals, no syncopation-tagged exercise is on-beat-dominant. The entry
+stage therefore keeps on-beat onsets as the pulse anchor and records that gap
+rather than claiming a separate on-beat stage. The non-PAS pool contains no
+rest-bearing exercise, so PAS rudiments are pinned for the rests stage; one
+exercise may serve several pathways. No exercise is duplicated under a new ID,
+and mastery stays shared with Foundations and PAS 40.
+
+The kit-transfer stage reuses the groove fundamentals and `w11`/`w12` rather
+than inventing new IDs, so the same saved result completes them in Groove,
+Foundations and Syncopation alike. Stages three, five and six carry explicit
+`focus_exception` reasons where the all-skill calibration mean or the
+syncopation composite dips for a pedagogical reason. A dedicated calibration
+test requires every stage from four to six to beat the earlier stages'
+syncopation composite unless it declares such an exception, and requires the
+second half to beat the first overall.
 
 ## Completion rule and recommendation
 
@@ -256,7 +266,7 @@ scoring engine or the results view itself:
 
 ## Tests
 
-`cargo test -p rudiment-web --locked learning_paths` (35 tests) covers:
+`cargo test -p rudiment-web --locked learning_paths` (36 tests) covers:
 catalogue/metadata validation and no duplicate steps, Foundations and PAS golden
 stage membership and order against the pre-migration sequences, the
 sixteenth-note doubles bridge's stage and order before the singles→doubles
@@ -266,9 +276,11 @@ with official numbering preserved, initial user, 0/1/2/3-star boundary,
 recommendation position with later attempts, weaker subsequent performances,
 all-complete, unknown path/retired IDs, missing/aborted/stale-version/foreign
 records, shared-exercise identity and shared mastery across two pathway views,
-the committed Syncopation view's tagged metadata, composite order, content-
-grouped stages (offbeat onsets, omitted downbeats, displaced accents), groove
-exclusions and shared mastery with Foundations, feature-bound stage selection
+the committed Syncopation view's tagged metadata, composite order, six
+content-grouped stages (offbeat onsets, omitted downbeats, displaced accents,
+sixteenth placements, mixed/displaced phrases, kit transfer), stage 4–6
+calibration against stages 1–3 with justified exceptions, shared mastery with
+Foundations and PAS 40, feature-bound stage selection
 and validation, prerequisite gating despite display order,
 per-tag mastery aggregation, pin/exclude validation and precedence, selection
 rules by skill/difficulty, composite ordering, prerequisite and equipment
