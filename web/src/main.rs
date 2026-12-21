@@ -1875,6 +1875,12 @@ fn coach_preview_decision(code: ExplanationCode) -> Option<LearningDecision> {
 /// mapping as a live Coach session.
 fn coach_preview_status(code: ExplanationCode) -> Option<AdaptiveStatus> {
     let decision = coach_preview_decision(code)?;
+    // Never substitute a different decision: PrecisionAdjusted and
+    // SustainedSuccess share reason text, so a silent code drift would be
+    // invisible to the rendered-text browser assertions.
+    if decision.explanation.code != code {
+        return None;
+    }
     let bpm = match decision.tempo {
         TempoRequest::Set(bpm) => bpm,
         TempoRequest::Hold => 60.0,
@@ -13699,6 +13705,11 @@ mod tests {
             );
             let status = coach_preview_status(*code)
                 .unwrap_or_else(|| panic!("no preview decision for {code:?}"));
+            assert_eq!(
+                coach_preview_decision(*code).map(|decision| decision.explanation.code),
+                Some(*code),
+                "preview decision drifted for {code:?}"
+            );
             let reason = status.reason();
             assert!(!reason.is_empty(), "empty reason for {code:?}");
             for name in [
