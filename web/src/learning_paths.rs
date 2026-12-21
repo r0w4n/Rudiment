@@ -946,50 +946,65 @@ static GROOVE_BACKBEAT_BOUNDS: [FeatureBound; 2] = [
 ];
 
 /// Content bounds for the groove steady-hi-hat stage: a continuous eighth-note
-/// hat while the kick starts moving independently. The limb bound keeps the
-/// four-limb capstones in later stages.
-static GROOVE_STEADY_HAT_BOUNDS: [FeatureBound; 2] = [
+/// hat while the kick stays on the beat. The offbeat bound keeps the moving-kick
+/// exercises in the next stage; the limb bound keeps the four-limb capstones
+/// later still.
+static GROOVE_STEADY_HAT_BOUNDS: [FeatureBound; 3] = [
     FeatureBound::at_least(DifficultyFeature::SubdivisionDepth, 2.0),
+    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.35),
     FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
 ];
 
-/// The Groove pathway shell (issue #478, stages 1-2).
+/// Content bounds for the groove kick-placement stage: the kick leaves the
+/// downbeat while the hat keeps moving, read across three limbs. Dynamic
+/// accents are deliberately excluded here so this stage varies placement
+/// only; accent and ghost contrast is the next stage's principal dimension.
+static GROOVE_KICK_VARIATION_BOUNDS: [FeatureBound; 3] = [
+    FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.35),
+    FeatureBound::at_most(DifficultyFeature::AccentGhostContrast, 0.1),
+    FeatureBound::at_least(DifficultyFeature::LimbCount, 3.0),
+];
+
+/// Content bounds for the groove dynamics stage: authored accent/ghost
+/// contrast. This is the stage where MIDI velocity is assessed, and the
+/// canonical difficulty vector records that position through
+/// `accent-ghost-contrast` and `velocity-spread`.
+static GROOVE_DYNAMICS_BOUNDS: [FeatureBound; 1] = [FeatureBound::at_least(
+    DifficultyFeature::AccentGhostContrast,
+    0.2,
+)];
+
+/// The Groove pathway (issue #478 stages 1-2, issue #479 stages 3-4).
 ///
 /// Groove is musical application, not a preparatory drill: it consumes
 /// prerequisites from the limb-independence and syncopation paths. It is a
 /// metadata view over the shared pool, so one saved result completes an
 /// exercise in Groove, Foundations and Syncopation alike. Membership is the
 /// weighted `groove` tag, ordering is that skill's composite, and only
-/// pedagogical exceptions are explicit. Stages are grouped by content:
+/// pedagogical exceptions are explicit. Stages are grouped by content, each
+/// adding one principal dimension:
 ///
 /// 1. the quarter-note backbeat foundation, where the limbs state the pulse
 ///    together;
-/// 2. the steady eighth-note hi-hat with the kick beginning to move
-///    independently.
+/// 2. the steady eighth-note hi-hat while the kick stays on the beat;
+/// 3. kick placement variation across three limbs, without dynamic accents;
+/// 4. snare dynamics: accents and ghost notes, where velocity is assessed.
 ///
-/// The fill exercise is excluded because fill vocabulary belongs to the later
-/// musical-application stage, and the advanced warm-up because it is a
-/// four-limb capstone rather than a stage 1-2 groove.
+/// The accent/ghost control exercise keeps its rudiment/syncopation ownership
+/// and gains a weighted `groove` tag rather than being duplicated under a new
+/// ID; the advanced warm-up is reused as the four-limb accent capstone.
 fn groove_definition() -> LearningPathDefinition {
     LearningPathDefinition {
         id: GROOVE_ID,
         title: "Groove",
-        description: "Backbeat foundation and steady hi-hat, applied over the shared exercise pool.",
+        description: "Backbeat foundation, steady hi-hat, kick placement and snare dynamics, \
+             applied over the shared exercise pool.",
         view: PoolView {
             selection: SelectionRule::non_pas()
                 .requiring(WeightedSkillTag::new(SkillTag::Groove, 20)),
             ordering: OrderingRule::Composite(SkillTag::Groove),
             pins: Vec::new(),
-            excludes: vec![
-                PoolExclude {
-                    exercise_id: "f17_groove_and_fill",
-                    reason: "Fill vocabulary belongs to the later musical-application stage, not steady hi-hat.",
-                },
-                PoolExclude {
-                    exercise_id: "w12_advanced_warmup",
-                    reason: "Four-limb mixed warm-up belongs to a later groove stage.",
-                },
-            ],
+            excludes: Vec::new(),
             curated_order: Vec::new(),
         },
         stages: vec![
@@ -1004,6 +1019,20 @@ fn groove_definition() -> LearningPathDefinition {
                 id: "groove-steady-hat",
                 title: "Steady hi-hat",
                 selector: StageSelector::Features(&GROOVE_STEADY_HAT_BOUNDS),
+                focus_skill: Some(SkillTag::Groove),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "groove-kick-variation",
+                title: "Kick placement variation",
+                selector: StageSelector::Features(&GROOVE_KICK_VARIATION_BOUNDS),
+                focus_skill: Some(SkillTag::Groove),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "groove-dynamics",
+                title: "Snare accents and ghost notes",
+                selector: StageSelector::Features(&GROOVE_DYNAMICS_BOUNDS),
                 focus_skill: Some(SkillTag::Groove),
                 focus_exception: None,
             },
@@ -3331,10 +3360,10 @@ mod tests {
     }
 
     #[test]
-    fn groove_view_is_tagged_pool_content_with_two_content_stages() {
+    fn groove_view_is_tagged_pool_content_with_four_content_stages() {
         let definition = path(GROOVE_ID).expect("groove path exists");
         validate_pathway(definition).expect("committed groove view is valid");
-        assert_eq!(definition.stages.len(), 2);
+        assert_eq!(definition.stages.len(), 4);
         let steps = path_steps(GROOVE_ID).expect("steps resolve");
         assert!(!steps.is_empty());
 
@@ -3360,8 +3389,19 @@ mod tests {
             assert!(entry.pas_number.is_none());
         }
 
-        // Stage one is the quarter-note backbeat shell; stage two keeps the
-        // eighth-note hat going while the kick starts moving.
+        fn features(step: &PathStep) -> &'static rudiment_core::difficulty::DifficultyFeatures {
+            &catalogue_entry(step.exercise_id)
+                .expect("catalogued")
+                .metadata
+                .difficulty
+                .as_ref()
+                .expect("profiled")
+                .features
+        }
+
+        // Stages are grouped by content: quarter-note backbeat, steady eighth
+        // hat with the kick on the beat, kick placement variation, then snare
+        // dynamics.
         let by_stage = |index: usize| -> Vec<&PathStep> {
             steps
                 .iter()
@@ -3370,39 +3410,81 @@ mod tests {
         };
         let backbeat = by_stage(0);
         let steady_hat = by_stage(1);
-        assert!(!backbeat.is_empty());
-        assert!(!steady_hat.is_empty());
+        let kick_variation = by_stage(2);
+        let dynamics = by_stage(3);
+        for stage in [&backbeat, &steady_hat, &kick_variation, &dynamics] {
+            assert!(!stage.is_empty(), "every groove stage has content");
+        }
         for step in &backbeat {
-            let features = &catalogue_entry(step.exercise_id)
-                .unwrap()
-                .metadata
-                .difficulty
-                .as_ref()
-                .unwrap()
-                .features;
-            assert!(features.subdivision_depth <= 1, "{}", step.exercise_id);
             assert!(
-                features.simultaneous_hit_share >= 0.5,
+                features(step).subdivision_depth <= 1,
+                "{}",
+                step.exercise_id
+            );
+            assert!(
+                features(step).simultaneous_hit_share >= 0.5,
                 "{}",
                 step.exercise_id
             );
         }
         for step in &steady_hat {
-            let features = &catalogue_entry(step.exercise_id)
-                .unwrap()
-                .metadata
-                .difficulty
-                .as_ref()
-                .unwrap()
-                .features;
-            assert!(features.subdivision_depth >= 2, "{}", step.exercise_id);
-            assert!(features.limb_count <= 3, "{}", step.exercise_id);
+            assert!(
+                features(step).subdivision_depth >= 2,
+                "{}",
+                step.exercise_id
+            );
+            assert!(
+                features(step).offbeat_onset_share <= 0.35,
+                "{}",
+                step.exercise_id
+            );
+            assert!(features(step).limb_count <= 3, "{}", step.exercise_id);
+        }
+        for step in &kick_variation {
+            assert!(
+                features(step).offbeat_onset_share >= 0.35,
+                "{}",
+                step.exercise_id
+            );
+            // Placement varies before dynamics: no accent/ghost contrast yet.
+            assert!(
+                features(step).accent_ghost_contrast <= 0.1,
+                "{}",
+                step.exercise_id
+            );
+            assert!(features(step).limb_count >= 3, "{}", step.exercise_id);
+        }
+        for step in &dynamics {
+            assert!(
+                features(step).accent_ghost_contrast >= 0.2,
+                "{}",
+                step.exercise_id
+            );
         }
 
-        // Stage ordering follows the groove composite: the steady hat with a
-        // moving kick is harder than the quarter-note shell.
-        let stage_mean = |steps: &[&PathStep]| -> f64 {
-            steps
+        // One principal dimension at a time: kick placement raises the offbeat
+        // share over the steady-hat stage, and dynamics raise accent/ghost
+        // contrast over the placement stage.
+        let mean = |stage: &[&PathStep], feature: DifficultyFeature| -> f64 {
+            stage
+                .iter()
+                .map(|step| features(step).value(feature))
+                .sum::<f64>()
+                / stage.len() as f64
+        };
+        assert!(
+            mean(&kick_variation, DifficultyFeature::OffbeatOnsetShare)
+                > mean(&steady_hat, DifficultyFeature::OffbeatOnsetShare)
+        );
+        assert!(
+            mean(&dynamics, DifficultyFeature::AccentGhostContrast)
+                > mean(&kick_variation, DifficultyFeature::AccentGhostContrast)
+        );
+
+        // Stage ordering follows the groove composite; no stage needs a pinned
+        // exception because each mean exceeds the previous one.
+        let stage_mean = |stage: &[&PathStep]| -> f64 {
+            stage
                 .iter()
                 .map(|step| {
                     f64::from(
@@ -3417,9 +3499,71 @@ mod tests {
                     )
                 })
                 .sum::<f64>()
-                / steps.len() as f64
+                / stage.len() as f64
         };
-        assert!(stage_mean(&backbeat) < stage_mean(&steady_hat));
+        let means = [
+            stage_mean(&backbeat),
+            stage_mean(&steady_hat),
+            stage_mean(&kick_variation),
+            stage_mean(&dynamics),
+        ];
+        assert!(
+            means.windows(2).all(|pair| pair[0] < pair[1]),
+            "groove stage composites must rise: {means:?}"
+        );
+        assert!(
+            definition
+                .stages
+                .iter()
+                .all(|stage| stage.focus_exception.is_none()),
+            "no groove stage currently departs from its composite order"
+        );
+    }
+
+    #[test]
+    fn groove_dynamics_stage_records_velocity_assessment_in_metadata() {
+        let steps = path_steps(GROOVE_ID).expect("steps resolve");
+        let dynamics: Vec<&PathStep> = steps.iter().filter(|step| step.stage_index == 3).collect();
+        assert!(!dynamics.is_empty());
+        let mut techniques = std::collections::BTreeSet::new();
+        for step in &dynamics {
+            let entry = catalogue_entry(step.exercise_id).expect("catalogued");
+            let profile = entry
+                .metadata
+                .difficulty
+                .as_ref()
+                .expect("canonical difficulty vector");
+            // Velocity assessment lives in the canonical difficulty vector,
+            // not only in prose: both dynamic features are present and
+            // non-zero, and they contribute to the groove composite.
+            assert!(
+                profile.features.velocity_spread > 0.0,
+                "{}",
+                step.exercise_id
+            );
+            assert!(
+                profile.features.accent_ghost_contrast > 0.0,
+                "{}",
+                step.exercise_id
+            );
+            let contributions = profile.composite(SkillTag::Groove).contributions;
+            for feature in [
+                DifficultyFeature::VelocitySpread,
+                DifficultyFeature::AccentGhostContrast,
+            ] {
+                let contribution = contributions
+                    .iter()
+                    .find(|item| item.feature == feature)
+                    .unwrap_or_else(|| panic!("{} lacks {feature:?}", step.exercise_id));
+                assert!(contribution.weight > 0.0);
+                assert!(contribution.normalized_value > 0.0);
+            }
+            techniques.extend(entry.metadata.technique_tags.iter().map(String::as_str));
+        }
+        // Both halves of the dynamic dimension are represented: accent
+        // placement and ghost-note control.
+        assert!(techniques.contains("accents"), "{techniques:?}");
+        assert!(techniques.contains("ghost notes"), "{techniques:?}");
     }
 
     #[test]
