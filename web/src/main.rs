@@ -12676,7 +12676,7 @@ mod tests {
     use super::*;
     use crate::learning_paths::same_exercise;
     use rudiment_core::adaptive::AdaptiveController;
-    use rudiment_core::learning::PrecisionAuthority;
+    use rudiment_core::learning::{ExplanationCode, PrecisionAuthority};
     use rudiment_core::practice::loop_label;
     use rudiment_core::{Hand, PerformanceAward};
 
@@ -13403,9 +13403,69 @@ mod tests {
     }
 
     /// Coach announcements carry the policy reason and never an internal
-    /// phase name, for every phase.
+    /// phase name, for every decision kind and every presentation phase.
     #[test]
     fn coach_announcements_never_use_phase_names() {
+        // Exhaustive by construction: adding a decision kind without a
+        // learner-facing reason fails to compile.
+        fn reason(code: ExplanationCode) -> &'static str {
+            match code {
+                ExplanationCode::Familiarising => {
+                    "Familiarisation: 2 attempt(s) before progression is assessed; feedback stays normal."
+                }
+                ExplanationCode::EvidenceInsufficient => {
+                    "Not enough comparable settled evidence yet: repeating without changing difficulty."
+                }
+                ExplanationCode::SustainedSuccess => {
+                    "Consistent success: consolidating; at most one difficulty dimension changes."
+                }
+                ExplanationCode::SustainedDifficulty => {
+                    "Difficult attempts: holding the current practice conditions."
+                }
+                ExplanationCode::MasteryUnderConditions => {
+                    "Competence demonstrated at the supported maximum; consolidating."
+                }
+                ExplanationCode::ConditionBoundaryHold => {
+                    "Practice conditions changed at this boundary: repeating at stable conditions until comparable evidence exists."
+                }
+                ExplanationCode::SupportAdded => {
+                    "3 difficult attempts: adding metronome support before changing tempo."
+                }
+                ExplanationCode::SupportRemoved => {
+                    "3 consistent attempts: removing metronome support at the same tempo."
+                }
+                ExplanationCode::TempoAdvanced => {
+                    "Accepted evidence at 92% mean accuracy: advancing to 70 BPM; practice tolerance holds across the tempo change."
+                }
+                ExplanationCode::TempoReduced => {
+                    "Difficult attempts: reducing tempo to 50 BPM after exhausting support and precision options."
+                }
+                ExplanationCode::PrecisionAdjusted => {
+                    "Difficult attempts: widening the practice-only window before lowering tempo."
+                }
+                ExplanationCode::PolicyHold => {
+                    "Difficult attempts: holding at stable conditions instead of repeating a tempo reduction."
+                }
+                ExplanationCode::Complete => {
+                    "Competence demonstrated under the current conditions at the supported maximum."
+                }
+            }
+        }
+        let codes = [
+            ExplanationCode::Familiarising,
+            ExplanationCode::EvidenceInsufficient,
+            ExplanationCode::SustainedSuccess,
+            ExplanationCode::SustainedDifficulty,
+            ExplanationCode::MasteryUnderConditions,
+            ExplanationCode::ConditionBoundaryHold,
+            ExplanationCode::SupportAdded,
+            ExplanationCode::SupportRemoved,
+            ExplanationCode::TempoAdvanced,
+            ExplanationCode::TempoReduced,
+            ExplanationCode::PrecisionAdjusted,
+            ExplanationCode::PolicyHold,
+            ExplanationCode::Complete,
+        ];
         let phases = [
             AdaptivePhase::Inactive,
             AdaptivePhase::Assessment,
@@ -13416,37 +13476,51 @@ mod tests {
             AdaptivePhase::Reassessment,
             AdaptivePhase::Diagnostic,
         ];
-        for phase in phases {
-            let status = AdaptiveStatus {
-                phase,
-                bpm: 90.0,
-                bars: vec![0],
-                explanation: "The policy's own reason.".into(),
-                attempt_accuracy: None,
-                attempt_bpm: 90.0,
-                improvement_points: None,
-                baseline_accuracy: None,
-            };
-            let text = format!(
-                "{} {} {}",
-                status.reason(),
-                AdaptiveSplash::from_status(&status).heading,
-                AdaptiveSplash::bar_practice_entry(&status).heading
-            );
-            for name in [
-                "Inactive",
-                "Assessment",
-                "Bar practice",
-                "Consolidation",
-                "Acceleration",
-                "Deceleration",
-                "Reassessment",
-                "Progress check",
-            ] {
-                assert!(
-                    !text.contains(name),
-                    "phase name {name:?} leaked into {text:?}"
-                );
+        for code in codes {
+            for phase in phases {
+                let status = AdaptiveStatus {
+                    phase,
+                    bpm: 90.0,
+                    bars: vec![0, 1],
+                    explanation: reason(code).into(),
+                    attempt_accuracy: Some(80.0),
+                    attempt_bpm: 90.0,
+                    improvement_points: Some(4.0),
+                    baseline_accuracy: Some(76.0),
+                };
+                let transition = AdaptiveSplash::from_status(&status);
+                let bar_entry = AdaptiveSplash::bar_practice_entry(&status);
+                let diagnostic = AdaptiveSplash::diagnostic_entry(&status);
+                let texts = [
+                    status.reason(),
+                    transition.heading,
+                    transition.detail,
+                    bar_entry.heading,
+                    bar_entry.detail,
+                    diagnostic.heading,
+                    diagnostic.detail,
+                ];
+                for text in texts {
+                    assert!(
+                        !text.is_empty(),
+                        "{code:?} under {phase:?} rendered an empty announcement"
+                    );
+                    for name in [
+                        "Inactive",
+                        "Assessment",
+                        "Bar practice",
+                        "Consolidation",
+                        "Acceleration",
+                        "Deceleration",
+                        "Reassessment",
+                        "Progress check",
+                    ] {
+                        assert!(
+                            !text.contains(name),
+                            "phase name {name:?} leaked into {text:?} ({code:?} under {phase:?})"
+                        );
+                    }
+                }
             }
         }
     }
