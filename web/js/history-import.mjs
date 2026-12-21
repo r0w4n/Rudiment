@@ -62,9 +62,66 @@ export function mergeSessionRecord(existing, incoming) {
   return { record: incoming, action: 'updated' };
 }
 
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isFiniteNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+const isCount = (value) => Number.isInteger(value) && value >= 0;
+
+const INPUT_MODES = new Set(['demo', 'midi']);
+const APP_MODES = new Set(['practice', 'performance']);
+
+function validateOptionalNumber(value, field, label) {
+  if (value !== undefined && value !== null && !isFiniteNumber(value)) {
+    throw new Error(`${label} has an invalid ${field}.`);
+  }
+}
+
+/**
+ * Mirror of the fields `SessionSummary` requires when a stored record is
+ * deserialised. A record that would be silently dropped on the next reload is
+ * rejected here instead, while legacy records keep their serde defaults.
+ */
+function validateSessionSummary(summary, label) {
+  if (!isObject(summary)) {
+    throw new Error(`${label} has no session summary.`);
+  }
+  for (const field of ['matched', 'expected', 'missed', 'extras', 'wrong_instrument']) {
+    if (!isCount(summary[field])) {
+      throw new Error(`${label} has an incomplete session summary (${field}).`);
+    }
+  }
+  if (typeof summary.scoring_version !== 'string') {
+    throw new Error(`${label} has an incomplete session summary (scoring_version).`);
+  }
+  if (!Array.isArray(summary.results) || !summary.results.every(isObject)) {
+    throw new Error(`${label} has an invalid session summary results.`);
+  }
+  for (const field of [
+    'score',
+    'mean_abs_error_ms',
+    'signed_mean_error_ms',
+    'timing_consistency_ms',
+  ]) {
+    validateOptionalNumber(summary[field], `session summary ${field}`, label);
+  }
+}
+
+function validateAggregates(aggregates, label) {
+  if (!isObject(aggregates)) {
+    throw new Error(`${label} has invalid session aggregates.`);
+  }
+  for (const field of ['perfect', 'good', 'early', 'late']) {
+    if (!isCount(aggregates[field])) {
+      throw new Error(`${label} has invalid session aggregates (${field}).`);
+    }
+  }
+  if (typeof aggregates.mastery !== 'boolean' || !isCount(aggregates.stars)) {
+    throw new Error(`${label} has invalid session aggregates.`);
+  }
+}
+
 function validateSessionRecord(record, index) {
   const label = `Record ${index + 1}`;
-  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+  if (!isObject(record)) {
     throw new Error(`${label} is not a session record.`);
   }
   if (typeof record.id !== 'string' || !record.id.trim()) {
@@ -73,17 +130,47 @@ function validateSessionRecord(record, index) {
   if (typeof record.endedAt !== 'string' || Number.isNaN(Date.parse(record.endedAt))) {
     throw new Error(`${label} has no valid completion time.`);
   }
-  if (!record.summary || typeof record.summary !== 'object' || Array.isArray(record.summary)) {
-    throw new Error(`${label} has no session summary.`);
-  }
-  const version = record.schemaVersion ?? 0;
-  if (!Number.isInteger(version) || version < 0) {
+  // `schemaVersion` and `mode` are serde defaults for legacy records; any
+  // other required field must be present with the exact stored type.
+  const version = record.schemaVersion === undefined ? 0 : record.schemaVersion;
+  if (!Number.isInteger(version) || version < 0 || version > 255) {
     throw new Error(`${label} has an invalid session schema version.`);
   }
   if (version > SESSION_SCHEMA_VERSION) {
     throw new Error(
       `${label} uses session format ${version}, which this version of Rudiment does not understand. Update Rudiment and try again.`,
     );
+  }
+  if (typeof record.exerciseId !== 'string') {
+    throw new Error(`${label} has no exercise id.`);
+  }
+  if (typeof record.exerciseTitle !== 'string') {
+    throw new Error(`${label} has no exercise title.`);
+  }
+  if (record.exerciseHash !== undefined && typeof record.exerciseHash !== 'string') {
+    throw new Error(`${label} has an invalid exercise hash.`);
+  }
+  if (!isFiniteNumber(record.bpm)) {
+    throw new Error(`${label} has an invalid tempo.`);
+  }
+  if (!INPUT_MODES.has(record.inputMode)) {
+    throw new Error(`${label} has an invalid input mode.`);
+  }
+  if (typeof record.scoringVersion !== 'string') {
+    throw new Error(`${label} has no scoring version.`);
+  }
+  if (!isFiniteNumber(record.toleranceMs) || !isFiniteNumber(record.latencyMs)) {
+    throw new Error(`${label} has invalid timing settings.`);
+  }
+  validateSessionSummary(record.summary, label);
+  if (record.observed !== undefined && (!Array.isArray(record.observed) || !record.observed.every(isObject))) {
+    throw new Error(`${label} has invalid observed hits.`);
+  }
+  if (record.aggregates !== undefined && record.aggregates !== null) {
+    validateAggregates(record.aggregates, label);
+  }
+  if (record.mode !== undefined && !APP_MODES.has(record.mode)) {
+    throw new Error(`${label} has an invalid practice mode.`);
   }
 }
 

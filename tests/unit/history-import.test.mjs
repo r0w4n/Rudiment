@@ -17,7 +17,19 @@ const record = (id, overrides = {}) => ({
   scoringVersion: 'v3',
   toleranceMs: 60,
   latencyMs: 0,
-  summary: { score: 80, matched: 8, expected: 10, results: [] },
+  summary: {
+    score: 80,
+    matched: 8,
+    expected: 10,
+    missed: 2,
+    extras: 0,
+    wrong_instrument: 0,
+    mean_abs_error_ms: 20,
+    signed_mean_error_ms: 0,
+    timing_consistency_ms: 10,
+    scoring_version: 'v3',
+    results: [],
+  },
   observed: [],
   schemaVersion: 1,
   mode: 'performance',
@@ -59,6 +71,20 @@ test('rejects malformed files and records before anything is written', () => {
   assert.throws(
     () => parseHistoryExport(JSON.stringify([record('a', { summary: null })])),
     /session summary/,
+  );
+  // An empty summary used to pass validation, get written, and then be dropped
+  // by the Rust reload because SessionSummary's required fields were missing.
+  assert.throws(
+    () => parseHistoryExport(JSON.stringify([record('a', { summary: {} })])),
+    /session summary/,
+  );
+  assert.throws(
+    () => parseHistoryExport(JSON.stringify([record('a', { inputMode: 'theremin' })])),
+    /input mode/,
+  );
+  assert.throws(
+    () => parseHistoryExport(JSON.stringify([record('a', { exerciseId: undefined })])),
+    /exercise id/,
   );
   assert.throws(
     () => parseHistoryExport(JSON.stringify([record('a', { schemaVersion: 99 })])),
