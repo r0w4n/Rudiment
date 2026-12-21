@@ -181,7 +181,7 @@ jobs:
         # A missing artifact must not skip QA: verification below falls back
         # to a full build in this job.
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: rudiment-dist
           path: dist
@@ -198,7 +198,7 @@ jobs:
       - name: Restore Playwright browser cache
         id: playwright-cache
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('package-lock.json') }}
@@ -216,7 +216,7 @@ jobs:
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
         # A concurrent run may have saved the same key; that must not fail QA.
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('package-lock.json') }}
@@ -291,7 +291,7 @@ jobs:
         run: npm run fixtures
       - name: Download production assets
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: rudiment-dist
           path: dist
@@ -303,7 +303,7 @@ jobs:
       - name: Restore Playwright browser cache
         id: playwright-cache
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('package-lock.json') }}
@@ -321,7 +321,7 @@ jobs:
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
         # A concurrent run may have saved the same key; that must not fail QA.
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('package-lock.json') }}
