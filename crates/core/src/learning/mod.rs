@@ -303,6 +303,37 @@ mod tests {
         assert_eq!(session.state().evidence().samples().len(), 1);
     }
 
+    /// Cold start is the first decision from an empty `LearningState`: every
+    /// decision carries a reason and never changes more than one difficulty
+    /// dimension, and the first substantive decision changes exactly one.
+    #[test]
+    fn cold_start_decisions_explain_and_change_at_most_one_dimension() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let mut session = LearningSession::new(AdaptiveLearningPolicy, config).unwrap();
+        let conditions = PracticeConditions::new(60.0, MetronomeSupport::Off, 60.0, 100.0);
+        let mut substantive = Vec::new();
+        for attempt in 1..=6 {
+            let decision = session.observe(&observation(attempt, 4)).unwrap();
+            assert!(
+                !decision.explanation.summary.trim().is_empty(),
+                "every cold-start decision explains itself"
+            );
+            let changed = decision.changed_dimensions(conditions);
+            assert!(
+                changed.len() <= 1,
+                "one difficulty dimension at a time, got {changed:?}"
+            );
+            if !changed.is_empty() {
+                substantive.push((decision.explanation.code, changed));
+            }
+        }
+        let (_, first_changed) = substantive.first().expect("a substantive decision");
+        assert_eq!(first_changed.len(), 1);
+    }
+
     struct PrecisionRequestingPolicy;
 
     impl LearningPolicy for PrecisionRequestingPolicy {

@@ -804,12 +804,14 @@ fn syncopation_definition() -> LearningPathDefinition {
 
 /// Content bounds for the limb-independence ostinato stage: on-beat-dominant
 /// material where the foot ostinato lands together with the hand line, read on
-/// at most three limbs. The simultaneous-hit bound is what makes it an
-/// ostinato stage rather than a free reading exercise.
-static LIMB_INDEPENDENCE_OSTINATO_BOUNDS: [FeatureBound; 3] = [
+/// at most three limbs at a shallow subdivision. The simultaneous-hit bound is
+/// what makes it an ostinato stage rather than a free reading exercise; the
+/// subdivision bound keeps the denser coordination pyramids in later stages.
+static LIMB_INDEPENDENCE_OSTINATO_BOUNDS: [FeatureBound; 4] = [
     FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.4),
     FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.5),
     FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
+    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 2.0),
 ];
 
 /// Content bounds for the limb-independence reading stage: the reading line
@@ -833,17 +835,38 @@ static LIMB_INDEPENDENCE_THIRD_LIMB_BOUNDS: [FeatureBound; 4] = [
     FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
 ];
 
-/// Content bounds for the limb-independence four-way stage: a fourth limb joins
-/// and every limb runs its own pattern. The stage deliberately holds both a
-/// simultaneous-heavy capstone and an alternating-heavy one so the contrast is
-/// practised rather than assumed.
-static LIMB_INDEPENDENCE_FOUR_WAY_BOUNDS: [FeatureBound; 2] = [
-    FeatureBound::at_least(DifficultyFeature::IndependentPatterns, 4.0),
+/// Content bounds for the limb-independence coordination-pyramid stage: the
+/// sustained three-limb pyramids. Their phrase length and reading-line load
+/// exceed the earlier warm-ups while a strong ostinato anchor (≥ 0.9) remains,
+/// and a fourth limb is still reserved for the pedal stages.
+static LIMB_INDEPENDENCE_PYRAMID_BOUNDS: [FeatureBound; 4] = [
+    FeatureBound::at_least(DifficultyFeature::SubdivisionDepth, 4.0),
+    FeatureBound::at_least(DifficultyFeature::LimbCount, 3.0),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
+    FeatureBound::at_least(DifficultyFeature::OstinatoLoad, 0.9),
+];
+
+/// Content bounds for the limb-independence hi-hat-pedal stage: the fourth
+/// limb joins as a pedal hi-hat while the hands and feet still strike together
+/// often. Equipment requirements are pool metadata, not a pathway flag.
+static LIMB_INDEPENDENCE_HI_HAT_PEDAL_BOUNDS: [FeatureBound; 3] = [
     FeatureBound::at_least(DifficultyFeature::LimbCount, 4.0),
+    FeatureBound::at_least(DifficultyFeature::IndependentPatterns, 4.0),
+    FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.5),
+];
+
+/// Content bounds for the limb-independence advanced-ostinato stage: four
+/// independent limbs with a strong repeating anchor and displaced accents, so
+/// the ostinato survives while the reading line moves against it.
+static LIMB_INDEPENDENCE_ADVANCED_OSTINATO_BOUNDS: [FeatureBound; 4] = [
+    FeatureBound::at_least(DifficultyFeature::LimbCount, 4.0),
+    FeatureBound::at_least(DifficultyFeature::IndependentPatterns, 4.0),
+    FeatureBound::at_least(DifficultyFeature::OstinatoLoad, 0.9),
+    FeatureBound::at_least(DifficultyFeature::DisplacedAccentShare, 0.5),
 ];
 
 /// The Limb Independence pathway (issue #475 stages 1-2, issue #476 stages
-/// 3-4).
+/// 3-4, issue #477 stages 5-6).
 ///
 /// It is a metadata view over the shared pool, not a private exercise list.
 /// Membership is the pool's weighted `limb-independence` tag, ordering is that
@@ -855,15 +878,21 @@ static LIMB_INDEPENDENCE_FOUR_WAY_BOUNDS: [FeatureBound; 2] = [
 /// 2. the same setup with the reading line moving off the beat while a
 ///    simultaneous anchor remains;
 /// 3. the offbeat line spread across three alternating limbs;
-/// 4. four independent limb patterns, contrasting simultaneous-heavy and
-///    alternating-heavy coordination.
+/// 4. the sustained three-limb coordination pyramids, with a stronger ostinato
+///    anchor and a longer reading line;
+/// 5. the fourth limb joining as a pedal hi-hat, still striking together;
+/// 6. four independent limbs over a displaced, advanced ostinato.
 ///
 /// Each stage adds one principal dimension: reading independence, then a third
-/// alternating limb, then a fourth independent pattern. Independent-pattern
-/// count therefore rises from stage three to stage four.
+/// alternating limb, then a sustained pyramid, then a pedal fourth limb, then
+/// displacement over the advanced ostinato.
 ///
 /// Groove fundamentals are excluded because they are musical application, not
 /// preparatory drills.
+///
+/// Equipment requirements and their non-pedal fallback come from each
+/// exercise's canonical metadata (`EquipmentProfile`), so stages five and six
+/// gate on the learner's setup without a pathway-local flag.
 ///
 /// `ostinato_load` and `reading_line_load` in each exercise's canonical
 /// difficulty profile record the two structures separately, so a fixed anchor
@@ -927,11 +956,27 @@ fn limb_independence_definition() -> LearningPathDefinition {
                 ),
             },
             LearningStageDefinition {
-                id: "limb-independence-four-way",
-                title: "Four-way coordination",
-                selector: StageSelector::Features(&LIMB_INDEPENDENCE_FOUR_WAY_BOUNDS),
+                id: "limb-independence-pyramid",
+                title: "Coordination pyramids",
+                selector: StageSelector::Features(&LIMB_INDEPENDENCE_PYRAMID_BOUNDS),
                 focus_skill: Some(SkillTag::LimbIndependence),
                 focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "limb-independence-hi-hat-pedal",
+                title: "Hi-hat pedal coordination",
+                selector: StageSelector::Features(&LIMB_INDEPENDENCE_HI_HAT_PEDAL_BOUNDS),
+                focus_skill: Some(SkillTag::LimbIndependence),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "limb-independence-advanced-ostinato",
+                title: "Advanced ostinato",
+                selector: StageSelector::Features(&LIMB_INDEPENDENCE_ADVANCED_OSTINATO_BOUNDS),
+                focus_skill: Some(SkillTag::LimbIndependence),
+                focus_exception: Some(
+                    "The displaced reading line lowers simultaneous striking and the limb-independence composite versus the pedal-coordination stage, even though the independent ostinato is harder; the composite weights simultaneous hits as difficulty.",
+                ),
             },
         ],
     }
@@ -3126,10 +3171,10 @@ mod tests {
     }
 
     #[test]
-    fn limb_independence_view_is_tagged_pool_content_with_four_content_stages() {
+    fn limb_independence_view_is_tagged_pool_content_with_six_content_stages() {
         let definition = path(LIMB_INDEPENDENCE_ID).expect("limb-independence path exists");
         validate_pathway(definition).expect("committed limb-independence view is valid");
-        assert_eq!(definition.stages.len(), 4);
+        assert_eq!(definition.stages.len(), 6);
         let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("steps resolve");
         assert!(!steps.is_empty());
 
@@ -3137,6 +3182,8 @@ mod tests {
         // tag and the canonical metadata/difficulty vector the pathway reads.
         for step in &steps {
             let entry = catalogue_entry(step.exercise_id).expect("catalogued");
+            rudiment_core::metadata::validate_exercise(&entry.metadata)
+                .expect("delivered exercise metadata is valid");
             assert!(
                 entry
                     .metadata
@@ -3147,6 +3194,10 @@ mod tests {
             );
             assert!(!entry.metadata.skill_tags.is_empty());
             assert!(entry.metadata.difficulty.is_some());
+            let tempo = entry.metadata.tempo_benchmarks;
+            assert!(tempo.foundation > 0);
+            assert!(tempo.foundation <= tempo.gig_ready);
+            assert!(tempo.gig_ready <= tempo.stretch);
             assert!(entry.pas_number.is_none());
         }
 
@@ -3195,12 +3246,9 @@ mod tests {
             assert!(features.limb_count <= 3, "{}", step.exercise_id);
         }
 
-        // Stage three spreads the offbeat line over three alternating limbs;
-        // stage four adds a fourth independent pattern.
+        // Stage three spreads the offbeat line over three alternating limbs.
         let third = by_stage(2);
-        let four_way = by_stage(3);
         assert!(!third.is_empty());
-        assert!(!four_way.is_empty());
         for step in &third {
             let features = &catalogue_entry(step.exercise_id)
                 .unwrap()
@@ -3217,7 +3265,13 @@ mod tests {
             );
             assert_eq!(features.limb_count, 3, "{}", step.exercise_id);
         }
-        for step in &four_way {
+
+        // Stage four is the sustained three-limb coordination pyramids: deeper
+        // subdivision and a stronger ostinato anchor than the warm-ups, still
+        // without a fourth limb.
+        let pyramid = by_stage(3);
+        assert!(!pyramid.is_empty());
+        for step in &pyramid {
             let features = &catalogue_entry(step.exercise_id)
                 .unwrap()
                 .metadata
@@ -3225,9 +3279,63 @@ mod tests {
                 .as_ref()
                 .unwrap()
                 .features;
-            assert!(features.independent_patterns >= 4, "{}", step.exercise_id);
-            assert!(features.limb_count >= 4, "{}", step.exercise_id);
+            assert!(features.subdivision_depth >= 4, "{}", step.exercise_id);
+            assert_eq!(features.limb_count, 3, "{}", step.exercise_id);
+            assert!(features.ostinato_load >= 0.9, "{}", step.exercise_id);
         }
+
+        // Stages five and six add the pedal fourth limb. Stage five still
+        // strikes together often; stage six is the displaced advanced ostinato.
+        let pedal = by_stage(4);
+        let advanced = by_stage(5);
+        assert!(!pedal.is_empty());
+        assert!(!advanced.is_empty());
+        for step in &pedal {
+            let entry = catalogue_entry(step.exercise_id).unwrap();
+            let features = &entry.metadata.difficulty.as_ref().unwrap().features;
+            assert!(features.limb_count >= 4, "{}", step.exercise_id);
+            assert!(features.independent_patterns >= 4, "{}", step.exercise_id);
+            assert!(
+                features.simultaneous_hit_share >= 0.5,
+                "{}",
+                step.exercise_id
+            );
+            assert!(
+                entry
+                    .metadata
+                    .equipment
+                    .required
+                    .contains(&Equipment::HiHatPedal),
+                "{} must gate on pool equipment metadata",
+                step.exercise_id
+            );
+        }
+        for step in &advanced {
+            let entry = catalogue_entry(step.exercise_id).unwrap();
+            let features = &entry.metadata.difficulty.as_ref().unwrap().features;
+            assert!(features.limb_count >= 4, "{}", step.exercise_id);
+            assert!(features.independent_patterns >= 4, "{}", step.exercise_id);
+            assert!(features.ostinato_load >= 0.9, "{}", step.exercise_id);
+            assert!(
+                features.displaced_accent_share >= 0.5,
+                "{}",
+                step.exercise_id
+            );
+            assert!(
+                entry
+                    .metadata
+                    .equipment
+                    .required
+                    .contains(&Equipment::HiHatPedal),
+                "{} must gate on pool equipment metadata",
+                step.exercise_id
+            );
+        }
+
+        // Independent-pattern count rises from the alternating three-limb stage
+        // to the pedal four-limb stages, and the two pedal stages deliberately
+        // contrast a simultaneous-heavy coordination drill with an
+        // alternating-heavy displaced ostinato.
         let independent = |stage: &[&PathStep]| -> Vec<u8> {
             stage
                 .iter()
@@ -3244,14 +3352,12 @@ mod tests {
                 .collect()
         };
         let third_patterns = independent(&third);
-        let four_way_patterns = independent(&four_way);
+        let pedal_patterns = independent(&pedal);
         assert!(
-            four_way_patterns.iter().min() > third_patterns.iter().max(),
-            "independent-pattern count must increase from stage 3 to 4: \
-             {third_patterns:?} -> {four_way_patterns:?}"
+            pedal_patterns.iter().min() > third_patterns.iter().max(),
+            "independent-pattern count must increase from stage 3 to 5: \
+             {third_patterns:?} -> {pedal_patterns:?}"
         );
-        // The four-way stage deliberately contrasts a simultaneous-heavy
-        // capstone with an alternating-heavy one.
         let simultaneous = |stage: &[&PathStep]| -> Vec<f64> {
             stage
                 .iter()
@@ -3267,9 +3373,8 @@ mod tests {
                 })
                 .collect()
         };
-        let four_way_simultaneous = simultaneous(&four_way);
-        assert!(four_way_simultaneous.iter().any(|share| *share >= 0.5));
-        assert!(four_way_simultaneous.iter().any(|share| *share <= 0.3));
+        assert!(simultaneous(&pedal).iter().any(|share| *share >= 0.5));
+        assert!(simultaneous(&advanced).iter().any(|share| *share <= 0.3));
 
         // Ostinato and reading-line structure are recorded separately instead
         // of collapsing into one coordination value.
@@ -3319,8 +3424,8 @@ mod tests {
             assert!(!scores.is_empty(), "stage {index} has no scored steps");
             scores.iter().sum::<f64>() / scores.len() as f64
         };
-        let earlier_max = (0..2).map(stage_mean).fold(0.0, f64::max);
-        for index in 2..4 {
+        let mut earlier_max = stage_mean(0);
+        for index in 1..definition.stages.len() {
             let stage = &definition.stages[index];
             let mean = stage_mean(index);
             assert!(
@@ -3328,34 +3433,101 @@ mod tests {
                 "{} composite {mean} does not exceed the earlier stages' {earlier_max}",
                 stage.id
             );
+            earlier_max = earlier_max.max(mean);
         }
         assert!(
-            stage_mean(3) > stage_mean(2),
-            "four-way coordination must outrank the third-limb stage"
+            stage_mean(4) > stage_mean(3),
+            "the pedal coordination stage must outrank the three-limb pyramid"
+        );
+        assert!(
+            stage_mean(5) > stage_mean(3),
+            "the advanced ostinato must outrank the three-limb pyramid"
+        );
+    }
+
+    #[test]
+    fn limb_independence_pedal_stages_gate_on_pool_metadata_with_non_pedal_fallback() {
+        let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("limb-independence steps");
+        let pedal_steps: Vec<&PathStep> =
+            steps.iter().filter(|step| step.stage_index >= 4).collect();
+        assert!(!pedal_steps.is_empty());
+
+        for step in &pedal_steps {
+            let entry = catalogue_entry(step.exercise_id).expect("catalogued");
+            let profile = &entry.metadata.equipment;
+            // The pedal requirement is canonical pool metadata, not a
+            // pathway-local flag.
+            assert!(
+                profile.required.contains(&Equipment::HiHatPedal),
+                "{} does not require a hi-hat pedal",
+                step.exercise_id
+            );
+            // A learner without a pedal can still be offered the exercise
+            // through its documented practice-pad fallback...
+            assert!(equipment_satisfied(profile, &[Equipment::PracticePad]));
+            let fallback = equipment_fallback(profile, &[Equipment::PracticePad])
+                .expect("practice-pad fallback is available");
+            assert!(fallback.equipment.contains(&Equipment::PracticePad));
+            // ...but not with no equipment at all, and no fallback is reported
+            // when the real setup is present.
+            assert!(!equipment_satisfied(profile, &[]));
+            assert!(equipment_fallback(profile, &[]).is_none());
+            let full_setup: Vec<Equipment> = profile
+                .required
+                .iter()
+                .copied()
+                .chain([Equipment::PracticePad])
+                .collect();
+            assert!(equipment_satisfied(profile, &full_setup));
+            assert!(equipment_fallback(profile, &full_setup).is_none());
+        }
+
+        // The fallback is applied through the pathway's view resolution: with
+        // only a practice pad the pedal stages remain selected, and with no
+        // equipment the path resolves to nothing.
+        let with_pad = path_steps_with_equipment(LIMB_INDEPENDENCE_ID, &[Equipment::PracticePad])
+            .expect("equipped steps");
+        for step in &pedal_steps {
+            assert!(
+                with_pad
+                    .iter()
+                    .any(|candidate| candidate.exercise_id == step.exercise_id),
+                "{} dropped despite its non-pedal fallback",
+                step.exercise_id
+            );
+        }
+        assert!(
+            path_steps_with_equipment(LIMB_INDEPENDENCE_ID, &[])
+                .expect("equipped steps")
+                .is_empty(),
+            "no exercise is playable with no equipment"
         );
     }
 
     #[test]
     fn limb_independence_reuses_foundations_exercises_with_shared_mastery() {
-        let exercise = path_steps(LIMB_INDEPENDENCE_ID)
-            .expect("limb-independence steps")
-            .into_iter()
-            .map(|step| step.exercise_id)
-            .find(|exercise_id| {
+        // One plain ostinato drill and the pedal four-limb capstone: mastery is
+        // stored once per exercise, so it counts in every pathway that reuses it.
+        for exercise in [
+            "f07_singles_kick_quarters",
+            "w08_advanced_coordination_pyramid",
+        ] {
+            assert!(
                 path_steps(FOUNDATIONS_ID)
                     .expect("foundations steps")
                     .iter()
-                    .any(|foundation| foundation.exercise_id == *exercise_id)
-            })
-            .expect("expected at least one reused exercise");
-        let history = vec![record("done", exercise, 99.0)];
-        for path_id in [FOUNDATIONS_ID, LIMB_INDEPENDENCE_ID] {
-            let step = path_steps(path_id)
-                .expect("steps")
-                .into_iter()
-                .find(|step| step.exercise_id == exercise)
-                .expect("exercise is a step in both paths");
-            assert_eq!(step_status(&step, &history), StepStatus::Completed);
+                    .any(|foundation| foundation.exercise_id == exercise),
+                "{exercise} is not reused from Foundations"
+            );
+            let history = vec![record("done", exercise, 99.0)];
+            for path_id in [FOUNDATIONS_ID, LIMB_INDEPENDENCE_ID] {
+                let step = path_steps(path_id)
+                    .expect("steps")
+                    .into_iter()
+                    .find(|step| step.exercise_id == exercise)
+                    .expect("exercise is a step in both paths");
+                assert_eq!(step_status(&step, &history), StepStatus::Completed);
+            }
         }
     }
 

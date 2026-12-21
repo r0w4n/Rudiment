@@ -172,7 +172,7 @@ test('entering bar practice announces the target bars once and repeats stay cont
   await configureShortStableSession(page);
   const cursor = { index: -1 };
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   const initialStart = await nextRunStart(page, cursor);
   expect(initialStart, 'the initial assessment begins with a count-in').toBeLessThan(START_THRESHOLD);
@@ -188,13 +188,14 @@ test('entering bar practice announces the target bars once and repeats stay cont
       () =>
         page.evaluate(() => {
           const heading = document.querySelector('.adaptive-splash-heading')?.textContent?.trim();
-          if (!heading || !heading.startsWith('Entering bar practice mode')) return null;
+          if (!heading || !heading.startsWith('Focused bars')) return null;
           return document.querySelector('.visual-metronome-label')?.textContent?.trim() ?? null;
         }),
       { timeout: 120_000, intervals: [100] },
     )
     .toBe('230 BPM');
-  await expect(entryHeading).toHaveText(/^Entering bar practice mode — bars? \d/);
+  await expect(entryHeading).toHaveText(/^Focused bars \u2014 /);
+  await expect(page.locator('.adaptive-splash-detail')).toContainText(/^bars? \d/);
   await expect(page.locator('.adaptive-splash-detail')).toContainText('% accuracy at');
 
   // The first bar-practice attempt begins with the one count-in.
@@ -222,16 +223,17 @@ test('pausing during the entry announcement cancels the pending bar practice', a
   await configureShortStableSession(page);
   const cursor = { index: -1 };
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await nextRunStart(page, cursor);
 
   // Wait for the entry announcement and the announced count-in to begin,
   // then stop the transport while the pending practice has not started yet.
   await expect(page.locator('.adaptive-splash-heading')).toHaveText(
-    /^Entering bar practice mode — bars? \d/,
+    /^Focused bars \u2014 /,
     { timeout: 120_000 },
   );
+  await expect(page.locator('.adaptive-splash-detail')).toContainText(/^bars? \d/);
   const entryStart = await nextRunStart(page, cursor);
   expect(entryStart, 'the announced entry begins with a count-in').toBeLessThan(START_THRESHOLD);
   await page.locator('.start-button').click();

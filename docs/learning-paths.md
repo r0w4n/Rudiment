@@ -170,7 +170,7 @@ test requires every stage from four to six to beat the earlier stages'
 syncopation composite unless it declares such an exception, and requires the
 second half to beat the first overall.
 
-### `limb-independence` — "Limb Independence" (issue #475 stages 1–2, issue #476 stages 3–4)
+### `limb-independence` — "Limb Independence" (issue #475 stages 1–2, issue #476 stages 3–4, issue #477 stages 5–6)
 
 The pathway shell is a metadata view over the shared pool: selection is every
 non-PAS entry weighted at least 20 for the `limb-independence` skill tag,
@@ -178,29 +178,36 @@ ordering is that skill's composite, and stages are grouped by content.
 
 | Stage ID | Title | Content |
 | --- | --- | --- |
-| `limb-independence-ostinato` | On-beat ostinato | Foot ostinato under a hand line, on-beat dominant (offbeat share ≤ 0.4) with simultaneous hits (≥ 0.5) on at most three limbs. |
+| `limb-independence-ostinato` | On-beat ostinato | Foot ostinato under a hand line, on-beat dominant (offbeat share ≤ 0.4) with simultaneous hits (≥ 0.5) on at most three limbs at a shallow subdivision (≤ 2). |
 | `limb-independence-reading` | Independent reading line | The same three-limb setup with the reading line moving off the beat (offbeat share ≥ 0.5) while a simultaneous anchor remains (≥ 0.3), so the hands stop tracking the foot without becoming fully alternating. |
 | `limb-independence-third-limb` | Third alternating limb | The offbeat line spread across three limbs with little simultaneous striking (≤ 0.3), so the second and third limbs alternate independently. |
-| `limb-independence-four-way` | Four-way coordination | Four limbs, each running its own pattern (independent patterns = 4), deliberately pairing a simultaneous-heavy capstone with an alternating-heavy one. |
+| `limb-independence-pyramid` | Coordination pyramids | Sustained three-limb pyramids at a deeper subdivision (≥ 4) with a strong ostinato anchor (≥ 0.9) and a longer reading line than the warm-ups. |
+| `limb-independence-hi-hat-pedal` | Hi-hat pedal coordination | The fourth limb joins as a pedal hi-hat (four independent patterns), still striking together often (simultaneous hits ≥ 0.5). |
+| `limb-independence-advanced-ostinato` | Advanced ostinato | Four independent limbs over a strong repeating anchor (ostinato load ≥ 0.9) with displaced accents (≥ 0.5), so the ostinato survives while the reading line moves against it. |
 
 Groove fundamentals are excluded: groove is musical application, not a
 preparatory drill. Each stage adds one principal dimension: reading
-independence, then a third alternating limb, then a fourth independent pattern.
-The independent-pattern count therefore rises from 3 in stage three to 4 in
-stage four. The pool has no simple hi-hat-pedal drill (`w08` is the only
-pedal-hat entry and it is a four-limb advanced capstone), so a dedicated
-hi-hat-foot stage is recorded as a gap rather than mislabeling an advanced
-exercise earlier.
+independence, then a third alternating limb, then a sustained pyramid, then a
+pedal fourth limb, then displacement over the advanced ostinato.
+
+Core exercises carry their equipment requirements and non-pedal fallbacks in
+canonical pool metadata (`EquipmentProfile`), not in pathway-local flags.
+`w08` requires a hi-hat pedal and `w12` requires hi-hat plus pedal; both declare
+a practice-pad fallback, so a learner without a pedal is still offered the
+stages through `path_steps_with_equipment`, while a learner with no equipment
+is offered nothing. The fallback selection is validated through the pathway's
+resolved view rather than a separate list.
 
 Each exercise's canonical difficulty profile records `ostinato-load` and
 `reading-line-load` separately (the most repetitive limb's bar-pattern
 consistency versus the least repetitive limb's variation), so a fixed anchor
 and a moving reading line are distinguishable instead of collapsing into one
 coordination value. The second and third stages declare focus exceptions
-because simultaneous hits fall as the reading line becomes independent, even
-though the exercises are pedagogically harder; the composite weights
-simultaneous hits as difficulty. Four-way coordination clears the earlier
-stages' composite without an exception.
+because simultaneous hits fall as the reading line becomes independent, and the
+advanced-ostinato stage declares one because displacement lowers the composite
+even though it is harder; the composite weights simultaneous hits as
+difficulty. The pedal-coordination stage clears the earlier stages' composite
+without an exception.
 
 ### `groove` — "Groove" (issue #478 stages 1–2, issue #479 stages 3–4)
 

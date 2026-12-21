@@ -71,7 +71,7 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   // separate Stop control is gone; transport-controls.spec.ts covers the
   // toggle behaviour and layout.
   await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Adaptive training' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveCount(1);
   const transportButtons=await page.locator('.transport').evaluate(element=>{
     const restart=element.querySelector('.restart-button')!.getBoundingClientRect();
     const start=element.querySelector('.start-button')!.getBoundingClientRect();

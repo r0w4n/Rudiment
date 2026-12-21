@@ -214,7 +214,7 @@ test('wrong-instrument hits block the adaptive clean pass and fail the guided ba
   await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
-  await page.getByRole('button', { name: 'Adaptive training' }).click();
+  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
@@ -228,6 +228,7 @@ test('wrong-instrument hits block the adaptive clean pass and fail the guided ba
     (status) =>
       !status.includes('Familiarisation') &&
       !status.includes('Full-piece assessment') &&
+      !status.includes('Coach ready') &&
       status.length > 0,
     60_000,
   );
@@ -250,7 +251,7 @@ test('wrong-instrument hits block the adaptive clean pass and fail the guided ba
   await page.evaluate(
     () => ((window as unknown as { __hitMode: string }).__hitMode = 'empty'),
   );
-  await waitForStatus(page, (status) => status.includes('Bar practice'), 60_000);
+  await waitForStatus(page, (status) => status.includes('Focused bars'), 60_000);
   await expect(page.locator('#notation svg .adaptive-focus-active')).toHaveCount(1, {
     timeout: 60_000,
   });
