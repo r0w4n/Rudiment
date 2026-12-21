@@ -9982,8 +9982,31 @@ fn App() -> impl IntoView {
                 );
             }
             input_mode.set(source);
-            if library_open.get_untracked() {
+            // A drum hit is a Back/Close action for exactly the topmost
+            // dismissible surface (issue 559). Nested views and confirmation
+            // dialogs are handled before their parent so one hit never closes
+            // two levels, and a dismissal is always consumed: it can never
+            // fall through to start, stop or score an exercise underneath.
+            // Required setup surfaces (onboarding, the player picker) and
+            // live MIDI learn/calibration capture are handled elsewhere and
+            // stay non-dismissible.
+            if pending_import_delete.get_untracked().is_some() {
                 pending_import_delete.set(None);
+                return;
+            }
+            if pending_clear_history.get_untracked() {
+                pending_clear_history.set(false);
+                return;
+            }
+            if pending_reset_settings.get_untracked() {
+                pending_reset_settings.set(false);
+                return;
+            }
+            if pending_exercise_reset.get_untracked() {
+                close_exercise_reset_view.get_value()();
+                return;
+            }
+            if library_open.get_untracked() {
                 library_open.set(false);
                 restore_library_focus();
                 return;
@@ -9994,8 +10017,14 @@ fn App() -> impl IntoView {
                 return;
             }
             if learning_paths_open.get_untracked() {
-                learning_paths_open.set(false);
-                restore_learning_paths_focus();
+                if learning_paths_detail.get_untracked() {
+                    // Return to the path overview, preserving the parent
+                    // modal and its selected path.
+                    learning_paths_detail.set(false);
+                } else {
+                    learning_paths_open.set(false);
+                    restore_learning_paths_focus();
+                }
                 return;
             }
             if !calibration_targets.get_untracked().is_empty() {
@@ -10036,7 +10065,13 @@ fn App() -> impl IntoView {
                 }
                 return;
             }
-            if settings_open.get_untracked() || context_popup.get_untracked().is_some() {
+            if context_popup.get_untracked().is_some() {
+                context_popup.set(None);
+                return;
+            }
+            if settings_open.get_untracked() {
+                settings_open.set(false);
+                restore_settings_focus();
                 return;
             }
             let phase_now = phase.get_untracked();
@@ -12475,7 +12510,8 @@ fn App() -> impl IntoView {
                   }else{
                     history.get().iter().rev().take(8).map(|session|{let selected=session.clone();view!{
                       <li>
-                        <button class="stats-session" on:click=move |_|{historical_result.set(Some(selected.clone()));stats_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);result_modal_open.set(true);focus_result_close();}>
+                        <button class="stats-session" on:click=move |_|{historical_result.set(Some(selected.clone()));stats_open.set(false);// A historical result is not the tail of a live hit, so no dismiss grace applies (issue 559).
+                          result_dismiss_after_ms.set(0.0);result_modal_open.set(true);focus_result_close();}>
                         <span><strong>{session.exercise_title.clone()}</strong><small>{let (perfect,good,early,late)=session.timing_counts();format!("{:.0} BPM · {} · {} · {} perfect, {} good, {} early, {} late, {} missed",session.bpm,match session.input_mode{InputSource::Demo=>"Demo",InputSource::Midi=>"MIDI"},session.ended_at.get(..10).unwrap_or_default(),perfect,good,early,late,session.summary.missed)}</small></span>
                         <b>{format!("{}/100",display_score(session.summary.score))}</b>
                         </button>
