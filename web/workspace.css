@@ -1,0 +1,626 @@
+.delete-confirm-backdrop{position:fixed;z-index:50;inset:0;display:grid;place-items:center;padding:20px;background:#060807e0}
+.delete-confirm-dialog{width:min(440px,100%);padding:24px;border:1px solid #523f3b;border-radius:18px;background:#171c19;box-shadow:0 30px 90px #000a}
+.delete-confirm-dialog h2{margin:7px 0 10px;font:700 23px Manrope,sans-serif}
+.delete-confirm-dialog p{margin:0;color:#aeb8b3;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.delete-confirm-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:24px}
+.delete-confirm-actions button{min-width:96px;min-height:42px;padding:0 16px;border:1px solid #3a4741;border-radius:10px;background:#202722;color:#d5ddd9;font-size:12px;font-weight:800}
+.delete-confirm-actions .delete-confirm-danger{border-color:#814b45;background:#7d3029;color:#fff4f1}
+.delete-confirm-actions .delete-confirm-danger:hover{border-color:#a7655e;background:#923b33}
+/* MIDI configuration on the startup setup page. */
+.midi-config{display:grid;gap:12px}
+.midi-config .midi-retry{justify-self:start;min-height:36px;padding:7px 12px;border:1px solid #39453f;border-radius:9px;background:#1b211e;color:#c2cbc6;font-size:11px}
+.midi-config .midi-retry:hover{background:#222b27;border-color:#56665e}
+/* Dedicated first-run onboarding page (#34). A full-page setup screen shown
+   from the first paint; the practice workspace stays inert behind it. */
+.onboarding{position:fixed;z-index:60;inset:0;display:grid;place-items:center;padding:24px;background:var(--bg);overflow:auto}
+.onboarding-card{width:min(620px,100%);max-height:calc(100dvh - 48px);overflow:auto;padding:28px;border:1px solid #35443c;border-radius:18px;background:#151b18;box-shadow:0 30px 90px #0008}
+.onboarding-card h1{margin:6px 0 10px;font:700 30px Manrope,sans-serif;color:var(--ink)}
+.onboarding-intro{margin:0 0 18px;color:#aeb8b3;font-size:13px;line-height:1.6}
+.onboarding-display{margin:0 0 16px;padding:0;border:0}
+.onboarding-display legend{padding:0;margin-bottom:8px;font:700 13px var(--font-ui);color:#d7eae3}
+.onboarding-display-options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.onboarding-display-options button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:78px;padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#161d1a;color:var(--muted);text-align:left}
+.onboarding-display-options button strong{font-size:14px;color:inherit}
+.onboarding-display-options button span{font-size:11px;line-height:1.4}
+.onboarding-display-options button:hover{color:var(--ink)}
+.onboarding-display-options button.active{border-color:var(--teal);background:var(--teal-dark);color:var(--ink)}
+.onboarding-display-options button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.onboarding-midi{margin:0 0 14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.onboarding-midi h2{margin:0 0 6px;font:700 16px Manrope,sans-serif}
+.onboarding-midi .midi-config{margin-top:8px}
+.onboarding-calibration{margin:0 0 14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.onboarding-calibration h2{margin:0 0 6px;font:700 16px Manrope,sans-serif}
+.onboarding-calibration .button-row button,.onboarding-calibration .cal-status button{min-height:36px;padding:7px 10px;border:1px solid #39453f;border-radius:9px;background:#1b211e;color:#c2cbc6;font-size:11px}
+.onboarding-calibration .button-row button:hover,.onboarding-calibration .cal-status button:hover{background:#222b27;border-color:#56665e}
+.onboarding-calibration label{display:flex;flex-direction:column;gap:7px;color:#aab5af;font-size:11px;margin-top:13px}
+.onboarding-calibration input[type=range]{accent-color:var(--teal);width:100%}
+.onboarding-skip{margin-top:4px}
+.onboarding-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.onboarding-actions button{min-height:44px;padding:0 18px;border:1px solid #3a4741;border-radius:10px;background:#202722;color:#d5ddd9;font-size:12px;font-weight:800}
+.onboarding-actions button:hover{background:#28302b}
+.onboarding-actions button.primary{border-color:var(--teal);background:var(--teal);color:#0c1512}
+.onboarding-actions button.primary:hover{background:#84dcc9}
+.onboarding-actions button:disabled{opacity:.55;cursor:wait}
+.onboarding-warm-up-error{margin:12px 0 0;padding:10px 12px;border:1px solid #b66b62;border-radius:9px;background:#492b2b;color:#ffe3df;font-size:12px;line-height:1.5}
+.warm-up-offer{position:absolute;z-index:6;left:16px;bottom:36px;max-width:calc(100% - 32px);display:flex;align-items:center;justify-content:center;gap:12px;min-height:48px;padding:6px 12px;border:1px solid #394b43;border-radius:10px;background:#1b2521f2;color:#eef4f0;font-size:12px;box-shadow:0 10px 30px #0008}
+.warm-up-offer button{min-height:34px;padding:4px 12px;border:1px solid #394b43;border-radius:8px;background:#24312b;color:#eef4f0;font-weight:700}
+.warm-up-offer button:first-of-type{border-color:var(--teal);background:var(--teal);color:#0c1512}
+.warm-up-offer button:disabled{opacity:.55;cursor:wait}
+@media(max-width:560px){.warm-up-offer{flex-wrap:wrap;gap:6px;text-align:center}.warm-up-offer span{width:100%}}
+@media(max-height:240px){.warm-up-offer{bottom:6px;min-height:0;gap:4px;padding:2px 4px}.warm-up-offer span{display:none}.warm-up-offer button{min-height:28px;padding:2px 8px}}
+@media(max-width:560px){.onboarding{padding:14px}.onboarding-card{padding:20px}.onboarding-card h1{font-size:24px}.onboarding-display-options{grid-template-columns:1fr}}
+@media(max-width:480px){.delete-confirm-backdrop{padding:12px}.delete-confirm-dialog{padding:20px}.delete-confirm-actions{display:grid;grid-template-columns:1fr 1fr}.delete-confirm-actions button{min-width:0}}
+.library-empty-state{grid-column:1/-1;min-height:220px;display:grid;place-content:center;gap:7px;text-align:center;color:#94a19a}
+.library-empty-state strong{color:#dce5e0;font-size:15px}.library-empty-state span{max-width:360px;font-size:11px;line-height:1.5}
+.stats-backdrop{position:fixed;z-index:40;inset:0;display:grid;place-items:center;padding:20px;background:#060807d9}
+.stats-modal{width:min(680px,100%);max-height:min(760px,90vh);overflow:auto;padding:24px;border:1px solid #35443c;border-radius:18px;background:#151b18;box-shadow:0 30px 90px #0008}
+.stats-modal-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.stats-modal-header h2{margin:4px 0 0;font:700 24px Manrope}
+.stats-modal-header button{width:38px;height:38px;border:1px solid var(--line);border-radius:10px;background:#1d2420;color:#d4ddd8;font-size:24px}
+.result-backdrop{position:absolute;z-index:20;inset:0;display:grid;place-items:center;padding:10px;background:#10151266}
+.results-modal{width:min(620px,calc(100% - 32px));max-height:calc(100% - 24px);padding:14px;overflow:auto}.results-modal .stats-modal-header{margin-bottom:6px}.results-modal>p{margin:0 0 6px;color:var(--muted);text-align:center}.results-modal .score-ring{width:84px;height:84px;margin-bottom:8px}.results-modal .score-ring::after{inset:5px}.results-modal .score-ring strong{font-size:30px}.results-modal .result-metrics{gap:5px}.results-modal .result-metrics article{padding:7px}.results-modal .result-metrics strong{font-size:13px}.results-modal .comparison-card{margin-top:6px;padding:8px;gap:6px}.results-modal .result-actions{margin-top:8px}
+.stats-overview{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stats-overview article{padding:15px;border:1px solid var(--line);border-radius:12px;background:#1a211e}
+.stats-overview span{display:block;color:#87948d;font-size:9px;font-weight:800;letter-spacing:.1em}
+.stats-overview strong{display:block;margin-top:8px;font:700 24px Manrope;color:#e5eee9}
+.stats-overview .practice-time-card strong{font-size:14px;overflow-wrap:anywhere}
+.practice-time-help{color:var(--muted);font-size:10px;line-height:1.4}
+.stats-modal h3{margin:24px 0 10px;font:700 14px Manrope}
+.stats-recent{margin:0;padding:0;list-style:none}
+.stats-recent li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 4px;border-top:1px solid var(--line)}
+.stats-recent li span{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 auto}
+.stats-recent li strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stats-recent li small,.stats-empty{color:var(--muted);font-size:10px}
+.stats-recent li b{color:var(--teal);font:700 14px Manrope;white-space:nowrap;flex-shrink:0}
+@media(max-width:600px){.score-meta{height:auto;min-height:50px;padding:8px 10px;align-items:flex-start;gap:6px}.score-meta>div:first-child>span:last-child{display:none}.score-actions{flex-wrap:wrap;justify-content:flex-end}.stats-modal{padding:18px}.stats-overview{gap:6px}.stats-overview article{padding:10px}.stats-overview strong{font-size:19px}.library-modal{height:min(700px,94vh);padding:14px}.library-modal-header{flex-wrap:wrap;gap:8px}.library-header-actions{margin-left:auto}.library-card{min-height:66px}.library-filter-bar .library-search{flex-basis:auto}}
+@media(max-width:700px){.stats-trigger{width:40px;height:34px;grid-row:1}}
+.result-backdrop{position:fixed;z-index:45;inset:0;padding:16px;background:#08100ce6}
+.results-modal{width:min(1060px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:32px 34px 26px;border-color:#315348;border-radius:28px;background:#121915;color:var(--ink);overflow:auto;box-shadow:0 36px 100px #000a}
+.results-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:22px}.results-header .eyebrow{color:#9dafaa}.results-header h2{margin:8px 0 0;font:700 38px Georgia,serif;letter-spacing:-.025em}.results-header button{width:52px;height:52px;border:2px solid var(--teal);border-radius:18px;background:#17221d;color:#d4ddd8;font-size:30px;line-height:1}
+.results-overview{display:grid;grid-template-columns:140px minmax(0,1fr) 205px;align-items:center;gap:22px;padding-bottom:22px}.results-overview .score-ring{width:136px;height:136px;margin:0}.results-overview .score-ring::after{inset:10px}.results-overview .score-ring strong{font:700 41px Georgia,serif}.results-overview .score-ring span{font-size:15px}.result-exercise h3{margin:0 0 8px;font:800 24px Manrope,sans-serif}.result-exercise p{margin:0 0 13px;color:#93a09a;font-size:14px}.hit-chip{display:inline-flex;padding:8px 13px;border:1px solid #314039;border-radius:999px;color:#d6ded9;font-size:12px;font-weight:700}.result-comparison{padding-left:24px;border-left:1px solid #2b3933;display:grid;gap:18px}.result-comparison div{display:grid;gap:5px}.result-comparison span,.timing-cards span{color:#91a099;font-size:10px;font-weight:800;letter-spacing:.14em}.result-comparison strong{font:700 20px Georgia,serif;color:#e4ebe7}.result-comparison div:first-child strong{color:var(--teal)}
+.accuracy-section,.timing-section{padding:21px 0;border-top:1px solid #2a3731}.result-section-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}.result-section-heading h3{margin:0;font:800 17px Manrope,sans-serif}.result-section-heading span{color:#7f8d86;font-size:11px}.accuracy-bar{height:15px;display:flex;overflow:hidden;border-radius:999px;background:#27342e}.accuracy-bar i{display:block;height:100%;min-width:0;border-right:2px solid #121915}.accuracy-bar .perfect,.accuracy-legend .perfect i{background:#74d5c0}.accuracy-bar .good,.accuracy-legend .good i{background:#6d9e90}.accuracy-bar .early,.accuracy-legend .early i{background:#acb9b3}.accuracy-bar .late,.accuracy-legend .late i{background:#667d72}.accuracy-bar .missed,.accuracy-legend .missed i{background:#32443c}.accuracy-legend{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;margin-top:17px}.accuracy-legend article{display:grid;gap:6px}.accuracy-legend span{display:flex;align-items:center;gap:8px;color:#9daaa4;font-size:11px}.accuracy-legend span i{width:9px;height:9px;border-radius:50%}.accuracy-legend strong{font:700 18px Georgia,serif}.timing-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.timing-cards article{min-height:90px;padding:15px 17px;border:2px solid #2c3b34;border-radius:18px;background:#141c18}.timing-cards article>span{display:block}.timing-cards strong{display:inline-block;margin-top:10px;font:700 27px Georgia,serif;color:#eef2ef}.timing-cards small{margin-left:7px;color:#93a099;font-size:13px}.timing-focus{display:flex;align-items:center;gap:7px;margin:12px 0 0;padding:13px 16px;border:1px solid #315044;border-radius:16px;background:#15211c;color:#9ba9a2;font-size:12px;line-height:1.45}.timing-focus>span{color:var(--teal);font-size:18px}.timing-focus strong{color:#e4ebe7;white-space:nowrap}.results-footer{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-top:20px;border-top:1px solid #2a3731}.results-footer>p{margin:0;color:#a8b3ad;font-size:12px;white-space:pre}.results-modal .result-actions{display:flex;gap:10px;margin:0}.results-modal .result-actions button{height:48px;padding:0 23px;border:1px solid #34443d;border-radius:13px;background:#1c2521;color:#cbd4cf;font-weight:800}.results-modal .result-actions .primary{min-width:168px}
+@media(max-width:700px){.result-backdrop{padding:6px}.results-modal{width:calc(100vw - 12px);max-height:calc(100dvh - 12px);padding:20px;border-radius:20px}.results-header{margin-bottom:16px}.results-header h2{font-size:30px}.results-header button{width:44px;height:44px;border-radius:14px}.results-overview{grid-template-columns:90px minmax(0,1fr);gap:15px}.results-overview .score-ring{width:88px;height:88px}.results-overview .score-ring::after{inset:7px}.results-overview .score-ring strong{font-size:28px}.results-overview .score-ring span{font-size:11px}.result-exercise h3{font-size:18px}.result-comparison{grid-column:1/-1;grid-template-columns:1fr 1fr;padding:14px 0 0;border-left:0;border-top:1px solid #2b3933}.accuracy-legend{grid-template-columns:repeat(3,1fr);gap:10px}.timing-cards{grid-template-columns:1fr}.timing-cards article{min-height:74px}.timing-focus{align-items:flex-start;flex-wrap:wrap}.results-footer{align-items:stretch;flex-direction:column}.results-modal .result-actions{display:grid;grid-template-columns:1fr 1.3fr}.results-modal .result-actions button{padding-inline:10px}}
+@media(max-height:620px){.results-modal{padding:16px 22px}.results-header{margin-bottom:10px}.results-header h2{font-size:27px}.results-header button{width:40px;height:40px}.results-overview{grid-template-columns:92px minmax(0,1fr) 180px;gap:15px;padding-bottom:12px}.results-overview .score-ring{width:88px;height:88px}.results-overview .score-ring::after{inset:7px}.results-overview .score-ring strong{font-size:27px}.result-exercise h3{font-size:18px}.accuracy-section,.timing-section{padding:12px 0}.accuracy-legend{margin-top:9px}.timing-cards article{min-height:64px;padding:10px 13px}.timing-cards strong{margin-top:5px;font-size:21px}.timing-focus{margin-top:8px;padding:8px 12px}.results-footer{padding-top:10px}.results-modal .result-actions button{height:38px}}
+/* Session results use the same modal chrome as the MIDI library. */
+.results-modal{width:min(920px,calc(100vw - 40px));max-height:calc(100dvh - 40px);padding:24px;border:1px solid #35443c;border-radius:18px;background:#151b18;overflow:hidden;box-shadow:0 30px 90px #0008}
+.results-modal .results-header{align-items:center;margin-bottom:12px}.results-modal .results-header h2{margin:4px 0 0;font:700 24px Manrope,sans-serif;letter-spacing:normal}.results-modal .results-header button{width:38px;height:38px;border:1px solid var(--line);border-radius:10px;background:#1d2420;color:#d4ddd8;font-size:24px}
+.results-overview{grid-template-columns:96px minmax(0,1fr) 190px;gap:18px;padding-bottom:14px}.results-overview .score-ring{width:92px;height:92px}.results-overview .score-ring::after{inset:7px}.results-overview .score-ring strong{font-size:29px}.results-overview .score-ring span{font-size:10px}.result-exercise h3{margin-bottom:4px;font-size:19px}.result-exercise p{margin-bottom:8px;font-size:12px}.hit-chip{padding:5px 9px;font-size:10px}.result-comparison{gap:9px;padding-left:18px}.result-comparison span,.timing-cards span{font-size:8px}.result-comparison strong{font-size:16px}
+.accuracy-section,.timing-section{padding:13px 0}.result-section-heading{margin-bottom:8px}.result-section-heading h3{font-size:14px}.accuracy-bar{height:10px}.accuracy-legend{gap:10px;margin-top:9px}.accuracy-legend article{gap:3px}.accuracy-legend span{gap:5px;font-size:9px}.accuracy-legend span i{width:7px;height:7px}.accuracy-legend strong{font-size:15px}.timing-cards{gap:8px}.timing-cards article{min-height:65px;padding:10px 12px;border-width:1px;border-radius:12px}.timing-cards strong{margin-top:6px;font-size:20px}.timing-cards small{font-size:10px}.timing-focus{margin-top:7px;padding:8px 11px;border-radius:11px;font-size:10px}.timing-focus>span{font-size:14px}.results-footer{padding-top:12px}.results-footer>p{font-size:10px}.results-modal .result-actions button{height:38px;padding:0 16px;border-radius:9px;font-size:11px}.results-modal .result-actions .primary{min-width:140px}
+@media(max-width:700px){.results-modal{width:calc(100vw - 12px);max-height:calc(100dvh - 12px);padding:14px}.results-modal .results-header{margin-bottom:8px}.results-modal .results-header h2{font-size:21px}.results-overview{grid-template-columns:76px minmax(0,1fr);gap:10px;padding-bottom:8px}.results-overview .score-ring{width:72px;height:72px}.results-overview .score-ring strong{font-size:23px}.result-exercise h3{font-size:15px}.result-exercise p{margin-bottom:5px;font-size:10px}.hit-chip{padding:4px 7px;font-size:8px}.result-comparison{grid-column:1/-1;grid-template-columns:1fr 1fr;gap:6px;padding:7px 0 0;border-left:0;border-top:1px solid #2b3933}.accuracy-section,.timing-section{padding:9px 0}.accuracy-legend{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.accuracy-legend span{font-size:8px}.accuracy-legend strong{font-size:12px}.timing-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.timing-cards article{min-height:58px;padding:7px}.timing-cards span{font-size:7px;letter-spacing:.08em}.timing-cards strong{font-size:15px}.timing-cards small{display:block;margin:1px 0 0;font-size:8px}.timing-focus{display:grid;grid-template-columns:auto auto 1fr;align-items:start;gap:4px;padding:6px 8px;font-size:9px}.results-footer{align-items:center;flex-direction:row;gap:8px;padding-top:8px}.results-footer>p{font-size:8px}.results-modal .result-actions{display:grid;grid-template-columns:1fr 1.2fr;gap:5px}.results-modal .result-actions button{height:34px;padding-inline:7px;font-size:9px}.results-modal .result-actions .primary{min-width:0}}
+@media(max-height:500px){.result-backdrop{padding:5px}.results-modal{width:min(900px,calc(100vw - 10px));max-height:calc(100dvh - 10px);padding:8px 12px}.results-modal .results-header{margin-bottom:3px}.results-modal .results-header h2{font-size:18px}.results-modal .results-header button{width:30px;height:30px;font-size:19px}.results-overview{grid-template-columns:64px minmax(0,1fr) 160px;gap:9px;padding-bottom:5px}.results-overview .score-ring{width:60px;height:60px}.results-overview .score-ring strong{font-size:19px}.result-exercise h3{font-size:14px}.result-exercise p{margin:0 0 3px;font-size:9px}.hit-chip{padding:2px 6px}.result-comparison{grid-column:auto;grid-template-columns:1fr;gap:3px;padding:0 0 0 9px;border-top:0;border-left:1px solid #2b3933}.result-comparison div{gap:1px}.result-comparison strong{font-size:12px}.accuracy-section,.timing-section{padding:5px 0}.result-section-heading{margin-bottom:4px}.result-section-heading h3{font-size:11px}.result-section-heading span{font-size:8px}.accuracy-bar{height:7px}.accuracy-legend{margin-top:4px}.accuracy-legend article{display:flex;align-items:center;justify-content:space-between}.accuracy-legend span{font-size:7px}.accuracy-legend strong{font-size:11px}.timing-cards article{min-height:43px;padding:5px 7px}.timing-cards strong{margin-top:2px;font-size:14px}.timing-focus{margin-top:4px;padding:4px 7px;font-size:8px;line-height:1.2}.timing-focus>span{font-size:10px}.results-footer{padding-top:5px}.results-modal .result-actions button{height:30px}}
+/* Practice transport mirrors the simple dark/teal controls used in the reference UI. */
+.transport{height:82px;grid-template-columns:minmax(56px,.35fr) minmax(240px,1fr) minmax(104px,.45fr) fit-content(400px);border:0;background:transparent;padding:6px 0}.transport button{border-radius:18px}.transport .restart-button{border:1px solid #3b4a44;background:linear-gradient(145deg,#202a26,#121916);color:#f1f5f2;box-shadow:inset 0 1px #ffffff0a,0 10px 26px #0003}.transport .restart-button:hover{border-color:#53665d;background:linear-gradient(145deg,#27332e,#17201c);color:#fff}.transport .adaptive-button{border:1px solid #3b4a44;background:linear-gradient(145deg,#202a26,#121916);color:#f1f5f2;box-shadow:inset 0 1px #ffffff0a,0 10px 26px #0003;font-weight:800;padding:10px 8px}.transport .adaptive-button .transport-action-label{gap:6px}.transport .adaptive-button:not([aria-pressed=true]):hover{border-color:#53665d;background:linear-gradient(145deg,#27332e,#17201c);color:#fff}.transport .adaptive-button[aria-pressed=true]{border-color:#63f4dc;background:linear-gradient(145deg,#16423a,#0f2a24);color:#7ff0da;box-shadow:inset 0 1px #63f4dc33,0 10px 26px #24d8bd1f}.transport .start-button{border:1px solid #63f4dc;background:linear-gradient(180deg,#4cf3d9,#25d8be)!important;color:#06251f!important;box-shadow:0 10px 30px #24d8bd29}.transport .start-button:hover{background:linear-gradient(180deg,#65f8e2,#31e2c8)!important}.transport-action-label{display:flex;align-items:center;justify-content:center;gap:12px;line-height:1}.transport-icon{width:24px;display:inline-grid;place-items:center;font-size:24px;font-weight:500}.start-button .transport-icon{font-size:21px}.start-button small{color:#174a40;opacity:.82}.start-button .start-instruction{font-size:9px;line-height:1.1;opacity:.9}.timing-key{height:54px;margin-left:18px;padding:0 16px;display:flex;align-items:center;gap:15px;border:1px solid #34443d;border-radius:15px;background:#18231f;color:#aebbb5;box-shadow:inset 0 1px #ffffff0b;white-space:nowrap;font:600 10px Manrope,sans-serif}.timing-key span{display:flex;align-items:center;gap:6px}.timing-key i{width:10px;height:10px;flex:none;border-radius:50%;box-shadow:0 0 7px currentColor}.timing-key .perfect i{color:#2fcf88;background:currentColor}.timing-key .good i{color:#73d993;background:currentColor}.timing-key .early i{color:#ef8a3e;background:currentColor}.timing-key .late i{color:#a879dd;background:currentColor}.timing-key .unmatched i{color:#d83d35;background:currentColor}
+@media(max-width:1000px){.transport{grid-template-columns:minmax(52px,.35fr) minmax(220px,1fr) minmax(96px,.45fr) fit-content(400px);gap:10px}.timing-key{margin-left:4px;padding-inline:10px;gap:6px;font-size:8px}.timing-key i{width:8px;height:8px}}
+@media(max-width:700px){.transport{height:72px;grid-template-columns:44px minmax(0,1fr) minmax(0,auto);padding:6px 8px;gap:6px}.transport button{border-radius:15px;padding:6px;font-size:12px!important}.transport .adaptive-button{padding:6px}.transport-action-label{gap:6px}.transport-icon{width:18px;font-size:19px}.start-button .transport-icon{font-size:16px}.timing-key{display:none}}
+@media(max-height:600px){.transport{height:58px;padding:4px 0}.transport button{border-radius:12px}.transport-action-label{gap:6px}.transport-icon{font-size:17px}.start-button .transport-icon{font-size:14px}}
+html,body{height:100%;min-height:0;overflow:hidden}
+body{min-height:0}
+.app{height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.workspace{width:100%;flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"score" "controls";grid-template-rows:minmax(0,1fr) auto;gap:8px;padding:clamp(8px,1.5vh,18px) clamp(12px,2vw,28px)}
+.score-card{grid-area:score;min-width:0;min-height:0;display:grid;grid-template-rows:50px minmax(0,1fr) auto 30px}
+.notation{height:auto;min-height:0;overflow-x:hidden;overflow-y:auto}
+.practice-controls{grid-area:controls;min-height:0;margin-top:0}
+@media(max-width:700px){.workspace{grid-template-rows:minmax(0,1fr) auto;gap:8px;padding:8px 12px}.score-card{grid-template-rows:auto minmax(0,1fr) auto auto 30px}.score-meta{min-height:50px}.notation{height:auto;min-height:0}.practice-controls{margin:0}.transport{margin:0}}
+@media(max-height:600px){.workspace{gap:5px;padding-block:5px}.score-card{grid-template-rows:42px minmax(0,1fr) auto auto 28px}.score-meta{height:42px;min-height:0;padding:4px 10px}.position-row{height:28px}.transport{height:72px}.start-button,.adaptive-button,.restart-button{height:52px}}
+@media(orientation:landscape) and (max-height:600px){
+html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:hidden}.stats-trigger{width:44px;height:44px;padding:0}.icon-button{width:32px;height:32px}.workspace{height:100dvh;padding:6px 12px;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:5px}.score-card{min-height:0;display:grid;grid-template-rows:32px auto minmax(0,1fr) auto 26px;border-radius:12px}.score-meta{height:32px;min-height:0;padding:3px 10px}.mode-badge{padding:3px 6px;font-size:9px}.score-actions button{padding:4px 6px;font-size:9px}.notation{height:auto;min-height:0;overflow:hidden}.position-row{height:26px;padding:0 12px;grid-template-columns:72px 1fr auto 72px;gap:8px;font-size:8px}.practice-controls{min-height:0;margin:0}.transport{height:58px;max-width:none;margin:0;padding:6px 10px;grid-template-columns:minmax(0,.35fr) minmax(0,1.05fr) minmax(0,.55fr) minmax(0,1fr);gap:8px;border-radius:12px}.timing-key{display:none}.transport button{padding:5px 8px;font-size:10px}.start-button,.adaptive-button,.restart-button{height:44px;font-size:12px!important}.start-button small{font-size:8px}.warning-row,.error-row{padding:3px 10px;font-size:9px}
+
+.mode-segment{display:flex!important;align-items:center;padding:2px;border:1px solid var(--line);border-radius:9px;background:#101512}.mode-segment button{height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:#87948d;font:700 9px Manrope;letter-spacing:.04em}.mode-segment button.active{background:#2a3933;color:#dffbf2;box-shadow:0 1px 4px #0005}.score-meta{position:relative;display:grid;grid-template-columns:auto 1fr auto;gap:10px}.score-file-info{position:relative;z-index:8}.score-file-info summary{width:28px;height:26px;display:grid;place-items:center;border:1px solid var(--line);border-radius:7px;color:#9daba4;cursor:pointer;list-style:none}.score-file-info summary::-webkit-details-marker{display:none}.score-file-info-popover{position:absolute;right:0;top:31px;width:min(330px,80vw);display:grid;gap:9px;padding:14px;border:1px solid #405048;border-radius:12px;background:#18201c;color:#cbd4cf;box-shadow:0 18px 50px #0009}.score-file-info-popover>span{font-size:10px;color:var(--muted)}.practice-toolbar{min-height:34px;padding:4px 10px;display:flex;align-items:center;justify-content:center;gap:14px;border-bottom:1px solid var(--line);background:#121815}.practice-toolbar label{display:flex;align-items:center;gap:6px;color:#89968f;font-size:9px;font-weight:700}.practice-toolbar select{height:25px;padding:0 7px;border:1px solid #36443d;border-radius:7px;background:#1a221e;color:#d5ddd9;font-size:10px}.practice-toolbar .compact-toggle input{accent-color:var(--teal)}.star-rating{display:flex;justify-content:center;gap:3px;margin-top:-20px;color:#d2a95f}.star-rating.perfect{color:#fff;filter:drop-shadow(0 0 5px #fff8)}.accuracy-bar .extra,.accuracy-legend .extra i{background:#9b5961}.accuracy-legend{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media(max-width:700px){.practice-toolbar{gap:6px;overflow-x:auto;justify-content:flex-start}.practice-toolbar label{white-space:nowrap}.practice-toolbar .compact-toggle span{display:none}.accuracy-legend{grid-template-columns:repeat(3,1fr)}.score-card{grid-template-rows:32px auto minmax(0,1fr) auto auto auto 26px}}
+}
+
+/* The score owns all remaining height; diagnostics are a popover instead of a
+   persistent row that steals a complete notation system. */
+.score-card{grid-template-rows:50px minmax(0,1fr) auto 30px}
+.error-row{grid-row:3}
+.position-row{grid-row:4}
+.library-card{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.personal-library-card{grid-template-columns:minmax(0,1fr) auto auto}
+.library-card .library-load{width:100%}
+.library-card-info{display:contents;color:#dce8e1}
+.library-card-info.hidden{display:none}
+.library-card-info summary{align-self:center;display:grid;width:34px;height:34px;margin:10px;place-items:center;list-style:none;cursor:pointer;border:1px solid #42534a;border-radius:9px;background:#202b26;color:#9cb0a5;transition:border-color .15s,background .15s,color .15s}
+.library-card-info summary::-webkit-details-marker{display:none}
+.library-card-info summary:hover,.library-card-info summary:focus-visible{border-color:#65b49e;background:#263a32;color:#7fe1c5}
+.personal-library-card .library-card-info summary{margin-right:8px}
+.library-card-info-body{grid-column:1/-1;padding:10px 12px 12px;border-top:1px solid #34423a;background:#17201c}
+.library-card-info-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.library-card-info-heading strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.library-card-info-heading span{color:#8fbba9;font-size:9px;font-weight:800;white-space:nowrap;text-transform:uppercase;letter-spacing:.08em}
+.library-card-info-body p{margin:7px 0;color:#a3b6ab;font-size:10px}
+.library-card-info .track-picker{display:flex;flex-direction:column;gap:6px;color:#cbdad1;font-size:10px}
+.library-card-info .track-picker select{width:100%;min-height:36px;padding:0 9px;border:1px solid #486052;border-radius:8px;background:#101a15;color:#e6f0e9}
+.file-warnings{margin:8px 0 0;padding:8px 8px 8px 24px;border-radius:8px;background:#3b3020;color:#f3d3a4;font-size:10px;line-height:1.45}
+.file-warnings li+li{margin-top:4px}
+@media(max-width:700px){.score-card{grid-template-rows:auto minmax(0,1fr) auto 30px}}
+@media(max-height:600px){.score-card{grid-template-rows:42px minmax(0,1fr) auto 28px}}
+@media(orientation:landscape) and (max-height:600px){.score-card{grid-template-rows:32px minmax(0,1fr) auto 26px}}
+
+.score-meta{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px}
+/* The header actions are the meta's first child and must not clip the
+   library count badge that intentionally overhangs its trigger (#86);
+   the ellipsis clip below only applies to textual meta blocks. */
+.score-meta>div:first-child:not(.score-actions){min-width:0;overflow:hidden;white-space:nowrap}
+.score-actions{justify-self:end}
+
+/* Issue 268: the pendulum sweep is gone. The beat lights are the metronome's
+   whole pulse display, centred above the BPM label. Issue 522 keeps the
+   original quarter-note look while adding one light per click subdivision,
+   grouped under its beat: main-beat lights stay larger (amber downbeat, green
+   for the rest) and subdivision lights are smaller but still clearly visible
+   when active. Size, not colour alone, distinguishes the two. */
+.visual-metronome-beats{display:flex;align-items:center;justify-content:space-evenly;width:100%}
+.visual-metronome-beat-group{display:flex;flex:1 1 0;min-width:0;align-items:center;justify-content:center}
+.visual-metronome-beats i{position:relative;flex:0 0 auto;border-radius:50%;will-change:transform}
+.visual-metronome-beat{width:8px;height:8px}
+.visual-metronome-subdivision{width:4px;height:4px}
+.visual-metronome-beats i::before{content:"";position:absolute;inset:0;border-radius:inherit;background:#98a39d55;opacity:.72}
+.visual-metronome-beat-group:first-child .visual-metronome-beat{width:9px;height:9px}
+.visual-metronome-beat-group:first-child .visual-metronome-beat::before{border:1px solid #ba7f3888;background:#d69d5544}
+.visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
+/* Sixteenth notes need 16 lights inside the 76px trigger: a 7px main light
+   plus three 4px subdivision lights per beat is exactly 19px per group. */
+.visual-metronome-beats.subdivided .visual-metronome-beat,
+.visual-metronome-beats.subdivided .visual-metronome-beat-group:first-child .visual-metronome-beat{width:7px;height:7px}
+.visual-metronome-glow{position:absolute;inset:0;border-radius:50%;opacity:0;pointer-events:none;will-change:opacity;box-shadow:0 0 9px #72d1bd}
+.visual-metronome-highlight{position:absolute;inset:0;border-radius:inherit;background:#43ad91;box-shadow:0 0 6px #43ad9177;opacity:0;pointer-events:none;will-change:opacity}
+.visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-highlight{background:#d89442;box-shadow:0 0 8px #d8944288}
+.visual-metronome-subdivision .visual-metronome-highlight{background:#43ad91;box-shadow:0 0 4px #43ad9166}
+.visual-metronome-beats i.current .visual-metronome-highlight{opacity:1}
+.visual-metronome-beats i.current::before{opacity:1}
+.visual-metronome-label{grid-column:1;grid-row:2;text-align:center;font-size:11px;line-height:1;font-weight:800;color:#65706a;white-space:nowrap}
+/* The BPM label keeps its active colour for the whole run - count-in AND
+   exercise playback - because the metronome stays enabled through both; the
+   muted colour is only for the idle trigger. */
+.visual-metronome.active .visual-metronome-label{color:#a56d2d}
+/* Issue 211: mobile keeps the BPM visible next to the metronome: the same
+   stacked rows as the desktop trigger, on the compact 76px trigger width. */
+@media(max-width:700px){.score-meta{gap:6px}}
+@media(orientation:landscape) and (max-height:600px) and (min-width:701px){.visual-metronome-label{font-size:6px}}
+.score-meta{grid-template-columns:1fr}
+.score-file-info{align-self:center;justify-self:end;z-index:12}
+.score-file-info summary{width:30px;height:28px;border:0;background:transparent;color:#46514b;border-radius:0;box-shadow:none;transition:color .15s}
+.score-file-info summary:hover,.score-file-info[open] summary{border:0;background:transparent;color:#187c64;box-shadow:none}
+.score-file-info-popover{top:33px;width:min(520px,calc(100vw - 44px));gap:var(--space-fields);padding:13px 14px;border-color:var(--border-raised);border-radius:var(--radius-popover);background:var(--surface-raised);color:var(--ink-raised);box-shadow:var(--shadow-raised)}
+.score-file-info-popover>strong{font:700 11px Manrope;color:var(--ink-raised)}
+.score-file-info-popover>span{font-size:10px;color:var(--muted-raised)}
+.score-file-info-popover .track-picker{justify-content:space-between;color:var(--muted-raised);font-size:10px}
+.score-file-info-popover .track-picker select{border-color:var(--border-raised-input);background:var(--surface-raised-input);color:var(--ink-raised)}
+.score-file-info-popover .file-warnings{margin:2px 0 0;padding:10px 12px 10px 30px;border:0;border-radius:10px;background:#3b2f19;color:#e8c78a;font-size:10px;line-height:1.55}
+@media(max-width:700px){.score-file-info-popover{position:fixed;top:58px;right:10px;width:calc(100vw - 20px)}}
+.score-meta>.score-file-info{position:absolute;top:2px;right:10px;width:30px;height:28px;align-self:auto;justify-self:auto}
+.score-file-info>summary{display:grid!important;width:30px;min-width:30px;height:28px;box-sizing:border-box;list-style:none!important;list-style-type:none!important;-webkit-appearance:none;appearance:none}
+.score-file-info>summary::marker{display:none!important;content:""!important}
+.score-file-info>summary::-webkit-details-marker{display:none!important;content:""!important}
+.score-file-info[open]>.score-file-info-popover{right:0}
+
+/* Score popovers must be able to escape the paper card without changing the
+   position of their trigger. Width includes padding so the right-anchored
+   file panel cannot extend beyond the viewport. */
+.score-card{overflow:visible}
+.score-file-info-popover{position:absolute;right:0;top:33px;box-sizing:border-box;max-width:calc(100vw - 24px);max-height:calc(100dvh - 72px);overflow:auto;overscroll-behavior:contain}
+
+/* Bar range and loop choices deliberately reuse the original footer text.
+   Their compact editors float above the footer instead of adding another row. */
+.position-row{grid-template-columns:minmax(150px,auto) minmax(80px,1fr) auto;overflow:visible}
+.bar-selection-control{position:relative;min-width:0}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.bar-selection-trigger{display:block;width:100%;min-height:26px;padding:0;overflow:hidden;border:0;background:transparent;color:#56615b;font:inherit;letter-spacing:inherit;text-align:left;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;outline:none}
+.bar-selection-trigger:hover,.bar-selection-trigger:focus-visible{color:#287d69}
+.bar-selection-popover{position:absolute;z-index:20;left:-9px;bottom:calc(100% + 10px);box-sizing:border-box;width:min(310px,calc(100vw - 32px));padding:13px;border:1px solid var(--border-raised);border-radius:var(--radius-popover);background:var(--surface-raised);color:var(--ink-raised);box-shadow:var(--shadow-raised);font-size:10px;letter-spacing:0;text-transform:none;color-scheme:dark}
+.bar-selection-popover-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.bar-selection-popover-head strong{font:700 12px Manrope}
+.bar-selection-popover .bar-selection-close{display:grid;flex:0 0 26px;width:26px;min-height:26px;margin:0;padding:0;place-items:center;border:0;border-radius:6px;background:transparent;color:var(--muted-raised)}
+.bar-selection-popover .bar-selection-close:hover,.bar-selection-popover .bar-selection-close:focus-visible{background:#ffffff14;color:var(--ink-raised)}
+.bar-checkboxes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;max-height:min(190px,35dvh);overflow:auto}
+.bar-selection-popover .bar-checkboxes label{display:flex;align-items:center;gap:5px;min-height:32px;padding:4px;color:var(--ink-raised);font-size:10px}
+.bar-checkboxes input{accent-color:var(--accent-raised)}
+.bar-selection-popover label{display:grid;gap:5px;color:var(--muted-raised);font-size:9px;font-weight:700}
+.bar-selection-popover select{width:100%;height:34px;padding:0 8px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:var(--surface-raised-input);color:var(--ink-raised);font:600 10px var(--font-ui)}
+.bar-selection-popover .select-all-bars{width:100%;min-height:32px;margin-top:9px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:var(--surface-raised-input);color:var(--accent-raised);font:700 10px Manrope}
+.bar-selection-popover .select-all-bars:hover{background:#ffffff0d}
+.bar-selection-popover small{display:block;margin-top:8px;color:var(--muted-raised);line-height:1.4}
+.loop-control{position:relative;justify-self:end;min-width:0}
+.loop-control-trigger{display:block;min-height:26px;padding:0;border:0;background:transparent;color:#56615b;font:700 10px Inter;letter-spacing:.07em;text-align:right;white-space:nowrap;cursor:pointer}
+.loop-control-trigger:hover{color:#287d69}
+.loop-control-trigger:disabled{cursor:not-allowed;opacity:.6}
+.loop-selection-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.loop-option{min-height:32px;padding:0;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:var(--surface-raised-input);color:var(--ink-raised);font:700 10px var(--font-ui);cursor:pointer}
+.loop-option:hover{background:#2f3d37}
+.loop-option.selected{border-color:var(--accent-raised);background:#70d9c224;color:#c9f6ea}
+.score-measure-number{fill:#666d68;transition:opacity .18s}
+.score-measure-number.selected-bar-number{fill:#187c64!important;font-weight:800}
+.score-barline{stroke:#343a36}
+.score-bar-highlight{fill:transparent;stroke:none;pointer-events:none}
+.score-bar-highlight.selected{fill:#2c9b7c;fill-opacity:.11}
+.score-bar-highlight:focus-visible{stroke:#246c5b;stroke-width:2;outline:none}
+/* Adaptive remediation focus (issue 195): the active bar keeps normal
+   contrast with a subtle background highlight plus `aria-current`; every
+   other bar keeps the full sheet legible but subdued. The highlight rects
+   sit behind all notation, so the translucent fill never overlaps sticking
+   or noteheads. Opacity works in both notation themes without changing any
+   hue. */
+.score-note.adaptive-focus-muted{opacity:.22}
+.score-measure-number.adaptive-focus-muted{opacity:.4}
+.score-bar-highlight.adaptive-focus-active{fill:#187c64;fill-opacity:.1}
+
+@media(max-width:700px){
+  .position-row{grid-template-columns:minmax(116px,auto) minmax(34px,1fr) auto;gap:6px;padding-inline:10px}
+  .bar-selection-popover{left:-2px}
+  .loop-control-trigger{font-size:8px}
+}
+@media(orientation:landscape) and (max-height:600px){
+  .position-row{grid-template-columns:minmax(115px,auto) minmax(34px,1fr) minmax(68px,auto)}
+  .bar-selection-popover{bottom:calc(100% + 5px);max-height:calc(100dvh - 75px);overflow:auto}
+}
+
+/* The loop control sits at the right edge of the score, so anchor its popover
+   to the trigger's right edge (mirroring the bar popover's 9px overhang) and
+   open it above as usual. Its width is already clamped to the viewport
+   (`min(310px,calc(100vw - 32px))`), so with the workspace, card and row
+   padding as a small gutter every option stays visible and clickable at any
+   viewport size or orientation, including after resize or rotation. */
+.loop-selection-popover{left:auto;right:-9px}
+
+/* Keep the header and actions in view; only the middle scrolls on short screens. */
+.results-modal{width:min(78vw,1180px);max-height:calc(100dvh - 32px);padding:20px 30px;display:flex;flex-direction:column;gap:14px;border:1px solid #34443d;border-radius:22px;background:#121915;overflow:hidden;box-shadow:0 30px 90px #0008}
+.summary-content{min-height:0;overflow-y:auto;overscroll-behavior:contain;display:grid;align-content:start;gap:14px}
+.summary-header,.summary-footer{flex:none}
+.summary-header{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.summary-title-group{display:flex;align-items:center;min-width:0;gap:14px}
+.summary-icon{width:48px;height:48px;flex:none;display:grid;place-items:center;border:1px solid #3a4a43;border-radius:50%;background:#1d2823;color:#86d7c4;font:800 17px Manrope,sans-serif}
+.summary-header h2{margin:0 0 3px;font:800 22px Manrope,sans-serif;color:#f1f4f2}
+.summary-header p{margin:0;color:#8d9b94;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.summary-header>button{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;background:#1d2420;color:#d4ddd8}
+.summary-header>button:hover{border-color:#34443d;background:#1c2521;color:#fff}
+.summary-cards{display:grid;grid-template-columns:minmax(300px,.9fr) minmax(440px,1.1fr);gap:20px}
+.summary-card{min-width:0;border:1px solid #304039;border-radius:16px;background:#151e1a}
+.summary-card>h3{margin:0;color:#b7c3bd;font:800 13px Manrope,sans-serif}
+.score-summary-card{padding:16px 20px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.summary-score{display:flex;align-items:baseline;gap:8px;margin-top:6px}
+.summary-score strong{font:700 64px Georgia,serif;line-height:.9;color:#f3f5f3;font-variant-numeric:tabular-nums}
+.summary-score span{color:#8b9992;font:600 18px Manrope,sans-serif}
+.summary-stars{display:flex;gap:12px;margin-top:8px;color:#f6bd51}
+.summary-stars.mastery{color:#f4f6f5}
+.summary-stars svg{width:38px;height:38px;filter:none}
+.summary-run{display:flex;flex-direction:column;align-items:center;margin-top:10px}
+.summary-run-stars{display:flex;gap:12px;margin-top:5px;color:#f6bd51}
+.summary-run-stars.mastery{color:#f4f6f5}
+.summary-run-stars svg{width:30px;height:30px;filter:none}
+.summary-best{display:flex;flex-direction:column;align-items:center;margin-top:8px}
+.summary-best-label{color:#8b9992;font:800 10px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.summary-run-label{color:#8b9992;font:800 10px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.summary-best .summary-stars{margin-top:5px}
+.summary-best-score{margin-top:5px;color:#8b9992;font:700 11px Manrope,sans-serif;font-variant-numeric:tabular-nums}
+.summary-classification{margin-top:6px;color:#eef2ef;font:800 20px Manrope,sans-serif}
+.summary-achievement>p{margin:3px 0 0;color:#8f9d96;font-size:12px;line-height:1.45}
+.new-high-score{display:inline-flex;align-items:center;margin-top:8px;padding:6px 10px;border:1px solid #25745f;border-radius:8px;background:#153a30;color:#70dfc4;font:800 10px Manrope,sans-serif}
+.breakdown-card{padding:16px 20px}
+.breakdown-list{display:grid;gap:7px;margin-top:10px}
+.breakdown-row{display:grid;grid-template-columns:96px 72px minmax(90px,1fr) 42px;align-items:center;gap:10px;min-height:22px}
+.breakdown-row>span{display:flex;align-items:center;gap:9px;color:#d8dfdb;font-size:12px;font-weight:650}
+.breakdown-row>span i{width:10px;height:10px;flex:none;border-radius:50%;background:currentColor;box-shadow:0 0 7px currentColor}
+.breakdown-row>strong,.breakdown-row>b{color:#b2beb8;font:700 11px Manrope,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.breakdown-row>b{text-align:right}
+.breakdown-row>em{height:14px;overflow:hidden;border:1px solid #394a42;border-radius:999px;background:#24312b}
+.breakdown-row>em i{display:block;height:100%;border-radius:inherit;background:currentColor}
+.breakdown-row.perfect{color:var(--feedback-perfect)}.breakdown-row.good{color:var(--feedback-good)}.breakdown-row.early{color:var(--feedback-early)}.breakdown-row.late{color:var(--feedback-late)}.breakdown-row.missed{color:var(--feedback-missed-chart)}
+.breakdown-row.perfect>span i{background:var(--feedback-perfect)}.breakdown-row.good>span i{background:var(--feedback-good)}.breakdown-row.early>span i{background:var(--feedback-early)}.breakdown-row.late>span i{background:var(--feedback-late)}.breakdown-row.missed>span i{background:var(--feedback-missed-chart)}
+.timing-diagnostics{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;padding-top:10px;border-top:1px solid #2a3932;color:#a8b6af;font:600 11px Manrope,sans-serif}
+.timing-diagnostics span{display:inline-flex;align-items:baseline;gap:6px}
+.timing-diagnostics strong{color:#8b9992;font:800 9px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.progress-card{padding:14px 20px 10px}
+.progress-card>p{margin:5px 0 4px;color:#829089;font-size:11px}
+.progress-chart{display:block;width:100%;height:170px;overflow:visible}
+.progress-grid line{stroke:#2a3932;stroke-width:1}.progress-grid text{fill:#78877f;font:9px Manrope,sans-serif;text-anchor:end}
+.progress-line{fill:none;stroke:#55d8b8;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.progress-point{fill:#55d8b8}.progress-point.latest{stroke:#d8fff5;stroke-width:2}
+.progress-session-tick{stroke:#405148;stroke-width:1}
+.progress-axis-label{fill:#75837c;font:8px Manrope,sans-serif;text-anchor:middle}
+.progress-latest-label rect{fill:#1c6453}.progress-latest-label text{fill:#c9fff1;font:800 9px Manrope,sans-serif;text-anchor:middle}
+.summary-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:2px}
+.summary-footer>p{margin:0;color:#85938c;font-size:10px}
+.summary-footer .result-actions{display:flex;gap:8px;margin:0}
+.summary-footer .result-actions button{height:42px;padding:0 20px;border:1px solid #34443d;border-radius:10px;background:#1c2521;color:#cbd4cf;font-size:11px;font-weight:800}
+.summary-footer .result-actions .primary{min-width:150px}
+
+@media(max-width:1050px){
+  .results-modal{width:calc(100vw - 24px);padding:22px}
+  .summary-cards{grid-template-columns:minmax(260px,.9fr) minmax(380px,1.1fr);gap:14px}
+  .score-summary-card,.breakdown-card{padding-inline:18px}
+  .breakdown-row{grid-template-columns:84px 66px minmax(70px,1fr) 38px;gap:8px}
+}
+@media(max-width:760px){
+  .results-modal{width:calc(100vw - 16px);padding:18px;gap:16px;border-radius:18px}
+  .summary-icon{width:40px;height:40px}.summary-header h2{font-size:18px}.summary-header p{font-size:10px}
+  .summary-cards{grid-template-columns:1fr;gap:14px}
+  .score-summary-card{min-height:0;padding:20px}.summary-score strong{font-size:58px}.summary-stars{gap:9px}.summary-stars svg{width:36px;height:36px}.summary-classification{font-size:19px}.summary-achievement>p{font-size:11px}
+  .breakdown-card{min-height:0;padding:18px}.breakdown-list{gap:10px;margin-top:14px}.breakdown-row{grid-template-columns:84px 66px minmax(70px,1fr) 38px}
+  .progress-card{padding:18px 14px 10px}.progress-chart{height:auto;aspect-ratio:4/1}
+  .summary-footer>p{display:none}.summary-footer .result-actions{width:100%;display:grid;grid-template-columns:1fr 1.2fr}.summary-footer .result-actions button{height:44px;padding-inline:10px}.summary-footer .result-actions .primary{min-width:0}
+}
+@media(max-width:420px){
+  .results-modal{width:calc(100vw - 12px);padding:14px;gap:14px}
+  .summary-icon{display:none}.summary-header>button{width:40px;height:40px}
+  .score-summary-card{padding:18px 14px}.summary-score strong{font-size:52px}
+  .breakdown-card{padding:16px 14px}.breakdown-row{grid-template-columns:minmax(0,1fr) auto;gap:5px 10px}.breakdown-row>strong{text-align:right}.breakdown-row>em{grid-column:1}.breakdown-row>b{grid-column:2}
+}
+/* Short desktop viewports: keep the header and actions fixed while the added
+   run/best and timing detail still fit without scrolling the summary. */
+@media(max-height:760px){
+  .summary-content{gap:10px}
+  .score-summary-card{padding-block:12px}
+  .summary-run{flex-direction:row;align-items:baseline;gap:8px;margin-top:6px}
+  .summary-run-stars{margin-top:0}
+  .progress-card{padding:10px 20px 8px}
+  .progress-chart{height:150px}
+}
+
+#midi-library-trigger{grid-area:library}
+#stats-trigger{grid-area:stats}
+
+/* Contextual metronome uses the same compact surface as bar selection. */
+.score-meta>div.metronome-context{position:relative;z-index:20;display:flex;align-items:center;gap:6px;justify-content:center;overflow:visible;white-space:normal}
+.metronome-anchor{position:relative}
+.metronome-anchor>.visual-metronome{width:max-content;height:38px;display:grid;grid-template-columns:76px;grid-template-rows:12px auto;row-gap:3px;align-content:center;align-items:center;justify-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#65706a}
+.metronome-anchor>.visual-metronome:hover,.metronome-anchor>.visual-metronome[aria-expanded=true]{background:#26352e0d}
+/* The beat dots and BPM label are aria-hidden decorations; the trigger button
+   itself owns the click. Keep their boxes from intercepting hits that land on
+   neighbours when a wide meter's content exceeds the compact widget width. */
+.metronome-anchor>.visual-metronome :is(.visual-metronome-beats,.visual-metronome-label){pointer-events:none}
+.metronome-popover{top:calc(100% + 5px);bottom:auto;left:50%;transform:translate(calc(-50% + var(--metronome-offset-x,0px)),var(--metronome-offset-y,0px));width:min(420px,calc(100vw - 32px));display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-fields);max-height:none;overflow:visible;
+  /* The bottom-right Preview action is absolutely positioned over the panel
+     (see .inline-select button below), so the full-width volume row needs a
+     reserved band of space below it: 13px padding + 26px button + one
+     field gap of breathing room. The compact media query re-declares it after
+     its `padding` shorthand. */
+  padding-bottom:47px}
+/* Issue 295 approved arrangement (guide §4.7.1): header row first, tempo
+   section leading the controls, full-width click toggle, a two-column
+   count-in/subdivision row, then full-width timbre and volume. Grid
+   auto-placement pairs the remaining half-width fields, so markup order is
+   unchanged. The header gets `order:-2` so the `order:-1` tempo section stays
+   the first control while the title/close row keeps the top of the panel. */
+.metronome-popover .bar-selection-popover-head,.metronome-popover .metronome-preview-error,.metronome-popover .metronome-scheduling-help,.metronome-popover .metronome-enabled,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{grid-column:1/-1}
+.metronome-popover .bar-selection-popover-head{margin:0;order:-2}
+.metronome-popover>label,.metronome-popover>.tempo-field{min-width:0;margin:0}
+.metronome-popover .metronome-enabled{align-self:end;min-height:34px}
+.metronome-popover .toggle-row{display:flex;align-items:center;justify-content:space-between}
+.metronome-popover .inline-select{display:flex;gap:6px}
+.metronome-popover .inline-select select{min-width:0}
+.metronome-popover .inline-select button{position:absolute;bottom:13px;right:13px;height:26px}
+.metronome-popover .metronome-scheduling-help{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.metronome-popover .inline-select button{padding:0 10px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:transparent;color:var(--accent-raised);font:700 10px Manrope}
+.metronome-popover input[type=range]{width:100%;accent-color:var(--accent-raised)}
+/* #54: the metronome pop-up gives tempo a dedicated full-width section.
+   Issue 295 approves tempo-first ordering: the section is lifted to the top
+   of the grid with `order:-1` (markup unchanged) and the divider moves to
+   its bottom edge, separating it from the click/count-in controls below. */
+.metronome-popover>.metronome-tempo{order:-1;grid-column:1/-1;display:grid;gap:6px;min-width:0;margin:0;padding-bottom:9px;border-bottom:1px solid var(--border-raised-soft)}
+.metronome-tempo-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-family:var(--font-ui);font-size:9px;font-weight:700;color:var(--muted-raised)}
+.metronome-tempo-adjust{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;min-width:0}
+.metronome-tempo>.tempo-slider-wrap{box-sizing:border-box;min-width:0;margin:0}
+.metronome-tempo-step{box-sizing:border-box;width:44px;height:36px;display:grid;place-items:center;padding:0;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:var(--surface-raised-input);color:var(--ink-raised);font:800 16px Manrope,var(--font-ui);line-height:1}
+.metronome-tempo-value{display:flex;align-items:baseline;justify-content:center;gap:5px}
+.metronome-tempo-value input{width:4ch;min-width:44px;min-height:36px;padding:0;border:0;background:transparent;color:var(--ink-raised);font:800 22px Manrope,var(--font-ui);font-variant-numeric:tabular-nums;text-align:center;appearance:textfield;-moz-appearance:textfield}
+.metronome-tempo-value input::selection{background:var(--teal);color:#09241d}
+.metronome-tempo-value input::-webkit-inner-spin-button{display:none}
+.metronome-tempo-value span{font-size:10px;font-weight:700;color:var(--muted-raised)}
+/* Short viewports (phone portrait and landscape) need the taller tempo
+   section to stay inside the popover without covering the transport/footer
+   controls beneath it or scrolling internally. Compact spacing keeps the
+   full-width slider and its 36px-class touch targets intact. The single
+   column of full-width rows (issue 295) is taller than the old packing, so
+   compact mode also tightens the reserved Preview band, row gaps and control
+   heights; the popover must still fit below the metronome trigger in a
+   ~390px-tall landscape window or the viewport clamp pushes it over the
+   trigger, which then intercepts the trigger's own clicks. */
+@media(max-height:600px){
+  .metronome-popover{padding:2px 8px 34px;gap:1px}
+  .metronome-popover .metronome-count-in,.metronome-popover .metronome-subdivision,.metronome-popover .metronome-timbre,.metronome-popover .metronome-volume{gap:1px}
+  .metronome-popover select{height:26px}
+  .metronome-popover .metronome-enabled{min-height:26px}
+  .metronome-popover .bar-selection-close{min-height:22px}
+  .metronome-popover .inline-select button{bottom:8px;right:8px}
+  .metronome-popover .metronome-tempo{padding-top:2px;gap:2px;padding-bottom:5px}
+  .metronome-popover .metronome-tempo-step{height:32px}
+  .metronome-popover .metronome-tempo-value input{min-height:32px}
+  .metronome-popover .tempo-default-reset{min-height:20px}
+  .metronome-popover .tempo-slider-wrap{row-gap:3px}
+}
+/* Media queries cannot observe CSS zoom: at 200% zoom a 720px-tall window
+   shows a ~360px viewport, but max-height media queries keep seeing 720px and
+   the full-size popover then overflows the visible viewport. Mirror the
+   compact short-viewport layout with a class whenever the zoom-adjusted
+   visible height is compact-sized; positionMetronomePopover toggles it with
+   the same 600px breakpoint. Keep these declarations in sync with the media
+   block above. */
+.metronome-popover.metronome-compact{
+  padding:2px 8px 34px;gap:1px}
+.metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:1px}
+.metronome-compact select{height:26px}
+.metronome-compact .metronome-enabled{min-height:26px}
+.metronome-compact .bar-selection-close{min-height:22px}
+.metronome-compact .inline-select button{bottom:8px;right:8px}
+.metronome-compact .metronome-tempo{padding-top:2px;gap:2px;padding-bottom:5px}
+.metronome-compact .metronome-tempo-step{height:32px}
+.metronome-compact .metronome-tempo-value input{min-height:32px}
+.metronome-compact .tempo-default-reset{min-height:20px}
+.metronome-compact .tempo-slider-wrap{row-gap:3px}
+.metronome-scheduling-help{display:block;color:inherit;font-size:10px;line-height:1.4;margin-top:8px}
+.tempo-field{display:grid;gap:7px;font-size:11px;font-weight:600;color:#aab5af}
+.drawer-scroll .tempo-field{margin-top:13px}
+.tempo-field{grid-template-columns:1fr auto;grid-template-areas:"label value" "slider slider";align-items:center}
+.tempo-field>span{grid-area:label}.tempo-value{grid-area:value;display:flex;align-items:center;gap:4px}
+.tempo-field .tempo-slider-wrap{grid-area:slider;min-width:0}
+.tempo-slider-wrap .tempo-slider{width:100%}
+/* #238: the tempo slider carries the selected exercise's default tempo as a
+   persistent tick at its exact position plus an actionable "Default" label
+   that resets the tempo. The tick is a rule with a pointed cap (a shape, not
+   colour alone) that sits above the track, so it stays visible even when the
+   thumb sits on the same BPM, and it never moves with the current tempo. */
+.tempo-slider-wrap{position:relative;display:grid;row-gap:4px;min-width:0;margin:0;padding-top:10px}
+.tempo-default-tick{position:absolute;top:0;left:calc(var(--tempo-thumb-w,18px)/2 + var(--tempo-default-ratio,0)*(100% - var(--tempo-thumb-w,18px)));width:2px;height:9px;transform:translateX(-50%);background:var(--teal);pointer-events:none}
+.tempo-default-tick::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border:4px solid transparent;border-top:5px solid var(--teal);border-bottom:0}
+/* #425: the default tempo control is a button in both states. Only its
+   colour changes with the tempo, so its role, hit area and layout stay
+   consistent instead of turning into a link. #488: the emphasis marks a
+   useful reset (tempo differs from the default), not the default itself. */
+.tempo-default-reset{justify-self:center;min-height:26px;padding:2px 10px;border:1px solid var(--border-raised-soft);border-radius:var(--radius-control);background:var(--surface-raised);color:var(--ink-raised);font-family:var(--font-ui);font-size:10px;font-weight:700;text-decoration:none;cursor:pointer}
+.tempo-default-reset:hover{background:var(--surface-raised-input);border-color:var(--border-raised)}
+.tempo-default-reset.is-away-from-default{background:var(--teal-dark);border-color:var(--teal);color:var(--accent-raised)}
+.metronome-tempo .tempo-default-reset{color:var(--accent-raised)}
+.metronome-tempo .tempo-default-reset.is-away-from-default{background:var(--teal-dark);color:var(--accent-raised)}
+.tempo-default-reset:focus-visible{outline:2px solid var(--accent-raised);outline-offset:2px}
+.tempo-value input{width:4ch;min-width:24px;min-height:24px;padding:0;border:0;background:transparent;color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums;text-align:center;appearance:textfield;-moz-appearance:textfield}
+.tempo-value input::selection{background:var(--teal);color:#09241d}
+.tempo-value input::-webkit-inner-spin-button{display:none}
+.drawer-scroll .tempo-value input[type=number]{width:4ch;height:auto;padding:0;border:0;border-radius:0;background:transparent;text-align:center}
+.metronome-popover .tempo-field{color:var(--muted-raised);font-size:9px;font-weight:700}
+.metronome-popover .tempo-value input{color:var(--ink-raised)}
+.bar-selection-popover label,.metronome-popover .tempo-field{color:var(--muted-raised)}
+.bar-selection-popover small{color:var(--muted-raised)}
+.metronome-preview-error{display:block;margin-top:8px;color:#ee8176;font-size:10px;line-height:1.4}
+.metronome-popover .metronome-preview-error{color:#f0a49b}
+.bar-selection-trigger:hover,.bar-selection-trigger:focus-visible{color:#246c5b}
+.bar-selection-trigger:focus-visible{outline:2px solid #287d69;outline-offset:2px}
+.bar-selection-control.open>.bar-selection-trigger:not(:focus-visible){color:#56615b}
+
+.stats-recent li{padding:0}
+.stats-session{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:12px 4px;background:transparent;color:inherit;text-align:left;border-radius:6px}
+.stats-session:hover{background:#ffffff08}
+
+/* Raised-surface focus must remain visible against the dark overlay. */
+.bar-selection-popover :is(button,input,select):focus-visible,.visual-metronome:focus-visible{
+  outline:2px solid var(--accent-raised);outline-offset:2px
+}
+.app :is(button,input,select,summary),.bar-selection-popover-head strong,.metronome-popover .tempo-field,
+.app :is(.drawer-head,.stats-modal-header,.summary-header,.summary-card) :is(h2,h3){font-family:var(--font-ui)}
+.metronome-popover .inline-select button,.start-button small{font-family:var(--font-ui)}
+.transport :is(.start-button,.adaptive-button,.restart-button){font-family:var(--font-ui)!important}
+/* #393: a visible, touch-friendly hint that the double activation exists.
+   It appears only while the loaded exercise differs from its defaults, so the
+   transport stays uncluttered in the normal configuration. */
+.restart-defaults-visible{display:none;margin-top:3px;max-width:100%;font:700 8px/1.1 var(--font-ui);letter-spacing:.02em;text-align:center;color:inherit;opacity:.82}
+.restart-button.exercise-modified .restart-defaults-visible{display:block}
+@media(max-width:700px){.restart-defaults-visible{font-size:7px;line-height:1.05}}
+.bar-selection-popover label,.metronome-popover .tempo-field,.bar-selection-popover small{color:var(--muted-raised)}
+.bar-selection-popover button:active,.transport .restart-button:active{filter:brightness(.93)}
+.bar-selection-popover button:disabled,.transport button:disabled{cursor:not-allowed;opacity:.6}
+
+/* The legend and result breakdown share meanings, while notation retains its
+   darker, paper-specific glyph colors and existing feedback rendering. */
+.timing-key .perfect i{color:var(--feedback-perfect)}
+.timing-key .good i{color:var(--feedback-good)}
+.timing-key .early i{color:var(--feedback-early)}
+.timing-key .late i{color:var(--feedback-late)}
+.timing-key .unmatched i{color:var(--feedback-missed)}
+.accuracy-bar .perfect,.accuracy-legend .perfect i{background:var(--feedback-perfect)}
+.accuracy-bar .good,.accuracy-legend .good i{background:var(--feedback-good)}
+.accuracy-bar .early,.accuracy-legend .early i{background:var(--feedback-early)}
+.accuracy-bar .late,.accuracy-legend .late i{background:var(--feedback-late)}
+.accuracy-bar .missed,.accuracy-legend .missed i{background:var(--feedback-missed-chart)}
+
+/* Use the dynamic viewport for overlays without altering their focus model. */
+.settings-drawer{height:100vh;height:100dvh}
+.drawer-scroll{height:calc(100vh - 78px);height:calc(100dvh - 78px);padding-bottom:max(40px,calc(24px + env(safe-area-inset-bottom,0px)))}
+.library-modal{height:min(650px,90vh);height:min(650px,90dvh)}
+@media(max-width:600px){.library-modal{height:min(700px,94vh);height:min(700px,94dvh)}}
+/* In very short viewports, let the entire library scroll rather than
+   shrinking the exercise list to zero between the header and pagination. */
+@media(max-height:360px){
+  .library-modal{max-height:calc(100dvh - 40px);overflow:auto}
+  .library-modal>*{flex-shrink:0}
+  .library-page{flex:none;overflow:visible}
+}
+/* Issue 211: the BPM stays visible next to the metronome on phones. The 76px
+   trigger keeps the shared stacked rows - evenly spaced beat lights centred
+   above the BPM label - so no separate mobile geometry is needed any more;
+   the 38px trigger height still fits the 52px mobile score header. */
+
+/* A single shared workspace, with mutually exclusive musical surfaces. */
+.score-meta{position:relative}
+.notation{grid-row:2;grid-column:1}
+.score-meta>.score-view-controls{position:absolute;right:48px;top:50%;transform:translateY(-50%);z-index:10;display:flex;align-items:center;gap:6px}
+.notation-theme-toggle{min-height:44px;padding:0 12px;border-radius:6px;background:transparent;color:var(--muted);font:700 11px var(--font-ui)}
+.notation-theme-toggle:hover{color:var(--ink)}
+.notation-theme-toggle{width:44px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.notation-theme-toggle[aria-pressed=true]{background:var(--panel-2);color:var(--ink)}
+.score-card:not(.notation-dark):not(.highway-active) .notation-theme-toggle{background:var(--paper);color:var(--paper-ink);border-color:#c9c4b7}
+.score-card:not(.notation-dark):not(.highway-active) .notation-theme-toggle[aria-pressed=true]{background:#e6e1d6;color:var(--paper-ink)}
+.score-card.notation-dark{background:var(--panel);border-color:var(--line);color:var(--ink);box-shadow:none;color-scheme:dark;--notation-staff:#466058;--notation-barline:#5c776b;--notation-sticking-l:#d9b77a}
+.notation-dark .score-meta,.notation-dark .position-row{border-color:var(--line);color:var(--muted)}
+.notation-dark .notation svg{fill:var(--ink);stroke:var(--ink)}
+.notation-dark .notation .vf-stave{stroke:var(--notation-staff);stroke-width:1}
+.notation-dark .notation .vf-stavenote .vf-notehead{fill:var(--ink);stroke:var(--ink)}
+.notation-dark .notation .vf-notehead{fill:var(--ink);stroke:var(--ink)}
+.notation-dark .notation .vf-stem{stroke:var(--ink);stroke-width:1.2}
+.notation-dark .notation .vf-beam{stroke:var(--ink);stroke-width:1.2}
+.notation-dark .notation .vf-rest{fill:var(--ink)}
+.notation-dark .notation .vf-time-signature{fill:var(--ink);stroke:var(--ink)}
+.notation-dark .notation .vf-accidental{fill:var(--ink);stroke:var(--ink)}
+.notation-dark .notation .vf-text{fill:var(--ink);font:700 11px Inter,sans-serif}
+.notation-dark .notation .vf-annotation{fill:var(--muted);font:700 11px Inter,sans-serif}
+.notation-dark .notation .vf-notehead>text.score-accent{fill:var(--teal)}
+.notation-dark .notation .vf-annotation>text.score-sticking-r{fill:var(--teal)}
+.notation-dark .notation .vf-annotation>text.score-sticking-l{fill:var(--notation-sticking-l)}
+.notation-dark .score-barline{stroke:var(--notation-barline)!important}
+.notation-dark .notation .vf-stavebarline{stroke:var(--notation-barline)!important}
+.notation-dark .score-measure-number{fill:var(--muted)}
+.notation-dark .notation .vf-text.vf-measure-number{fill:var(--muted)}
+.notation-dark .notation .vf-measure-number{fill:var(--muted)}
+.notation-dark .score-measure-number.selected-bar-number{fill:var(--teal)!important}
+.notation-dark .score-bar-highlight.selected{fill:var(--teal);fill-opacity:.13}
+.notation-dark .score-bar-highlight:focus-visible{stroke:var(--teal)}
+.notation-dark .score-bar-highlight.adaptive-focus-active{fill:var(--teal);fill-opacity:.13}
+.notation-dark .score-file-info summary,.notation-dark .metronome-anchor>.visual-metronome,.notation-dark .visual-metronome-label,.notation-dark .bar-selection-trigger,.notation-dark .loop-control-trigger{color:var(--muted)}
+.notation-dark .timeline{background:var(--line)}
+.notation-dark .timeline i{background:var(--teal)}
+.notation-dark .bar-selection-trigger:focus-visible,.notation-dark .loop-control-trigger:focus-visible,.notation-dark .visual-metronome:focus-visible{outline-color:var(--teal)}
+.score-card.highway-active{background:var(--panel);border-color:var(--line);color:var(--ink);box-shadow:none}
+.highway-active .score-meta,.highway-active .position-row{border-color:var(--line)}
+.highway-active .notation{visibility:hidden;pointer-events:none}
+.highway-active .score-file-info summary,.highway-active .metronome-anchor>.visual-metronome,.highway-active .visual-metronome-label,.highway-active .bar-selection-trigger,.highway-active .loop-control-trigger{color:var(--muted)}
+.highway-active .timeline{background:var(--line)}
+.highway-active .timeline i{background:var(--teal)}
+.highway-active .bar-selection-trigger:focus-visible,.highway-active .loop-control-trigger:focus-visible,.highway-active .visual-metronome:focus-visible{outline-color:var(--teal)}
+.highway-view{grid-row:2;grid-column:1;min-width:0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);position:relative;overflow:hidden;background:var(--panel)}
+.highway-timeline{min-width:0;min-height:0;overflow:hidden}
+.highway-svg{display:block;width:100%;height:100%;overflow:hidden}
+.highway-lane{fill:var(--panel-2)}
+.highway-centreline{stroke:var(--line);stroke-width:1}
+.highway-lane-name{fill:var(--muted);font:700 9px var(--font-ui);letter-spacing:.1em}
+.highway-grid-beat line{stroke:var(--line);stroke-width:1}
+.highway-grid-bar line{stroke:var(--muted);stroke-opacity:.55;stroke-width:1}
+.highway-grid-bar text{fill:var(--muted);font:700 10px var(--font-ui);letter-spacing:.08em}
+.highway-note rect{fill:transparent;stroke:var(--ink);stroke-width:2}
+.highway-note[data-judgement=perfect] rect{fill:var(--feedback-perfect);stroke:var(--feedback-perfect)}
+.highway-note[data-judgement=good] rect{fill:var(--feedback-good);stroke:var(--feedback-good)}
+.highway-note[data-judgement=early] rect{fill:var(--feedback-early);stroke:var(--feedback-early)}
+.highway-note[data-judgement=late] rect{fill:var(--feedback-late);stroke:var(--feedback-late)}
+.highway-note[data-judgement=missed] rect{fill:transparent;stroke:var(--ink);stroke-width:2}
+.highway-hat-articulation{fill:var(--ink);font:800 8px var(--font-ui);pointer-events:none}
+.highway-note[data-judgement=perfect] .highway-hat-articulation,.highway-note[data-judgement=good] .highway-hat-articulation,.highway-note[data-judgement=early] .highway-hat-articulation,.highway-note[data-judgement=late] .highway-hat-articulation{fill:var(--bg)}
+.highway-unmatched-hit{fill:var(--feedback-missed);stroke:var(--ink);stroke-width:1;filter:drop-shadow(0 1px 2px #6d090966);pointer-events:none}
+.highway-hand,.highway-accent{fill:var(--ink);font:700 11px var(--font-ui)}
+.highway-playhead line{stroke:var(--teal);stroke-width:2;opacity:.85}
+.highway-playhead path{fill:var(--teal)}
+.highway-error{position:absolute;inset:0;display:grid;place-items:center;margin:0;padding:24px;text-align:center;background:var(--panel);color:var(--ink);font-size:14px;line-height:1.5}
+.midi-mapping-card{grid-template-columns:1fr}
+.midi-mapping-card>p{margin:2px 0 8px}
+.midi-mapping-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding-top:7px;border-top:1px solid var(--line)}
+.midi-mapping-row span{color:#aab5af;font-size:11px;text-transform:capitalize}
+@media(max-width:600px){
+  .score-meta>div.metronome-context{justify-self:start}
+  .metronome-context .metronome-popover{left:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
+  .score-meta>.score-view-controls{gap:3px}
+  .notation-theme-toggle{padding-inline:5px;font-size:10px}
+  .highway-lane-name{font-size:8px}
+}
+@media(orientation:landscape) and (max-height:600px){
+  .score-card{grid-template-rows:50px minmax(0,1fr) auto 26px}
+  .score-meta{height:50px}
+}
+
+.adaptive-practice{margin-top:10px;padding:10px 12px;border:1px solid #31423a;border-radius:12px;background:#17221e;display:grid;gap:8px}
+.adaptive-toggle small{color:#8d9c94}
