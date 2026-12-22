@@ -369,6 +369,11 @@ pub struct Exercise {
     pub tempo_bpm: f64,
     #[serde(default)]
     pub tempo_map: Vec<TempoChange>,
+    /// Last event tick of the selected track (its end-of-track position when
+    /// present). This is the true file span, so a trailing rest is preserved
+    /// rather than inferred from the final onset.
+    #[serde(default)]
+    pub end_tick: u64,
     pub meter_numerator: u8,
     pub meter_denominator: u8,
     pub hits: Vec<ExpectedHit>,
@@ -431,6 +436,7 @@ pub fn parse_midi(
     let mut meter_events = BTreeMap::new();
     let mut names = vec![];
     let mut candidates: Vec<Vec<RawMidiNote>> = vec![];
+    let mut track_end_ticks: Vec<u64> = vec![];
     let mut lyrics_by_track: Vec<BTreeMap<u64, Vec<String>>> = vec![];
     let mut invalid_tempo = false;
     let mut invalid_meter = false;
@@ -506,6 +512,7 @@ pub fn parse_midi(
         }
         names.push(name);
         candidates.push(notes);
+        track_end_ticks.push(tick);
         lyrics_by_track.push(lyrics);
     }
     if invalid_tempo {
@@ -728,6 +735,7 @@ pub fn parse_midi(
         ticks_per_beat: ppq,
         tempo_bpm: tempo,
         tempo_map,
+        end_tick: track_end_ticks.get(track_index).copied().unwrap_or(0),
         meter_numerator: meter.0,
         meter_denominator: meter.1,
         hits,
@@ -789,6 +797,11 @@ pub fn paradiddle() -> Exercise {
             beat: 0.0,
             bpm: 60.0,
         }],
+        end_tick: hits
+            .iter()
+            .map(|hit| hit.tick + hit.raw_duration_ticks.unwrap_or(0))
+            .max()
+            .unwrap_or(0),
         meter_numerator: 4,
         meter_denominator: 4,
         hits,

@@ -18,13 +18,40 @@ cargo test -p rudiment-core --locked authoring
 # reconciliation, R1-R8 and C1-C10 with passing and single-fault fixtures.
 cargo test -p rudiment-core --locked authoring_validation
 
-# Inventory join (manifest, MIDI, hashes, meter, note counts, profiles,
-# notation references) and difficulty recomputation at 120 BPM.
+# Inventory join (manifest, MIDI, hashes, meter, tempo, true bar span,
+# note counts, profiles, notation references) and difficulty recomputation
+# at 120 BPM with separate hand-band, prerequisite and benchmark checks.
 cargo test -p rudiment-web --test difficulty_calibration
 
-# Browser engraving/highway/playback coverage (requires a built dist/).
+# Pathway resolution, stage order, assessment isolation, equipment fallback,
+# shared mastery and unaffected paths.
+cargo test -p rudiment-web --locked learning_paths
+
+# Browser engraving coverage (requires a built dist/).
 npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts
 ```
+
+## Inventory deltas against a merge base
+
+`reconcile_inventory(base, current, expected_additions)` in
+`authoring_validation` compares exact stable-ID sets, never counts. Export the
+manifest inventory from the ticket's merge base and the current checkout, then
+pass the ticket's declared additions:
+
+```sh
+git show <merge-base>:web/public/exercises/rudiments/manifest.json > "$RUNNER_TEMP/base-manifest.json"
+```
+
+An ID that disappears is reported even when a new ID appears in the same
+change, so a deletion or replacement can never offset an addition. A subset of
+the tranche can be reconciled before every ticket lands; the complete
+inventory is reconciled once they do.
+
+The combined pathway check is the `learning_paths` test command above. It
+exercises all branches, stage order, assessment exclusion, equipment fallback
+and shared history/mastery. The assessment-isolation rule at the profile layer
+is also covered by
+`cargo test -p rudiment-core --locked assessment_material_cannot_enter_teaching_prerequisite_or_recommendation_sequences`.
 
 A musical mutation must regenerate any incidental hash in the fixture so that
 a hash mismatch cannot mask a weak predicate. When a check fails, fix the
@@ -53,6 +80,12 @@ test that rejects it. A suite that cannot name one is not yet specific.
 
 For each row also record the closest existing exercise, a counterexample, the
 test that covers it and the result.
+
+For a difficulty change, record the stored feature vector and composites, then
+the hand band, prerequisites and tempo benchmarks separately. Explain the
+consequences of the single edit (which feature moved and which composite
+followed); never retag material or force a monotonic composite to satisfy a
+selector.
 
 ## Reconstruction protocol
 

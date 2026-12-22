@@ -135,6 +135,41 @@ test('even subdivisions are evenly spaced and playhead-aligned in every bar', as
   }
 });
 
+test('first and last bar keep chords, sticking, accents and rests in both layouts', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    const stroke = (beat: number, duration: number, note: number, instrument: string, hand: string, accent = false) => ({
+      beat, notation_beat: beat, notation_duration_beats: duration, instrument, note, hand, accent,
+    });
+    const hits = [
+      stroke(0, 1, 38, 'snare', 'R'),
+      stroke(1, 1, 38, 'snare', 'L'),
+      // Simultaneous kick, snare and hat: one chord, three instruments.
+      stroke(4, 1, 36, 'kick', 'F'),
+      stroke(4, 1, 38, 'snare', 'R'),
+      stroke(4, 1, 42, 'closed_hat', 'R'),
+      // The final bar's last onset is accented and followed by a rest.
+      stroke(15, 1, 38, 'snare', 'L', true),
+    ];
+    (window as unknown as { rudiment: { renderScore(exercise: unknown): void } })
+      .rudiment.renderScore({ title: 'Boundary semantics', meter_numerator: 4, meter_denominator: 4, hits });
+  });
+
+  const chord = page.locator('.score-note[data-beat="4"]');
+  await expect(chord).toHaveAttribute('data-midi-notes', '36,38,42');
+  expect(await chord.locator('.vf-notehead').evaluateAll(heads => new Set(heads.map(head => (head as SVGGraphicsElement).getBBox().y)).size)).toBeGreaterThan(1);
+  await expect(page.locator('.score-sticking-r').first()).toBeVisible();
+  await expect(page.locator('.score-sticking-l').first()).toBeVisible();
+  await expect(page.locator('.score-accent').first()).toBeVisible();
+  await expect(page.locator('[data-score-rest]').first()).toBeVisible();
+  await expect(page.locator('.score-note[data-score-bar="0"]').first()).toBeVisible();
+  await expect(page.locator('.score-note[data-score-bar="3"]').last()).toBeVisible();
+
+  await page.setViewportSize({ width: 420, height: 800 });
+  await expect.poll(() => page.locator('#notation svg').getAttribute('data-bars-per-line')).toBe('1');
+  expect(await page.locator('#notation').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
 test('mixed subdivisions and rests stay on the same beat-relative grid', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');

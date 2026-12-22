@@ -1162,6 +1162,7 @@ mod tests {
             ticks_per_beat: 480,
             tempo_bpm: 60.0,
             tempo_map: Vec::new(),
+            end_tick: 0,
             meter_numerator: 4,
             meter_denominator: 4,
             hits,

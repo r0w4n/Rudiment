@@ -263,7 +263,22 @@ impl MusicalEvidence {
         reading: &BTreeSet<OnsetKey>,
         system: &BTreeSet<OnsetKey>,
     ) -> Fingerprints {
-        FingerprintSet::from_evidence(self, reading, system).finish()
+        self.fingerprints_with_context(reading, system, &[], None, None)
+    }
+
+    /// Fingerprints that also preserve profile-resolved limbs, declared
+    /// silences and the declared cycle length. MIDI alone can only distinguish
+    /// `R`/`L`/`F`; the explicit limb map is what keeps right and left foot
+    /// apart.
+    pub fn fingerprints_with_context(
+        &self,
+        reading: &BTreeSet<OnsetKey>,
+        system: &BTreeSet<OnsetKey>,
+        silences: &[(u32, QuarterPosition)],
+        cycle_bars: Option<u32>,
+        limbs: Option<&BTreeMap<OnsetKey, Limb>>,
+    ) -> Fingerprints {
+        FingerprintSet::from_evidence(self, reading, system, silences, cycle_bars, limbs).finish()
     }
 }
 
@@ -291,6 +306,8 @@ pub struct Fingerprints {
     pub limb: String,
     pub dynamics: String,
     pub structure: String,
+    pub silence: String,
+    pub cycle: String,
 }
 
 #[derive(Default)]
@@ -301,6 +318,8 @@ struct FingerprintSet {
     limb: Vec<String>,
     dynamics: Vec<String>,
     structure: Vec<String>,
+    silence: Vec<String>,
+    cycle: Vec<String>,
 }
 
 impl FingerprintSet {
@@ -308,6 +327,9 @@ impl FingerprintSet {
         evidence: &MusicalEvidence,
         reading: &BTreeSet<OnsetKey>,
         system: &BTreeSet<OnsetKey>,
+        silences: &[(u32, QuarterPosition)],
+        cycle_bars: Option<u32>,
+        limbs: Option<&BTreeMap<OnsetKey, Limb>>,
     ) -> Self {
         let mut set = Self::default();
         for onset in &evidence.onsets {
@@ -321,7 +343,11 @@ impl FingerprintSet {
             }
             set.voice
                 .push(format!("{position}:{}:{:?}", onset.note, onset.instrument));
-            set.limb.push(format!("{position}:{:?}", onset.hand));
+            let limb = limbs
+                .and_then(|map| map.get(&key).copied())
+                .map(|limb| limb.to_string())
+                .unwrap_or_else(|| format!("{:?}", onset.hand));
+            set.limb.push(format!("{position}:{limb}"));
             // Velocity is bucketed into authored dynamic layers rather than
             // kept raw: a uniform offset is not a new dynamic objective.
             set.dynamics.push(format!(
@@ -348,6 +374,13 @@ impl FingerprintSet {
             .into_iter()
             .collect();
         set.structure = bars;
+        set.silence = silences
+            .iter()
+            .map(|(bar, offset)| format!("{bar}@{offset}"))
+            .collect();
+        if let Some(bars) = cycle_bars {
+            set.cycle.push(format!("cycle:{bars}"));
+        }
         set
     }
 
@@ -359,6 +392,8 @@ impl FingerprintSet {
             limb: digest(&self.limb),
             dynamics: digest(&self.dynamics),
             structure: digest(&self.structure),
+            silence: digest(&self.silence),
+            cycle: digest(&self.cycle),
         }
     }
 }
@@ -407,8 +442,208 @@ pub enum MusicalDifference {
     /// One side contains events the other does not.
     Added(Vec<OnsetKey>),
     Removed(Vec<OnsetKey>),
+    /// A reviewed, declared move from one musical role to another.
+    DeclaredTransfer {
+        transfers: Vec<(OnsetKey, OnsetKey)>,
+    },
     /// Different events, no simple relationship.
     Different,
+}
+
+/// A reviewer-visible declaration that one event legitimately moved from a
+/// source role to a destination role. The roles must actually differ and the
+/// two events must occupy the same rhythmic position.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransferDeclaration {
+    pub from: OnsetKey,
+    pub to: OnsetKey,
+    pub from_role: LineRole,
+    pub to_role: LineRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TransferError {
+    RolesNotChanged,
+    PositionChanged,
+    UndeclaredChange,
+    DeclaredTransferDidNotOccur,
+}
+
+/// Compare two onset sets while allowing only explicitly declared transfers.
+/// A declaration is not trusted by itself: the roles must differ, the position
+/// must be unchanged, and the actual removed/added sets must be exactly the
+/// declared pairs.
+pub fn compare_with_transfers(
+    left: &[OnsetKey],
+    right: &[OnsetKey],
+    declarations: &[TransferDeclaration],
+) -> Result<MusicalDifference, TransferError> {
+    let mut a = left.to_vec();
+    let mut b = right.to_vec();
+    a.sort();
+    b.sort();
+    let set_a: BTreeSet<OnsetKey> = a.iter().copied().collect();
+    let set_b: BTreeSet<OnsetKey> = b.iter().copied().collect();
+    let removed: BTreeSet<OnsetKey> = set_a.difference(&set_b).copied().collect();
+    let added: BTreeSet<OnsetKey> = set_b.difference(&set_a).copied().collect();
+
+    let mut declared_from = BTreeSet::new();
+    let mut declared_to = BTreeSet::new();
+    for declaration in declarations {
+        if declaration.from_role == declaration.to_role {
+            return Err(TransferError::RolesNotChanged);
+        }
+        if declaration.from.bar != declaration.to.bar
+            || declaration.from.offset != declaration.to.offset
+        {
+            return Err(TransferError::PositionChanged);
+        }
+        declared_from.insert(declaration.from);
+        declared_to.insert(declaration.to);
+    }
+    if declared_from != removed || declared_to != added {
+        if removed.is_empty() && added.is_empty() {
+            return Err(TransferError::DeclaredTransferDidNotOccur);
+        }
+        return Err(TransferError::UndeclaredChange);
+    }
+    if declarations.is_empty() {
+        return Ok(compare(left, right));
+    }
+    Ok(MusicalDifference::DeclaredTransfer {
+        transfers: declarations
+            .iter()
+            .map(|declaration| (declaration.from, declaration.to))
+            .collect(),
+    })
+}
+
+/// One catalogue inventory compared with its merge base.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InventoryDelta {
+    pub unchanged: BTreeSet<String>,
+    pub added: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InventoryError {
+    /// A base entry disappeared. A replacement is still a removal, so it can
+    /// never silently offset an addition.
+    Removed(Vec<String>),
+    /// The current catalogue added IDs the ticket did not declare.
+    UnexpectedAddition(Vec<String>),
+    /// The ticket declared IDs that are not present in the current catalogue.
+    MissingAddition(Vec<String>),
+}
+
+/// Reconcile a ticket's inventory against its merge base by exact stable ID.
+/// This is deliberately an ID-set operation, not a count comparison: deleting
+/// or replacing an old asset cannot cancel out a new one.
+pub fn reconcile_inventory(
+    base: &BTreeSet<String>,
+    current: &BTreeSet<String>,
+    expected_additions: &BTreeSet<String>,
+) -> Result<InventoryDelta, Vec<InventoryError>> {
+    let removed: Vec<String> = base.difference(current).cloned().collect();
+    let added: BTreeSet<String> = current.difference(base).cloned().collect();
+    let unexpected: Vec<String> = added.difference(expected_additions).cloned().collect();
+    let missing: Vec<String> = expected_additions.difference(&added).cloned().collect();
+    let mut errors = Vec::new();
+    if !removed.is_empty() {
+        errors.push(InventoryError::Removed(removed));
+    }
+    if !unexpected.is_empty() {
+        errors.push(InventoryError::UnexpectedAddition(unexpected));
+    }
+    if !missing.is_empty() {
+        errors.push(InventoryError::MissingAddition(missing));
+    }
+    if errors.is_empty() {
+        Ok(InventoryDelta {
+            unchanged: base.intersection(current).cloned().collect(),
+            added,
+        })
+    } else {
+        Err(errors)
+    }
+}
+
+/// A near-match report: the musical relationship plus every dynamic change.
+/// A reviewer sees *why* two exercises resemble each other instead of a bare
+/// similarity score.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NearMatch {
+    pub difference: MusicalDifference,
+    pub velocity_changes: Vec<(OnsetKey, u8, u8)>,
+    pub shared_onsets: usize,
+}
+
+pub fn near_match(left: &[MusicalOnset], right: &[MusicalOnset]) -> NearMatch {
+    let left_keys: Vec<OnsetKey> = left.iter().map(MusicalOnset::key).collect();
+    let right_keys: Vec<OnsetKey> = right.iter().map(MusicalOnset::key).collect();
+    let set_left: BTreeSet<OnsetKey> = left_keys.iter().copied().collect();
+    let set_right: BTreeSet<OnsetKey> = right_keys.iter().copied().collect();
+    let shared_onsets = set_left.intersection(&set_right).count();
+    let difference = if left_keys == right_keys {
+        let mut left_velocity: BTreeMap<OnsetKey, u8> = BTreeMap::new();
+        for onset in left {
+            left_velocity.insert(onset.key(), onset.velocity);
+        }
+        let mut right_velocity: BTreeMap<OnsetKey, u8> = BTreeMap::new();
+        for onset in right {
+            right_velocity.insert(onset.key(), onset.velocity);
+        }
+        if left_velocity == right_velocity {
+            MusicalDifference::Duplicate
+        } else {
+            MusicalDifference::VelocityOnly
+        }
+    } else {
+        compare(&left_keys, &right_keys)
+    };
+    let mut left_velocity: BTreeMap<OnsetKey, u8> = BTreeMap::new();
+    for onset in left {
+        left_velocity.insert(onset.key(), onset.velocity);
+    }
+    let mut right_velocity: BTreeMap<OnsetKey, u8> = BTreeMap::new();
+    for onset in right {
+        right_velocity.insert(onset.key(), onset.velocity);
+    }
+    let velocity_changes = left_velocity
+        .iter()
+        .filter_map(|(key, left)| {
+            right_velocity
+                .get(key)
+                .filter(|right| *right != left)
+                .map(|right| (*key, *left, *right))
+        })
+        .collect();
+    NearMatch {
+        difference,
+        velocity_changes,
+        shared_onsets,
+    }
+}
+
+/// The shortest number of bars after which the onset pattern repeats. The
+/// pattern must repeat at least twice, so a single cycle reports nothing.
+pub fn shortest_bar_period(keys: &[OnsetKey]) -> Option<u32> {
+    let min = keys.iter().map(|key| key.bar).min()?;
+    let max = keys.iter().map(|key| key.bar).max()?;
+    let span = max - min + 1;
+    let set: BTreeSet<OnsetKey> = keys.iter().copied().collect();
+    (1..=span / 2).find(|period| {
+        let first_cycle_populated = set.iter().any(|key| key.bar < min + period);
+        first_cycle_populated
+            && set.iter().all(|key| {
+                let shifted_bar = key.bar + period;
+                shifted_bar > max
+                    || set.contains(&OnsetKey {
+                        bar: shifted_bar,
+                        ..*key
+                    })
+            })
+    })
 }
 
 /// Compare two onset multisets. A hash equality alone never certifies
@@ -698,23 +933,26 @@ pub fn reconcile_with_midi(
     }
 
     for pattern in &profile.declared_patterns {
-        let bars: BTreeSet<u32> = profile
+        let keys: Vec<OnsetKey> = profile
             .limb_assignments
             .iter()
             .filter(|assignment| assignment.limb == pattern.limb)
-            .map(|assignment| assignment.event.bar)
+            .map(|assignment| profile_key(&assignment.event, profile.meter))
             .collect();
-        let span = bars
+        let span = keys
             .iter()
+            .map(|key| key.bar)
             .max()
-            .copied()
             .unwrap_or(0)
-            .saturating_sub(bars.iter().min().copied().unwrap_or(0))
+            .saturating_sub(keys.iter().map(|key| key.bar).min().unwrap_or(0))
             + 1;
-        if !bars.is_empty() && span > pattern.bars {
+        let expected_span = pattern.bars.saturating_mul(pattern.repeats.max(1));
+        if !keys.is_empty()
+            && (span != expected_span || !pattern_repeats(&keys, pattern.bars, pattern.repeats))
+        {
             errors.push(MusicalProfileError::CycleDoesNotRepeat {
                 limb: pattern.limb,
-                expected_bars: pattern.bars,
+                expected_bars: expected_span,
                 actual_bars: span,
             });
         }
@@ -906,17 +1144,28 @@ pub fn check_chester_like(
             "exactly one separate reading limb must be designated".into(),
         )),
     }
-    // C4: each fixed limb repeats its complete cycle.
+    // C4: each fixed limb repeats its complete cycle, and the declared cycle
+    // is the shortest period rather than a multiple of it.
     for (limb, cycle) in &expected.fixed_cycles {
         let actual_cycle: Vec<OnsetKey> = actual
             .iter()
             .filter(|key| expected.limbs.get(key) == Some(limb))
             .copied()
             .collect();
-        if cycle.is_empty() || !repeats(&actual_cycle, cycle) {
+        let cycle_span = cycle
+            .iter()
+            .map(|key| key.bar)
+            .max()
+            .unwrap_or(0)
+            .saturating_sub(cycle.iter().map(|key| key.bar).min().unwrap_or(0))
+            + 1;
+        if cycle.is_empty()
+            || !repeats(&actual_cycle, cycle)
+            || shortest_bar_period(&actual_cycle) != Some(cycle_span)
+        {
             failures.push((
                 Criterion::C4,
-                format!("fixed limb {limb} does not repeat its complete cycle"),
+                format!("fixed limb {limb} does not repeat its complete shortest cycle"),
             ));
         }
     }
@@ -967,11 +1216,20 @@ pub fn check_chester_like(
     let reading_positions: BTreeSet<(u32, QuarterPosition)> =
         reading.iter().map(|key| (key.bar, key.offset)).collect();
     let shared = reading_positions.intersection(&system_positions).count();
+    let anchor_only = system_positions.difference(&reading_positions).count();
     let reader_only = reading_positions.difference(&system_positions).count();
-    if shared == 0 || reader_only == 0 {
+    let reading_bars: BTreeSet<u32> = reading.iter().map(|key| key.bar).collect();
+    let system_bars: BTreeSet<u32> = expected.system.iter().map(|key| key.bar).collect();
+    if shared == 0 || anchor_only == 0 || reader_only == 0 {
         failures.push((
             Criterion::C7,
-            "the reading line needs shared and reader-only attacks".into(),
+            "the reading line needs shared, anchor-only and reader-only attacks".into(),
+        ));
+    }
+    if !reading_bars.is_subset(&system_bars) {
+        failures.push((
+            Criterion::C7,
+            "a reading bar has no same-bar groove/system context".into(),
         ));
     }
     // C8: no limb is assigned incompatible simultaneous strokes.
@@ -996,6 +1254,121 @@ pub fn check_chester_like(
     // C9 and C10 are one-dimension and fingerprint comparisons, evaluated by
     // the caller against the parent using `compare` and `Fingerprints`.
     failures
+}
+
+/// R8: the child changes exactly the declared parent objective, and nothing
+/// outside it. `allowed_change` contains the events the parent edit may add or
+/// remove; all other events must be invariant.
+pub fn check_r8_parent_objective(
+    child: &[OnsetKey],
+    parent: &[OnsetKey],
+    allowed_change: &BTreeSet<OnsetKey>,
+) -> Vec<(Criterion, String)> {
+    let child: BTreeSet<OnsetKey> = child.iter().copied().collect();
+    let parent: BTreeSet<OnsetKey> = parent.iter().copied().collect();
+    let changes: BTreeSet<OnsetKey> = child.symmetric_difference(&parent).copied().collect();
+    let mut failures = Vec::new();
+    if changes.is_empty() {
+        failures.push((
+            Criterion::R8,
+            "the exercise adds no new objective over its parent".into(),
+        ));
+    }
+    let undeclared: Vec<OnsetKey> = changes.difference(allowed_change).copied().collect();
+    if !undeclared.is_empty() {
+        failures.push((
+            Criterion::R8,
+            format!(
+                "the exercise changes {} event(s) outside the declared parent edit: {}",
+                undeclared.len(),
+                undeclared
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ));
+    }
+    failures
+}
+
+/// C9: a system change and a reading change are separate dimensions. Exactly
+/// one of the two may change relative to the parent.
+pub fn check_c9_separate_changes(
+    child_reading: &[OnsetKey],
+    child_system: &[OnsetKey],
+    parent_reading: &[OnsetKey],
+    parent_system: &[OnsetKey],
+) -> Vec<(Criterion, String)> {
+    let reading_changed = child_reading.iter().copied().collect::<BTreeSet<_>>()
+        != parent_reading.iter().copied().collect::<BTreeSet<_>>();
+    let system_changed = child_system.iter().copied().collect::<BTreeSet<_>>()
+        != parent_system.iter().copied().collect::<BTreeSet<_>>();
+    if reading_changed == system_changed {
+        vec![(
+            Criterion::C9,
+            "exactly one of the reading line and the system must change".into(),
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
+/// C10: fingerprints are independent views. Equal reading/system views mean
+/// the comparison cannot distinguish a transfer from a copy.
+pub fn check_c10_independent_fingerprints(fingerprints: &Fingerprints) -> Vec<(Criterion, String)> {
+    let mut failures = Vec::new();
+    if fingerprints.reading == fingerprints.system {
+        failures.push((
+            Criterion::C10,
+            "reading and system fingerprints are identical".into(),
+        ));
+    }
+    if fingerprints.voice == fingerprints.limb {
+        failures.push((
+            Criterion::C10,
+            "voice and limb fingerprints are identical".into(),
+        ));
+    }
+    if fingerprints.structure == fingerprints.dynamics {
+        failures.push((
+            Criterion::C10,
+            "structure and dynamics fingerprints are identical".into(),
+        ));
+    }
+    failures
+}
+
+fn pattern_repeats(actual: &[OnsetKey], cycle_bars: u32, repeats: u32) -> bool {
+    if cycle_bars == 0 || repeats < 2 || actual.is_empty() {
+        return false;
+    }
+    let origin = actual.iter().map(|key| key.bar).min().unwrap_or(1);
+    let expected_span = cycle_bars.saturating_mul(repeats);
+    if actual
+        .iter()
+        .map(|key| key.bar)
+        .max()
+        .unwrap_or(origin)
+        .saturating_sub(origin)
+        + 1
+        != expected_span
+    {
+        return false;
+    }
+    let first_cycle: BTreeSet<(u32, QuarterPosition, u8, u8)> = actual
+        .iter()
+        .filter(|key| key.bar < origin + cycle_bars)
+        .map(|key| (key.bar - origin, key.offset, key.note, key.channel))
+        .collect();
+    actual.iter().all(|key| {
+        first_cycle.contains(&(
+            (key.bar - origin) % cycle_bars,
+            key.offset,
+            key.note,
+            key.channel,
+        ))
+    })
 }
 
 fn repeats(actual: &[OnsetKey], cycle: &[OnsetKey]) -> bool {
@@ -1503,42 +1876,48 @@ mod tests {
     }
 
     fn chester_expectation() -> MusicalExpectation {
-        let evidence = chester_evidence();
-        let limbs: BTreeMap<OnsetKey, Limb> = evidence
-            .onsets
-            .iter()
-            .map(|onset| {
-                let limb = match onset.note {
-                    42 => Limb::Rf,
-                    36 => Limb::Lf,
-                    _ => Limb::Rh,
-                };
-                (onset.key(), limb)
-            })
-            .collect();
-        let hat_cycle: Vec<OnsetKey> = evidence
-            .keys()
-            .into_iter()
-            .filter(|key| key.note == 42 && key.bar == 1)
-            .collect();
+        // Hand-authored from the musical brief, deliberately not derived from
+        // `chester_evidence`: a parser or limb-map error must not be able to
+        // rewrite the expectation that is supposed to catch it.
+        let hat_cycle = vec![
+            key(1, 0, 1, 42),
+            key(1, 1, 1, 42),
+            key(1, 2, 1, 42),
+            key(1, 3, 1, 42),
+        ];
+        let kick_cycle = vec![key(1, 0, 1, 36), key(1, 2, 1, 36)];
+        let reading = vec![key(1, 0, 1, 38), key(1, 3, 2, 38), key(2, 1, 2, 38)];
+        let system = vec![
+            key(1, 0, 1, 42),
+            key(1, 1, 1, 42),
+            key(1, 2, 1, 42),
+            key(1, 3, 1, 42),
+            key(2, 0, 1, 42),
+            key(2, 1, 1, 42),
+            key(2, 2, 1, 42),
+            key(2, 3, 1, 42),
+            key(1, 0, 1, 36),
+            key(1, 2, 1, 36),
+            key(2, 0, 1, 36),
+            key(2, 2, 1, 36),
+        ];
+        let mut limbs = BTreeMap::new();
+        for key in &system {
+            limbs.insert(*key, if key.note == 42 { Limb::Rf } else { Limb::Lf });
+        }
+        for key in &reading {
+            limbs.insert(*key, Limb::Rh);
+        }
         MusicalExpectation {
             meter: meter(),
             grid: grid(),
-            reading: evidence
-                .keys()
-                .into_iter()
-                .filter(|key| key.note == 38)
-                .collect(),
-            system: evidence
-                .keys()
-                .into_iter()
-                .filter(|key| key.note != 38)
-                .collect(),
+            reading,
+            system,
             silences: Vec::new(),
             limbs,
             reading_limb: Some(Limb::Rh),
             fixed_limbs: BTreeSet::from([Limb::Rf, Limb::Lf]),
-            fixed_cycles: BTreeMap::from([(Limb::Rf, hat_cycle)]),
+            fixed_cycles: BTreeMap::from([(Limb::Rf, hat_cycle), (Limb::Lf, kick_cycle)]),
         }
     }
 
@@ -1614,5 +1993,359 @@ mod tests {
         let same = evidence.fingerprints(&reading, &BTreeSet::new());
         assert_eq!(fingerprints.reading, same.reading);
         assert_ne!(fingerprints.system, same.system);
+    }
+
+    #[test]
+    fn a_velocity_only_near_copy_is_reported_with_the_changed_values() {
+        let quiet = MusicalEvidence::from_hits(
+            meter(),
+            480,
+            &[hit(0, 38, 20, Hand::R), hit(480, 38, 20, Hand::R)],
+        );
+        let loud = MusicalEvidence::from_hits(
+            meter(),
+            480,
+            &[hit(0, 38, 110, Hand::R), hit(480, 38, 20, Hand::R)],
+        );
+        let report = near_match(&quiet.onsets, &loud.onsets);
+        assert_eq!(report.difference, MusicalDifference::VelocityOnly);
+        assert_eq!(report.shared_onsets, 2);
+        assert_eq!(report.velocity_changes.len(), 1);
+        assert_eq!(report.velocity_changes[0].1, 20);
+        assert_eq!(report.velocity_changes[0].2, 110);
+    }
+
+    #[test]
+    fn the_shortest_repeating_period_is_found() {
+        let once = vec![key(1, 0, 1, 38), key(1, 1, 2, 38)];
+        let repeated: Vec<OnsetKey> = [0, 2, 4]
+            .into_iter()
+            .flat_map(|bar| {
+                once.iter().map(move |key| OnsetKey {
+                    bar: key.bar + bar,
+                    ..*key
+                })
+            })
+            .collect();
+        assert_eq!(shortest_bar_period(&repeated), Some(2));
+        assert_eq!(shortest_bar_period(&once), None);
+    }
+
+    #[test]
+    fn a_declared_transfer_needs_a_real_role_change() {
+        let from = key(1, 0, 1, 38);
+        let to = key(1, 0, 1, 42);
+        let transfer = TransferDeclaration {
+            from,
+            to,
+            from_role: LineRole::Reading,
+            to_role: LineRole::System,
+        };
+        assert_eq!(
+            compare_with_transfers(&[from], &[to], &[transfer.clone()]),
+            Ok(MusicalDifference::DeclaredTransfer {
+                transfers: vec![(from, to)]
+            })
+        );
+        let unchanged_role = TransferDeclaration {
+            to_role: LineRole::Reading,
+            ..transfer.clone()
+        };
+        assert_eq!(
+            compare_with_transfers(&[from], &[to], &[unchanged_role]),
+            Err(TransferError::RolesNotChanged)
+        );
+        let moved = TransferDeclaration {
+            to: key(2, 0, 1, 42),
+            ..transfer.clone()
+        };
+        assert_eq!(
+            compare_with_transfers(&[from], &[key(2, 0, 1, 42)], &[moved]),
+            Err(TransferError::PositionChanged)
+        );
+        assert_eq!(
+            compare_with_transfers(&[from], &[to], &[]),
+            Err(TransferError::UndeclaredChange)
+        );
+    }
+
+    #[test]
+    fn fingerprints_keep_profile_limbs_silences_and_cycle_length() {
+        let evidence = snare_evidence();
+        let reading: BTreeSet<OnsetKey> = evidence.key_set();
+        let limbs = BTreeMap::from([(key(1, 0, 1, 38), Limb::Rf)]);
+        let base = evidence.fingerprints_with_context(
+            &reading,
+            &BTreeSet::new(),
+            &[(3, QuarterPosition::new(1, 1))],
+            Some(4),
+            Some(&limbs),
+        );
+        let different_limb = evidence.fingerprints_with_context(
+            &reading,
+            &BTreeSet::new(),
+            &[(3, QuarterPosition::new(1, 1))],
+            Some(4),
+            Some(&BTreeMap::from([(key(1, 0, 1, 38), Limb::Lf)])),
+        );
+        let different_silence = evidence.fingerprints_with_context(
+            &reading,
+            &BTreeSet::new(),
+            &[(3, QuarterPosition::new(2, 1))],
+            Some(4),
+            Some(&limbs),
+        );
+        let different_cycle = evidence.fingerprints_with_context(
+            &reading,
+            &BTreeSet::new(),
+            &[(3, QuarterPosition::new(1, 1))],
+            Some(2),
+            Some(&limbs),
+        );
+        assert_ne!(base.limb, different_limb.limb);
+        assert_ne!(base.silence, different_silence.silence);
+        assert_ne!(base.cycle, different_cycle.cycle);
+    }
+
+    #[test]
+    fn a_declared_cycle_must_repeat_exactly() {
+        let cycle = vec![key(1, 0, 1, 38), key(1, 1, 2, 38)];
+        let repeated = vec![
+            key(1, 0, 1, 38),
+            key(1, 1, 2, 38),
+            key(2, 0, 1, 38),
+            key(2, 1, 2, 38),
+        ];
+        assert!(pattern_repeats(&repeated, 1, 2));
+        // A displaced second cycle is not a repeat.
+        let displaced = vec![
+            key(1, 0, 1, 38),
+            key(1, 1, 2, 38),
+            key(2, 0, 1, 38),
+            key(2, 3, 2, 38),
+        ];
+        assert!(!pattern_repeats(&displaced, 1, 2));
+        // The declared cycle length is exact, not an upper bound.
+        assert!(!pattern_repeats(&cycle, 1, 2));
+    }
+
+    #[test]
+    fn r8_accepts_only_the_declared_parent_objective() {
+        let parent = vec![key(1, 0, 1, 38), key(1, 2, 1, 38)];
+        let child = vec![key(1, 0, 1, 38), key(1, 2, 1, 38), key(1, 3, 2, 38)];
+        let allowed = BTreeSet::from([key(1, 3, 2, 38)]);
+        assert!(check_r8_parent_objective(&child, &parent, &allowed).is_empty());
+        assert!(
+            check_r8_parent_objective(&parent, &parent, &allowed)
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::R8)
+        );
+        let mut extra = child.clone();
+        extra.push(key(2, 0, 1, 38));
+        assert!(
+            check_r8_parent_objective(&extra, &parent, &allowed)
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::R8)
+        );
+    }
+
+    #[test]
+    fn c9_rejects_changing_the_reading_and_the_system_together() {
+        let reading = vec![key(1, 0, 1, 38)];
+        let system = vec![key(1, 1, 1, 42)];
+        assert!(check_c9_separate_changes(&reading, &system, &reading, &[]).is_empty());
+        assert!(
+            check_c9_separate_changes(&reading, &system, &[], &[])
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::C9)
+        );
+    }
+
+    #[test]
+    fn c10_rejects_fingerprint_views_that_collapse_together() {
+        let evidence = snare_evidence();
+        let reading: BTreeSet<OnsetKey> = BTreeSet::from([key(1, 0, 1, 38)]);
+        let fingerprints = evidence.fingerprints(&reading, &BTreeSet::new());
+        assert!(check_c10_independent_fingerprints(&fingerprints).is_empty());
+        let collapsed = Fingerprints {
+            system: fingerprints.reading.clone(),
+            ..fingerprints
+        };
+        assert!(
+            check_c10_independent_fingerprints(&collapsed)
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::C10)
+        );
+    }
+
+    #[test]
+    fn c7_requires_an_anchor_only_level() {
+        let evidence = chester_evidence();
+        let mut expected = chester_expectation();
+        // Keep only system positions that are also reading positions: the
+        // shared level survives but the anchor-only level disappears.
+        expected.system.retain(|key| {
+            expected
+                .reading
+                .iter()
+                .any(|reading| reading.bar == key.bar && reading.offset == key.offset)
+        });
+        let failures = check_chester_like(&expected, &evidence);
+        assert!(
+            failures
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::C7),
+            "{failures:?}"
+        );
+    }
+
+    fn sparse_line_evidence() -> MusicalEvidence {
+        // Two sparse bars followed by two empty bars: the fixture is reusable
+        // for rest and trailing-silence checks.
+        MusicalEvidence::from_hits(
+            meter(),
+            480,
+            &[hit(0, 38, 96, Hand::R), hit(6 * 480, 38, 96, Hand::L)],
+        )
+    }
+
+    fn in_context_ghost_evidence() -> MusicalEvidence {
+        // A ghost sits in the same bar as the reading line, not in a padding bar.
+        MusicalEvidence::from_hits(
+            meter(),
+            480,
+            &[
+                hit(0, 38, 100, Hand::R),
+                hit(0, 42, 30, Hand::R),
+                hit(480, 38, 100, Hand::L),
+            ],
+        )
+    }
+
+    #[test]
+    fn inventory_reconciliation_rejects_offsets_and_accepts_subsets() {
+        let base: BTreeSet<String> = ["a", "b", "c"].into_iter().map(String::from).collect();
+        let additions: BTreeSet<String> = ["d", "e"].into_iter().map(String::from).collect();
+        let current: BTreeSet<String> = base.union(&additions).cloned().collect();
+        let delta = reconcile_inventory(&base, &current, &additions).expect("declared additions");
+        assert_eq!(delta.added, additions);
+        assert_eq!(delta.unchanged, base);
+        // One addition plus one deletion has the same count as the base, but
+        // the deletion is still reported and cannot offset the addition.
+        let offsetting: BTreeSet<String> = ["a", "b", "d"].into_iter().map(String::from).collect();
+        let declared: BTreeSet<String> = ["d".to_string()].into_iter().collect();
+        let errors = reconcile_inventory(&base, &offsetting, &declared)
+            .expect_err("a deletion cannot offset an addition");
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error, InventoryError::Removed(_)))
+        );
+        // A subset of the tranche can be demonstrated before every ticket lands.
+        let subset: BTreeSet<String> = ["d".into()].into();
+        let partial: BTreeSet<String> = base.union(&subset).cloned().collect();
+        assert!(reconcile_inventory(&base, &partial, &subset).is_ok());
+    }
+
+    #[test]
+    fn a_reencoded_clone_at_another_ppq_is_still_a_duplicate() {
+        let low = MusicalEvidence::from_hits(
+            meter(),
+            480,
+            &[hit(0, 38, 96, Hand::R), hit(480, 38, 96, Hand::R)],
+        );
+        let high = MusicalEvidence::from_hits(
+            meter(),
+            960,
+            &[hit(0, 38, 96, Hand::R), hit(960, 38, 96, Hand::R)],
+        );
+        assert_eq!(
+            compare(&low.keys(), &high.keys()),
+            MusicalDifference::Duplicate
+        );
+    }
+
+    #[test]
+    fn continuous_eighths_are_not_a_valid_reading_brief() {
+        let hits: Vec<ExpectedHit> = (0..16)
+            .map(|index| hit(index * 240, 38, 96, Hand::R))
+            .collect();
+        let evidence = MusicalEvidence::from_hits(meter(), 480, &hits);
+        let mut expected = expectation();
+        expected.reading = evidence.keys();
+        expected.limbs = expected
+            .reading
+            .iter()
+            .map(|key| (*key, Limb::Rh))
+            .collect();
+        expected.silences.clear();
+        let failures = check_reed_like(&expected, &evidence);
+        assert!(
+            failures
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::R3),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn a_drag_substituted_for_silence_fails_r4_and_r6() {
+        let evidence = MusicalEvidence::from_hits(
+            meter(),
+            480,
+            &[hit(0, 38, 96, Hand::R), hit(60, 38, 40, Hand::R)],
+        );
+        let mut expected = expectation();
+        expected.reading = vec![key(1, 0, 1, 38)];
+        expected.limbs = BTreeMap::from([(key(1, 0, 1, 38), Limb::Rh)]);
+        expected.silences = vec![(1, QuarterPosition::ZERO)];
+        let failures = check_reed_like(&expected, &evidence);
+        assert!(
+            failures
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::R4),
+            "{failures:?}"
+        );
+        assert!(
+            failures
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::R6),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn a_wrong_foot_breaks_the_declared_fixed_cycle() {
+        let evidence = chester_evidence();
+        let mut expected = chester_expectation();
+        let first_hat = expected.fixed_cycles[&Limb::Rf][0];
+        expected.limbs.insert(first_hat, Limb::Lf);
+        let failures = check_chester_like(&expected, &evidence);
+        assert!(
+            failures
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::C4),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn sparse_and_ghost_fixtures_drive_the_same_checks() {
+        let sparse = sparse_line_evidence();
+        assert_eq!(sparse.onset_span_bars(), 2);
+        assert_eq!(
+            sparse.span_with_trailing(QuarterPosition::from_ticks(8 * 480, 480), meter()),
+            3
+        );
+        let ghost = in_context_ghost_evidence();
+        let reading: BTreeSet<OnsetKey> = BTreeSet::from([key(1, 0, 1, 38), key(1, 1, 1, 38)]);
+        let with_ghost = ghost.fingerprints(&reading, &BTreeSet::new());
+        let without_ghost = MusicalEvidence::from_hits(
+            meter(),
+            480,
+            &[hit(0, 38, 100, Hand::R), hit(480, 38, 100, Hand::L)],
+        )
+        .fingerprints(&reading, &BTreeSet::new());
+        assert_ne!(with_ghost.dynamics, without_ghost.dynamics);
     }
 }

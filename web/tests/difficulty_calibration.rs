@@ -8,12 +8,13 @@
 use rudiment_core::authoring::{
     AuthoringCatalogue, LEGACY_PROFILE_EXEMPT_IDS, is_legacy_profile_exempt, validate_catalogue,
 };
+use rudiment_core::authoring_validation::reconcile_inventory;
 use rudiment_core::difficulty::{
     CalibrationSample, DEFAULT_REFERENCE_BPM, DifficultyProfile, calibrate, compute_default,
 };
 use rudiment_core::metadata::SkillTag;
 use rudiment_core::{Instrument, parse_midi};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 fn manifest() -> serde_json::Value {
@@ -170,6 +171,15 @@ fn manifest_midi_profiles_and_references_join_one_to_one() {
         profiles.profiles.len(),
         "profile IDs are unique"
     );
+    // The merge-base inventory is the frozen legacy set; every current ID is
+    // either unchanged or an exactly declared addition. A deletion or
+    // replacement is reported even when the total count still matches.
+    let base_ids: BTreeSet<String> = LEGACY_PROFILE_EXEMPT_IDS
+        .iter()
+        .map(|id| id.to_string())
+        .collect();
+    reconcile_inventory(&base_ids, &ids, &profile_ids)
+        .unwrap_or_else(|errors| panic!("inventory does not reconcile: {errors:?}"));
     for id in &profile_ids {
         assert!(ids.contains(id), "profile {id} has no manifest exercise");
         assert!(!is_legacy_profile_exempt(id), "{id} is legacy and profiled");
@@ -231,6 +241,47 @@ fn manifest_midi_profiles_and_references_join_one_to_one() {
             .expect("file name");
         let bytes = midi_bytes(file);
         let exercise = parse_midi(&bytes, id, None).unwrap_or_else(|error| panic!("{id}: {error}"));
+        let metadata = &entry["metadata"];
+
+        // Tempo joins the manifest and the parsed MIDI, including the full map.
+        let starting_bpm = entry["starting_bpm"].as_u64().expect("starting bpm") as f64;
+        assert!(
+            (exercise.tempo_bpm - starting_bpm).abs() < 0.01,
+            "{id} parsed tempo {} != manifest starting_bpm {starting_bpm}",
+            exercise.tempo_bpm
+        );
+        assert!(!exercise.tempo_map.is_empty(), "{id} has no tempo map");
+        assert_eq!(
+            exercise.tempo_map[0].tick, 0,
+            "{id} tempo map starts at tick 0"
+        );
+        assert!(
+            (exercise.tempo_map[0].bpm - exercise.tempo_bpm).abs() < 0.01,
+            "{id} tempo_bpm disagrees with its first tempo-map entry"
+        );
+        assert!(
+            exercise.tempo_map.iter().all(|change| change.bpm > 0.0),
+            "{id} has a non-positive tempo"
+        );
+        let benchmarks = &metadata["tempo_benchmarks"];
+        let foundation = benchmarks["foundation"].as_u64().expect("foundation");
+        let gig_ready = benchmarks["gig_ready"].as_u64().expect("gig_ready");
+        let stretch = benchmarks["stretch"].as_u64().expect("stretch");
+        assert_eq!(foundation, starting_bpm as u64, "{id} foundation benchmark");
+        assert!(
+            foundation <= gig_ready && gig_ready <= stretch,
+            "{id} tempo benchmarks are not ordered: {foundation}/{gig_ready}/{stretch}"
+        );
+
+        // Prerequisites are real catalogue IDs, so a path cannot resolve to a
+        // missing exercise.
+        for prerequisite in metadata["prerequisites"].as_array().expect("prerequisites") {
+            let prerequisite = prerequisite.as_str().expect("prerequisite id");
+            assert!(
+                ids.contains(prerequisite),
+                "{id} has dangling prerequisite {prerequisite}"
+            );
+        }
 
         // Hash, stable ID, meter, note count and GM inventory.
         assert_eq!(
@@ -279,19 +330,30 @@ fn manifest_midi_profiles_and_references_join_one_to_one() {
         );
 
         // Positive-velocity Note Ons only, and simultaneous strokes at one
-        // tick never repeat the same note on the same channel.
-        let bar_ticks = f64::from(exercise.meter_numerator) * 4.0
-            / f64::from(exercise.meter_denominator)
-            * f64::from(exercise.ticks_per_beat);
-        let declared_bars = entry["bars"].as_u64().expect("bars") as f64;
+        // tick never repeat the same note on the same channel or the same
+        // physical hand.
+        let bar_ticks =
+            u64::from(exercise.meter_numerator) * 4 * u64::from(exercise.ticks_per_beat)
+                / u64::from(exercise.meter_denominator);
+        assert!(bar_ticks > 0, "{id} has an empty bar");
+        let declared_bars = entry["bars"].as_u64().expect("bars");
         for hit in &exercise.hits {
             assert!(hit.velocity > 0, "{id} has a zero-velocity onset");
             assert!(
-                hit.tick as f64 <= declared_bars * bar_ticks,
+                hit.tick <= declared_bars * bar_ticks,
                 "{id} has an onset beyond its declared {declared_bars} bars"
             );
+            if matches!(hit.instrument, Instrument::Kick) {
+                assert_eq!(
+                    hit.hand,
+                    rudiment_core::Hand::Unknown,
+                    "{id} assigns a hand to a kick at tick {}",
+                    hit.tick
+                );
+            }
         }
         let mut seen: BTreeSet<(u64, u8, u8)> = BTreeSet::new();
+        let mut hands_at_tick: BTreeMap<u64, BTreeSet<rudiment_core::Hand>> = BTreeMap::new();
         for hit in &exercise.hits {
             assert!(
                 seen.insert((hit.tick, hit.note, hit.channel)),
@@ -299,17 +361,29 @@ fn manifest_midi_profiles_and_references_join_one_to_one() {
                 hit.note,
                 hit.tick
             );
+            if hit.hand != rudiment_core::Hand::Unknown {
+                assert!(
+                    hands_at_tick.entry(hit.tick).or_default().insert(hit.hand),
+                    "{id} assigns {:?} twice to simultaneous strokes at tick {}",
+                    hit.hand,
+                    hit.tick
+                );
+            }
         }
-        let end_tick = exercise
-            .hits
-            .iter()
-            .map(|hit| hit.tick + hit.raw_duration_ticks.unwrap_or(0))
-            .max()
-            .unwrap_or(0);
-        let required_bars = (end_tick as f64 / bar_ticks).ceil();
+        // The parser records the selected track's end-of-track tick, so this
+        // is the exact span: a trailing rest is proven, not merely bounded.
+        let exact_bars = exercise.end_tick.div_ceil(bar_ticks);
+        assert_eq!(
+            exact_bars, declared_bars,
+            "{id} declares {declared_bars} bars but its track ends in bar {exact_bars} (tick {})",
+            exercise.end_tick
+        );
         assert!(
-            required_bars <= declared_bars,
-            "{id} declares {declared_bars} bars but its events span {required_bars}"
+            exercise
+                .hits
+                .iter()
+                .all(|hit| hit.tick + hit.raw_duration_ticks.unwrap_or(0) <= exercise.end_tick),
+            "{id} has an event that ends after the track end"
         );
     }
 
