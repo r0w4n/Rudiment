@@ -140,21 +140,109 @@ async function importMidi(page: Page, name: string, buffer: Buffer) {
 // Records every judgement the score projection shows, plus the largest
 // number of simultaneously judged notes. The successor attempt's start
 // clears the visible projection, so the observer must run from before Start.
+//
+// A bad judgement also captures a bounded, failure-only trace (#634): the
+// offending note's identity, the adaptive status and the run origin at that
+// moment. The trace is deduplicated per visible state and capped, so the
+// repeated rescans cannot grow it and no extra work happens on a clean
+// mutation. `finalize` takes the coherent snapshot after the tested
+// attempt's final feedback and disconnects the observer, so the unplayed
+// successor's misses cannot pollute the record.
+type JudgementOffender = {
+  judgement: string;
+  label: string;
+  bar: string;
+  beat: string;
+  at: number;
+  status: string;
+  run: {
+    bpm: number;
+    beat: number;
+    active: boolean;
+    originMs: number | null;
+    correctionMs: number;
+    provisional: boolean;
+  } | null;
+};
+
+type JudgementSnapshot = { maxJudged: number; log: Record<string, number>; offenders: JudgementOffender[] };
+
+type HandoffTrace = {
+  snapshot: JudgementSnapshot;
+  dispatches: { attempt: number; index: number; onset: number; at: number }[];
+};
+
+type HandoffOutcome = {
+  advanceAt: number | null;
+  boundary: number | null;
+  attempts: number;
+  trace: HandoffTrace;
+};
+
 async function installJudgementRecorder(page: Page) {
   await page.evaluate(() => {
     const runtime = window as unknown as {
       __maxJudged?: number;
       __judgementLog?: Record<string, number>;
+      __judgementRecorder?: { finalize: () => JudgementSnapshot };
     };
     runtime.__maxJudged = 0;
     runtime.__judgementLog = {};
+    const offenders: JudgementSnapshot['offenders'] = [];
+    const seenOffenders = new Set<string>();
     const judged = () => Array.from(document.querySelectorAll('.score-note[data-judgement]'));
+    const observeOffender = (note: Element) => {
+      const judgement = note.getAttribute('data-judgement') ?? '';
+      if (['', 'perfect', 'good'].includes(judgement) || offenders.length >= 32) return;
+      const label =
+        note.querySelector('.vf-notehead[data-judgement]')?.getAttribute('aria-label') ??
+        note.getAttribute('aria-label') ??
+        '';
+      const bar = note.getAttribute('data-score-bar') ?? '';
+      const beat = note.getAttribute('data-beat') ?? '';
+      const identity = `${judgement}|${bar}|${beat}|${label}`;
+      if (seenOffenders.has(identity)) return;
+      seenOffenders.add(identity);
+      const diagnostics = (
+        window as unknown as {
+          rudiment?: {
+            audioDiagnostics?: () => {
+              transportBpm: number;
+              currentBeat: number;
+              activeRun: boolean;
+              originPerformanceMs: number | null;
+              originCorrectionMs: number;
+              originProvisional: boolean;
+            };
+          };
+        }
+      ).rudiment?.audioDiagnostics?.();
+      offenders.push({
+        judgement,
+        label,
+        bar,
+        beat,
+        at: performance.now(),
+        status: document.querySelector('.adaptive-status')?.textContent ?? '',
+        run: diagnostics
+          ? {
+              bpm: diagnostics.transportBpm,
+              beat: diagnostics.currentBeat,
+              active: diagnostics.activeRun,
+              originMs: diagnostics.originPerformanceMs,
+              correctionMs: diagnostics.originCorrectionMs,
+              provisional: diagnostics.originProvisional,
+            }
+          : null,
+      });
+    };
     const observer = new MutationObserver(() => {
       const notes = judged();
       runtime.__maxJudged = Math.max(runtime.__maxJudged ?? 0, notes.length);
       for (const note of notes) {
         const judgement = note.getAttribute('data-judgement') ?? '';
         runtime.__judgementLog![judgement] = (runtime.__judgementLog![judgement] ?? 0) + 1;
+        observeOffender(note);
       }
     });
     observer.observe(document.body, {
@@ -163,6 +251,12 @@ async function installJudgementRecorder(page: Page) {
       attributes: true,
       attributeFilter: ['data-judgement'],
     });
+    runtime.__judgementRecorder = {
+      finalize: () => {
+        observer.disconnect();
+        return { maxJudged: runtime.__maxJudged ?? 0, log: runtime.__judgementLog ?? {}, offenders };
+      },
+    };
   });
 }
 
@@ -256,13 +350,21 @@ async function installBeatRecorder(page: Page) {
 // scheduled downbeat; the loop waits just past the boundary before starting
 // the successor so the decision is observed against the attempt that earned
 // it. Returns null fields when no advance happened within the cap.
+//
+// Every dispatch is logged (attempt, note index, stamped onset, actual
+// dispatch time), so a failing trace can compare the driver's notes with the
+// authoritative transport timeline, including a miss with no matching
+// dispatch. Driver exceptions reject instead of being reported as a missing
+// advance (#634). When the announcement arrives, the judgement recorder's
+// coherent snapshot is taken in the same task and its observer disconnects,
+// so the unplayed successor's misses stay out of the record.
 async function playUntilTempoAdvance(
   page: Page,
   { spacingBars = 1, anchor = 'metronome' }: { spacingBars?: number; anchor?: 'metronome' | 'reference' } = {},
-): Promise<{ advanceAt: number | null; boundary: number | null; attempts: number }> {
+): Promise<HandoffOutcome> {
   return page.evaluate(
     ({ attemptSpacingBars, notesPerBar, anchor }) =>
-      new Promise<{ advanceAt: number | null; boundary: number | null; attempts: number }>((resolve) => {
+      new Promise<HandoffOutcome>((resolve, reject) => {
         const runtime = window as unknown as {
           __denseInput: { dispatch: (data: number[], timestamp?: number) => void };
           rudiment: {
@@ -272,6 +374,7 @@ async function playUntilTempoAdvance(
               transportBpm: number;
             };
           };
+          __judgementRecorder?: { finalize: () => JudgementSnapshot };
         };
         const waitForTime = (target: number) =>
           new Promise<void>((resolveWait) => {
@@ -281,6 +384,7 @@ async function playUntilTempoAdvance(
             };
             check();
           });
+        const dispatches: { attempt: number; index: number; onset: number; at: number }[] = [];
         let stopped = false;
         let lastDownbeat = 0;
         let attempts = 0;
@@ -288,10 +392,12 @@ async function playUntilTempoAdvance(
           if (stopped) return;
           stopped = true;
           observer.disconnect();
+          const snapshot = runtime.__judgementRecorder?.finalize();
           resolve({
             advanceAt,
             boundary: advanceAt === null ? null : lastDownbeat + 4_000,
             attempts,
+            trace: { snapshot: snapshot ?? { maxJudged: 0, log: {}, offenders: [] }, dispatches },
           });
         };
         const observer = new MutationObserver(() => {
@@ -348,6 +454,7 @@ async function playUntilTempoAdvance(
               // strike is judged at the time it was due. The small constant
               // bias keeps the strike inside the Good window while giving the
               // legacy precision projection a stable estimate sooner.
+              dispatches.push({ attempt: attempts, index, onset, at: performance.now() });
               runtime.__denseInput.dispatch([0x99, 38, 108], onset + 45);
             }
             downbeat =
@@ -358,10 +465,42 @@ async function playUntilTempoAdvance(
             }
           }
           finish(null);
-        })().catch(() => finish(null));
+        })().catch((error: unknown) => {
+          // Preserve the driver exception instead of reporting it as a
+          // missing advance (#634).
+          observer.disconnect();
+          reject(error instanceof Error ? error : new Error(String(error)));
+        });
       }),
     { attemptSpacingBars: spacingBars, notesPerBar: NOTES_PER_BAR, anchor },
   );
+}
+
+// Failure-only reporting (#634): when every visible judgement stayed clean
+// the assertion message is static; only an actual offender composes the
+// trace, correlating each offender with the dispatches around it so a miss
+// with no matching dispatch is distinguishable from a mistimed or
+// attempt-swapped hit.
+function describeOffenders(outcome: HandoffOutcome): string {
+  const { snapshot, dispatches } = outcome.trace;
+  const bad = Object.keys(snapshot.log).filter((key) => !['perfect', 'good'].includes(key));
+  if (!bad.length) return 'every visible judgement stayed clean';
+  const offenderLines = snapshot.offenders.map((offender) => {
+    const nearby = dispatches
+      .filter((dispatch) => dispatch.at > offender.at - 1_500 && dispatch.at < offender.at + 250)
+      .slice(-4)
+      .map((dispatch) => `#${dispatch.attempt}/${dispatch.index}@onset ${dispatch.onset.toFixed(0)} sent ${dispatch.at.toFixed(0)}`);
+    return [
+      `${offender.judgement} on bar ${offender.bar} beat ${offender.beat} (${offender.label}) seen at ${offender.at.toFixed(0)}`,
+      `  run: ${offender.run ? `bpm ${offender.run.bpm}, transport beat ${offender.run.beat}, active ${offender.run.active}, origin ${offender.run.originMs?.toFixed(0) ?? 'n/a'}, correction ${offender.run.correctionMs.toFixed(0)} ms${offender.run.provisional ? ' (provisional)' : ''}` : 'unavailable'}`,
+      `  status: ${offender.status}`,
+      nearby.length ? `  nearby dispatches: ${nearby.join(' | ')}` : '  nearby dispatches: none (no strike was dispatched near this judgement)',
+    ].join('\n');
+  });
+  return [
+    `off-clean judgements ${JSON.stringify(Object.fromEntries(bad.map((key) => [key, snapshot.log[key]])))} after ${outcome.attempts} attempt(s), advanceAt ${outcome.advanceAt?.toFixed(0) ?? 'none'}, boundary ${outcome.boundary?.toFixed(0) ?? 'none'}`,
+    ...offenderLines,
+  ].join('\n');
 }
 
 test('sixteen on-time sixteenths score cleanly across the adaptive handoff and raise the tempo', async ({ page }) => {
@@ -373,20 +512,30 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
   await installJudgementRecorder(page);
 
   await page.getByRole('button', { name: 'Coach' }).click();
+  // Arm the driver before Start (#634): the run's first downbeat sounds only
+  // ~100 ms after the click (the scheduler's lookahead). A driver dispatched
+  // after the Pause assertion can arrive too late to anchor that downbeat -
+  // it then starts one or more bars late, the whole first attempt goes
+  // unplayed and its notes are judged missed, which is exactly the
+  // intermittent non-clean judgement seen in CI. With the driver already
+  // polling, the first scheduled downbeat is captured the moment the run
+  // publishes it.
+  const outcomePromise = playUntilTempoAdvance(page);
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  const outcome = await playUntilTempoAdvance(page);
+  const outcome = await outcomePromise;
 
-  // Every judgement the projection showed was an on-time clean hit
-  // (Perfect or Good both count as 100% adaptive accuracy); the tempo raise
-  // below is the authoritative complete-scoring check.
-  const maxJudged = await page.evaluate(() => (window as unknown as { __maxJudged?: number }).__maxJudged ?? 0);
-  const judgementLog = await page.evaluate(
-    () => (window as unknown as { __judgementLog?: Record<string, number> }).__judgementLog ?? {},
-  );
-  expect(Object.keys(judgementLog).every((key) => ['perfect', 'good'].includes(key))).toBe(true);
-  expect(maxJudged).toBeGreaterThan(0);
+  // Every judgement the projection showed during the driven attempts was an
+  // on-time clean hit (Perfect or Good both count as 100% adaptive accuracy);
+  // the tempo raise below is the authoritative complete-scoring check. The
+  // snapshot was frozen when the advance was announced, after the tested
+  // attempt's final feedback, so the unplayed successor cannot pollute it
+  // (#634). The detailed trace is only composed when an offender exists.
+  const { snapshot } = outcome.trace;
+  const bad = Object.keys(snapshot.log).filter((key) => !['perfect', 'good'].includes(key));
+  expect(bad, describeOffenders(outcome)).toEqual([]);
+  expect(snapshot.maxJudged, 'the projection showed at least one judged note').toBeGreaterThan(0);
 
   // The complete decision lands during the scoring tail of the finished
   // attempt, not one full playthrough later.
@@ -415,10 +564,13 @@ test('a configured count-in successor follows the drained handoff decision', asy
   await installBeatRecorder(page);
 
   await page.getByRole('button', { name: 'Coach' }).click();
+  // Arm before Start for the same first-downbeat reason as the count-in-off
+  // sibling (#634): the reference anchor is also only published ~100 ms ahead.
+  const outcomePromise = playUntilTempoAdvance(page, { anchor: 'reference' });
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  const outcome = await playUntilTempoAdvance(page, { anchor: 'reference' });
+  const outcome = await outcomePromise;
   expect(outcome.advanceAt, 'the policy announced a tempo advance').not.toBeNull();
   expect((outcome.advanceAt as number) - (outcome.boundary as number)).toBeLessThan(3_000);
   await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM', { timeout: 6_500 });
