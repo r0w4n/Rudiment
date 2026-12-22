@@ -17,10 +17,8 @@
 //! hits or scores. The existing practice execution and canonical scoring
 //! engines remain authoritative.
 //!
-//! This is a design/contract module: it does not replace
-//! [`crate::adaptive::AdaptiveController`] or
-//! [`crate::precision::PrecisionTracker`], and no production policy is wired
-//! into the application here.
+//! The application wires [`LearningSession`] into the Coach practice flow;
+//! it never matches hits, scores or schedules audio itself.
 //!
 //! [`diagnosis::DiagnosisPolicy`] is the observation/diagnosis slice: it reads
 //! settled comparable attempts and reports a persistent difficult section
