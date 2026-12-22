@@ -220,7 +220,24 @@ grep -qF "github.event_name != 'workflow_dispatch'" "$policy"
 grep -qF "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" "$policy"
 # The caller stays thin: Central resolves live state and owns publication.
 ! grep -Eq 'checkout|download-artifact|restore.*cache|git push|gh pr merge' "$policy"
+# The reconciliation sweep republishes the same context on the exact head so a
+# missed event cannot leave a pull request without AI-policy evidence.
+grep -qF 'publish_ai_policy_shadow: true' "$review_recovery"
 echo 'PASS: AI-policy publication wakes on trusted events only and delegates publication to Central'
+
+# Standing consumption policy (docs/central-ai-workflow-consumption.md): every
+# Central reusable-workflow reference tracks protected main. A SHA pin or a
+# mixed set is a deliberate policy change, not an incidental edit, so it must
+# update the policy document and this contract together.
+central_references="$(grep -rhoE 'r0w4n/central-ai-workflow/[^[:space:]]+' "$root/.github/workflows" | sort -u)"
+test -n "$central_references"
+if grep -qv '@main$' <<<"$central_references"; then
+  echo 'Central references not tracking protected main:' >&2
+  grep -v '@main$' <<<"$central_references" >&2
+  exit 1
+fi
+grep -qF 'central-ai/ai-policy' "$root/docs/central-ai-workflow-consumption.md"
+echo 'PASS: Central callers track protected main and the AI-policy auto-merge gate is documented'
 
 # GitHub validates a reusable-workflow call before starting any job: every job
 # in the called workflow may request at most the permissions granted by the

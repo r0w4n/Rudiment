@@ -23,6 +23,11 @@ action. Nothing in this flow writes to `main` except that guarded merge, and
 the production GitHub Pages deployment (`.github/workflows/pages.yml`) is
 never touched by previews.
 
+Central callers track the reusable workflows' protected `main` branch by
+standing policy; the decision, its canary/adoption procedure and the
+`central-ai/ai-policy` gate for native auto-merge are recorded in
+[`docs/central-ai-workflow-consumption.md`](central-ai-workflow-consumption.md).
+
 ## What runs automatically on an AI pull request
 
 1. `.github/workflows/opencode-ai-task.yml` turns the labelled issue into a
@@ -326,6 +331,10 @@ active on `main`:
   `CodeQL (rust)`. `security.yml` keeps its path-based trigger and is not a
   required check, because path-filtered workflows never report on PRs outside
   their paths.
+- Before native auto-merge is armed, the ruleset must also require the
+  `central-ai/ai-policy` status with its expected source restricted to
+  GitHub Actions (see
+  [`docs/central-ai-workflow-consumption.md`](central-ai-workflow-consumption.md)).
 - The repository administrator is listed as a bypass actor, so the
   established local merge-and-push integration flow keeps working; GitHub
   logs every bypass and the merge UI states it explicitly. The automation
