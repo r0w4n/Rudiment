@@ -312,14 +312,55 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-playwright-
+      - name: Restore WebKit host package cache
+        id: apt-cache
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true'
+        # The runner image does not contain WebKit's host libraries and the apt
+        # mirror is the slowest, most variable step (41 s median, 986 s
+        # observed). Caching the downloaded archives keeps apt's own index and
+        # checksum verification authoritative: a package that changed on the
+        # mirror is simply downloaded again.
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/rudiment/apt-archives
+          key: ${{ runner.os }}-${{ runner.arch }}-webkit-host-deps-${{ hashFiles('package-lock.json') }}
       - name: Install Playwright WebKit
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps webkit
+        run: |
+          mkdir --parents ~/.cache/rudiment/apt-archives
+          # The runner image deletes downloaded packages after install; keep
+          # them so the next run can reuse (and apt can re-verify) them.
+          sudo rm --force /etc/apt/apt.conf.d/docker-clean
+          if [ "${{ steps.apt-cache.outputs.cache-hit }}" = "true" ]; then
+            sudo mkdir --parents /var/cache/apt/archives
+            sudo cp --no-clobber ~/.cache/rudiment/apt-archives/*.deb /var/cache/apt/archives/ 2>/dev/null || true
+          fi
+          npx playwright install --with-deps webkit
+          cp --no-clobber /var/cache/apt/archives/*.deb ~/.cache/rudiment/apt-archives/ 2>/dev/null || true
       - name: Ensure Playwright browser dependencies
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && steps.playwright-cache.outputs.cache-hit == 'true'
         # Browser binaries come from the cache, but their host libraries are
         # part of the runner image, not the cached directory.
-        run: npx playwright install-deps webkit
+        run: |
+          mkdir --parents ~/.cache/rudiment/apt-archives
+          # The runner image deletes downloaded packages after install; keep
+          # them so the next run can reuse (and apt can re-verify) them.
+          sudo rm --force /etc/apt/apt.conf.d/docker-clean
+          if [ "${{ steps.apt-cache.outputs.cache-hit }}" = "true" ]; then
+            sudo mkdir --parents /var/cache/apt/archives
+            sudo cp --no-clobber ~/.cache/rudiment/apt-archives/*.deb /var/cache/apt/archives/ 2>/dev/null || true
+          fi
+          npx playwright install-deps webkit
+          cp --no-clobber /var/cache/apt/archives/*.deb ~/.cache/rudiment/apt-archives/ 2>/dev/null || true
+      - name: Save WebKit host package cache
+        if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && steps.apt-cache.outputs.cache-hit != 'true'
+        # A concurrent run may have saved the same key first; that must not
+        # fail QA, and a miss only costs the download it always cost before.
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/rudiment/apt-archives
+          key: ${{ runner.os }}-${{ runner.arch }}-webkit-host-deps-${{ hashFiles('package-lock.json') }}
       - name: Save Playwright browser cache
         if: needs.validation-eligibility.outputs.run_validation == 'true' && steps.scope.outputs.skip != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
         # A concurrent run may have saved the same key; that must not fail QA.

@@ -75,7 +75,10 @@ test('Chrome shards never install WebKit and the WebKit job always does', () => 
   }));
   starts.forEach(({ name, index }, position) => {
     const end = position + 1 < starts.length ? starts[position + 1].index : qualityWorkflow.length;
-    jobs[name] = qualityWorkflow.slice(index, end).replace(/\n(?:\n|  #[^\n]*)*$/, '\n');
+    // Drop trailing blank and comment lines: they document the next job.
+    const lines = qualityWorkflow.slice(index, end).split('\n');
+    while (lines.length > 1 && (lines.at(-1).trim() === '' || lines.at(-1).startsWith('  #'))) lines.pop();
+    jobs[name] = `${lines.join('\n')}\n`;
   });
   // Comments explain the split; only executable lines decide what a job does.
   const executable = (name) =>
