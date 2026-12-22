@@ -4,9 +4,6 @@ use lucide_leptos::{
     ChartGantt, ChartNoAxesCombined, FastForward, FolderOpen, ListMusic, Pause, Pencil, Play, Plus,
     Rewind, RotateCcw, Route, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
 };
-use rudiment_core::adaptive::{
-    AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings,
-};
 use rudiment_core::learning::{
     AdaptiveLearningPolicy, AttemptObservation, AttemptQuality, BarObservation, BarPattern,
     BarRange, CanonicalAttemptResult, CanonicalWindows, CountInChoice, DiagnosisChoice,
@@ -1118,6 +1115,105 @@ fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSettings> {
     field!("diagnosisEnabled", diagnosis_enabled, bool);
     field!("diagnosisDismissed", diagnosis_dismissed, String);
     Some(recovered)
+}
+
+/// User-configurable Coach behaviour, persisted with the other settings.
+///
+/// Every field defaults when older persisted settings lack it, so saved
+/// configurations from the previous algorithm keep loading. Values are
+/// clamped by [`AdaptiveSettings::normalized`] before a session uses them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct AdaptiveSettings {
+    /// Lowest tempo the session may reach through slowdowns.
+    min_bpm: f64,
+    /// Highest supported tempo; progression stops here without ending.
+    max_bpm: f64,
+    /// Tempo added after each clean whole-piece pass.
+    tempo_increase_bpm: f64,
+    /// Consecutive failures on one bar before the tempo drops.
+    failures_before_slowdown: u32,
+    /// Tempo removed after each group of consecutive failures.
+    slowdown_bpm: f64,
+}
+
+impl Default for AdaptiveSettings {
+    fn default() -> Self {
+        Self {
+            min_bpm: 30.0,
+            max_bpm: 250.0,
+            tempo_increase_bpm: 10.0,
+            failures_before_slowdown: 3,
+            slowdown_bpm: 5.0,
+        }
+    }
+}
+
+impl AdaptiveSettings {
+    /// Clamp every field to its documented range.
+    fn normalized(self) -> Self {
+        Self {
+            min_bpm: self.min_bpm.clamp(10.0, 200.0),
+            max_bpm: self.max_bpm.clamp(50.0, 300.0),
+            tempo_increase_bpm: self.tempo_increase_bpm.clamp(1.0, 20.0),
+            failures_before_slowdown: self.failures_before_slowdown.clamp(1, 10),
+            slowdown_bpm: self.slowdown_bpm.clamp(1.0, 30.0),
+        }
+    }
+}
+
+/// Presentation phase for a Coach decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AdaptivePhase {
+    Inactive,
+    Assessment,
+    BarPractice,
+    Consolidation,
+    Acceleration,
+    Deceleration,
+    Reassessment,
+    Diagnostic,
+}
+
+/// The concrete action the playback layer takes at an attempt boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AdaptiveAction {
+    Start,
+    Repeat,
+    ReduceTempo,
+    AdvanceBar,
+    BeginConsolidation,
+    BeginReassessment,
+    IncreaseTempo,
+    BeginDiagnostic,
+}
+
+/// A completed attempt presented to the Coach session.
+#[derive(Debug, Clone)]
+struct AdaptiveAttempt {
+    summary: SessionSummary,
+    /// The concrete bars that were played for this attempt, in score order.
+    performed_bars: Vec<usize>,
+}
+
+/// The next Coach step. Playback applies this only at an attempt boundary.
+#[derive(Debug, Clone, PartialEq)]
+struct AdaptiveDecision {
+    phase: AdaptivePhase,
+    action: AdaptiveAction,
+    bpm: f64,
+    bars: Vec<usize>,
+    explanation: String,
+    /// Accuracy of the just-completed whole-selection attempt, if any.
+    attempt_accuracy: Option<f64>,
+    /// Tempo the just-completed attempt was performed at.
+    attempt_bpm: f64,
+    /// Improvement in percentage points versus a comparable attempt.
+    improvement_points: Option<f64>,
+    /// Accuracy of the diagnostic baseline when this concludes a diagnostic.
+    baseline_accuracy: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -9474,7 +9570,6 @@ fn App() -> impl IntoView {
                 &AdaptiveAttempt {
                     summary: summary.clone(),
                     performed_bars: performed,
-                    current_bpm,
                 },
                 conditions,
             );
@@ -12662,7 +12757,6 @@ mod precision_projection_tests {
 mod tests {
     use super::*;
     use crate::learning_paths::same_exercise;
-    use rudiment_core::adaptive::AdaptiveController;
     use rudiment_core::learning::PrecisionAuthority;
     use rudiment_core::practice::loop_label;
     use rudiment_core::{Hand, PerformanceAward};
@@ -12710,7 +12804,6 @@ mod tests {
                 &AdaptiveAttempt {
                     summary: failed.clone(),
                     performed_bars: vec![0],
-                    current_bpm: bpm,
                 },
                 adaptive_conditions(bpm, metronome),
             );
@@ -12772,7 +12865,6 @@ mod tests {
                 &AdaptiveAttempt {
                     summary: late.clone(),
                     performed_bars: vec![0],
-                    current_bpm: previous_bpm,
                 },
                 PracticeConditions::new(60.0, metronome, previous_tolerance, 200.0),
             );
@@ -12836,7 +12928,6 @@ mod tests {
             &AdaptiveAttempt {
                 summary: clean,
                 performed_bars: vec![0, 2],
-                current_bpm: 60.0,
             },
             adaptive_conditions(60.0, MetronomeSupport::Off),
         );
@@ -12877,7 +12968,6 @@ mod tests {
                 &AdaptiveAttempt {
                     summary: empty.clone(),
                     performed_bars: vec![0],
-                    current_bpm: bpm,
                 },
                 adaptive_conditions(bpm, metronome),
             );
@@ -13040,180 +13130,6 @@ mod tests {
         for reserved in ["r", " ", "escape", "tab"] {
             assert_eq!(keyboard_drum_binding(reserved), None);
         }
-    }
-
-    #[test]
-    fn adaptive_attempts_count_in_on_full_sheets_and_tempo_changes() {
-        // The configured count-in applies to every full-sheet assessment
-        // attempt and to a tempo change decided during single-bar practice
-        // (issue 194). Unchanged-tempo single-bar repetitions never count in.
-        let expected = two_note_bar();
-        let clean_attempt = score_session_with_tempo_map(
-            &expected,
-            &[observed_at(0.0), observed_at(1_000.0)],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let empty_attempt = score_session_with_tempo_map(
-            &expected,
-            &[],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let attempt = |summary: &SessionSummary| AdaptiveAttempt {
-            summary: summary.clone(),
-            performed_bars: vec![0],
-            current_bpm: 60.0,
-        };
-
-        let mut controller =
-            AdaptiveController::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 2.0);
-
-        // The initial full-sheet attempt has a count-in.
-        let previous = controller.phase();
-        let decision = controller.start();
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.action, AdaptiveAction::Start);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-        // The half-bar option is a configured, non-off count-in (stored as 3)
-        // and is carried through adaptive transitions unchanged.
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 3), 3);
-
-        // A completely missed full-sheet attempt slows down and enters
-        // single-bar practice: the tempo change and the remediation entry
-        // share one count-in at the new tempo instead of two.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::ReduceTempo);
-        assert_eq!(decision.bpm, 42.0);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // Failing the bar at an unchanged tempo repeats it without a count-in.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 0);
-
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 0);
-
-        // Three consecutive failures reduce the tempo during remediation: the
-        // next remedial bar begins with a count-in at the new BPM.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::ReduceTempo);
-        assert_eq!(decision.bpm, 37.0);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // Passing the bar returns to whole-piece consolidation with a count-in.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&clean_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
-        assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // A clean full-sheet pass raises the tempo; the next attempt at the
-        // new BPM still has a count-in.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&clean_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
-        assert_eq!(decision.bpm, 47.0);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // Repeating the full sheet at the same tempo (100% with extra hits)
-        // keeps the count-in.
-        let extras_attempt = score_session_with_tempo_map(
-            &expected,
-            &[observed_at(0.0), observed_at(500.0), observed_at(1_000.0)],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&extras_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(decision.bpm, controller.current_bpm());
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // With the count-in turned off, no transition counts in, not even a
-        // tempo change: the configured count-in bars remain authoritative.
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 0), 0);
-    }
-
-    #[test]
-    fn adaptive_clamped_remediation_entry_still_counts_in() {
-        // Issue 193: when a failed full-sheet assessment cannot reduce the
-        // tempo because it already sits at the supported floor, the decision
-        // reports a plain repeat in bar practice — yet entry into remediation
-        // still needs the one count-in before the first remedial bar.
-        // Subsequent unchanged-tempo remedial repeats stay continuous.
-        let expected = two_note_bar();
-        let empty_attempt = score_session_with_tempo_map(
-            &expected,
-            &[],
-            30.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let attempt = |summary: &SessionSummary| AdaptiveAttempt {
-            summary: summary.clone(),
-            performed_bars: vec![0],
-            current_bpm: 30.0,
-        };
-
-        // The exercise tempo equals the supported minimum, so the first
-        // failed full-sheet attempt cannot reduce the tempo.
-        let mut controller =
-            AdaptiveController::new(AdaptiveSettings::default(), 30.0, vec![0], 1, vec![2], 2.0);
-        let decision = controller.start();
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.bpm, 30.0);
-
-        // The clamped entry into remediation reports `Repeat` at the
-        // unchanged tempo but still counts in before the first remedial bar.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(decision.bpm, 30.0);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // Repeating the same remedial bar at the unchanged tempo continues
-        // seamlessly without another count-in.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(decision.bpm, 30.0);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 0);
-
-        // The captured phase is the discriminator: the very same repeat
-        // decision counts in once when it follows a full-sheet attempt but
-        // not when it follows another remedial bar. With the count-in turned
-        // off, the configured bars remain authoritative and nothing counts in.
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Assessment, 2),
-            2
-        );
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 0), 0);
     }
 
     #[test]
@@ -15988,6 +15904,38 @@ mod tests {
         );
         assert_eq!(recovered.rejected, vec!["precision"]);
         assert_eq!(recovered.recovered, 2);
+    }
+
+    #[test]
+    fn legacy_adaptive_settings_keep_loading_with_defaults() {
+        // Settings saved by the previous algorithm may contain only some of
+        // the fields (or none at all). Every missing field keeps its default
+        // and an unknown legacy key is ignored, so old records still load.
+        let partial: AdaptiveSettings = serde_json::from_value(serde_json::json!({
+            "minBpm": 40.0,
+            "legacyAdaptiveEnabled": true
+        }))
+        .expect("legacy adaptive settings");
+        assert_eq!(partial.min_bpm, 40.0);
+        assert_eq!(partial.max_bpm, AdaptiveSettings::default().max_bpm);
+        assert_eq!(
+            partial.tempo_increase_bpm,
+            AdaptiveSettings::default().tempo_increase_bpm
+        );
+        assert_eq!(
+            partial.failures_before_slowdown,
+            AdaptiveSettings::default().failures_before_slowdown
+        );
+        assert_eq!(
+            partial.slowdown_bpm,
+            AdaptiveSettings::default().slowdown_bpm
+        );
+
+        let empty: AdaptiveSettings =
+            serde_json::from_value(serde_json::json!({})).expect("empty adaptive settings");
+        assert_eq!(empty, AdaptiveSettings::default());
+        let round_trip = serde_json::to_value(empty).expect("adaptive settings serialize");
+        assert_eq!(round_trip["minBpm"], 30.0);
     }
 
     #[test]

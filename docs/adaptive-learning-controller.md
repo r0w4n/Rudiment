@@ -1,18 +1,16 @@
 # Composable adaptive learning controller (design for #357)
 
-Status: design/contract module in `crates/core/src/learning/`. It does **not**
-replace `AdaptiveController` or `PrecisionTracker`, and nothing is wired into
-the application in this ticket.
+Status: implemented in `crates/core/src/learning/` and wired into the Coach
+session in `web/src/main.rs`. It does **not** replace `PrecisionTracker`.
 
 ## 1. Current state after #316 / PR #337
 
-### 1.1 Existing adaptive controller (`crates/core/src/adaptive.rs`)
+### 1.1 Coach adaptive session (`web/src/main.rs`)
 
-`AdaptiveController` is a deterministic state machine consuming one
-`AdaptiveAttempt` at a time and returning one `AdaptiveDecision`
-(phase, action, tempo, bars, explanation, announcement facts). The web
-application applies the decision at an attempt boundary; it owns transport and
-count-in.
+`AdaptiveSession` consumes one `AdaptiveAttempt` at a time and returns one
+`AdaptiveDecision` (phase, action, tempo, bars, explanation, announcement
+facts) from the learning policy. The web application applies the decision at
+an attempt boundary; it owns transport and count-in.
 
 Retained capabilities (requirements, not merely legacy behaviour):
 
@@ -307,7 +305,7 @@ review.
 | #362 | First usable trial; explicit opt-in; exactly one owner of execution/tolerance decisions; fixed practice conditions with the precision hold; reintegration and honest reassessment; cancellation restores settings | `PrecisionMechanism`, `PrecisionOwnership`, `PrecisionAuthority`, `AttemptQuality`, `LearningSession` | **Partially confirmed.** Single precision owner, explicit one-way cutover, the tempo-change hold and the context cap are covered. **Open:** opt-in, cancellation restoring settings, and reintegration/reassessment are runtime flow not modelled here; the design assigns tempo/metronome *application* to the execution layer, so the exact "execution/tolerance" ownership boundary needs integration agreement. |
 | #363 | Conservative pattern equivalence and transition localisation, reusing the #362 cycle and policy; no new difficulty algorithm | `bar_patterns`, `aggregate_pattern_evidence`, `localise_practice_area`, `DiagnosisPolicy`, `TrialSession` | **Implemented.** Exact expected-content signatures come from the parsed exercise, evidence is aggregated per attempt with late deterioration, localisation distinguishes repeated-pattern from transition errors, and the existing diagnosis recommendation feeds the unchanged #362 trial (full-context reassessment and fixed-condition ownership are preserved). |
 | #364 | Stable tempo progression with the #362 hold; original target kept separate; advance only on sustained evidence; no repeated tempo reductions or oscillation | `detect_sustained`, `evaluate_acceptance`, `consecutive_tempo_reductions`, `PrecisionMechanism::apply` | **Implemented.** `tempo::TempoProgression` keeps the original target separately from the current practice tempo, starts at a documented achievable tempo only when the baseline warrants it, aggregates only the run at the current tempo, advances one step after sustained success, and never lowers tempo after a poor attempt. At the floor it stops consuming attempts and offers restart or exit. `TrialSession` applies each step at a settled boundary with the configured count-in, keeps the precision hold and metronome fixed, and only reassesses the full context at the original target. |
-| #365 | Independent practice-only tolerance and metronome support; reuse the hold boundary and precision mechanisms; cutover review against the legacy controller | `PrecisionRequest`, `MetronomeRequest`, `PrecisionMechanism::project`, `LearningDecision` | **Implemented for the focused cycle.** `support::SupportProgression` moves tolerance and metronome support one dimension at a time, gates tempo until support is back at the intended conditions, restores the original support on competence/cancel, and is integrated into `TrialSession` (`with_support`). The legacy `AdaptiveController`/`PrecisionTracker` remain authoritative outside the focused trial; retiring them is still an owner/process gate, not done here. The manual eighth-to-sixteenth trial is still pending; §7.2 records its protocol and the automated policy evidence. |
+| #365 | Independent practice-only tolerance and metronome support; reuse the hold boundary and precision mechanisms; cutover review against the legacy controller | `PrecisionRequest`, `MetronomeRequest`, `PrecisionMechanism::project`, `LearningDecision` | **Implemented for the focused cycle.** `support::SupportProgression` moves tolerance and metronome support one dimension at a time, gates tempo until support is back at the intended conditions, restores the original support on competence/cancel, and is integrated into `TrialSession` (`with_support`). The Coach learning session owns the practice-only policy outside the focused trial; the legacy `PrecisionTracker` remains for canonical precision state. The manual eighth-to-sixteenth trial is still pending; §7.2 records its protocol and the automated policy evidence. |
 
 The hard constraints confirmed from #357 and the supplied contracts remain:
 
@@ -422,7 +420,7 @@ equivalent.
 
 ## 10. Non-goals in this ticket
 
-- Replacing or deleting `AdaptiveController`.
+- Replacing the Coach adaptive cycle (completed in #516).
 - Wiring a policy into `web/src/main.rs` or changing user-visible behaviour.
 - A DSL, scripting runtime, workflow engine or plugin registry.
 - Changing canonical scoring, curriculum, learning paths or persistence.

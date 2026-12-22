@@ -6,7 +6,6 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use thiserror::Error;
 
-pub mod adaptive;
 pub mod difficulty;
 pub mod dynamics;
 pub mod event_log;
