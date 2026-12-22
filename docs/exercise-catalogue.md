@@ -27,7 +27,9 @@ foot-labelled notes distinct even on simultaneous kick/snare onsets.
 `web/public/exercises/rudiments/*.mid` and `manifest.json` are the
 authoritative catalogue, not regenerated build outputs. The manifest is
 schema-versioned and records per-asset SHA-256 hashes, note counts, instrument
-maps and provenance. `scripts/generate-fixtures.mjs` generates only the
+maps and provenance. Structured authoring profiles live alongside it in
+`authoring-profiles.json`, keyed by stable ID; see
+[`exercise-authoring.md`](exercise-authoring.md) for the contract. `scripts/generate-fixtures.mjs` generates only the
 disposable bundled SMF fixtures (the startup paradiddle used by the dev
 server, retired demo files and the performance workloads); `npm run build`
 and `npm run dev` regenerate those ignored fixtures deterministically.

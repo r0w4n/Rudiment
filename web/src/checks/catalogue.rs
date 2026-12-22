@@ -175,6 +175,21 @@
     }
 
     #[test]
+    fn the_legacy_profile_exemption_is_exactly_the_frozen_manifest_ids() {
+        // The exemption is the exact 70-ID list frozen at 1f38620, not a
+        // count, an index range or a flag. A manifest addition or removal
+        // must update the frozen list deliberately.
+        let mut manifest: Vec<&str> = builtin_catalogue()
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect();
+        let mut legacy = rudiment_core::authoring::LEGACY_PROFILE_EXEMPT_IDS.to_vec();
+        manifest.sort_unstable();
+        legacy.sort_unstable();
+        assert_eq!(manifest, legacy);
+    }
+
+    #[test]
     fn every_builtin_exercise_has_canonical_metadata() {
         // Issue 497: one canonical metadata record per exercise, keyed by the
         // existing stable ID so learner progress identity is unchanged.
