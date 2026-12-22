@@ -1242,7 +1242,110 @@ mod tests {
         entry.pas_tier = None;
         entry.pas_tier_order = None;
         entry.pas_learning_order = None;
+        entry.authoring_profile = Some(synthetic_specialist_profile(id));
         entry
+    }
+
+    /// A valid authoring profile for a test-only specialist. It annotates an
+    /// ID that already exists in the test catalogue; it never adds one.
+    fn synthetic_specialist_profile(
+        id: &'static str,
+    ) -> rudiment_core::authoring::ExerciseAuthoringProfile {
+        use rudiment_core::authoring::{
+            AUTHORING_SCHEMA_VERSION, Authorship, BeatOffset, DeclaredPattern, DifficultyDimension,
+            EventRef, EventSelector, ExerciseAuthoringProfile, ExpectedAttack, ExpectedSilence,
+            Grid, InapplicableField, LearningRole, Limb, LimbAssignment, LineRole, Meter,
+            NotationIntent, ParentEdit, PedagogicalMethod, ProfileField, SystemCycle,
+        };
+        let reading = EventRef::new(1, BeatOffset::new(0, 1), 38);
+        ExerciseAuthoringProfile {
+            schema_version: AUTHORING_SCHEMA_VERSION,
+            exercise_id: id.into(),
+            family_id: "synthetic-specialist-family".into(),
+            pedagogical_method: PedagogicalMethod::Groove,
+            learning_objective: "Read an isolated offbeat".into(),
+            role: LearningRole::Teaching,
+            progression_parent: Some("single-paradiddle".into()),
+            learner_prerequisite: None,
+            assessment_reference: None,
+            implementation_blocker: None,
+            primary_dimension: DifficultyDimension::Offbeat,
+            fixed_dimensions: std::collections::BTreeMap::from([(
+                DifficultyDimension::Subdivision,
+                "eighths".into(),
+            )]),
+            reading_line_id: "reading".into(),
+            system_id: None,
+            meter: Meter {
+                numerator: 4,
+                denominator: 4,
+            },
+            grid: Grid {
+                subdivisions_per_beat: 2,
+            },
+            expected_attacks: vec![ExpectedAttack {
+                event: reading.clone(),
+                line: LineRole::Reading,
+            }],
+            expected_silences: Vec::<ExpectedSilence>::new(),
+            reading_event_selector: EventSelector {
+                description: "The reading line".into(),
+                events: vec![reading.clone()],
+            },
+            system_cycle: None::<SystemCycle>,
+            limb_assignments: vec![LimbAssignment {
+                event: reading,
+                limb: Limb::Rh,
+            }],
+            fixed_limbs: Vec::new(),
+            reading_limb: None,
+            declared_patterns: Vec::<DeclaredPattern>::new(),
+            notation_intent: NotationIntent {
+                rest_or_tie: "Rest on the omitted position".into(),
+                sticking: "Show the assigned limb".into(),
+                articulation: "No added articulation".into(),
+                rendering_verification: "Compare the engraving with the declared events".into(),
+            },
+            expected_parent_edit: Some(ParentEdit {
+                summary: "Move one onset off the beat".into(),
+                invariants: vec!["Keep the subdivision unchanged".into()],
+            }),
+            authorship: Authorship {
+                author: "Rudiment tests".into(),
+                provenance: "Test-only synthetic specialist".into(),
+                originality: "Original test fixture".into(),
+            },
+            inapplicable_fields: vec![
+                InapplicableField {
+                    field: ProfileField::LearnerPrerequisite,
+                    reason: "No prerequisite".into(),
+                },
+                InapplicableField {
+                    field: ProfileField::AssessmentReference,
+                    reason: "Not assessment material".into(),
+                },
+                InapplicableField {
+                    field: ProfileField::SystemId,
+                    reason: "No repeating system".into(),
+                },
+                InapplicableField {
+                    field: ProfileField::SystemCycle,
+                    reason: "No repeating system".into(),
+                },
+                InapplicableField {
+                    field: ProfileField::FixedLimbs,
+                    reason: "No fixed limbs".into(),
+                },
+                InapplicableField {
+                    field: ProfileField::ReadingLimb,
+                    reason: "No designated reading limb".into(),
+                },
+                InapplicableField {
+                    field: ProfileField::DeclaredPatterns,
+                    reason: "No declared cycle".into(),
+                },
+            ],
+        }
     }
 
     /// The real catalogue plus three synthetic specialists inserted before,
@@ -1256,6 +1359,15 @@ mod tests {
             let middle = entries.len() / 2;
             entries.insert(middle, synthetic_specialist(SYNTHETIC_SPECIALIST_IDS[1]));
             entries.push(synthetic_specialist(SYNTHETIC_SPECIALIST_IDS[2]));
+            // The same authoring validation the shipped catalogue uses. The
+            // specialists are profiled; the 70 legacy IDs stay exempt.
+            let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+            let profiles: Vec<_> = entries
+                .iter()
+                .filter_map(|entry| entry.authoring_profile.clone())
+                .collect();
+            rudiment_core::authoring::validate_catalogue(&ids, &profiles)
+                .expect("test authoring catalogue is valid");
             entries
         })
     }

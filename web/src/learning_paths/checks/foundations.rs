@@ -171,6 +171,12 @@ fn foundations_excludes_synthetic_specialists_from_every_resolution() {
     assert_eq!(ids, LEGACY_FOUNDATIONS_ORDER);
 
     for specialist in SYNTHETIC_SPECIALIST_IDS {
+        // A valid profiled specialist survives loading and selection. It is a
+        // real pool entry, but the curated Foundations view never admits it.
+        let profiled = catalogue_entry_in(catalogue, specialist)
+            .and_then(|entry| entry.authoring_profile.as_ref())
+            .expect("specialist has an authoring profile");
+        rudiment_core::authoring::validate_profile(profiled).expect("specialist profile is valid");
         assert!(
             !ids.contains(&specialist),
             "{specialist} leaked into Foundations: {ids:?}"

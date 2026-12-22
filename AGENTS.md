@@ -15,6 +15,8 @@
 
 - Prefer deleting proven dead code and consolidating duplicated rules or state when it is safe. Preserve readability, useful tests and performance; there is no line-count quota and no wholesale migration.
 
+- Every new exercise must introduce a specific, demonstrable learning opportunity. Its content, prerequisite relationship and difficulty progression must be independently recoverable from the authored assets; technical validation alone is insufficient. New exercises follow the contract in `docs/exercise-authoring.md`, including the structured authoring profile; the 70 catalogue IDs frozen at commit `1f38620` remain legacy profile exemptions.
+
 ## Architecture and generated assets
 
 - `crates/core` is the web-independent MIDI/timing/scoring domain; `web/src/main.rs` is the Leptos/WASM UI and practice state. `web/js/bridge.js` handles Web MIDI, Tone.js audio, VexFlow notation and IndexedDB. Tone.Transport is the authoritative musical clock; rendering must not become a second scheduler.

@@ -4,8 +4,12 @@
 //! filters consume this metadata; the catalogue never depends on them.
 
 use rudiment_core::Exercise;
+use rudiment_core::authoring::{
+    AUTHORING_SCHEMA_VERSION, AuthoringCatalogue, ExerciseAuthoringProfile, validate_catalogue,
+};
 use rudiment_core::metadata::ExerciseMetadata;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +52,9 @@ pub(super) struct BuiltinRudiment {
     pub(super) exercise_type: String,
     pub(super) technique_tags: Vec<String>,
     pub(super) metadata: ExerciseMetadata,
+    /// Optional structured authoring profile. Legacy IDs may omit it; new IDs
+    /// cannot (validated when the catalogue is constructed).
+    pub(super) authoring_profile: Option<ExerciseAuthoringProfile>,
     pub(super) meter: String,
     pub(super) bars: u32,
     pub(super) starting_bpm: f64,
@@ -118,31 +125,56 @@ pub(super) fn builtin_catalogue() -> &'static [BuiltinRudiment] {
         let file: CatalogueManifestFile =
             serde_json::from_str(include_str!("../public/exercises/rudiments/manifest.json"))
                 .expect("built-in exercise catalogue manifest parses");
+        let authoring: AuthoringCatalogue = serde_json::from_str(include_str!(
+            "../public/exercises/rudiments/authoring-profiles.json"
+        ))
+        .expect("built-in authoring profiles parse");
+        assert_eq!(
+            authoring.schema_version, AUTHORING_SCHEMA_VERSION,
+            "built-in authoring profiles use the current schema"
+        );
+        let catalogue_ids: Vec<&str> = file
+            .exercises
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect();
+        if let Err(errors) = validate_catalogue(&catalogue_ids, &authoring.profiles) {
+            panic!("built-in authoring profiles are invalid: {errors:?}");
+        }
+        let mut profiles: BTreeMap<String, ExerciseAuthoringProfile> = authoring
+            .profiles
+            .into_iter()
+            .map(|profile| (profile.exercise_id.clone(), profile))
+            .collect();
         let entries: Vec<BuiltinRudiment> = file
             .exercises
             .into_iter()
-            .map(|entry| BuiltinRudiment {
-                difficulty: parse_difficulty_label(&entry.difficulty)
-                    .unwrap_or(Difficulty::Beginner),
-                id: entry.id,
-                title: entry.title,
-                description: entry.description,
-                exercise_type: entry.exercise_type,
-                technique_tags: entry.technique_tags,
-                metadata: entry.metadata,
-                meter: entry.meter,
-                bars: entry.bars,
-                starting_bpm: entry.starting_bpm,
-                asset_path: entry.asset_path,
-                provenance: entry.provenance,
-                instruments: entry.instruments,
-                note_count: entry.note_count,
-                sha256: entry.sha256,
-                pas_number: entry.pas_number,
-                pas_family: entry.pas_family,
-                pas_tier: entry.pas_tier,
-                pas_tier_order: entry.pas_tier_order,
-                pas_learning_order: entry.pas_learning_order,
+            .map(|entry| {
+                let authoring_profile = profiles.remove(&entry.id);
+                BuiltinRudiment {
+                    difficulty: parse_difficulty_label(&entry.difficulty)
+                        .unwrap_or(Difficulty::Beginner),
+                    id: entry.id,
+                    title: entry.title,
+                    description: entry.description,
+                    exercise_type: entry.exercise_type,
+                    technique_tags: entry.technique_tags,
+                    metadata: entry.metadata,
+                    authoring_profile,
+                    meter: entry.meter,
+                    bars: entry.bars,
+                    starting_bpm: entry.starting_bpm,
+                    asset_path: entry.asset_path,
+                    provenance: entry.provenance,
+                    instruments: entry.instruments,
+                    note_count: entry.note_count,
+                    sha256: entry.sha256,
+                    pas_number: entry.pas_number,
+                    pas_family: entry.pas_family,
+                    pas_tier: entry.pas_tier,
+                    pas_tier_order: entry.pas_tier_order,
+                    pas_learning_order: entry.pas_learning_order,
+                }
             })
             .collect();
         // Every exercise source shares the canonical metadata schema; the
