@@ -8476,54 +8476,6 @@ fn App() -> impl IntoView {
         })
     };
 
-    // Adaptive training is a standalone mode toggle (issue 138), independent
-    // of playback: toggling it never starts, pauses, restarts or resets a run.
-    // Enabling only selects the mode; the next Start opens the adaptive
-    // session. Disabling keeps the current position, tempo and loop scope so
-    // an active run continues as ordinary practice without a jump or reset,
-    // while the adaptive-only progression state is dropped: without the
-    // controller no later attempt summary can advance, reschedule or restore
-    // the session, so no stale timers or scheduled transitions survive.
-    let adaptive_controller_for_toggle = adaptive_controller.clone();
-    let drain_for_toggle = drain_slot.clone();
-    let pending_launch_for_toggle = pending_launch.clone();
-    let trial_session_for_toggle = trial_session.clone();
-    let timing_trend_for_toggle = timing_trend.clone();
-    let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
-        let enable = !adaptive_mode.get_untracked();
-        adaptive_mode.set(enable);
-        // Coach cues are mode-scoped: switching either way starts clean, and
-        // the overlay is absent entirely while Coach is off.
-        timing_trend_for_toggle.reset_cue();
-        if enable {
-            // #362: only one controller may own execution or tolerance for a
-            // session. Starting an adaptive session cancels the focused trial
-            // and restores its original selection, loops and tolerance.
-            if let Some(mut session) = trial_session_for_toggle.borrow_mut().take() {
-                let restored = session.cancel();
-                restore_trial_settings(
-                    restored,
-                    selected_bars,
-                    loops,
-                    repeat_bar_until_good,
-                    precision_tolerance,
-                    bpm,
-                    metronome,
-                    subdivision,
-                );
-            }
-            trial_precision_hold.set(None);
-            trial_prompt.set(None);
-            return;
-        }
-        adaptive_session_active.set(false);
-        adaptive_bars.set(None);
-        adaptive_status.set(None);
-        adaptive_controller_for_toggle.borrow_mut().take();
-        drain_for_toggle.borrow_mut().take();
-        pending_launch_for_toggle.borrow_mut().take();
-    });
-
     let scoring_for_reset = scoring_engine.clone();
     let drain_for_reset = drain_slot.clone();
     let pending_launch_for_reset = pending_launch.clone();
@@ -8601,6 +8553,66 @@ fn App() -> impl IntoView {
             loops.set(adaptive_original_loops.get_untracked());
         }
     });
+
+    // Coach is a session mode (issue 563): toggling it during an active
+    // Practice or Performance attempt (including count-in and pause) stops and
+    // resets that attempt through the existing stop transition instead of
+    // letting it continue under the changed coaching state. The new setting is
+    // applied, but the exercise is not restarted automatically: the player
+    // starts again explicitly. While idle the toggle only changes the setting,
+    // so a completed result is left alone.
+    let adaptive_controller_for_toggle = adaptive_controller.clone();
+    let drain_for_toggle = drain_slot.clone();
+    let pending_launch_for_toggle = pending_launch.clone();
+    let trial_session_for_toggle = trial_session.clone();
+    let timing_trend_for_toggle = timing_trend.clone();
+    let stop_for_toggle = stop_for_navigation.clone();
+    let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
+        let enable = !adaptive_mode.get_untracked();
+        // The tempo in effect is the one the player is practising at, which
+        // may already be adapted (issue 248). The stop transition restores the
+        // adaptive session's original tempo; keep the effective tempo across
+        // it so a toggle never silently undoes an adaptation.
+        let tempo_before_toggle = bpm.get_untracked();
+        // Reuse the established stop/reset lifecycle for the transport,
+        // scoring ledger, playhead, scheduled callbacks and metronome. It also
+        // ends an adaptive session and restores its original tempo and loop
+        // scope, so the interrupted attempt cannot be recorded or awarded.
+        stop_for_toggle();
+        bpm.set(tempo_before_toggle);
+        adaptive_mode.set(enable);
+        // Coach cues are mode-scoped: switching either way starts clean, and
+        // the overlay is absent entirely while Coach is off.
+        timing_trend_for_toggle.reset_cue();
+        if enable {
+            // #362: only one controller may own execution or tolerance for a
+            // session. Starting an adaptive session cancels the focused trial
+            // and restores its original selection, loops and tolerance.
+            if let Some(mut session) = trial_session_for_toggle.borrow_mut().take() {
+                let restored = session.cancel();
+                restore_trial_settings(
+                    restored,
+                    selected_bars,
+                    loops,
+                    repeat_bar_until_good,
+                    precision_tolerance,
+                    bpm,
+                    metronome,
+                    subdivision,
+                );
+            }
+            trial_precision_hold.set(None);
+            trial_prompt.set(None);
+            return;
+        }
+        adaptive_session_active.set(false);
+        adaptive_bars.set(None);
+        adaptive_status.set(None);
+        adaptive_controller_for_toggle.borrow_mut().take();
+        drain_for_toggle.borrow_mut().take();
+        pending_launch_for_toggle.borrow_mut().take();
+    });
+
     let toggle_bar: Rc<dyn Fn(usize)> = {
         let pause = pause_run.clone();
         let save = save_current_settings.clone();
@@ -12000,7 +12012,7 @@ fn App() -> impl IntoView {
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
             <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label><div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{onboarding_from_settings.set(true);settings_open.set(false);onboarding_open.set(true);focus_onboarding_heading();}>"MIDI connection setup…"</button></div></section>
             <section><h3>"Coach"</h3>
-              <p class="help">"Coach assesses the whole exercise uninterrupted. It observes a few familiarisation attempts, then changes one difficulty dimension at a time: it adds metronome support before lowering the tempo, raises the tempo after sustained clean success and isolates the bars that keep failing. Select it with the Coach toggle in the transport controls; while the toggle is on, Start and Restart run Coach sessions, and switching it off returns to normal practice without stopping playback."</p>
+              <p class="help">"Coach assesses the whole exercise uninterrupted. It observes a few familiarisation attempts, then changes one difficulty dimension at a time: it adds metronome support before lowering the tempo, raises the tempo after sustained clean success and isolates the bars that keep failing. Select it with the Coach toggle in the transport controls; while the toggle is on, Start and Restart run Coach sessions. Switching the toggle during an attempt stops and resets it so the next Start uses the new setting."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Maximum BPM · {}", adaptive_settings.get().max_bpm)}<input type="range" min="100" max="250" step="1" prop:value=move || adaptive_settings.get().max_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(250.0); adaptive_settings.update(|s| s.max_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Tempo increase after a clean pass · {} BPM", adaptive_settings.get().tempo_increase_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().tempo_increase_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(10.0); adaptive_settings.update(|s| s.tempo_increase_bpm=v); save_adaptive_settings();}/></label>

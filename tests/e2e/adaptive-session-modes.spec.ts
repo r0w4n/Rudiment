@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect, setCountIn} from './fixtures';
+import { selectLoops, setTempo } from './rudiment-helpers';
 
 // Coach is a transport toggle (issue 138): selecting it is
 // independent of playback, and Start then opens an adaptive session. These
@@ -162,21 +163,129 @@ test('leaving an adaptive session via the library keeps the Adaptive toggle for 
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
 
-  // Switching the toggle off returns to standard practice for the next Start.
+  // Switching the toggle off during an active Coach attempt stops and resets
+  // it (issue 563) instead of letting it continue uncoached.
   await page.getByRole('button', { name: 'Coach' }).click();
   await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute(
     'aria-pressed',
     'false',
   );
-  await page.getByRole('button', { name: /Restart/ }).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect.poll(() => sessionActive(page), { timeout: 5_000 }).toBe(false);
-
-  // The toggle is independent of playback: selecting it while running must not
-  // restart, pause or end the standard session.
-  await page.getByRole('button', { name: 'Coach' }).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
   expect(await sessionActive(page)).toBe(false);
+
+  // While idle the toggle only changes the setting: it never starts playback.
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+  expect(await sessionActive(page)).toBe(false);
+});
+
+const transportActive = (page: Page) =>
+  page.evaluate(() => (window as any).rudiment?.audioDiagnostics?.().activeRun ?? false);
+
+test('toggling Coach during a running attempt stops and resets Performance and Practice', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await disableCountIn(page);
+
+  // A standard Performance attempt: turning Coach on resets it instead of
+  // continuing under the changed coaching state.
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.start-button')).toHaveAttribute('aria-label', /^Start practice/);
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+  expect(await sessionActive(page)).toBe(false);
+  await expect.poll(() => transportActive(page)).toBe(false);
+  await expect(page.locator('#result-dialog')).not.toBeVisible();
+
+  // Explicit Start opens a fresh Coach session; turning Coach off resets it.
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(page.locator('.start-button')).toHaveAttribute(
+    'aria-label',
+    /^Start performance/,
+  );
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+  expect(await sessionActive(page)).toBe(false);
+  await expect.poll(() => transportActive(page)).toBe(false);
+
+  // Practice mode (a multi-loop selection) resets on the same toggle too.
+  await selectLoops(page, '2');
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expect(page.locator('.start-button')).toHaveAttribute('aria-label', /^Start practice/);
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+  expect(await sessionActive(page)).toBe(false);
+  await expect.poll(() => transportActive(page)).toBe(false);
+
+  // The next explicit Start is a fresh attempt using the new Coach setting,
+  // with the normal count-in behaviour.
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
+});
+
+test('toggling Coach during count-in or a paused attempt stops and resets it', async ({
+  page,
+}) => {
+  await page.goto('/');
+  // A slow tempo and a two-bar count-in leave plenty of time to observe the
+  // count-in phase deterministically.
+  await setTempo(page, '60');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '2');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+
+  const currentBeat = () =>
+    page.evaluate(() => (window as any).rudiment.currentAudioBeat() as number);
+
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect.poll(currentBeat, { timeout: 5_000 }).toBeLessThan(-1);
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expect(page.locator('.start-button')).toHaveAttribute('aria-label', /^Start practice/);
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+  expect(await sessionActive(page)).toBe(false);
+  await expect.poll(() => transportActive(page)).toBe(false);
+
+  // The same reset applies to a paused attempt.
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect.poll(currentBeat, { timeout: 5_000 }).toBeLessThan(-1);
+  await expect.poll(currentBeat, { timeout: 20_000 }).toBeGreaterThanOrEqual(0);
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  expect(await sessionActive(page)).toBe(true);
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(page.locator('.start-button')).toHaveAttribute(
+    'aria-label',
+    /^Start performance/,
+  );
+  await expect(page.getByRole('button', { name: /Pause|Resume/ })).toHaveCount(0);
+  expect(await sessionActive(page)).toBe(false);
+  await expect.poll(() => transportActive(page)).toBe(false);
 });
 
 test('transport stays reachable and unclipped across viewports and notation themes', async ({ page }) => {
