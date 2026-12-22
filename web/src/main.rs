@@ -4,46 +4,43 @@ use lucide_leptos::{
     ChartGantt, ChartNoAxesCombined, FastForward, ListMusic, Pause, Pencil, Play, Plus, Rewind,
     RotateCcw, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
 };
-use rudiment_core::learning::{
-    AttemptObservation, BarObservation, CanonicalAttemptResult, CanonicalWindows, DiagnosisChoice,
-    DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
-    DiagnosisRecommendation, ExplanationCode, LearningState, MetronomeSupport, PracticeConditions,
-    PracticeMode, ReassessmentVerdict, TrialSession, TrialStage, bar_patterns,
-};
 #[cfg(test)]
 use rudiment_core::learning::{
     BarRange, MetronomeRequest, TrialAcceptanceCriteria, TrialEvent, TrialRestoration,
     baseline_accuracy_pct,
 };
+use rudiment_core::learning::{
+    CanonicalWindows, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig,
+    DiagnosisPreference, DiagnosisRecommendation, ExplanationCode, LearningState, MetronomeSupport,
+    PracticeConditions, PracticeMode, ReassessmentVerdict, TrialSession, TrialStage, bar_patterns,
+};
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
-    ScoringHit, SeamlessTransition, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX,
-    TEMPO_MIN_BPM as TEMPO_MIN, Tempo, beats_per_bar, exercise_beats,
-    expanded_sequence_scoring_hits, expanded_sequence_tempo_map, expected_notes_per_bar,
-    legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_sequence_tempo_map,
-    scaled_tempo_map, scoring_hits_in_bar, source_bar, total_bars,
+    ScoringHit, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, Tempo,
+    beats_per_bar, exercise_beats, expanded_sequence_scoring_hits, expanded_sequence_tempo_map,
+    expected_notes_per_bar, legacy_selected_bars, repeat_bar_segment, retime_tempo_map,
+    scaled_sequence_tempo_map, scaled_tempo_map, scoring_hits_in_bar, total_bars,
 };
 #[cfg(test)]
 use rudiment_core::practice::{expanded_sequence_hits, hits_in_bar};
-use rudiment_core::precision::{
-    PrecisionState, PrecisionTracker, context_cap_ms, project_judgement,
-};
+use rudiment_core::precision::{PrecisionState, PrecisionTracker, context_cap_ms};
 #[cfg(test)]
 use rudiment_core::score_session_with_tempo_map;
 use rudiment_core::timing_cue::TimingCue;
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, DeliveryOutcome, Exercise,
-    ExpectedHit, IncrementalScorer, InputSource, Instrument, Judgement, MAX_MIDI_FILE_BYTES,
-    MidiBinding, ObservedHit, SCORING_INVALID_HIT_PENALTY, SCORING_VERSION, ScoringConfig,
-    ScoringFeedback, SessionSummary, TempoChange, beat_at_elapsed_ms, classify_midi,
-    elapsed_ms_at_beat, paradiddle, parse_midi, performance_rating_with_perfect,
+    IncrementalScorer, InputSource, Instrument, MAX_MIDI_FILE_BYTES, MidiBinding, ObservedHit,
+    SCORING_VERSION, ScoringConfig, SessionSummary, classify_midi, elapsed_ms_at_beat, paradiddle,
+    parse_midi,
 };
 #[cfg(test)]
-use rudiment_core::{HitResult, performance_rating, summary_from_results};
+use rudiment_core::{ExpectedHit, Judgement, ScoringFeedback, TempoChange};
+#[cfg(test)]
+use rudiment_core::{HitResult, performance_rating};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, HashSet, VecDeque},
+    collections::{HashSet, VecDeque},
     rc::Rc,
     sync::Arc,
     sync::atomic::{AtomicBool, Ordering},
@@ -60,6 +57,7 @@ mod coach_session;
 mod coach_status;
 mod coach_trend;
 mod coach_trial;
+mod execution;
 /// Learning Paths domain/data layer (issue 165): pure path definitions and
 /// selectors over the canonical built-in catalogue and saved performance
 /// history. Stage 2 (navigation UI) will consume its public selectors, so the
@@ -68,8 +66,10 @@ mod coach_trial;
 mod learning_paths;
 mod library_filters;
 mod library_ui;
+mod live_feedback;
 mod pathway_advance;
 mod pathway_ui;
+mod presentation;
 mod progress;
 mod records;
 mod settings;
@@ -87,10 +87,9 @@ use catalogue::{
 };
 use coach_advance::{AdaptiveAdvanceInputs, build_adaptive_advance};
 use coach_observation::{
-    ContinuousRepetitionDiagnosis, DiagnosisBarMap, DiagnosisPromptSignals,
-    RepetitionDiagnosisContext, diagnosis_metronome_support, diagnosis_observation,
-    diagnosis_prompt_key, diagnosis_prompt_suppressed, diagnosis_recommendation_identity,
-    empty_bar_observation, record_bar_judgement, record_repetition_summaries,
+    ContinuousRepetitionDiagnosis, DiagnosisPromptSignals, RepetitionDiagnosisContext,
+    diagnosis_metronome_support, diagnosis_observation, diagnosis_prompt_key,
+    diagnosis_prompt_suppressed, diagnosis_recommendation_identity, record_repetition_summaries,
 };
 #[cfg(test)]
 use coach_observation::{attempt_metronome_support, diagnosis_bar_observations};
@@ -110,13 +109,29 @@ use coach_trial::{
     TrialPrompt, discard_trial_for_exercise_reset, resolve_practice_tolerance,
     restore_metronome_support, restore_trial_settings, trial_continues_after_attempt,
 };
+#[cfg(test)]
+use execution::{
+    LiveTimingContext, bar_attempt_is_good, combined_summaries, include_failed_repeat_attempts,
+    live_judgement_for_hit,
+};
+use execution::{
+    RepeatAttemptAggregate, confirmed_attempt_is_good, count_in_hit_is_scorable,
+    count_in_origin_shift, frame_origin_ms, rebase_hits_for_resume, resumable_origin,
+    session_start_ms_at_beat, validated_handoff_start,
+};
 use library_filters::{
     Favourites, LIBRARY_INSTRUMENTS, LIBRARY_SOURCES, LIBRARY_TECHNIQUES, LIBRARY_TYPES,
     LibraryFilters, SavedLibraryFilters, builtin_instruments, builtin_type, persist_favourites,
     sanitise_library_facet,
 };
 use library_ui::LibraryBindings;
+use live_feedback::{
+    FeedbackPresenter, LiveJudgement, live_feedback_from_scoring, project_live_for_display,
+};
+#[cfg(test)]
+use live_feedback::{merge_live_feedback, remove_drained_events};
 use pathway_ui::restore_learning_paths_focus;
+use presentation::{metronome_indicator_groups, presentation_exercise};
 #[cfg(test)]
 use progress::{
     BestAchievement, CANONICAL_PARADIDDLE_HASH, LEGACY_PARADIDDLE_HASH, is_white_mastery,
@@ -124,12 +139,14 @@ use progress::{
 };
 use progress::{
     achievement_copy, best_achievement, display_score, exercise_hash_matches, format_practice_time,
-    is_new_high_score, is_white_mastery_from, percentage, progress_chart_points, progress_entries,
-    timing_diagnostic, warm_up_comparison, warm_up_progress_entries,
+    is_new_high_score, percentage, progress_chart_points, progress_entries, timing_diagnostic,
+    warm_up_comparison, warm_up_progress_entries,
 };
+#[cfg(test)]
+use records::SessionAggregates;
 use records::{
-    HistoryImportSummary, SavedMidiImport, SavedMidiProfile, SessionAggregates, SessionRecord,
-    WarmUpSessionRecord, js_error_message, reload_history,
+    HistoryImportSummary, SavedMidiImport, SavedMidiProfile, SessionRecord, WarmUpSessionRecord,
+    js_error_message, reload_history,
 };
 use settings::{
     ProfilePrompt, ProfileRegistry, Settings, persist_settings, recover_settings, settings_json,
@@ -1635,860 +1652,8 @@ fn performance_now_ms() -> f64 {
         .unwrap_or(0.0)
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-struct LiveJudgement {
-    expected_id: Option<String>,
-    #[serde(default)]
-    iteration: Option<usize>,
-    expected_beat: Option<f64>,
-    actual_beat: Option<f64>,
-    instrument: Instrument,
-    judgement: Judgement,
-    error_ms: f64,
-    excellent: bool,
-    note_score: f64,
-    event_id: Option<String>,
-    #[serde(default)]
-    confirmed: bool,
-}
-
 fn json_compatible<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-}
-
-#[derive(Serialize)]
-struct PresentationHit<'a> {
-    #[serde(flatten)]
-    hit: &'a ExpectedHit,
-    source_bar: usize,
-}
-
-#[derive(Serialize)]
-struct PresentationExercise<'a> {
-    meter_numerator: u8,
-    meter_denominator: u8,
-    ticks_per_beat: u16,
-    hits: Vec<PresentationHit<'a>>,
-}
-
-fn presentation_exercise(exercise: &Exercise) -> PresentationExercise<'_> {
-    let bar_beats = beats_per_bar(exercise);
-    PresentationExercise {
-        meter_numerator: exercise.meter_numerator,
-        meter_denominator: exercise.meter_denominator,
-        ticks_per_beat: exercise.ticks_per_beat,
-        hits: exercise
-            .hits
-            .iter()
-            .map(|hit| PresentationHit {
-                hit,
-                source_bar: source_bar(hit, bar_beats),
-            })
-            .collect(),
-    }
-}
-
-/// Indicators per beat group in the visual metronome: the main-beat light
-/// followed by one light per remaining click subdivision. Grouping follows the
-/// exercise's metre, so the display is never hard-coded to four beats.
-fn metronome_indicator_groups(beats: usize, subdivision: u8) -> Vec<usize> {
-    vec![usize::from(subdivision.max(1)); beats.max(1)]
-}
-
-fn rebase_hits_for_resume(hits: &mut [ObservedHit], previous_start_ms: f64, next_start_ms: f64) {
-    let shift = next_start_ms - previous_start_ms;
-    for hit in hits {
-        hit.timestamp_ms += shift;
-    }
-}
-
-/// The scoring origin a pause must preserve, or `None` when no run has
-/// established one yet.
-///
-/// Every finite origin is resumable, including a negative one: starting
-/// practice at a later bar can place beat 0 before the page's performance
-/// clock began. `run_start_ms` uses 0.0 as its "no run yet" sentinel, so its
-/// sign cannot decide validity; the live scorer, created in the same transport
-/// frame that records the origin, is the reliable indicator.
-fn resumable_origin(scorer_active: bool, run_start_ms: f64) -> Option<f64> {
-    scorer_active.then_some(run_start_ms)
-}
-
-/// Whether a strike that arrives during count-in/starting may be scored.
-///
-/// The origin may legitimately be negative, so validity comes from the live
-/// scorer rather than the origin's sign. The timing window still rejects a hit
-/// that lands far ahead of the first practice beat.
-fn count_in_hit_is_scorable(scorer_active: bool, timestamp_ms: f64, first_hit_ms: f64) -> bool {
-    scorer_active && timestamp_ms >= first_hit_ms - DEFAULT_MATCH_MS
-}
-
-/// Resolve the start of a deferred adaptive attempt at its handoff boundary.
-///
-/// A seamless request is revalidated through the practice engine's
-/// [`SeamlessTransition`] against the sequence that just ran. Adopting the
-/// transport off the bar grid would desynchronise notation from the clock, so
-/// a rejected request falls back to a fresh clock with no preparation instead.
-/// A restart keeps its configured count-in unchanged.
-fn validated_handoff_start(
-    exercise: &Exercise,
-    running: &BarSequence,
-    boundary: f64,
-    target_bars: &[usize],
-    tempo: Tempo,
-    requested: ExecutionStart,
-) -> ExecutionStart {
-    if !requested.continues_transport() {
-        return requested;
-    }
-    SeamlessTransition::new(
-        exercise,
-        running,
-        boundary,
-        &BarSelection::Bars(target_bars.to_vec()),
-        tempo,
-    )
-    .map(|transition| transition.execution_start())
-    .unwrap_or_else(|_| ExecutionStart::restart(CountIn::Off))
-}
-
-fn session_start_ms_at_beat(
-    start_ms: f64,
-    offset: f64,
-    bpm: f64,
-    tempo_map: &[TempoChange],
-) -> f64 {
-    start_ms - elapsed_ms_at_beat(offset, bpm, tempo_map)
-}
-
-/// Resolve the authoritative scoring origin for one transport frame.
-///
-/// The run has exactly one origin: the performance time of timeline beat 0.
-/// It is pinned when the run's scorer is created and moves only at an explicit
-/// rebase - resuming a paused run, the one-shot cold-start origin correction,
-/// or a tempo change during the count-in (which re-projects the first practice
-/// beat before any practice history exists). A mid-run tempo change retimes the
-/// expected-note map but must not move the origin: the transport's beat axis is
-/// already anchored to it, so re-deriving `run_start_ms` from the retimed map
-/// would separate it from the scorer and score on-time hits late by the
-/// difference. Keeping one origin is the contract;
-/// [`IncrementalScorer::retime`] preserves the scorer's origin for the same
-/// reason.
-fn frame_origin_ms(scorer_origin: Option<f64>, session_start_ms: f64, rebase: bool) -> f64 {
-    match scorer_origin {
-        Some(origin) if !rebase => origin,
-        _ => session_start_ms,
-    }
-}
-
-/// Resolve a count-in origin rebase.
-///
-/// A tempo change during the count-in legitimately moves the first practice
-/// beat: the bridge re-projects it on the output clock and the remaining
-/// count beats shrink or grow with the new tempo. Before practice begins
-/// there is no elapsed practice history to preserve, so the transport anchor
-/// is authoritative and the scorer must follow it. Once beat `offset` is
-/// reached the origin is pinned again; a mid-run tempo change only retimes the
-/// expected-note map. Returns the next origin only when a rebase is required.
-fn count_in_origin_shift(
-    pre_practice: bool,
-    scorer_origin: Option<f64>,
-    session_start_ms: f64,
-) -> Option<f64> {
-    match scorer_origin {
-        Some(origin) if pre_practice && origin != session_start_ms => Some(session_start_ms),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-fn bar_attempt_is_good(
-    expected_count: usize,
-    matched_expected_count: usize,
-    judgements: &[LiveJudgement],
-    tolerance: RepeatTolerance,
-) -> bool {
-    matched_expected_count == expected_count
-        && judgements.len() == expected_count
-        && judgements.iter().all(|result| {
-            result.expected_beat.is_some()
-                && match tolerance {
-                    RepeatTolerance::Relaxed => matches!(
-                        result.judgement,
-                        Judgement::Perfect | Judgement::Good | Judgement::Early | Judgement::Late
-                    ),
-                    RepeatTolerance::Standard => {
-                        matches!(result.judgement, Judgement::Perfect | Judgement::Good)
-                    }
-                    RepeatTolerance::Strict => result.judgement == Judgement::Perfect,
-                }
-        })
-}
-
-#[cfg(test)]
-fn include_failed_repeat_attempts(
-    summary: &mut SessionSummary,
-    attempts: &[(usize, Vec<LiveJudgement>)],
-) {
-    let mut score_sum = summary
-        .results
-        .iter()
-        .filter(|result| result.expected_id.is_some())
-        .map(|result| result.note_score)
-        .sum::<f64>();
-    let mut invalid_hits = summary.extras + summary.wrong_instrument;
-    for (expected_count, judgements) in attempts {
-        let matched = judgements
-            .iter()
-            .filter(|judgement| judgement.expected_id.is_some())
-            .count();
-        summary.expected += *expected_count;
-        summary.matched += matched;
-        summary.missed += expected_count.saturating_sub(matched);
-        for judgement in judgements {
-            score_sum += judgement.note_score;
-            if judgement.expected_id.is_none() {
-                invalid_hits += 1;
-                if judgement.judgement == Judgement::WrongInstrument {
-                    summary.wrong_instrument += 1;
-                } else {
-                    summary.extras += 1;
-                }
-            }
-            summary.results.push(HitResult {
-                expected_id: judgement.expected_id.clone(),
-                expected_beat: judgement.expected_beat,
-                expected_timestamp_ms: None,
-                observed_ms: None,
-                actual_timestamp_ms: None,
-                error_ms: (judgement.expected_id.is_some()).then_some(judgement.error_ms),
-                window_ms: DEFAULT_MATCH_MS,
-                instrument: judgement.instrument,
-                midi_note: None,
-                judgement: judgement.judgement,
-                excellent: judgement.excellent,
-                note_score: judgement.note_score,
-                missed: false,
-            });
-        }
-        for _ in matched..*expected_count {
-            summary.results.push(HitResult {
-                expected_id: Some("failed-repeat-miss".into()),
-                expected_beat: None,
-                expected_timestamp_ms: None,
-                observed_ms: None,
-                actual_timestamp_ms: None,
-                error_ms: None,
-                window_ms: DEFAULT_MATCH_MS,
-                instrument: Instrument::Unknown,
-                midi_note: None,
-                judgement: Judgement::Missed,
-                excellent: false,
-                note_score: 0.0,
-                missed: true,
-            });
-        }
-    }
-    summary.score = (summary.expected > 0).then(|| {
-        (((score_sum - 50.0 * invalid_hits as f64) / summary.expected as f64).clamp(0.0, 100.0)
-            * 10.0)
-            .round()
-            / 10.0
-    });
-}
-
-fn display_expected_id(id: &str) -> String {
-    id.rsplit_once("-loop")
-        .filter(|(_, repetition)| repetition.parse::<u8>().is_ok())
-        .map(|(base, _)| base.to_string())
-        .unwrap_or_else(|| id.to_string())
-}
-
-fn live_feedback_from_scoring(
-    feedback: &[ScoringFeedback],
-    sequence: &BarSequence,
-    bpm: f64,
-    tempo_map: &[TempoChange],
-    origin_ms: f64,
-    latency_ms: f64,
-) -> Vec<LiveJudgement> {
-    feedback
-        .iter()
-        .enumerate()
-        .map(|(index, feedback)| {
-            let result = &feedback.result;
-            let expanded_id = result.expected_id.as_deref();
-            let actual_timeline_beat = result.actual_timestamp_ms.map(|timestamp| {
-                beat_at_elapsed_ms(timestamp - latency_ms - origin_ms, bpm, tempo_map)
-            });
-            LiveJudgement {
-                expected_id: expanded_id.map(display_expected_id),
-                iteration: expanded_id
-                    .and_then(|id| id.rsplit_once("-loop"))
-                    .and_then(|(_, suffix)| suffix.parse::<usize>().ok())
-                    .and_then(|value| value.checked_sub(1))
-                    .or_else(|| {
-                        actual_timeline_beat.map(|beat| {
-                            ((beat - sequence.origin()).max(0.0) / sequence.length()).floor()
-                                as usize
-                        })
-                    }),
-                expected_beat: result.expected_beat.map(|beat| sequence.display_beat(beat)),
-                actual_beat: actual_timeline_beat
-                    .map(|beat| sequence.display_beat(beat.max(sequence.origin()))),
-                instrument: result.instrument,
-                judgement: result.judgement,
-                error_ms: result.error_ms.unwrap_or(0.0),
-                excellent: result.excellent,
-                note_score: result.note_score,
-                event_id: Some(format!(
-                    "{}:{}:{}",
-                    expanded_id.unwrap_or("unmatched"),
-                    result
-                        .actual_timestamp_ms
-                        .map(|value| format!("{value:.3}"))
-                        .unwrap_or_else(|| "none".into()),
-                    index
-                )),
-                confirmed: feedback.confirmed,
-            }
-        })
-        .collect()
-}
-
-/// Merge a scoring update into the authoritative projection in place and
-/// report whether the projection changed. The update is keyed: expected
-/// judgements by (expected id, iteration) and unmatched strikes by event id,
-/// so a hit only rewrites the entries it produced.
-fn merge_live_feedback(current: &mut Vec<LiveJudgement>, update: Vec<LiveJudgement>) -> bool {
-    // Every update carries the complete current provisional projection. Keep
-    // only its final value for each key, then replace matching confirmed
-    // values in one pass. Repeated retain calls made a burst of provisional
-    // invalid strikes quadratic before any renderer work began.
-    let mut expected_keys = HashSet::new();
-    let mut event_keys = HashSet::new();
-    let mut replacement = update
-        .into_iter()
-        .rev()
-        .filter(|judgement| {
-            if let Some(expected_id) = &judgement.expected_id {
-                expected_keys.insert((expected_id.clone(), judgement.iteration))
-            } else if let Some(event_id) = &judgement.event_id {
-                event_keys.insert(event_id.clone())
-            } else {
-                true
-            }
-        })
-        .collect::<Vec<_>>();
-    replacement.reverse();
-    // Content changes whenever entries are replaced, removed or appended.
-    // Track that while the keyed sets are already built instead of
-    // re-comparing whole projections afterwards.
-    let mut changed = !replacement.is_empty();
-    current.retain(|judgement| {
-        let keep = judgement.confirmed
-            && if let Some(expected_id) = &judgement.expected_id {
-                !expected_keys.contains(&(expected_id.clone(), judgement.iteration))
-            } else if let Some(event_id) = &judgement.event_id {
-                !event_keys.contains(event_id)
-            } else {
-                true
-            };
-        if !keep {
-            changed = true;
-        }
-        keep
-    });
-    current.extend(replacement);
-    // The scorer retains every confirmed invalid hit for the authoritative
-    // summary. Only bound the visual projection: thousands of overlapping
-    // unmatched markers are no longer readable and would make a long
-    // continuous practice session progressively more expensive to render.
-    let unmatched = current
-        .iter()
-        .filter(|judgement| judgement.expected_id.is_none())
-        .count();
-    let mut discard = unmatched.saturating_sub(LIVE_UNMATCHED_FEEDBACK_LIMIT);
-    changed |= discard > 0;
-    current.retain(|judgement| {
-        if judgement.expected_id.is_none() && discard > 0 {
-            discard -= 1;
-            false
-        } else {
-            true
-        }
-    });
-    changed
-}
-
-/// Remove judgements whose event id is listed in `ids`, reporting whether the
-/// projection changed (issue 278 A). The boundary drain's settled tail
-/// feedback belongs to the outgoing attempt; once its summary is complete the
-/// repeated attempt must begin unjudged, while judgements the successor
-/// itself produced (different event ids, including re-judgements of the same
-/// notes) survive untouched.
-fn remove_drained_events(visible: &mut Vec<LiveJudgement>, ids: &[String]) -> bool {
-    if ids.is_empty() {
-        return false;
-    }
-    let before = visible.len();
-    visible.retain(|judgement| {
-        judgement
-            .event_id
-            .as_ref()
-            .is_none_or(|event_id| !ids.contains(event_id))
-    });
-    before != visible.len()
-}
-
-/// Keyed, revisioned presentation state for the live feedback projection.
-///
-/// The authoritative projection stays in the `live` signal and is merged in
-/// place: a scored hit never clones the current-loop vector, never re-compares
-/// whole projections and never serializes it. Every mutation marks the state
-/// dirty, and the serialized notation projection is produced at most once per
-/// visual commit - by the transport frame's feedback turn or by an explicit
-/// flush on pause - instead of once per hit. Confirmation ticks and hits
-/// therefore share the same single commit in a frame.
-struct FeedbackPresenter {
-    live: RwSignal<Vec<LiveJudgement>>,
-    /// Monotonic counter bumped whenever the projection content changes.
-    revision: Cell<u64>,
-    /// Whether the projection changed since the last visual commit.
-    dirty: Cell<bool>,
-    /// Optional display-only projection (adaptive precision, issue 209)
-    /// applied when the projection is serialized for feedback. It never
-    /// mutates the stored canonical judgements.
-    projector: FeedbackProjector,
-}
-
-/// Practice-only visible feedback projection for adaptive precision
-/// (issue 209). Applied only while Adaptive mode is on, and only to the
-/// display/feedback payloads: the canonical `SessionSummary`, scores, stars,
-/// high scores and progression always keep the fixed scoring. Matched
-/// in-window hits collapse Perfect/Good into a single visible Good within
-/// the current adaptive tolerance; everything else keeps its canonical
-/// judgement.
-fn project_live_for_display(entries: &[LiveJudgement], tolerance_ms: f64) -> Vec<LiveJudgement> {
-    entries
-        .iter()
-        .map(|entry| {
-            let mut projected = entry.clone();
-            projected.judgement = project_judgement(
-                entry.judgement,
-                entry.error_ms,
-                tolerance_ms,
-                DEFAULT_MATCH_MS,
-            );
-            // Perfect collapses into the combined Good category in the
-            // practice projection only.
-            if projected.judgement == Judgement::Good && entry.judgement == Judgement::Perfect {
-                projected.excellent = false;
-            }
-            projected
-        })
-        .collect()
-}
-
-type FeedbackProjector = RefCell<Option<Rc<dyn Fn(&[LiveJudgement]) -> Vec<LiveJudgement>>>>;
-
-impl FeedbackPresenter {
-    fn new(live: RwSignal<Vec<LiveJudgement>>) -> Self {
-        Self {
-            live,
-            revision: Cell::new(0),
-            dirty: true.into(),
-            projector: RefCell::new(None),
-        }
-    }
-
-    /// Install the adaptive-precision display projector (issue 209). Dormant
-    /// (identity) unless adaptive mode is on with a valid tolerance.
-    fn set_projector(&self, projector: impl Fn(&[LiveJudgement]) -> Vec<LiveJudgement> + 'static) {
-        *self.projector.borrow_mut() = Some(Rc::new(projector));
-    }
-
-    /// Replace the projection wholesale (loop, attempt and run resets keep
-    /// the existing clear semantics of the previous behaviour).
-    fn replace(&self, entries: Vec<LiveJudgement>) {
-        self.live.set(entries);
-        self.bump();
-    }
-
-    /// Merge one scoring update in place. `post` applies the caller's
-    /// loop-iteration filter after the keyed merge and reports whether it
-    /// removed anything. No presentation work happens here.
-    fn merge(
-        &self,
-        update: Vec<LiveJudgement>,
-        post: impl FnOnce(&mut Vec<LiveJudgement>) -> bool,
-    ) -> bool {
-        if update.is_empty() {
-            return false;
-        }
-        let mut changed = false;
-        self.live.update(|visible| {
-            changed = merge_live_feedback(visible, update);
-            changed |= post(visible);
-        });
-        if changed {
-            self.bump();
-        }
-        changed
-    }
-
-    /// Serialize the projection once per visual commit, or report that
-    /// nothing changed since the previous one. Unchanged feedback is neither
-    /// cloned nor serialized again, whatever the hit rate.
-    fn take_commit(&self) -> Option<JsValue> {
-        if !self.dirty.get() {
-            return None;
-        }
-        self.dirty.set(false);
-        let projection = self.live.read_untracked();
-        let projection = match &*self.projector.borrow() {
-            Some(project) => project(&projection),
-            None => projection.clone(),
-        };
-        Some(serde_wasm_bindgen::to_value(&projection).unwrap_or(JsValue::NULL))
-    }
-
-    fn mark_dirty(&self) {
-        self.dirty.set(true);
-    }
-
-    /// Remove judgements by event id, keyed and in place (issue 278 A). The
-    /// drained boundary ledger merges the outgoing attempt's settled tail
-    /// feedback into the successor's projection so a boundary hit stays
-    /// briefly visible; once the outgoing attempt's summary is complete those
-    /// judgements belong to the previous attempt and must not persist as
-    /// stale feedback into the repeated one. Entries the successor itself
-    /// re-judged carry different event ids and survive.
-    fn remove_event_ids(&self, ids: &[String]) -> bool {
-        let mut changed = false;
-        self.live.update(|visible| {
-            changed = remove_drained_events(visible, ids);
-        });
-        if changed {
-            self.bump();
-        }
-        changed
-    }
-
-    fn mark_clean(&self) {
-        self.dirty.set(false);
-    }
-
-    fn bump(&self) {
-        self.revision.set(self.revision.get() + 1);
-        self.dirty.set(true);
-    }
-}
-
-/// Running aggregate over the attempt summaries of one repeat-practice run.
-///
-/// Combining attempt summaries is a pure function, so each attempt is folded
-/// into this accumulator instead of being retained. Per-hit results are not
-/// kept: every view reads the aggregate fields (and the small counts derived
-/// from them), so a run's memory stays constant in the number of attempts.
-/// Diagnosis input is folded too: canonical counts plus one count record per
-/// performed bar, which is bounded by the selection rather than by attempts.
-#[derive(Debug, Clone, Default)]
-struct RepeatAttemptAggregate {
-    attempts: usize,
-    expected: usize,
-    matched: usize,
-    extras: usize,
-    wrong_instrument: usize,
-    score_sum: f64,
-    error_count: usize,
-    error_sum: f64,
-    error_abs_sum: f64,
-    error_square_sum: f64,
-    expected_results: usize,
-    expected_perfect: usize,
-    expected_unclean: bool,
-    perfect: usize,
-    good: usize,
-    early: usize,
-    late: usize,
-    /// Canonical judgement counts over every attempt. `expected` is filled
-    /// from the running total when an observation is built.
-    canonical: CanonicalAttemptResult,
-    /// Per-bar diagnosis counts keyed by source bar. The map is bounded by the
-    /// performed selection. `matched_errors_ms` is deliberately not retained:
-    /// it grows with attempts, `LearningState` stores only the counts, and the
-    /// precision tracker receives the live attempt's errors separately.
-    bars: BTreeMap<usize, BarObservation>,
-}
-
-impl RepeatAttemptAggregate {
-    fn is_empty(&self) -> bool {
-        self.attempts == 0
-    }
-
-    /// Folds one completed attempt into the running totals. The arithmetic
-    /// mirrors `summary_from_results` so the combined aggregate matches the
-    /// previous all-at-once combination.
-    fn push(&mut self, summary: &SessionSummary, bar_beats: f64, performed_bars: &[usize]) {
-        self.attempts += 1;
-        self.expected += summary.expected;
-        let bar_map = DiagnosisBarMap::new(bar_beats, performed_bars);
-        for result in &summary.results {
-            self.canonical.record(result.judgement);
-            if let Some(bar_map) = &bar_map
-                && let Some(bar) = result
-                    .expected_beat
-                    .and_then(|beat| bar_map.source_bar(beat))
-            {
-                let entry = self
-                    .bars
-                    .entry(bar)
-                    .or_insert_with(|| empty_bar_observation(bar));
-                record_bar_judgement(entry, result.judgement);
-            }
-            if result.judgement == Judgement::Extra {
-                self.extras += 1;
-            }
-            if result.judgement == Judgement::WrongInstrument {
-                self.wrong_instrument += 1;
-            }
-            if result.excellent || result.judgement == Judgement::Perfect {
-                self.perfect += 1;
-            }
-            if result.judgement == Judgement::Good
-                || (result.judgement == Judgement::OnTime && !result.excellent)
-            {
-                self.good += 1;
-            }
-            if result.judgement == Judgement::Early {
-                self.early += 1;
-            }
-            if result.judgement == Judgement::Late {
-                self.late += 1;
-            }
-            if result.expected_id.is_some() {
-                self.expected_results += 1;
-                if result.judgement == Judgement::Perfect {
-                    self.expected_perfect += 1;
-                }
-                if !matches!(
-                    result.judgement,
-                    Judgement::Perfect | Judgement::Good | Judgement::OnTime
-                ) {
-                    self.expected_unclean = true;
-                }
-            }
-            if let (Some(_), Some(error)) = (&result.expected_id, result.error_ms) {
-                self.matched += 1;
-                self.score_sum += result.note_score;
-                self.error_count += 1;
-                self.error_sum += error;
-                self.error_abs_sum += error.abs();
-                self.error_square_sum += error * error;
-            }
-        }
-    }
-
-    fn summary(&self) -> SessionSummary {
-        let matched = self.matched;
-        let missed = self.expected.saturating_sub(matched);
-        let invalid_penalty =
-            SCORING_INVALID_HIT_PENALTY * (self.extras + self.wrong_instrument) as f64;
-        let score = (self.expected > 0).then(|| {
-            (((self.score_sum - invalid_penalty) / self.expected as f64).clamp(0.0, 100.0) * 10.0)
-                .round()
-                / 10.0
-        });
-        let mean_abs_error_ms =
-            (self.error_count > 0).then(|| self.error_abs_sum / self.error_count as f64);
-        let signed_mean_error_ms =
-            (self.error_count > 0).then(|| self.error_sum / self.error_count as f64);
-        let timing_consistency_ms = signed_mean_error_ms.map(|mean| {
-            (self.error_square_sum / self.error_count as f64 - mean * mean)
-                .max(0.0)
-                .sqrt()
-        });
-        SessionSummary {
-            score,
-            matched,
-            expected: self.expected,
-            missed,
-            extras: self.extras,
-            wrong_instrument: self.wrong_instrument,
-            mean_abs_error_ms,
-            signed_mean_error_ms,
-            timing_consistency_ms,
-            scoring_version: SCORING_VERSION.into(),
-            results: Vec::new(),
-        }
-    }
-
-    fn aggregates(&self) -> SessionAggregates {
-        let summary = self.summary();
-        SessionAggregates {
-            perfect: self.perfect,
-            good: self.good,
-            early: self.early,
-            late: self.late,
-            mastery: is_white_mastery_from(&summary, self.expected_results, !self.expected_unclean),
-            stars: performance_rating_with_perfect(&summary, self.expected_perfect).stars,
-        }
-    }
-
-    /// The diagnosis observation for the whole repeat run, folded from the
-    /// per-attempt evidence exactly as the previous concatenated summary
-    /// produced it (minus the unread per-hit error lists).
-    fn observation(
-        &self,
-        attempt: u64,
-        exercise: &str,
-        performed_bars: &[usize],
-        conditions: PracticeConditions,
-    ) -> AttemptObservation {
-        let mut observation =
-            AttemptObservation::new(attempt, exercise, performed_bars.to_vec(), conditions);
-        let mut canonical = self.canonical;
-        canonical.expected = self.expected;
-        observation.canonical = canonical;
-        observation.bars = self.bars.values().cloned().collect();
-        observation
-    }
-}
-
-#[cfg(test)]
-fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary {
-    let expected = summaries.iter().map(|summary| summary.expected).sum();
-    let results = summaries
-        .iter()
-        .flat_map(|summary| summary.results.iter().cloned())
-        .collect();
-    summary_from_results(expected, results)
-}
-
-fn confirmed_attempt_is_good(summary: &SessionSummary, tolerance: RepeatTolerance) -> bool {
-    // A rest-only bar expects no notes, so it is a valid attempt that passes
-    // exactly when the player stayed silent: every expected note (none) was
-    // matched and no extra or wrong-instrument hit occurred. Requiring an
-    // expected note would trap such a bar in Repeat-until-Good forever. A
-    // bar with notes still has to match all of them, and the per-note
-    // tolerance check below applies to the confirmed results.
-    summary.matched == summary.expected
-        && summary.extras == 0
-        && summary.wrong_instrument == 0
-        && summary
-            .results
-            .iter()
-            .filter(|result| result.expected_id.is_some())
-            .all(|result| match tolerance {
-                RepeatTolerance::Relaxed => matches!(
-                    result.judgement,
-                    Judgement::Perfect | Judgement::Good | Judgement::Early | Judgement::Late
-                ),
-                RepeatTolerance::Standard => {
-                    matches!(result.judgement, Judgement::Perfect | Judgement::Good)
-                }
-                RepeatTolerance::Strict => result.judgement == Judgement::Perfect,
-            })
-}
-
-#[cfg(test)]
-struct LiveTimingContext<'a> {
-    session_start_ms: f64,
-    bpm: f64,
-    tempo_map: &'a [TempoChange],
-    sequence: &'a BarSequence,
-    latency_ms: f64,
-    config: ScoringConfig,
-}
-
-#[cfg(test)]
-fn live_judgement_for_hit(
-    expected: &[ExpectedHit],
-    matched_expected_ids: &mut HashSet<String>,
-    observed: &ObservedHit,
-    context: &LiveTimingContext<'_>,
-) -> LiveJudgement {
-    let actual_beat = beat_at_elapsed_ms(
-        observed.timestamp_ms - context.latency_ms - context.session_start_ms,
-        context.bpm,
-        context.tempo_map,
-    );
-    let match_ms = context
-        .config
-        .match_ms
-        .max(context.config.good_ms)
-        .max(context.config.perfect_ms);
-    let timing_error = |hit: &ExpectedHit| {
-        observed.timestamp_ms
-            - context.latency_ms
-            - (context.session_start_ms
-                + elapsed_ms_at_beat(hit.beat, context.bpm, context.tempo_map))
-    };
-    let nearest = expected
-        .iter()
-        .filter(|hit| {
-            hit.instrument == observed.instrument && !matched_expected_ids.contains(&hit.id)
-        })
-        .filter_map(|hit| {
-            let error = timing_error(hit);
-            (error.is_finite() && error.abs() <= match_ms).then_some((hit, error))
-        })
-        .min_by(|(left_hit, left_error), (right_hit, right_error)| {
-            left_error
-                .abs()
-                .total_cmp(&right_error.abs())
-                .then_with(|| left_hit.beat.total_cmp(&right_hit.beat))
-        });
-
-    if let Some((hit, error_ms)) = nearest {
-        matched_expected_ids.insert(hit.id.clone());
-        let judgement = context.config.classify(error_ms);
-        return LiveJudgement {
-            expected_id: Some(display_expected_id(&hit.id)),
-            iteration: hit
-                .id
-                .rsplit_once("-loop")
-                .and_then(|(_, suffix)| suffix.parse::<usize>().ok())
-                .and_then(|value| value.checked_sub(1)),
-            expected_beat: Some(context.sequence.display_beat(hit.beat)),
-            actual_beat: Some(context.sequence.display_beat(actual_beat)),
-            instrument: observed.instrument,
-            judgement,
-            error_ms,
-            excellent: judgement == Judgement::Perfect,
-            note_score: context.config.note_score(error_ms),
-            event_id: Some(format!("{:.3}", observed.timestamp_ms)),
-            confirmed: false,
-        };
-    }
-
-    let wrong_instrument = expected.iter().any(|hit| {
-        hit.instrument != observed.instrument
-            && !matched_expected_ids.contains(&hit.id)
-            && timing_error(hit).abs() <= match_ms
-    });
-    LiveJudgement {
-        expected_id: None,
-        iteration: None,
-        expected_beat: None,
-        actual_beat: Some(
-            context
-                .sequence
-                .display_beat(actual_beat.max(context.sequence.origin())),
-        ),
-        instrument: observed.instrument,
-        judgement: if wrong_instrument {
-            Judgement::WrongInstrument
-        } else {
-            Judgement::Extra
-        },
-        error_ms: 0.0,
-        excellent: false,
-        note_score: 0.0,
-        event_id: Some(format!("{:.3}", observed.timestamp_ms)),
-        confirmed: false,
-    }
 }
 
 fn restore_stats_focus() {
@@ -9986,267 +9151,7 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn live_feedback_reports_only_physical_hits_and_never_synthesises_misses() {
-        let expected = two_note_bar();
-        let feedback = live_feedback(&expected, &[0.0]);
-        assert_eq!(feedback.len(), 1);
-        assert_eq!(feedback[0].expected_id.as_deref(), Some("bar-note-1"));
-        assert_eq!(feedback[0].judgement, Judgement::Perfect);
-        assert!(
-            feedback
-                .iter()
-                .all(|hit| hit.judgement != Judgement::Missed)
-        );
-    }
-
-    #[test]
-    fn repeated_bar_feedback_stays_on_the_selected_staff() {
-        let expected = vec![ExpectedHit {
-            id: "bar-eight-loop2".into(),
-            beat: 32.0,
-            ..two_note_bar()[0].clone()
-        }];
-        let mut matched = HashSet::new();
-        let mut exercise = paradiddle();
-        for bar in 4..8 {
-            let mut extra = exercise.hits[0].clone();
-            extra.id = format!("p-{bar}-0");
-            extra.beat = bar as f64 * 4.0;
-            extra.notation_beat = extra.beat;
-            exercise.hits.push(extra);
-        }
-        let sequence = BarSequence::new(&exercise, &[7]);
-        assert_eq!(sequence.origin(), 28.0);
-        let result = live_judgement_for_hit(
-            &expected,
-            &mut matched,
-            &observed_at(8_000.0),
-            &LiveTimingContext {
-                session_start_ms: 0.0,
-                bpm: 240.0,
-                tempo_map: &[],
-                sequence: &sequence,
-                latency_ms: 0.0,
-                config: ScoringConfig::default(),
-            },
-        );
-        assert_eq!(result.expected_beat, Some(28.0));
-        assert_eq!(result.actual_beat, Some(28.0));
-    }
-
-    #[test]
-    fn repeat_tolerance_changes_acceptance_without_changing_classification() {
-        let expected = two_note_bar();
-        let early = live_feedback(&expected, &[0.0, 1_061.0]);
-        assert_eq!(early[1].judgement, Judgement::Late);
-        assert!(bar_attempt_is_good(2, 2, &early, RepeatTolerance::Relaxed));
-        assert!(!bar_attempt_is_good(
-            2,
-            2,
-            &early,
-            RepeatTolerance::Standard
-        ));
-        let good = live_feedback(&expected, &[0.0, 1_025.0]);
-        assert!(bar_attempt_is_good(2, 2, &good, RepeatTolerance::Standard));
-        assert!(!bar_attempt_is_good(2, 2, &good, RepeatTolerance::Strict));
-    }
-
-    #[test]
-    fn selected_bars_keep_score_order_and_contiguous_scoring_time() {
-        let mut exercise = paradiddle();
-        let mut fifth = exercise.hits[0].clone();
-        fifth.id = "fifth-bar".into();
-        fifth.beat = 16.0;
-        fifth.notation_beat = 16.0;
-        exercise.hits.push(fifth);
-        let sequence = BarSequence::new(&exercise, &[4, 1, 2]);
-        assert_eq!(sequence.bars(), &[1, 2, 4]);
-        assert_eq!(sequence.origin(), 4.0);
-        for (timeline, score) in [
-            (4.0, 4.0),
-            (8.0, 8.0),
-            (12.0, 16.0),
-            (16.0, 4.0),
-            (20.0, 8.0),
-            (24.0, 16.0),
-        ] {
-            assert_eq!(sequence.display_beat(timeline), score);
-        }
-        let hits = expanded_sequence_hits(&exercise, &sequence, 2);
-        assert!(hits.iter().all(|hit| (4.0..28.0).contains(&hit.beat)));
-        assert_eq!(
-            hits.iter().map(|hit| &hit.id).collect::<HashSet<_>>().len(),
-            hits.len()
-        );
-        assert!(
-            hits.iter()
-                .any(|hit| hit.id == "fifth-bar-loop1" && hit.beat == 12.0)
-        );
-        assert!(
-            hits.iter()
-                .any(|hit| hit.id == "fifth-bar-loop2" && hit.beat == 24.0)
-        );
-        let observed = hits
-            .iter()
-            .map(|hit| observed_at(1_000.0 + hit.beat * 250.0))
-            .collect::<Vec<_>>();
-        let summary = score_session_with_tempo_map(
-            &hits,
-            &observed,
-            240.0,
-            1_000.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        assert_eq!(summary.matched, hits.len());
-        assert_eq!(summary.missed, 0);
-        assert_eq!(summary.extras, 0);
-        assert_eq!(BarSequence::new(&exercise, &[]).bars(), &[0, 1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn presentation_uses_scoring_bar_membership_for_early_grace_notes() {
-        let mut exercise = paradiddle();
-        let mut grace = exercise.hits[0].clone();
-        grace.id = "early-grace".into();
-        grace.beat = 7.99;
-        grace.notation_beat = 8.0;
-        grace.grace = true;
-        exercise.hits.push(grace);
-        let source = presentation_exercise(&exercise);
-        let presented = source
-            .hits
-            .iter()
-            .find(|item| item.hit.id == "early-grace")
-            .unwrap();
-        assert_eq!(presented.source_bar, 2);
-        assert_eq!(presented.hit.beat, 7.99);
-        let serialized = serde_json::to_value(&source).unwrap();
-        let serialized_grace = serialized["hits"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|item| item["id"] == "early-grace")
-            .unwrap();
-        assert_eq!(serialized_grace["source_bar"], 2);
-        assert_eq!(serialized_grace["beat"], 7.99);
-        let sequence = BarSequence::new(&exercise, &[2]);
-        let expanded = expanded_sequence_hits(&exercise, &sequence, 1);
-        assert!(
-            expanded
-                .iter()
-                .any(|hit| hit.id == "early-grace-loop1" && hit.beat == 7.99)
-        );
-    }
-
-    #[test]
-    fn loop_label_follows_the_bar_indicator_current_total_convention() {
-        assert_eq!(loop_label(0, 1), "1/1 LOOPS");
-        assert_eq!(loop_label(0, 4), "1/4 LOOPS");
-        assert_eq!(loop_label(1, 4), "2/4 LOOPS");
-        assert_eq!(loop_label(3, 4), "4/4 LOOPS");
-        assert_eq!(loop_label(0, 0), "1/∞ LOOPS");
-        assert_eq!(loop_label(2, 0), "3/∞ LOOPS");
-    }
-
-    #[test]
-    fn notes_immediately_after_a_loop_boundary_keep_distinct_ids_and_match() {
-        let exercise = paradiddle();
-        let sequence = BarSequence::new(&exercise, &[]);
-        let hits = expanded_sequence_hits(&exercise, &sequence, 2);
-        let boundary = hits
-            .iter()
-            .filter(|hit| (hit.beat - 16.0).abs() < 0.001 || (hit.beat - 16.5).abs() < 0.001)
-            .cloned()
-            .collect::<Vec<_>>();
-        assert_eq!(
-            boundary
-                .iter()
-                .map(|hit| hit.id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["p-0-0-loop2", "p-0-1-loop2"]
-        );
-        let observed = boundary
-            .iter()
-            .map(|hit| observed_at(hit.beat * 1_000.0))
-            .collect::<Vec<_>>();
-        let summary = score_session_with_tempo_map(
-            &boundary,
-            &observed,
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        assert_eq!(summary.matched, 2);
-        assert_eq!(summary.missed, 0);
-        assert_eq!(summary.extras, 0);
-    }
-
-    #[test]
-    fn selected_bar_jumps_preserve_source_tempos_and_grace_offsets() {
-        let mut exercise = paradiddle();
-        let mut principal = exercise.hits[0].clone();
-        principal.id = "principal".into();
-        principal.beat = 16.0;
-        principal.notation_beat = 16.0;
-        let mut grace = principal.clone();
-        grace.id = "grace".into();
-        grace.beat = 15.875;
-        grace.grace = true;
-        exercise.hits.extend([grace, principal]);
-        exercise.tempo_map = [(0.0, 60.0), (4.0, 120.0), (8.0, 90.0), (16.0, 180.0)]
-            .into_iter()
-            .map(|(beat, bpm)| TempoChange {
-                tick: (beat * exercise.ticks_per_beat as f64) as u64,
-                beat,
-                bpm,
-            })
-            .collect();
-        let sequence = BarSequence::new(&exercise, &[1, 2, 4]);
-        let tempo = expanded_sequence_tempo_map(&exercise, &sequence, 2);
-        assert_eq!(
-            tempo
-                .iter()
-                .map(|change| (change.beat, change.bpm))
-                .collect::<Vec<_>>(),
-            vec![
-                (4.0, 120.0),
-                (8.0, 90.0),
-                (12.0, 180.0),
-                (16.0, 120.0),
-                (20.0, 90.0),
-                (24.0, 180.0)
-            ]
-        );
-        let hits = expanded_sequence_hits(&exercise, &sequence, 2);
-        assert!(
-            hits.iter()
-                .any(|hit| hit.id == "grace-loop1" && hit.beat == 11.875)
-        );
-        assert!(
-            hits.iter()
-                .any(|hit| hit.id == "principal-loop1" && hit.beat == 12.0)
-        );
-        assert!(
-            hits.iter()
-                .any(|hit| hit.id == "grace-loop2" && hit.beat == 23.875)
-        );
-    }
-
-    #[test]
-    fn legacy_bar_ranges_migrate_to_individual_selections() {
-        let exercise = paradiddle();
-        assert_eq!(legacy_selected_bars(&exercise, 1, 2), vec![1, 2]);
-        assert_eq!(
-            legacy_selected_bars(&exercise, 1, usize::MAX),
-            vec![1, 2, 3]
-        );
-        assert!(legacy_selected_bars(&exercise, 0, usize::MAX).is_empty());
-    }
+    include!("checks/execution.rs");
 
     #[test]
     fn performance_stars_are_deterministic_and_penalise_extras() {
@@ -10309,418 +9214,6 @@ mod tests {
     include!("checks/catalogue.rs");
 
     #[test]
-    fn repeat_attempt_aggregate_matches_combined_summaries() {
-        let expected = two_note_bar();
-        let score = |timestamps: &[f64]| {
-            score_session_with_tempo_map(
-                &expected,
-                &timestamps
-                    .iter()
-                    .copied()
-                    .map(observed_at)
-                    .collect::<Vec<_>>(),
-                60.0,
-                0.0,
-                0.0,
-                ScoringConfig::default(),
-                &[],
-            )
-        };
-        let attempts = vec![
-            score(&[0.0, 1_000.0]),
-            score(&[10.0]),
-            score(&[0.0, 1_040.0, 1_500.0]),
-        ];
-
-        let combined = combined_summaries(&attempts);
-        let mut aggregate = RepeatAttemptAggregate::default();
-        for attempt in &attempts {
-            aggregate.push(attempt, 4.0, &[0]);
-        }
-        let incremental = aggregate.summary();
-
-        assert_eq!(incremental.score, combined.score);
-        assert_eq!(incremental.matched, combined.matched);
-        assert_eq!(incremental.expected, combined.expected);
-        assert_eq!(incremental.missed, combined.missed);
-        assert_eq!(incremental.extras, combined.extras);
-        assert_eq!(incremental.wrong_instrument, combined.wrong_instrument);
-        assert_eq!(incremental.mean_abs_error_ms, combined.mean_abs_error_ms);
-        assert_eq!(
-            incremental.signed_mean_error_ms,
-            combined.signed_mean_error_ms
-        );
-        // The running aggregate derives the spread from accumulated sums, so
-        // it can differ from the concatenated two-pass result only by rounding.
-        assert!(
-            (incremental.timing_consistency_ms.unwrap() - combined.timing_consistency_ms.unwrap())
-                .abs()
-                < 1e-9
-        );
-        assert_eq!(incremental.scoring_version, combined.scoring_version);
-        // Per-hit detail is intentionally not retained.
-        assert!(incremental.results.is_empty());
-
-        assert_eq!(
-            aggregate.aggregates(),
-            SessionAggregates::from_summary(&combined)
-        );
-
-        // The finish-time diagnosis input must match what the concatenated
-        // summary produced. Downstream state keeps only the counts, so compare
-        // the recorded attempt rather than the intentionally unretained
-        // per-hit error lists.
-        let conditions =
-            PracticeConditions::new(60.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 80.0);
-        let expected_observation =
-            diagnosis_observation(1, "exercise", &[0], conditions, 4.0, &combined);
-        let actual_observation = aggregate.observation(1, "exercise", &[0], conditions);
-        assert_eq!(actual_observation.canonical, expected_observation.canonical);
-        assert_eq!(
-            actual_observation
-                .bars
-                .iter()
-                .map(|bar| (bar.bar, bar.expected, bar.perfect, bar.good, bar.missed))
-                .collect::<Vec<_>>(),
-            expected_observation
-                .bars
-                .iter()
-                .map(|bar| (bar.bar, bar.expected, bar.perfect, bar.good, bar.missed))
-                .collect::<Vec<_>>()
-        );
-        let mut expected_state = LearningState::new(16);
-        let mut actual_state = LearningState::new(16);
-        let mut expected_record = expected_state.record(&expected_observation, 0).record;
-        let mut actual_record = actual_state.record(&actual_observation, 0).record;
-        // The repeat aggregate deliberately keeps only counts, so it has no
-        // per-hit errors from which to build the bounded timing summary. Every
-        // other recorded field must still match exactly.
-        assert!(!expected_record.bar_timing.is_empty());
-        assert!(actual_record.bar_timing.is_empty());
-        expected_record.bar_timing.clear();
-        actual_record.bar_timing.clear();
-        assert_eq!(actual_record, expected_record);
-    }
-
-    #[test]
-    fn repeat_attempt_aggregate_retains_no_per_attempt_detail() {
-        let expected = two_note_bar();
-        let attempt = score_session_with_tempo_map(
-            &expected,
-            &[observed_at(0.0), observed_at(1_000.0)],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let mut aggregate = RepeatAttemptAggregate::default();
-        let baseline = std::mem::size_of_val(&aggregate);
-        for _ in 0..1_000 {
-            aggregate.push(&attempt, 4.0, &[0]);
-        }
-        assert_eq!(std::mem::size_of_val(&aggregate), baseline);
-        assert_eq!(aggregate.attempts, 1_000);
-        // The bar map is bounded by the performed selection, not attempts.
-        assert_eq!(aggregate.bars.len(), 1);
-        assert!(aggregate.summary().results.is_empty());
-    }
-
-    #[test]
-    fn failed_repeat_attempts_remain_in_the_score() {
-        let expected = two_note_bar();
-        let mut summary = score_session_with_tempo_map(
-            &expected,
-            &[observed_at(0.0), observed_at(1_000.0)],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let failed = live_feedback(&expected, &[0.0]);
-        include_failed_repeat_attempts(&mut summary, &[(2, failed)]);
-        assert_eq!(summary.expected, 4);
-        assert_eq!(summary.matched, 3);
-        assert_eq!(summary.missed, 1);
-        assert_eq!(summary.score, Some(75.0));
-    }
-
-    #[test]
-    fn live_projection_bounds_unmatched_markers_without_losing_expected_feedback() {
-        let expected = LiveJudgement {
-            expected_id: Some("expected-note".into()),
-            iteration: Some(0),
-            expected_beat: Some(0.0),
-            actual_beat: None,
-            instrument: Instrument::Snare,
-            judgement: Judgement::Missed,
-            error_ms: 0.0,
-            excellent: false,
-            note_score: 0.0,
-            event_id: Some("expected-note:none:0".into()),
-            confirmed: true,
-        };
-        let mut update = vec![expected];
-        update.extend((0..300).map(|index| LiveJudgement {
-            expected_id: None,
-            iteration: None,
-            expected_beat: None,
-            actual_beat: Some(index as f64),
-            instrument: Instrument::Snare,
-            judgement: Judgement::Extra,
-            error_ms: 0.0,
-            excellent: false,
-            note_score: 0.0,
-            event_id: Some(format!("extra-{index}")),
-            confirmed: true,
-        }));
-
-        let mut visible = Vec::new();
-        merge_live_feedback(&mut visible, update);
-
-        assert_eq!(visible.len(), LIVE_UNMATCHED_FEEDBACK_LIMIT + 1);
-        assert!(
-            visible
-                .iter()
-                .any(|judgement| judgement.expected_id.as_deref() == Some("expected-note"))
-        );
-        let unmatched = visible
-            .iter()
-            .filter(|judgement| judgement.expected_id.is_none())
-            .collect::<Vec<_>>();
-        assert_eq!(unmatched.len(), LIVE_UNMATCHED_FEEDBACK_LIMIT);
-        assert_eq!(unmatched[0].event_id.as_deref(), Some("extra-44"));
-        assert_eq!(
-            unmatched.last().unwrap().event_id.as_deref(),
-            Some("extra-299")
-        );
-    }
-
-    #[test]
-    fn live_projection_merge_keeps_only_the_latest_value_for_each_key() {
-        let judgement = |expected_id: Option<&str>,
-                         iteration: Option<usize>,
-                         event_id: Option<&str>,
-                         judgement: Judgement,
-                         confirmed: bool| LiveJudgement {
-            expected_id: expected_id.map(str::to_string),
-            iteration,
-            expected_beat: expected_id.map(|_| 1.0),
-            actual_beat: Some(1.0),
-            instrument: Instrument::Snare,
-            judgement,
-            error_ms: 0.0,
-            excellent: judgement == Judgement::Perfect,
-            note_score: 0.0,
-            event_id: event_id.map(str::to_string),
-            confirmed,
-        };
-        let mut visible = vec![
-            judgement(
-                Some("expected"),
-                Some(0),
-                Some("old-expected"),
-                Judgement::Perfect,
-                true,
-            ),
-            judgement(None, None, Some("extra"), Judgement::Extra, true),
-            judgement(None, None, Some("stale"), Judgement::Extra, false),
-        ];
-        let update = vec![
-            judgement(
-                Some("expected"),
-                Some(0),
-                Some("first-expected"),
-                Judgement::Good,
-                false,
-            ),
-            judgement(
-                Some("expected"),
-                Some(0),
-                Some("latest-expected"),
-                Judgement::Late,
-                false,
-            ),
-            judgement(None, None, Some("extra"), Judgement::WrongInstrument, false),
-            judgement(None, None, Some("extra"), Judgement::Extra, false),
-        ];
-
-        merge_live_feedback(&mut visible, update);
-
-        assert_eq!(visible.len(), 2);
-        assert_eq!(visible[0].event_id.as_deref(), Some("latest-expected"));
-        assert_eq!(visible[0].judgement, Judgement::Late);
-        assert_eq!(visible[1].event_id.as_deref(), Some("extra"));
-        assert_eq!(visible[1].judgement, Judgement::Extra);
-    }
-
-    #[test]
-    fn merge_live_feedback_reports_whether_the_projection_changed() {
-        let judgement = |event_id: &str, confirmed: bool| LiveJudgement {
-            expected_id: Some("expected".into()),
-            iteration: Some(0),
-            expected_beat: Some(0.0),
-            actual_beat: Some(0.0),
-            instrument: Instrument::Snare,
-            judgement: Judgement::Perfect,
-            error_ms: 0.0,
-            excellent: true,
-            note_score: 100.0,
-            event_id: Some(event_id.into()),
-            confirmed,
-        };
-
-        let mut projection = vec![judgement("first", true)];
-        // An empty update - a scoring turn that produced nothing - neither
-        // clones nor marks the projection, so no visual commit is scheduled.
-        assert!(!merge_live_feedback(&mut projection, vec![]));
-        assert_eq!(projection.len(), 1);
-        // A provisional correction replaces the keyed entry.
-        assert!(merge_live_feedback(
-            &mut projection,
-            vec![judgement("second", false)]
-        ));
-        assert_eq!(projection[0].event_id.as_deref(), Some("second"));
-        // A confirmation of the same entry is a change.
-        assert!(merge_live_feedback(
-            &mut projection,
-            vec![judgement("second", true)]
-        ));
-        assert_eq!(projection.len(), 1);
-        assert!(projection[0].confirmed);
-        // Dropping the last unmatched entry through the visual bound is also
-        // a change, even though nothing was appended.
-        let overflow = (0..LIVE_UNMATCHED_FEEDBACK_LIMIT + 1)
-            .map(|index| LiveJudgement {
-                expected_id: None,
-                iteration: None,
-                expected_beat: None,
-                actual_beat: Some(index as f64),
-                instrument: Instrument::Snare,
-                judgement: Judgement::Extra,
-                error_ms: 0.0,
-                excellent: false,
-                note_score: 0.0,
-                event_id: Some(format!("overflow-{index}")),
-                confirmed: true,
-            })
-            .collect();
-        assert!(merge_live_feedback(&mut projection, overflow));
-    }
-
-    /// Issue 278 (A): the boundary drain merges the outgoing attempt's
-    /// settled tail feedback into the running successor's projection. Once
-    /// the outgoing summary is complete, exactly those judgements are erased
-    /// so the repeated attempt begins unjudged - while the successor's own
-    /// judgements, including a fresh re-judgement of the same expected note
-    /// under a different event id, survive untouched.
-    #[test]
-    fn drained_tail_feedback_is_erased_without_touching_successor_judgements() {
-        let judgement = |expected_id: Option<&str>, event_id: &str| LiveJudgement {
-            expected_id: expected_id.map(str::to_string),
-            iteration: Some(0),
-            expected_beat: expected_id.map(|_| 1.0),
-            actual_beat: Some(1.0),
-            instrument: Instrument::Snare,
-            judgement: Judgement::Late,
-            error_ms: 12.0,
-            excellent: false,
-            note_score: 70.0,
-            event_id: Some(event_id.into()),
-            confirmed: true,
-        };
-        // The outgoing attempt's final two notes settled during the drain and
-        // were merged onto the successor's frames; the successor has already
-        // judged its own first note, and re-judged one of the tail notes
-        // under a fresh event id (the keyed merge replaced the drained
-        // entry).
-        let mut projection = vec![
-            judgement(Some("bar-0-note-14"), "bar-0-note-14:3221.400:12"),
-            judgement(Some("bar-0-note-15"), "bar-0-note-15:3327.900:13"),
-            judgement(Some("bar-0-note-0"), "bar-0-note-0:3335.100:0"),
-            judgement(Some("bar-0-note-15"), "bar-0-note-15:3340.200:1"),
-        ];
-        let drained_ids = [
-            "bar-0-note-14:3221.400:12".to_string(),
-            "bar-0-note-15:3327.900:13".to_string(),
-        ];
-
-        assert!(remove_drained_events(&mut projection, &drained_ids));
-        let event_ids: Vec<_> = projection
-            .iter()
-            .map(|judgement| judgement.event_id.as_deref().unwrap())
-            .collect();
-        assert_eq!(
-            event_ids,
-            ["bar-0-note-0:3335.100:0", "bar-0-note-15:3340.200:1"]
-        );
-        // Erasing again is a no-op and schedules no commit.
-        assert!(!remove_drained_events(&mut projection, &drained_ids));
-        // An empty ledger never touches the projection.
-        assert!(!remove_drained_events(&mut projection, &[]));
-        assert_eq!(projection.len(), 2);
-    }
-
-    /// Quantify the projection cost that each visual commit serializes at
-    /// early, middle and late positions of a long iteration. This is a
-    /// labelled proxy: serde_json bytes here stand in for the
-    /// serde_wasm_bindgen payload the browser receives. Per hit the presenter
-    /// performs none of this work - only the commit does.
-    #[test]
-    fn visual_commit_payload_proxy_across_long_iterations() {
-        let unmatched = |index: usize| LiveJudgement {
-            expected_id: None,
-            iteration: None,
-            expected_beat: None,
-            actual_beat: Some(index as f64),
-            instrument: Instrument::Snare,
-            judgement: Judgement::Extra,
-            error_ms: 0.0,
-            excellent: false,
-            note_score: 0.0,
-            event_id: Some(format!("unmatched:{index}")),
-            confirmed: true,
-        };
-        let mut projection = Vec::new();
-        for (position, count) in [("early", 32), ("middle", 128), ("late", 256)] {
-            while projection.len() < count {
-                let index = projection.len();
-                let update = if index % 8 == 0 {
-                    vec![LiveJudgement {
-                        expected_id: Some(format!("expected-{index}")),
-                        iteration: Some(0),
-                        expected_beat: Some(index as f64),
-                        actual_beat: Some(index as f64),
-                        instrument: Instrument::Snare,
-                        judgement: Judgement::Good,
-                        error_ms: 12.0,
-                        excellent: false,
-                        note_score: 90.0,
-                        event_id: Some(format!("expected-{index}:hit")),
-                        confirmed: true,
-                    }]
-                } else {
-                    vec![unmatched(index)]
-                };
-                assert!(merge_live_feedback(&mut projection, update));
-            }
-            let items = projection.len();
-            let bytes = serde_json::to_vec(&projection)
-                .expect("proxy serialization")
-                .len();
-            assert_eq!(items, count, "{position} position item count");
-            // The whole projection is still handed to the notation diff per
-            // commit; entry-level deltas are the coordinated F06/F07 follow-up.
-            assert!(bytes > 0, "{position} position must quantify payload bytes");
-            assert!(
-                bytes < 64 * 1024,
-                "{position} position payload {bytes} bytes"
-            );
-        }
-    }
-
-    #[test]
     fn production_uses_one_incremental_scorer_constructor() {
         let production_source = include_str!("main.rs")
             .split("#[cfg(test)]\nmod tests")
@@ -10731,6 +9224,31 @@ mod tests {
                 .matches("IncrementalScorer::from_shared(")
                 .count();
         assert_eq!(constructors, 1);
+    }
+
+    /// The extracted production modules must not create a second scorer.
+    /// App owns the one ledger and generation shared across practice modes;
+    /// these modules only hold helpers and presentation state around it.
+    #[test]
+    fn extracted_modules_add_no_incremental_scorer_constructors() {
+        for (name, source) in [
+            ("live_feedback.rs", include_str!("live_feedback.rs")),
+            ("presentation.rs", include_str!("presentation.rs")),
+            ("execution.rs", include_str!("execution.rs")),
+        ] {
+            let production_source = source
+                .split("#[cfg(test)]\nmod tests")
+                .next()
+                .expect("production source");
+            let constructors = production_source.matches("IncrementalScorer::new(").count()
+                + production_source
+                    .matches("IncrementalScorer::from_shared(")
+                    .count();
+            assert_eq!(
+                constructors, 0,
+                "{name} must not construct an IncrementalScorer"
+            );
+        }
     }
 
     fn diagnostic_sample(velocity: u8) -> DiagnosticSample {
