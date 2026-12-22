@@ -337,6 +337,71 @@ test('manual Next exercise gives immediate transition feedback without delaying 
   await expect.poll(() => sessionCount(page)).toBe(savedBefore + 1);
 });
 
+test('a manual Next just before the countdown expires advances exactly once without skipping or repeating a step', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await installScoredHitHarness(page, true);
+  // Record every pathway step the app asks the bundle loader for, so the race
+  // is judged by the actual loads rather than by the final heading alone.
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window);
+    (window as any).__pathStepLoads = [] as string[];
+    window.fetch = ((input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : input?.url ?? String(input);
+      const match = url.match(/exercises\/rudiments\/([^/]+)\.mid/);
+      if (match) (window as any).__pathStepLoads.push(match[1]);
+      return original(input, init);
+    }) as typeof window.fetch;
+  });
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  await loadRecommendedStep(page, 'Basic groove - quarters');
+  await configureFastRun(page);
+
+  const { savedBefore, resultDialog, context } = await reachThreeStarResult(page);
+  await expect(context.locator('.learning-path-advance-countdown')).toBeVisible();
+  const nextButton = context.getByRole('button', { name: 'Next exercise · Basic groove - eighths' });
+  await expect(nextButton).toBeVisible();
+  const loadedBefore = await page.evaluate(() => (window as any).__pathStepLoads.slice() as string[]);
+
+  // Freeze time and jump to just before the armed deadline. Installing the
+  // clock restarts performance.now() at zero, so the old deadline is the
+  // real elapsed time plus the visible remaining seconds in fake ticks.
+  const snapshot = await page.evaluate(() => ({
+    now: performance.now(),
+    seconds: Number(
+      (document.querySelector('.learning-path-advance-countdown')?.textContent ?? '').match(/(\d+) s/)?.[1] ?? NaN,
+    ),
+  }));
+  expect(Number.isFinite(snapshot.seconds)).toBe(true);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date());
+  // Let the already-scheduled real tick re-enter the now-controlled chain.
+  await page.waitForTimeout(250);
+  await page.clock.fastForward(snapshot.now + (snapshot.seconds - 1) * 1000);
+
+  // Manual Next wins the race: it fires the shared advancement while the old
+  // countdown is still pending, just before its deadline. A DOM click keeps the
+  // action deterministic while the clock is paused.
+  await page.evaluate(() => (document.querySelector('.learning-path-next') as HTMLElement).click());
+  // Move past the old deadline: the superseded tick must not advance again.
+  await page.clock.runFor(2000);
+  await page.clock.resume();
+
+  await expect(resultDialog).toBeHidden({ timeout: 5000 });
+  await expect(page.locator('.exercise-heading')).toContainText('Basic groove - eighths');
+  const loadedAfter = await page.evaluate(() => (window as any).__pathStepLoads.slice() as string[]);
+  // Exactly the expected next step, loaded exactly once: no skipped step and no
+  // duplicate load of the same step.
+  expect(loadedAfter.slice(loadedBefore.length)).toEqual(['f15_basic_groove_eighths']);
+  // The performance saved one history row; the advancement saved none.
+  await expect.poll(() => sessionCount(page)).toBe(savedBefore + 1);
+  const sessionIds = await page.evaluate(async () =>
+    (await (window as any).rudiment.loadSessions()).map((session: { id: string }) => session.id),
+  );
+  expect(new Set(sessionIds).size).toBe(sessionIds.length);
+});
+
 test('a sub-three-star attempt and a dismissed modal never announce an advancement', async ({ page }) => {
   test.setTimeout(90_000);
   await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
