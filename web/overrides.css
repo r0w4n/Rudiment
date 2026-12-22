@@ -1,0 +1,127 @@
+
+.drawer-scroll a.wide-button{display:inline-block;box-sizing:border-box;min-height:36px;border:1px solid #39453f;color:#c2cbc6;background:#1b211e;border-radius:9px;padding:9px 10px;font-size:11px;text-decoration:none;text-align:center}.drawer-scroll a.wide-button:hover{background:#222b27;border-color:#56665e}
+.playhead-debug-hud{position:fixed;left:10px;bottom:10px;z-index:40;max-width:70vw;padding:6px 9px;border-radius:8px;background:#101513d9;color:#cfe3da;font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;pointer-events:none}.playhead-debug-hud:empty{display:none}
+
+/* Streamlined interface: workspace actions live in the score header, the
+   display theme toggle lives in Settings, and the timing key is shared by
+   notation and highway without renderer-specific overrides. */
+.score-card{grid-template-rows:50px minmax(0,1fr) auto 30px}
+/* Equal flexible side tracks keep the metronome centred on the full toolbar,
+   independent of how wide the right-hand action group is. Symmetric padding
+   makes that centre match the toolbar's own centre exactly. */
+.score-meta{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;height:50px;min-height:50px;padding:0 16px}
+.score-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:6px;min-width:0;overflow:visible;white-space:normal}
+.score-actions .stats-trigger{width:44px;height:44px;flex:none}
+.score-meta>div.metronome-context{grid-column:2;grid-row:1;justify-self:center;display:flex;align-items:center;gap:6px;position:relative;z-index:20;overflow:visible;white-space:normal}
+.score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger{border-color:#d0cabd;background:#efe9dd;color:#48534d}
+.score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger:hover{border-color:#b7ad9c;background:#e7e0d2}
+/* Issue 196: the pathway-active treatment must stay visible inside the
+   score-actions group, whose theme rules above out-specify the shared
+   .stats-trigger.pathway-active tokens. The light score theme reuses the
+   established turquoise/green selected control treatment (loop options). */
+.score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger.pathway-active{border-color:#2c6255;background:#edf3ef;color:#2c6255}
+.score-card:not(.notation-dark):not(.highway-active) .score-actions .stats-trigger.pathway-active:hover{border-color:#244f42;background:#e2eee8}
+.score-card:not(.notation-dark):not(.highway-active) .score-actions .library-count{border-color:#efe9dd}
+/* The musical view toggle lives in the workspace action group with the
+   library, stats and settings triggers, so it shares the `.score-actions`
+   button tokens (8px radius and both score themes) with its neighbours. */
+.notation-dark .score-actions .stats-trigger,.highway-active .score-actions .stats-trigger{border-color:var(--line);background:#1a211e;color:#cbd3cf}
+/* Issue 196: dark score surfaces keep the shared turquoise pathway treatment. */
+.notation-dark .score-actions .stats-trigger.pathway-active,.highway-active .score-actions .stats-trigger.pathway-active{border-color:var(--teal);background:#173024;color:#8fd3ae}
+.notation-dark .score-actions .stats-trigger.pathway-active:hover,.highway-active .score-actions .stats-trigger.pathway-active:hover{border-color:#84dcc9;background:#1b3a2c}
+/* Dark score surfaces swallow faint outlines; the beat dots keep their own
+   translucent fill and accent border, which read on both themes. */
+.library-current-file{flex:none;display:grid;gap:8px;margin-bottom:12px;padding:11px 13px;border:1px solid #35443c;border-radius:12px;background:#1a211e;color:#cbd4cf}
+.library-current-file-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.library-current-file-heading>div{display:grid;gap:3px;min-width:0}
+.library-current-file-heading strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 12px Manrope;color:#e2ece7}
+.library-current-file-heading>span{color:#8fbba9;font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.library-current-file .track-picker{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;font-size:10px;color:#b9c7bf}
+.library-current-file .track-picker select{width:100%;min-height:34px;padding:0 8px;border:1px solid #486052;border-radius:8px;background:#101a15;color:#e6f0e9}
+.library-current-file .file-warnings{margin:0;padding:8px 10px 8px 24px;border-radius:8px;background:#3b3020;color:#f3d3a4;font-size:10px;line-height:1.45}
+@media(max-width:700px){
+  .score-card{grid-template-rows:auto minmax(0,1fr) auto 30px}
+  .score-meta{height:52px;min-height:52px;padding:4px 8px;gap:6px;grid-template-columns:auto minmax(0,1fr) auto}
+  .score-actions{gap:4px}
+  .score-actions .stats-trigger{width:44px;height:44px}
+  .score-meta>div.metronome-context{grid-column:2;justify-self:start}
+  .metronome-context .metronome-popover{left:0;transform:translate(var(--metronome-offset-x,0px),var(--metronome-offset-y,0px))}
+  .library-current-file-heading{flex-wrap:wrap;gap:4px 10px}
+}
+/* Below 384px, five 44px workspace buttons (view toggle, Learning Paths,
+   library, stats, settings; 228px at the ≤340px gap or 256px otherwise) leave
+   the metronome's grid column only (W − 308)px wide, too narrow for the 76px
+   trigger. The trigger therefore collapses to its content width there - the
+   evenly spaced beat lights above the BPM label - so it never overlaps the
+   workspace action group and every workspace touch target stays 44px. */
+@media(max-width:383px){
+  .metronome-anchor>.visual-metronome{grid-template-columns:1fr}
+}
+@media(max-width:340px){
+  /* Five 44px workspace buttons plus the metronome only separate without
+     overlap below ~345px if the header spends its padding and gaps more
+     sparingly; touch targets keep their 44px minimum. The `.score-meta>`
+     prefix outranks the shared `.score-meta>div` 9px gap token. */
+  .score-meta{padding:4px 6px;gap:4px}
+  .score-meta .score-actions{gap:2px}
+}
+@media(max-height:600px){
+  .score-card{grid-template-rows:50px minmax(0,1fr) auto 28px}
+}
+@media(orientation:landscape) and (max-height:600px){
+  .score-card{grid-template-rows:50px minmax(0,1fr) auto 26px}
+  .score-meta{height:50px;min-height:50px}
+}
+
+/* Timing feedback is never colour-only. The legend keeps one plain filled
+   dot for every judgement - distinct glyphs implied matching marks in the
+   notation and highway - and relies on each entry's text label instead. The
+   notation halo and highway note keep their outline patterns, which only
+   restyle nodes the renderers already update per judgement; no extra
+   per-frame work is introduced. tests/e2e/adaptive-legend.spec.ts guards the
+   uniform legend marker so status-specific shapes cannot return. */
+
+.score-note .vf-notehead[data-judgement=good] .judgement-halo{fill:none;stroke:#6dcc8b;stroke-width:2;opacity:1}
+.score-note .vf-notehead[data-judgement=early] .judgement-halo{fill-opacity:.26;stroke:#df772d;stroke-width:2;stroke-dasharray:3 2;opacity:1}
+.score-note .vf-notehead[data-judgement=late] .judgement-halo{fill-opacity:.26;stroke:#8c5bc1;stroke-width:2;stroke-dasharray:1 2;stroke-linecap:round;opacity:1}
+
+.highway-note[data-judgement=good] rect{fill-opacity:.32;stroke-width:2}
+.highway-note[data-judgement=early] rect{fill-opacity:.55;stroke-width:2;stroke-dasharray:4 2}
+.highway-note[data-judgement=late] rect{fill-opacity:.55;stroke-width:2;stroke-dasharray:1 3;stroke-linecap:round}
+
+.summary-stars>span{display:inline-flex}
+
+.warm-up-result-note{margin:0 0 12px;padding:10px 14px;border:1px solid #394b43;border-radius:10px;background:#1b2521;color:#c5ddd2;font-size:12px}
+.warm-up-comparison{margin:2px 0 0;color:#a9c4b8;font-size:12px}
+
+
+/* Issue 391: blocking local-player picker and profile management. Reuses the
+   onboarding surface language so it reads as part of Rudiment, not a modal. */
+.player-picker{position:fixed;z-index:60;inset:0;display:grid;place-items:center;padding:24px;background:var(--bg);overflow:auto}
+.player-picker-card{width:min(680px,100%);max-height:calc(100dvh - 48px);overflow:auto;padding:28px;border:1px solid #35443c;border-radius:18px;background:#151b18;box-shadow:0 30px 90px #0008;text-align:center}
+.player-picker-card h1{margin:8px 0 10px;font:700 32px Manrope,sans-serif;color:var(--ink)}
+.player-picker-intro{margin:0 auto 22px;max-width:520px;color:#aeb8b3;font-size:13px;line-height:1.6}
+.player-picker-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.player-entry{position:relative;display:flex;flex-direction:column;min-width:0}
+.player-card{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:184px;padding:54px 16px 22px;border:1px solid var(--line);border-radius:16px;background:#161d1a;color:var(--ink);font:700 15px Manrope,sans-serif;transition:border-color .15s,background .15s,transform .1s}
+.player-card:hover{border-color:var(--teal);background:var(--teal-dark)}
+.player-card:active{transform:scale(.98)}
+.player-card:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.player-avatar{display:grid;place-items:center;width:88px;height:88px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#2c4a40,#16241f 70%);border:1px solid #3d5a4f;color:var(--teal)}
+.player-name{max-width:100%;overflow-wrap:anywhere}
+.player-active{color:var(--teal);font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.player-manage{position:absolute;z-index:1;top:9px;left:9px;right:9px;display:flex;justify-content:flex-end;pointer-events:none}
+.player-manage-button{pointer-events:auto;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #31423a;border-radius:11px;background:#131a17e6;color:#aeb8b3;transition:border-color .15s,background .15s,color .15s}
+.player-manage-button:hover{border-color:#4a5f55;background:#1b2521;color:#dce7e1}
+.player-manage-button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.player-card-add{border-style:dashed;border-color:#3d5a4f;background:#131a17;color:#c2cbc6}
+.player-card-add:hover{border-color:var(--teal);background:var(--teal-dark);color:var(--ink)}
+.player-avatar-add{background:#131a17;border-style:dashed;color:var(--teal)}
+.profile-dialog-backdrop{z-index:80}
+.delete-confirm-actions .profile-edit-delete{margin-right:auto;border-color:#5f3733;background:#202722;color:#ef968e}
+.delete-confirm-actions .profile-edit-delete:hover{border-color:#a7655e;background:#2a1a18}
+.delete-confirm-actions .profile-edit-delete:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:480px){#profile-dialog .delete-confirm-actions .profile-edit-delete{grid-column:1/-1;margin-right:0}}
+.profile-name-field{display:flex;flex-direction:column;gap:7px;margin:16px 0 4px;color:#aab5af;font-size:11px}
+#profile-name-input{width:100%;height:42px;padding:0 11px;color:#e8ece9;background:#0f1412;border:1px solid #303a35;border-radius:9px;font-size:14px}
+@media(max-width:560px){.player-picker{padding:14px}.player-picker-card{padding:20px}.player-picker-card h1{font-size:26px}.player-picker-grid{grid-template-columns:1fr 1fr;gap:10px}.player-card{min-height:156px;padding:52px 10px 18px}.player-avatar{width:68px;height:68px}.player-manage{top:7px;left:7px;right:7px}}
