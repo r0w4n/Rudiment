@@ -144,7 +144,7 @@ jobs:
       # needed to prove complete coverage.
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     outputs:
       skip: ${{ steps.scope.outputs.skip }}
       evidence: ${{ steps.browser.outputs.result }}

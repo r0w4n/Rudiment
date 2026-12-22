@@ -131,7 +131,7 @@ done
 # only the WebKit job installs WebKit and its host packages.
 browser_job="$(sed -n '/^  browser:$/,/^  [a-z][a-z-]*:$/p' "$quality" | sed '$d')"
 webkit_job="$(sed -n '/^  webkit:$/,/^  [a-z][a-z-]*:$/p' "$quality" | sed '$d')"
-grep -qF 'shard: [1, 2]' <<<"$browser_job"
+grep -qF 'shard: [1, 2, 3]' <<<"$browser_job"
 grep -qF -- '--chrome-shard=${{ matrix.shard }}' <<<"$browser_job"
 ! grep -Eq 'webkit|playwright install' <<<"$browser_job"
 grep -qF 'npx playwright install --with-deps webkit' <<<"$webkit_job"

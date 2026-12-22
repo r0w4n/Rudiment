@@ -153,7 +153,10 @@ test('a missing shard record fails coverage', () => {
   const records = completeRecords().filter((record) => !(record.role === 'chrome' && record.shard === 1));
   const outcome = evaluateCoverage(records);
   assert.equal(outcome.ok, false);
-  assert.match(outcome.errors.join('\n'), /Chrome shard 1 of 2 recorded no coverage evidence/);
+  assert.match(
+    outcome.errors.join('\n'),
+    new RegExp(`Chrome shard 1 of ${chromeShardCount} recorded no coverage evidence`),
+  );
 });
 
 test('a duplicate shard record fails coverage', () => {
