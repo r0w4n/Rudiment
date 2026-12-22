@@ -13,7 +13,11 @@ const eligibility = quality.replace(
   'automation_pr_author: central-ai-publisher-staging[bot]',
 );
 const browserStep = quality.replace('npm run qa:browser', 'npm run qa:full');
-const browserRunner = quality.replace('    timeout-minutes: 35', '    timeout-minutes: 40');
+// Mutate inside the browser job itself: a value shared with another job (or a
+// value that no longer exists) would make this a no-op and silently stop
+// testing that runner changes invalidate the documentation-only skip.
+const browserJob = quality.slice(quality.indexOf('  browser:\n'), quality.indexOf('  webkit:\n'));
+const browserRunner = quality.replace(browserJob, browserJob.replace('runs-on: ubuntu-24.04', 'runs-on: ubuntu-22.04'));
 const browserEnv = quality.replace(
   'HEAD_SHA: ${{ github.event.pull_request.head.sha }}',
   'HEAD_SHA: ${{ github.sha }}',

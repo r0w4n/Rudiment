@@ -1,7 +1,9 @@
-import { spawn } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { browserProjects, chromeShardSpecs } from './browser-shards.mjs';
+import { evidenceFileName, recordEvidence } from './browser-evidence.mjs';
 import { accessibilitySuites, browserSuites, jsUnitTests } from './suites.mjs';
 
 const checks = {
@@ -114,6 +116,64 @@ const skipBuild = process.argv.includes('--skip-build');
 const selected = requested.filter((name) => !(skipBuild && name === 'build'));
 if (profile === 'pre-push' && process.env.RUDIMENT_PRE_PUSH_PERF === '1') selected.push('performance');
 
+// Browser suites run as one of the hosted validation roles: a Chrome shard
+// (`--chrome-shard=<n>`), a single Playwright project (`--project=<name>`) or
+// the complete suite. Every role records exactly-once coverage evidence in
+// `quality-results/browser-evidence.json` for the required-check aggregate.
+function playwrightInvocation(name) {
+  const browser = name === 'browser';
+  if (!browser && name !== 'a11y') return null;
+  const shardArgument = process.argv.find((value) => value.startsWith('--chrome-shard='));
+  const projectArgument = process.argv.find((value) => value.startsWith('--project='));
+  const shard = shardArgument ? Number(shardArgument.slice('--chrome-shard='.length)) : null;
+  if (shardArgument && !browser) throw new Error('--chrome-shard applies only to the browser suite.');
+  const projects = projectArgument ? projectArgument.slice('--project='.length).split(',').filter(Boolean) : null;
+  if (projects && !projects.every((project) => Object.values(browserProjects).includes(project))) {
+    throw new Error(`Unknown Playwright project in ${projectArgument}.`);
+  }
+  const suitesArgument = process.argv.find((value) => value.startsWith('--suites='));
+  const suiteMode = suitesArgument?.slice('--suites='.length) ?? (browser ? 'browser' : 'accessibility');
+  if (!['browser', 'accessibility', 'all'].includes(suiteMode)) {
+    throw new Error(`Unknown --suites value ${JSON.stringify(suiteMode)}; expected browser, accessibility or all.`);
+  }
+  if (shardArgument && suiteMode !== 'browser')
+    throw new Error('--chrome-shard runs the registered browser suite only.');
+  // The WebKit job repeats the accessibility suite on Safari's engine, so a
+  // single-project WebKit invocation may select every registered suite.
+  const role = shardArgument
+    ? 'chrome'
+    : projects?.length === 1 && projects[0] === browserProjects.webkit
+      ? 'webkit'
+      : browser
+        ? 'full'
+        : 'accessibility';
+  const suites = shardArgument
+    ? chromeShardSpecs(shard)
+    : suiteMode === 'all'
+      ? [...browserSuites, ...accessibilitySuites]
+      : suiteMode === 'browser'
+        ? browserSuites
+        : accessibilitySuites;
+  // A shard is Chrome-only even on a machine where WebKit is installed, so
+  // the filter must reach the command, not only the recorded evidence.
+  const effectiveProjects = projects ?? (shardArgument ? [browserProjects.chrome] : null);
+  return {
+    role,
+    shard,
+    projects: effectiveProjects,
+    suites,
+    report: path.join(resultDirectory, `${name}-report.json`),
+    args: [
+      'playwright',
+      'test',
+      ...suites,
+      `--output=test-results/${name}`,
+      '--reporter=list,json',
+      ...(effectiveProjects ? [`--project=${effectiveProjects.join(',')}`] : []),
+    ],
+  };
+}
+
 const resultDirectory = path.resolve('quality-results');
 const logDirectory = path.join(resultDirectory, 'logs');
 await mkdir(logDirectory, { recursive: true });
@@ -142,16 +202,22 @@ for (const name of selected) {
   }
 
   const checkStarted = Date.now();
-  console.log(`RUN  ${check.label}`);
+  const playwright = playwrightInvocation(name);
+  const args = playwright ? playwright.args : check.args;
+  const scope = playwright
+    ? `${playwright.role}${playwright.shard ? ` shard ${playwright.shard}` : ''}${playwright.projects ? ` [${playwright.projects.join(',')}]` : ''}`
+    : '';
+  console.log(`RUN  ${check.label}${scope ? ` (${scope})` : ''}`);
   // Stream subprocess output live (visible in CI while long checks run) and
   // accumulate the same text for the per-check log file.
   const execution = await new Promise((resolve) => {
-    const child = spawn(check.command, check.args, {
+    const child = spawn(check.command, args, {
       cwd: process.cwd(),
       env: {
         ...process.env,
         CI: process.env.CI ?? '1',
         FORCE_COLOR: '0',
+        ...(playwright ? { PLAYWRIGHT_JSON_OUTPUT_NAME: playwright.report } : {}),
         ...(name === 'browser' || name === 'a11y' ? { RUDIMENT_E2E_SKIP_BUILD: '1' } : {}),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -170,12 +236,37 @@ for (const name of selected) {
   const output = execution.output;
   const logPath = path.join(logDirectory, `${name}.log`);
   await writeFile(logPath, output);
-  const passed = execution.status === 0 && !execution.error;
+  // Recorded even after a failed run so the uploaded diagnostics show what
+  // did and did not execute; it can only turn a passing run into a failure.
+  let coverage;
+  if (playwright) {
+    coverage = await recordCoverage(playwright);
+    if (coverage.evidence) {
+      // A single process may run several Playwright checks (qa:full runs the
+      // browser and accessibility suites), so keep every role's record: the
+      // file holds an array and each role/shard replaces only its own entry.
+      const file = path.join(resultDirectory, evidenceFileName);
+      const previous = await readFile(file, 'utf8')
+        .then((text) => {
+          const parsed = JSON.parse(text);
+          return Array.isArray(parsed) ? parsed : [parsed];
+        })
+        .catch(() => []);
+      const entry = coverage.evidence;
+      const kept = previous.filter(
+        (record) => record?.role !== entry.role || (entry.role === 'chrome' && record.shard !== entry.shard),
+      );
+      await writeFile(file, `${JSON.stringify([...kept, entry], null, 2)}\n`);
+    }
+  }
+  const passed = execution.status === 0 && !execution.error && !coverage?.error;
   const reason = execution.error
     ? `${execution.error.message}${check.missingHint ? ` ${check.missingHint}` : ''}`
     : passed
       ? undefined
-      : `Exited with status ${execution.status ?? 'unknown'}.`;
+      : coverage?.error && execution.status === 0
+        ? `Coverage evidence is incomplete: ${coverage.error}`
+        : `Exited with status ${execution.status ?? 'unknown'}.`;
   results.push({
     name,
     label: check.label,
@@ -189,6 +280,35 @@ for (const name of selected) {
   console.log(`${passed ? 'PASS' : 'FAIL'} ${check.label} (${((Date.now() - checkStarted) / 1000).toFixed(1)}s)`);
   if (!passed && output.trim()) console.error(tail(output));
   if (!passed && reason) console.error(reason);
+}
+
+async function recordCoverage({ role, shard, projects, suites, report }) {
+  try {
+    // The intended list always covers every registered suite and project of
+    // this checkout, so the aggregate can compare jobs whose environments
+    // register different browsers.
+    const listed = await new Promise((resolve, reject) => {
+      execFile(
+        'npx',
+        ['playwright', 'test', ...browserSuites, ...accessibilitySuites, '--list', '--reporter=json'],
+        { env: { ...process.env, FORCE_COLOR: '0' }, maxBuffer: 64 << 20 },
+        (error, stdout) => (error ? reject(error) : resolve(stdout)),
+      );
+    });
+    const evidence = recordEvidence({
+      role,
+      shard,
+      projects,
+      suites,
+      listReport: JSON.parse(listed),
+      report: JSON.parse(await readFile(report, 'utf8')),
+    });
+    console.log(`Coverage evidence (${role}): ${evidence.executed.length} project/test combinations executed.`);
+    return { evidence };
+  } catch (error) {
+    console.error(`Coverage evidence could not be recorded: ${error.message}`);
+    return { error: error.message };
+  }
 }
 
 const failed = results.filter((result) => result.status === 'failed');
