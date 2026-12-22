@@ -1,0 +1,178 @@
+//! Persisted player profiles and settings.
+
+use leptos::prelude::*;
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::JsValue;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+
+use crate::{
+    AdaptiveSettings, AppMode, MidiBinding, PrecisionState, RepeatTolerance, save_settings,
+};
+
+/// A named local player (issue 391). The id is stable across renames so the
+/// profile's stored data is never re-keyed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PlayerProfile {
+    pub(super) id: String,
+    pub(super) name: String,
+}
+
+/// Registry returned by the bridge. `needsSelection` is true only when
+/// multi-user mode is active with more than one player and no player has been
+/// chosen for this launch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub(super) struct ProfileRegistry {
+    pub(super) multi_user: bool,
+    pub(super) profiles: Vec<PlayerProfile>,
+    pub(super) active_id: Option<String>,
+    pub(super) needs_selection: bool,
+}
+
+/// Which profile dialog the player chooser or Settings is showing.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum ProfilePrompt {
+    Enable,
+    Add,
+    Rename(PlayerProfile),
+    Delete(PlayerProfile),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Settings {
+    pub(super) mode: Option<AppMode>,
+    pub(super) bpm: Option<f64>,
+    pub(super) count_in_bars: Option<u8>,
+    pub(super) subdivision: Option<u8>,
+    pub(super) timbre: Option<String>,
+    pub(super) metronome: Option<bool>,
+    pub(super) click_volume: Option<f64>,
+    pub(super) snare_volume: Option<f64>,
+    pub(super) snare_muted: Option<bool>,
+    pub(super) snare_reference_mode: Option<String>,
+    pub(super) loops: Option<u8>,
+    pub(super) repeat_bar_until_good: Option<bool>,
+    pub(super) repeat_tolerance: Option<RepeatTolerance>,
+    pub(super) selection_start_bar: Option<usize>,
+    pub(super) selection_end_bar: Option<usize>,
+    pub(super) selected_bars: Option<Vec<usize>>,
+    pub(super) latency_ms: Option<f64>,
+    pub(super) on_time_ms: Option<f64>,
+    pub(super) excellent_ms: Option<f64>,
+    pub(super) snare_note: Option<u8>,
+    pub(super) snare_channel: Option<u8>,
+    pub(super) midi_bindings: Option<Vec<MidiBinding>>,
+    pub(super) last_import_hash: Option<String>,
+    pub(super) auto_show_statistics: Option<bool>,
+    pub(super) adaptive: Option<AdaptiveSettings>,
+    pub(super) selected_track: Option<usize>,
+    pub(super) learning_path: Option<String>,
+    pub(super) active_pathway: Option<String>,
+    /// Adaptive precision projection state (issue 209), schema-versioned in
+    /// `rudiment_core::precision`. Absent/invalid/legacy data falls back to
+    /// the cold-start default.
+    pub(super) precision: Option<PrecisionState>,
+    /// Learner opt-out for adaptive observation/diagnosis (#361). Absent means
+    /// the proposed practice default (enabled).
+    pub(super) diagnosis_enabled: Option<bool>,
+    /// Persisted dismissal key for unchanged diagnosis evidence (#361), so a
+    /// dismissed prompt does not return after a reload.
+    pub(super) diagnosis_dismissed: Option<String>,
+}
+
+/// A stored settings record read field by field. `rejected` names the fields
+/// that could not be interpreted; `recovered` counts the fields that could, so
+/// the caller can tell an empty record from an unreadable one.
+pub(super) struct RecoveredSettings {
+    pub(super) settings: Settings,
+    pub(super) rejected: Vec<String>,
+    pub(super) recovered: usize,
+}
+
+/// Convert a value read from IndexedDB into plain JSON. `JSON.stringify` drops
+/// `undefined` members, which is exactly how the settings record is written.
+pub(super) fn settings_json(value: &JsValue) -> Result<serde_json::Value, String> {
+    let text = js_sys::JSON::stringify(value)
+        .ok()
+        .and_then(|text| text.as_string())
+        .ok_or_else(|| "the saved record is not valid JSON".to_string())?;
+    serde_json::from_str(&text)
+        .map_err(|error| format!("the saved record is not valid JSON: {error}"))
+}
+
+/// Read a stored settings object field by field. A single malformed field
+/// (for example a precision state from another schema) must not discard the
+/// valid fields beside it: that is how a stored 111 BPM used to reload as the
+/// 60 BPM default and then get overwritten by autosave.
+pub(super) fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSettings> {
+    let object = value.as_object()?;
+    let mut recovered = RecoveredSettings {
+        settings: Settings::default(),
+        rejected: Vec::new(),
+        recovered: 0,
+    };
+    macro_rules! field {
+        ($key:literal, $member:ident, $ty:ty) => {
+            match object.get($key) {
+                None | Some(serde_json::Value::Null) => {}
+                Some(raw) => match serde_json::from_value::<$ty>(raw.clone()) {
+                    Ok(parsed) => {
+                        recovered.settings.$member = Some(parsed);
+                        recovered.recovered += 1;
+                    }
+                    Err(_) => recovered.rejected.push($key.to_string()),
+                },
+            }
+        };
+    }
+    field!("mode", mode, AppMode);
+    field!("bpm", bpm, f64);
+    field!("countInBars", count_in_bars, u8);
+    field!("subdivision", subdivision, u8);
+    field!("timbre", timbre, String);
+    field!("metronome", metronome, bool);
+    field!("clickVolume", click_volume, f64);
+    field!("snareVolume", snare_volume, f64);
+    field!("snareMuted", snare_muted, bool);
+    field!("snareReferenceMode", snare_reference_mode, String);
+    field!("loops", loops, u8);
+    field!("repeatBarUntilGood", repeat_bar_until_good, bool);
+    field!("repeatTolerance", repeat_tolerance, RepeatTolerance);
+    field!("selectionStartBar", selection_start_bar, usize);
+    field!("selectionEndBar", selection_end_bar, usize);
+    field!("selectedBars", selected_bars, Vec<usize>);
+    field!("latencyMs", latency_ms, f64);
+    field!("onTimeMs", on_time_ms, f64);
+    field!("excellentMs", excellent_ms, f64);
+    field!("snareNote", snare_note, u8);
+    field!("snareChannel", snare_channel, u8);
+    field!("midiBindings", midi_bindings, Vec<MidiBinding>);
+    field!("lastImportHash", last_import_hash, String);
+    field!("autoShowStatistics", auto_show_statistics, bool);
+    field!("adaptive", adaptive, AdaptiveSettings);
+    field!("selectedTrack", selected_track, usize);
+    field!("learningPath", learning_path, String);
+    field!("activePathway", active_pathway, String);
+    field!("precision", precision, PrecisionState);
+    field!("diagnosisEnabled", diagnosis_enabled, bool);
+    field!("diagnosisDismissed", diagnosis_dismissed, String);
+    Some(recovered)
+}
+
+pub(super) fn persist_settings(settings: Settings, error: RwSignal<Option<String>>) {
+    match serde_wasm_bindgen::to_value(&settings) {
+        Ok(value) => spawn_local(async move {
+            if let Err(failure) = JsFuture::from(save_settings(value)).await {
+                error.set(Some(format!(
+                    "Settings could not be saved: {}",
+                    failure
+                        .as_string()
+                        .unwrap_or_else(|| format!("{failure:?}"))
+                )));
+            }
+        }),
+        Err(failure) => error.set(Some(format!("Settings could not be saved: {failure}"))),
+    }
+}

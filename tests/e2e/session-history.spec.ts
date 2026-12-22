@@ -1,4 +1,5 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
+import { readFileSync } from 'node:fs';
 import { test, expect, setCountIn } from './fixtures';
 import { expectTopNavTouchReady, setTempo } from './rudiment-helpers';
 
@@ -76,6 +77,51 @@ test('historical progress includes every earlier session of the same exercise',a
     await expect(result.locator('.progress-session-label')).toHaveCount(0);
     await result.getByRole('button',{name:'Back to history'}).click();
   }
+});
+
+test('history paging keeps tied records once each and preserves their detail', async ({page}) => {
+  await page.goto('/');
+  const ids=Array.from({length:21},(_,index)=>`tie-${String(index).padStart(2,'0')}`);
+  await page.evaluate(async ids=>{
+    // Every record shares one endedAt, so only the id tie-break decides the
+    // order. Save them out of order to prove the order comes from the store,
+    // not from insertion sequence.
+    const order=[...ids].reverse();
+    for(const id of order){
+      const index=ids.indexOf(id);
+      await (window as any).rudiment.saveSession({
+        id,endedAt:'2026-11-10T18:00:00Z',exerciseId:'tied-midi',exerciseTitle:`Tied record ${String(index).padStart(2,'0')}`,exerciseHash:'tied-hash',bpm:80,inputMode:'demo',scoringVersion:'v3',toleranceMs:60,latencyMs:0,
+        summary:{score:index,matched:1,expected:1,missed:0,extras:0,wrong_instrument:0,mean_abs_error_ms:20,signed_mean_error_ms:0,timing_consistency_ms:10,scoring_version:'v3',results:[{marker:index}]},
+        observed:[{marker:index}],schemaVersion:1,mode:'performance'
+      });
+    }
+  },ids);
+  await page.reload();
+  await page.getByRole('button',{name:'Stats'}).click();
+  const history=page.getByRole('dialog',{name:'Performance history'});
+  await expect(history.locator('.stats-overview article').filter({hasText:'SESSIONS'}).locator('strong')).toHaveText('21');
+  // The 20-record first page plus the 1-record remainder: both pages load once.
+  expect(await page.evaluate(()=>(window as any).rudiment.sessionLoadStats())).toMatchObject({pages:2,records:21,peakRecords:20,finished:true});
+  // The recent list shows the newest eight in reverse id order (all tied).
+  await expect(history.locator('.stats-session strong')).toHaveText(ids.slice(13).reverse().map(id=>`Tied record ${id.slice(4)}`));
+  // Reloading lost and duplicated nothing: every id is present exactly once in
+  // key order, and each record's split-out detail is unchanged.
+  const loaded=await page.evaluate(async()=>{
+    const records=await (window as any).rudiment.loadSessionPage(null,100);
+    const details=[];
+    for(const record of records)details.push(await (window as any).rudiment.loadSessionDetail(record.id));
+    return {ids:records.map((record:any)=>record.id),details};
+  });
+  expect(loaded.ids).toEqual(ids);
+  expect(loaded.details.map((detail:any)=>[detail.id,detail.observed[0].marker,detail.results[0].marker])).toEqual(ids.map((id,index)=>[id,index,index]));
+  // Export rejoins the same detail, unchanged by the paged load.
+  const downloadPromise=page.waitForEvent('download');
+  await page.evaluate(()=>(window as any).rudiment.exportHistory());
+  const download=await downloadPromise;
+  expect(download.suggestedFilename()).toBe('rudiment-history.json');
+  const exported=JSON.parse(readFileSync(await download.path(),'utf8'));
+  expect(exported.map((record:any)=>record.id)).toEqual(ids);
+  expect(exported.map((record:any)=>[record.observed[0].marker,record.summary.results[0].marker])).toEqual(ids.map((_,index)=>[index,index]));
 });
 
 test('top controls remain interactive in browser fullscreen', async ({page}) => {
