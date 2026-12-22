@@ -112,20 +112,31 @@ grep -q 'name: Code quality, unit tests, and build' <<<"$code_and_unit"
 # that kept the name would otherwise pass every automation check.
 aggregate="$(sed -n '/^  browser-and-accessibility:$/,$p' "$quality")"
 grep -q 'name: Browser correctness and accessibility' <<<"$aggregate"
-grep -qF 'needs: [validation-eligibility, build, browser, accessibility]' <<<"$aggregate"
-for output in BROWSER_RESULT ACCESSIBILITY_RESULT BROWSER_SKIP ACCESSIBILITY_SKIP BROWSER_EVIDENCE ACCESSIBILITY_EVIDENCE; do
+grep -qF 'needs: [validation-eligibility, build, browser, webkit, accessibility]' <<<"$aggregate"
+for output in BROWSER_RESULT WEBKIT_RESULT ACCESSIBILITY_RESULT BROWSER_SKIP WEBKIT_SKIP ACCESSIBILITY_SKIP BROWSER_EVIDENCE WEBKIT_EVIDENCE ACCESSIBILITY_EVIDENCE; do
   grep -qF "${output}:" <<<"$aggregate"
 done
-grep -qF 'run: node scripts/qa/browser-accessibility-aggregate.mjs' <<<"$aggregate"
-# Both suites consume the same scope decision, the same build artifact and
-# record executed evidence for the aggregate.
-for suite in browser accessibility; do
+grep -qF 'run: node scripts/qa/browser-accessibility-aggregate.mjs browser-evidence' <<<"$aggregate"
+grep -qF 'pattern: qa-browser-evidence-*' <<<"$aggregate"
+# Every suite consumes the same scope decision, the same build artifact and
+# records executed evidence for the aggregate.
+for suite in browser webkit accessibility; do
   suite_job="$(sed -n "/^  ${suite}:\$/,/^  [a-z][a-z-]*:\$/p" "$quality" | sed '$d')"
   grep -qF 'id: scope' <<<"$suite_job"
   grep -qF 'node scripts/qa/browser-scope.mjs' <<<"$suite_job"
   grep -qF 'name: rudiment-dist' <<<"$suite_job"
   grep -qF 'result=executed' <<<"$suite_job"
 done
+# Chrome correctness is sharded on runners that already have Google Chrome;
+# only the WebKit job installs WebKit and its host packages.
+browser_job="$(sed -n '/^  browser:$/,/^  [a-z][a-z-]*:$/p' "$quality" | sed '$d')"
+webkit_job="$(sed -n '/^  webkit:$/,/^  [a-z][a-z-]*:$/p' "$quality" | sed '$d')"
+grep -qF 'shard: [1, 2, 3]' <<<"$browser_job"
+grep -qF -- '--chrome-shard=${{ matrix.shard }}' <<<"$browser_job"
+! grep -Eq 'webkit|playwright install' <<<"$browser_job"
+grep -qF 'npx playwright install --with-deps webkit' <<<"$webkit_job"
+grep -qF 'npx playwright install-deps webkit' <<<"$webkit_job"
+grep -qF -- '--project=desktop-webkit --suites=all' <<<"$webkit_job"
 grep -q "cargo-audit: 'true'" <<<"$code_and_unit"
 grep -q 'run: npm run qa:security$' <<<"$code_and_unit"
 grep -q "cron: '17 6 \* \* \*'" "$security"

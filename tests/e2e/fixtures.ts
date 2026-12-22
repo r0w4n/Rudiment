@@ -1,5 +1,20 @@
 import { expect as baseExpect, test as baseTest, type Page } from '@playwright/test';
 
+// Booting the WASM application is not the behaviour under test, but it is
+// the slowest first paint in the suite: on a loaded runner it has exceeded
+// the 7 s interaction timeout, which then reported a missing control instead
+// of a slow boot (Quality assurance runs 50883432185, 50890492543 and
+// 51020492002 on the WebKit engine). Wait for the mounted workspace with a
+// boot budget before any test touches a control. This is a readiness
+// condition, not a sleep, and it does not change the interaction timeout for
+// the assertions that follow.
+export const BOOT_TIMEOUT_MS = 20_000;
+
+export async function openApp(page: Page, path = '/') {
+  await page.goto(path);
+  await baseExpect(page.locator('#view-toggle')).toBeVisible({ timeout: BOOT_TIMEOUT_MS });
+}
+
 // Since issue #100 the Highway/Notation selector is an icon-only toggle in the
 // score header, grouped with the workspace action buttons on the right. The
 // toggle's accessible name is

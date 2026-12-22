@@ -46,21 +46,44 @@ test('all ten measured cues count 1/10 through 10/10 in order on onboarding', as
   // Strike the two settling cues and the measured cues 1-3, 5-10 on beat;
   // measured cue 4 is left to expire as a miss, and one extra strike lands
   // between cues 4 and 5. Ordinals must never move because of any of that.
+  // The keyboard demo hit is stamped when the event arrives, so a late timer
+  // callback becomes a late hit and can be rejected as a calibration outlier
+  // (Quality assurance run 50671035544). Sleep until shortly before the
+  // target and spin the last few milliseconds: the busy wait is bounded (at
+  // most 25 ms per strike) and removes timer slack without touching the
+  // assertions.
   const strikeAt = (at: number) =>
     page.evaluate(
       ({ at }) =>
-        setTimeout(
-          () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true })),
-          at - performance.now(),
-        ),
+        new Promise<void>(resolve => {
+          const fire = () => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+            resolve();
+          };
+          const tick = () => {
+            const remaining = at - performance.now();
+            if (remaining <= 0) fire();
+            else if (remaining <= 25) {
+              while (performance.now() < at) {
+                /* bounded spin */
+              }
+              fire();
+            } else setTimeout(tick, Math.min(remaining - 20, 100));
+          };
+          tick();
+        }),
       { at },
     );
+  // The extra strike is scheduled first and awaited last: strikeAt now
+  // resolves when its hit fires, so awaiting it in place would schedule it
+  // after the measured phase instead of between cues 4 and 5.
+  const extraStrike = strikeAt(cues[4] + 400);
   await strikeAt(cues[0] + 100);
   await strikeAt(cues[1] + 100);
   for (const index of [2, 3, 5, 6, 7, 8, 9, 10, 11]) {
     await strikeAt(cues[index] + 100);
   }
-  await strikeAt(cues[4] + 400);
+  await extraStrike;
 
   await expect(page.locator('.onboarding-calibration .cal-suggested')).toHaveText(/\+[1-9]\d+ ms/, {
     timeout: 20_000,
