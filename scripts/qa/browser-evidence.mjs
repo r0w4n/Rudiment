@@ -347,9 +347,8 @@ export function loadEvidenceRecords(directory) {
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const args = process.argv.slice(2).filter((value) => value !== 'verify');
-  const directory = args[0];
-  if (!directory) throw new Error('Expected: node scripts/qa/browser-evidence.mjs [verify] <directory>');
+  const directory = process.argv[2];
+  if (!directory) throw new Error('Expected: node scripts/qa/browser-evidence.mjs <directory>');
   let outcome;
   try {
     const records = loadEvidenceRecords(directory);

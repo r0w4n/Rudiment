@@ -76,9 +76,9 @@ const measuredChromeSeconds = {
   'tests/e2e/result-best-stars.spec.ts': 6.6,
   'tests/e2e/results-input.spec.ts': 65.6,
   'tests/e2e/scoring-persistence.spec.ts': 19.0,
-  'tests/e2e/selection-library.spec.ts': 48.5,
+  'tests/e2e/selection-library.spec.ts': 51.1,
   'tests/e2e/server.spec.ts': 0.0,
-  'tests/e2e/session-history.spec.ts': 21.0,
+  'tests/e2e/session-history.spec.ts': 25.2,
   'tests/e2e/settings-persistence.spec.ts': 14.8,
   'tests/e2e/stats-recent-layout.spec.ts': 6.2,
   'tests/e2e/sticking-system-clearance.spec.ts': 8.0,
@@ -137,19 +137,23 @@ export function chromeShardSpecs(shard, suites = browserSuites, weights = specWe
   return chromeShardPlan(suites, weights)[shard - 1].specs;
 }
 
+// A Playwright report nests one suite level per file and one more per
+// `test.describe`, so the traversal must recurse (the checkout uses describe
+// blocks in session-history and selection-library): a shallow walk would
+// systematically under-weight exactly the files that grow describe blocks.
 export function weightsFromReports(reports) {
   const seconds = {};
-  for (const report of reports) {
-    for (const spec of report.suites ?? []) {
-      for (const entry of spec.specs ?? []) {
-        for (const testCase of entry.tests ?? []) {
-          if (testCase.projectName !== chromeProject) continue;
-          const duration = testCase.results.reduce((sum, result) => sum + (result.duration ?? 0), 0);
-          seconds[spec.file] = (seconds[spec.file] ?? 0) + duration / 1000;
-        }
+  const visit = (suite) => {
+    for (const spec of suite.specs ?? []) {
+      for (const testCase of spec.tests ?? []) {
+        if (testCase.projectName !== chromeProject) continue;
+        const duration = testCase.results.reduce((sum, result) => sum + (result.duration ?? 0), 0);
+        seconds[suite.file] = (seconds[suite.file] ?? 0) + duration / 1000;
       }
     }
-  }
+    for (const child of suite.suites ?? []) visit(child);
+  };
+  for (const report of reports) for (const suite of report.suites ?? []) visit(suite);
   return Object.fromEntries(Object.entries(seconds).map(([file, value]) => [`tests/e2e/${file}`, +value.toFixed(1)]));
 }
 

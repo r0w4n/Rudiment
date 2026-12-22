@@ -245,7 +245,11 @@ jobs:
     needs: [validation-eligibility, build]
     if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The host package install is the one step that has stalled for 16 minutes
+    # (run 51156635171); the apt archive cache makes that rare, and this cap
+    # leaves room for the stall plus a non-reusable build fallback before the
+    # leg would be cancelled.
+    timeout-minutes: 25
     outputs:
       skip: ${{ steps.scope.outputs.skip }}
       evidence: ${{ steps.browser.outputs.result }}
