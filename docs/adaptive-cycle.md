@@ -1,9 +1,8 @@
 # Adaptive piece-based practice cycle (issue #208)
 
-Engineering defaults implemented in `crates/core/src/adaptive.rs`. They are
-inspired by modern structured practice and the slow–fast–slow principle;
-they are not scientifically validated thresholds. All decision boundaries
-are named constants in that module.
+Engineering defaults implemented by the Coach session in `web/src/main.rs`.
+They are inspired by modern structured practice and the slow–fast–slow
+principle; they are not scientifically validated thresholds.
 
 ## Separate tempo concepts
 
@@ -59,7 +58,7 @@ added.
 
 ## UI contract
 
-`AdaptivePhase::label()` supplies the phase word shown by the existing
+`AdaptiveStatus::reason()` supplies the text shown by the existing
 `.adaptive-status` line; `AdaptiveDecision.explanation` carries the
 attempt accuracy, previous and upcoming tempo and improvement facts. No
 praise, confetti or modals; transient feedback clears on reset/restart/

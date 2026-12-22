@@ -1,11 +1,8 @@
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
-    ChartGantt, ChartNoAxesCombined, FastForward, FolderOpen, ListMusic, Pause, Pencil, Play, Plus,
-    Rewind, RotateCcw, Route, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
-};
-use rudiment_core::adaptive::{
-    AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings,
+    ChartGantt, ChartNoAxesCombined, FastForward, ListMusic, Pause, Pencil, Play, Plus, Rewind,
+    RotateCcw, Route, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
 };
 use rudiment_core::learning::{
     AdaptiveLearningPolicy, AttemptObservation, AttemptQuality, BarObservation, BarPattern,
@@ -65,6 +62,7 @@ mod catalogue;
 #[allow(dead_code)]
 mod learning_paths;
 mod library_filters;
+mod library_ui;
 mod warm_up;
 
 // Crate-root aliases for the extracted modules. Existing paths such as
@@ -82,6 +80,7 @@ use library_filters::{
     LibraryFilters, SavedLibraryFilters, builtin_instruments, builtin_type, persist_favourites,
     sanitise_library_facet,
 };
+use library_ui::LibraryBindings;
 
 type FrameCallback = Closure<dyn FnMut(f64, f64, f64, f64)>;
 type DoneCallback = Closure<dyn FnMut()>;
@@ -1118,6 +1117,105 @@ fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSettings> {
     field!("diagnosisEnabled", diagnosis_enabled, bool);
     field!("diagnosisDismissed", diagnosis_dismissed, String);
     Some(recovered)
+}
+
+/// User-configurable Coach behaviour, persisted with the other settings.
+///
+/// Every field defaults when older persisted settings lack it, so saved
+/// configurations from the previous algorithm keep loading. Values are
+/// clamped by [`AdaptiveSettings::normalized`] before a session uses them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct AdaptiveSettings {
+    /// Lowest tempo the session may reach through slowdowns.
+    min_bpm: f64,
+    /// Highest supported tempo; progression stops here without ending.
+    max_bpm: f64,
+    /// Tempo added after each clean whole-piece pass.
+    tempo_increase_bpm: f64,
+    /// Consecutive failures on one bar before the tempo drops.
+    failures_before_slowdown: u32,
+    /// Tempo removed after each group of consecutive failures.
+    slowdown_bpm: f64,
+}
+
+impl Default for AdaptiveSettings {
+    fn default() -> Self {
+        Self {
+            min_bpm: 30.0,
+            max_bpm: 250.0,
+            tempo_increase_bpm: 10.0,
+            failures_before_slowdown: 3,
+            slowdown_bpm: 5.0,
+        }
+    }
+}
+
+impl AdaptiveSettings {
+    /// Clamp every field to its documented range.
+    fn normalized(self) -> Self {
+        Self {
+            min_bpm: self.min_bpm.clamp(10.0, 200.0),
+            max_bpm: self.max_bpm.clamp(50.0, 300.0),
+            tempo_increase_bpm: self.tempo_increase_bpm.clamp(1.0, 20.0),
+            failures_before_slowdown: self.failures_before_slowdown.clamp(1, 10),
+            slowdown_bpm: self.slowdown_bpm.clamp(1.0, 30.0),
+        }
+    }
+}
+
+/// Presentation phase for a Coach decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AdaptivePhase {
+    Inactive,
+    Assessment,
+    BarPractice,
+    Consolidation,
+    Acceleration,
+    Deceleration,
+    Reassessment,
+    Diagnostic,
+}
+
+/// The concrete action the playback layer takes at an attempt boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AdaptiveAction {
+    Start,
+    Repeat,
+    ReduceTempo,
+    AdvanceBar,
+    BeginConsolidation,
+    BeginReassessment,
+    IncreaseTempo,
+    BeginDiagnostic,
+}
+
+/// A completed attempt presented to the Coach session.
+#[derive(Debug, Clone)]
+struct AdaptiveAttempt {
+    summary: SessionSummary,
+    /// The concrete bars that were played for this attempt, in score order.
+    performed_bars: Vec<usize>,
+}
+
+/// The next Coach step. Playback applies this only at an attempt boundary.
+#[derive(Debug, Clone, PartialEq)]
+struct AdaptiveDecision {
+    phase: AdaptivePhase,
+    action: AdaptiveAction,
+    bpm: f64,
+    bars: Vec<usize>,
+    explanation: String,
+    /// Accuracy of the just-completed whole-selection attempt, if any.
+    attempt_accuracy: Option<f64>,
+    /// Tempo the just-completed attempt was performed at.
+    attempt_bpm: f64,
+    /// Improvement in percentage points versus a comparable attempt.
+    improvement_points: Option<f64>,
+    /// Accuracy of the diagnostic baseline when this concludes a diagnostic.
+    baseline_accuracy: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -4668,31 +4766,6 @@ fn focus_stats_close() {
     }
 }
 
-fn restore_library_focus() {
-    if let Some(button) = web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id("midi-library-trigger"))
-        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let _ = button.focus();
-    }
-}
-
-fn focus_library_close() {
-    let callback = Closure::once_into_js(|| {
-        if let Some(button) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id("midi-library-close"))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = button.focus();
-        }
-    });
-    if let Some(window) = web_sys::window() {
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    }
-}
-
 fn restore_learning_paths_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -4778,41 +4851,6 @@ fn scroll_learning_path_step_into_view(position: usize) {
     if let Some(window) = web_sys::window() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
-}
-
-fn focus_import_delete(hash: String) {
-    let callback = Closure::once_into_js(move || {
-        if let Some(button) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id(&format!("delete-import-{hash}")))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = button.focus();
-        }
-    });
-    if let Some(window) = web_sys::window() {
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    }
-}
-
-fn focus_import_delete_cancel() {
-    let callback = Closure::once_into_js(|| {
-        if let Some(button) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id("import-delete-cancel"))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = button.focus();
-        }
-    });
-    if let Some(window) = web_sys::window() {
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    }
-}
-
-fn dismiss_import_delete(pending_import_delete: RwSignal<Option<(String, String)>>, hash: String) {
-    pending_import_delete.set(None);
-    focus_import_delete(hash);
 }
 
 fn restore_settings_focus() {
@@ -5904,121 +5942,18 @@ fn App() -> impl IntoView {
     // One unified list: a compact source filter replaces the former tabs.
     // Filter selections are restored from local storage before the derived
     // memos are created, so a reload reopens the library already filtered.
-    let saved_library_filters: SavedLibraryFilters =
-        serde_wasm_bindgen::from_value(saved_library_filters()).unwrap_or_default();
-    let library_source = RwSignal::new(sanitise_library_facet(
-        saved_library_filters.source,
-        &LIBRARY_SOURCES,
-    ));
-    let library_search = RwSignal::new(String::new());
-    let library_difficulty = RwSignal::new(
-        saved_library_filters
-            .difficulty
-            .as_deref()
-            .and_then(parse_difficulty_label),
-    );
-    let library_type = RwSignal::new(sanitise_library_facet(
-        saved_library_filters.kind,
-        &LIBRARY_TYPES,
-    ));
-    let library_technique = RwSignal::new(sanitise_library_facet(
-        saved_library_filters.technique,
-        &LIBRARY_TECHNIQUES,
-    ));
-    let library_instruments = RwSignal::new(sanitise_library_facet(
-        saved_library_filters.instruments,
-        &LIBRARY_INSTRUMENTS,
-    ));
-    let library_favourites_only =
-        RwSignal::new(saved_library_filters.favourites_only.unwrap_or(false));
-    // The filter panel starts collapsed every time the library opens; only
-    // the selections persist, never the expanded state.
-    let library_filters_expanded = RwSignal::new(false);
-    let favourites = RwSignal::new(Favourites::default());
-    // Combinable library filters (issue 117): search, the source filter and
-    // facet selections derive the visible list.
-    let library_filters = Memo::new(move |_| LibraryFilters {
-        search: library_search.get(),
-        difficulty: library_difficulty.get(),
-        kind: library_type.get(),
-        technique: library_technique.get(),
-        instruments: library_instruments.get(),
-        favourites_only: library_favourites_only.get(),
-        favourites: favourites.get(),
-    });
-    let library_builtin_results = Memo::new(move |_| {
-        if library_source.get() == "Your imports" {
-            return Vec::new();
-        }
-        let filters = library_filters.get();
-        let mut results = builtin_catalogue()
-            .iter()
-            .filter(|item| filters.matches_builtin(item))
-            .collect::<Vec<&'static BuiltinRudiment>>();
-        // Stable ordering retains relative order under filtering/search/
-        // favourites while presenting the PAS block in its learning sequence.
-        results.sort_by_key(|item| library_display_order(item));
-        results
-    });
-    let library_import_results = Memo::new(move |_| {
-        if library_source.get() == "Built-in" {
-            return Vec::new();
-        }
-        let filters = library_filters.get();
-        saved_imports
-            .get()
-            .into_iter()
-            .filter(|item| filters.matches_import(item))
-            .collect::<Vec<SavedMidiImport>>()
-    });
-    // Number of filters currently not at their neutral value, shown on the
-    // compact toggle even while the panel is collapsed.
-    let library_active_filters = Memo::new(move |_| {
-        [
-            library_source.get() != "All",
-            library_difficulty.get().is_some(),
-            library_type.get() != "All",
-            library_technique.get() != "All",
-            library_instruments.get() != "All",
-            library_favourites_only.get(),
-        ]
-        .into_iter()
-        .filter(|active| *active)
-        .count()
-    });
-    // Filter selections persist in local storage; an all-default state clears
-    // the stored value, so "Clear all" removes the persisted state too.
-    Effect::new(move |_| {
-        let all_default = library_source.get() == "All"
-            && library_difficulty.get().is_none()
-            && library_type.get() == "All"
-            && library_technique.get() == "All"
-            && library_instruments.get() == "All"
-            && !library_favourites_only.get();
-        let payload = if all_default {
-            JsValue::NULL
-        } else {
-            serde_wasm_bindgen::to_value(&SavedLibraryFilters {
-                source: Some(library_source.get()),
-                difficulty: library_difficulty
-                    .get()
-                    .map(|level| level.label().to_string()),
-                kind: Some(library_type.get()),
-                technique: Some(library_technique.get()),
-                instruments: Some(library_instruments.get()),
-                favourites_only: Some(library_favourites_only.get()),
-            })
-            .unwrap_or(JsValue::NULL)
-        };
-        save_library_filters(payload);
-    });
-    // The panel collapses every time the library opens; collapsing never
-    // resets the selections.
-    Effect::new(move |_| {
-        if library_open.get() {
-            library_filters_expanded.set(false);
-        }
-    });
+    let library = library_ui::init_library_filters(library_open, saved_imports);
+    let LibraryBindings {
+        library_source,
+        library_search,
+        library_difficulty,
+        library_type,
+        library_technique,
+        library_instruments,
+        library_favourites_only,
+        favourites,
+        ..
+    } = library.clone();
     // Whenever a path roadmap opens (first open, reopen, or a different path),
     // the first not-yet-3-star step in path order is brought into view. The
     // scroll fires once per open/path change and reads the history untracked,
@@ -9474,7 +9409,6 @@ fn App() -> impl IntoView {
                 &AdaptiveAttempt {
                     summary: summary.clone(),
                     performed_bars: performed,
-                    current_bpm,
                 },
                 conditions,
             );
@@ -9688,7 +9622,7 @@ fn App() -> impl IntoView {
             }
             if library_open.get_untracked() {
                 library_open.set(false);
-                restore_library_focus();
+                library_ui::restore_library_focus();
                 return;
             }
             if stats_open.get_untracked() {
@@ -10028,7 +9962,7 @@ fn App() -> impl IntoView {
             if library_open.get_untracked() {
                 pending_import_delete.set(None);
                 library_open.set(false);
-                restore_library_focus();
+                library_ui::restore_library_focus();
             }
             if matches!(
                 phase.get_untracked().as_str(),
@@ -11040,7 +10974,7 @@ fn App() -> impl IntoView {
                 "escape" => {
                     event.prevent_default();
                     event.stop_immediate_propagation();
-                    dismiss_import_delete(pending_import_delete, hash);
+                    library_ui::dismiss_import_delete(pending_import_delete, hash);
                 }
                 "tab" if !event.default_prevented() => {
                     trap_dialog_tab(&event, "#import-delete-dialog");
@@ -11081,7 +11015,7 @@ fn App() -> impl IntoView {
                 event.prevent_default();
                 pending_import_delete.set(None);
                 library_open.set(false);
-                restore_library_focus();
+                library_ui::restore_library_focus();
             // Swallow j/r/space only outside editable controls: on a real
             // browser keyboard, prevent_default() on the search field's keydown
             // stops the character from being inserted (issue 133).
@@ -11488,11 +11422,11 @@ fn App() -> impl IntoView {
                     learning_paths_open.set(true);
                     focus_learning_paths_close();
                   }><Route size=19/></button>
-                  <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
-                    pending_import_delete.set(None);
-                    library_open.set(true);
-                    focus_library_close();
-                  }><FolderOpen size=19/><span class="library-count" aria-hidden="true">{move || saved_imports.get().len()+builtin_catalogue().len()}</span></button>
+                  {library_ui::library_trigger(library_ui::LibraryTriggerInputs {
+                    library_open,
+                    saved_imports,
+                    pending_import_delete,
+                  })}
                   <button id="stats-trigger" class="stats-trigger" aria-label="Stats" title="Performance history" aria-haspopup="dialog" aria-expanded=move || stats_open.get().to_string() on:click=move |_|{stats_open.set(true);focus_stats_close();practice_time_ms.set(None);let promise=load_practice_time();spawn_local(async move{match JsFuture::from(promise).await{Ok(value)=>practice_time_ms.set(value.as_f64()),Err(error)=>import_error.set(Some(format!("Practice time could not load: {error:?}")))}});}><ChartNoAxesCombined size=19/></button>
                   <button id="settings-trigger" class="stats-trigger settings-trigger" aria-label="Open settings" title="Rudiment settings" aria-haspopup="dialog" aria-expanded=move || settings_open.get().to_string() on:click=move |_|{diagnostics_open.set(false);settings_open.set(true);focus_settings_close();}><SettingsIcon size=19/></button>
                 </div>
@@ -11932,189 +11866,21 @@ fn App() -> impl IntoView {
               </div>
             </Show>
 
-            <div class=move || if library_open.get(){"stats-backdrop library-backdrop"}else{"stats-backdrop library-backdrop hidden"} on:click=move |_|{pending_import_delete.set(None);library_open.set(false);restore_library_focus();}>
-              <section id="midi-library-dialog" class="stats-modal library-modal" role="dialog" aria-modal="true" aria-labelledby="midi-library-title" inert=move || pending_import_delete.get().is_some() on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
-                match event.key().as_str(){
-                  "Escape"=>{event.prevent_default();event.stop_propagation();pending_import_delete.set(None);library_open.set(false);restore_library_focus();},
-                  "Tab"=>trap_dialog_tab(&event,"#midi-library-dialog"),
-                  "j"|"J"|"r"|"R" if !keyboard_targets_form_field(&event)=>{event.prevent_default();event.stop_propagation();},
-                  " " if !keyboard_targets_control(&event)&&!keyboard_targets_form_field(&event)=>{event.prevent_default();event.stop_propagation();},
-                  _=>{},
-                }
-              }>
-                <div class="stats-modal-header library-modal-header">
-                  <div><span class="eyebrow">"EXERCISES"</span><h2 id="midi-library-title">"MIDI library"</h2><p>{move || format!("{} built-in · {} personal",builtin_catalogue().len(),saved_imports.get().len())}</p></div>
-                  <div class="library-header-actions">
-                    <button class="library-import" on:click={let callback=choose_cb.clone();let stop=stop_for_import.clone();move |_|{
-                      stop();
-                      choose_midi(callback.as_ref().as_ref().unchecked_ref(), MAX_MIDI_FILE_BYTES);
-                    }}>"Import MIDI"</button>
-                    <button id="midi-library-close" aria-label="Close MIDI library" on:click=move |_|{pending_import_delete.set(None);library_open.set(false);restore_library_focus();}><X size=20/></button>
-                  </div>
-                </div>
-                <section class="library-current-file" aria-label="Current file information">
-                  <div class="library-current-file-heading">
-                    <div><span class="eyebrow">"CURRENT FILE"</span><strong>{move || if imported_name.get().is_empty(){exercise.get().title}else{imported_name.get()}}</strong></div>
-                    <span>{move || format!("{} playable drum track{}",exercise.get().playable_tracks.len(),if exercise.get().playable_tracks.len()==1{""}else{"s"})}</span>
-                  </div>
-                  <label class={move || if exercise.get().playable_tracks.len()>1{"track-picker"}else{"track-picker hidden"}}>"Drum track"<select aria-label="Drum track" prop:value=move || exercise.get().selected_track.to_string() on:change=move |event|{let index=event_target_value(&event).parse::<usize>().unwrap_or(0);if let Ok(parsed)=parse_midi(&imported_bytes.get_untracked(),&imported_name.get_untracked(),Some(index)){exercise.set(parsed);}}>{move || exercise.get().playable_tracks.into_iter().map(|track|view!{<option value=track.index.to_string()>{track.name}</option>}).collect_view()}</select></label>
-                  <ul class={move || if exercise.get().warnings.is_empty(){"file-warnings hidden"}else{"file-warnings"}}>{move || exercise.get().warnings.into_iter().map(|warning|view!{<li>{warning}</li>}).collect_view()}</ul>
-                </section>
-                <div class="library-filter-bar">
-                  <input class="library-search" type="search" placeholder="Search exercises" aria-label="Search exercises" prop:value=move || library_search.get() on:input=move |event|library_search.set(event_target_value(&event)) on:keydown=move |event:web_sys::KeyboardEvent|{
-                    // Enter (or the mobile keyboard's Search/Go action)
-                    // releases input focus so the on-screen keyboard closes,
-                    // while the query and filtered results stay untouched.
-                    if event.key()=="Enter"{
-                      event.prevent_default();
-                      if let Some(field)=event.target().and_then(|target|target.dyn_into::<web_sys::HtmlInputElement>().ok()){
-                        let _=field.blur();
-                      }
-                    }
-                  }/>
-                  <button id="library-filters-toggle" class="library-filters-toggle" type="button" aria-controls="library-filter-panel" aria-expanded=move || library_filters_expanded.get().to_string() on:click=move |_|library_filters_expanded.update(|open|*open = !*open)>{move || {let count=library_active_filters.get();if count>0{format!("Filters ({count})")}else{"Filters".to_string()}}}</button>
-                </div>
-                <div id="library-filter-panel" class=move || if library_filters_expanded.get(){"library-filter-panel"}else{"library-filter-panel hidden"} role="group" aria-label="Exercise filters">
-                  <select aria-label="Exercise source" prop:value=move || library_source.get() on:change=move |event|library_source.set(event_target_value(&event))><option value="All">"All sources"</option><option value="Built-in">"Built-in"</option><option value="Your imports">"Your imports"</option></select>
-                  <select aria-label="Exercise difficulty" disabled=move || library_source.get()=="Your imports" prop:value=move || library_difficulty.get().map(Difficulty::label).unwrap_or("All") on:change=move |event|{let value=event_target_value(&event);library_difficulty.set(parse_difficulty_label(value.as_str()));}><option value="All">"All levels"</option><option value="Beginner">"Beginner"</option><option value="Intermediate">"Intermediate"</option><option value="Advanced">"Advanced"</option></select>
-                  <select aria-label="Exercise type" disabled=move || library_source.get()=="Your imports" prop:value=move || library_type.get() on:change=move |event|library_type.set(event_target_value(&event))><option value="All">"All types"</option><option value="Rudiment">"Rudiment"</option><option value="Technical Exercise">"Technical Exercise"</option><option value="Pyramid">"Pyramid"</option><option value="Groove">"Groove"</option><option value="Warm-up">"Warm-up"</option></select>
-                  <select aria-label="Exercise technique" disabled=move || library_source.get()=="Your imports" prop:value=move || library_technique.get() on:change=move |event|library_technique.set(event_target_value(&event))><option value="All">"All techniques"</option><option value="Accents">"Accents"</option><option value="Coordination">"Coordination"</option><option value="Doubles">"Doubles"</option><option value="Drags">"Drags"</option><option value="Flams">"Flams"</option><option value="Ghost notes">"Ghost notes"</option><option value="Grooves">"Grooves"</option><option value="Paradiddles">"Paradiddles"</option><option value="Rolls">"Rolls"</option><option value="Singles">"Singles"</option><option value="Subdivisions">"Subdivisions"</option></select>
-                  <select aria-label="Exercise instruments" disabled=move || library_source.get()=="Your imports" prop:value=move || library_instruments.get() on:change=move |event|library_instruments.set(event_target_value(&event))><option value="All">"All instruments"</option><option value="Snare">"Snare"</option><option value="Snare, Kick">"Snare, Kick"</option><option value="Snare, Hi-hat, Kick">"Snare, Hi-hat, Kick"</option><option value="Snare, Hi-hat, Kick, Toms">"Snare, Hi-hat, Kick, Toms"</option></select>
-                  <label class="library-favourites-filter"><input type="checkbox" aria-label="Favourites only" prop:checked=move || library_favourites_only.get() on:change=move |event|library_favourites_only.set(event_target_checked(&event))/><span>"★ Only"</span></label>
-                  <button class="library-reset" aria-label="Clear all library filters" on:click=move |_|{library_source.set("All".into());library_search.set(String::new());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);}>"Clear all"</button>
-                </div>
-                <p class="library-result-count" role="status">{move || {
-                  let source=library_source.get();
-                  let (matching,total)=(library_builtin_results.get().len()+library_import_results.get().len(),match source.as_str(){
-                    "Built-in"=>builtin_catalogue().len(),
-                    "Your imports"=>saved_imports.get().len(),
-                    _=>builtin_catalogue().len()+saved_imports.get().len(),
-                  });
-                  format!("{} of {} exercises",matching,total)
-                }}</p>
-                <div class="library-page" role="list">
-                  {move || {
-                    let builtin_items: Vec<&'static BuiltinRudiment>=library_builtin_results.get();
-                    let import_items: Vec<SavedMidiImport>=library_import_results.get();
-                    if builtin_items.is_empty()&&import_items.is_empty(){
-                      let source=library_source.get_untracked();
-                      let (title,hint)=if source=="Your imports"&&saved_imports.get_untracked().is_empty(){
-                        ("No personal imports yet","Import a MIDI file to add it to your library on this device.")
-                      }else if library_favourites_only.get_untracked()&&favourites.get_untracked().builtin.len()+favourites.get_untracked().personal.len()>0{
-                        ("No matching favourites","Adjust the search or filters, or reset them to see your starred exercises.")
-                      }else if library_favourites_only.get_untracked(){
-                        ("No favourites yet","Use the star on any exercise to keep it handy across every visit.")
-                      }else{
-                        ("No matching exercises","Adjust the search or filters, or reset them to see every exercise.")
-                      };
-                      view!{<div class="library-empty-state"><strong>{title}</strong><span>{hint}</span></div>}.into_any()
-                    }else{
-                      builtin_items.into_iter().map(|item|{
-                        let midi_url=format!("public/exercises/rudiments/{}.mid",item.id);
-                        let load_name=format!("{}.mid",item.title);
-                        let load_id=item.id.clone();
-                                                view!{
-                          <article class="library-card bundled-entry" role="listitem">
-                            <button class="library-load" on:click=move |_|{
-                              library_open.set(false);
-                              restore_library_focus();
-                              load_bundled_from_library(&midi_url,&load_name,&load_id);
-                            }><strong>{item.title.clone()}</strong><small>{format!("{} · {} · {}",item.difficulty.label(),builtin_type(item),builtin_instruments(item))}</small><small>{item.description.clone()}</small></button>
-                            <button class=move || if favourites.get().builtin.contains(&item.id){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().builtin.contains(&item.id).to_string() aria-label=move || if favourites.get().builtin.contains(&item.id){format!("Remove {} from favourites",item.title)}else{format!("Add {} to favourites",item.title)} on:click=move |event:web_sys::MouseEvent|{
-                              event.stop_propagation();
-                              favourites.update(|value|value.toggle_builtin(&item.id));
-                              persist_favourites(favourites.get_untracked(),import_error);
-                            }><span aria-hidden="true"><Star size=14/></span></button>
-                          </article>
-                        }.into_any()
-                      }).chain(import_items.into_iter().map(|item|{
-                        let hash=item.hash.clone();
-                        let name=item.name.clone();
-                        let duplicate_name=saved_imports.get_untracked().iter().filter(|saved|saved.name==name).count()>1;
-                        let display_name=if duplicate_name{format!("{} · {}",name,&hash[..6])}else{name.clone()};
-                        let class_hash=hash.clone();
-                        let load_hash=hash.clone();
-                        let delete_hash=hash.clone();
-                        let delete_name=name.clone();
-                        let fav_hash=hash.clone();
-                        let fav_hash_class=fav_hash.clone();
-                        let fav_hash_pressed=fav_hash.clone();
-                        let fav_hash_label=fav_hash.clone();
-                        view!{
-                          <article class="library-card personal-library-card" role="listitem">
-                            <button class=move || if selected_import.get().as_deref()==Some(class_hash.as_str()){"library-load selected"}else{"library-load"} aria-current=move || if selected_import.get().as_deref()==Some(hash.as_str()){"true"}else{"false"} on:click=move |_|{
-                              library_open.set(false);
-                              restore_library_focus();
-                              let hash=load_hash.clone();
-                              spawn_local(async move{
-                                if let Err(error)=JsFuture::from(load_saved_import(&hash)).await{
-                                  import_error.set(Some(format!("Saved MIDI file could not be loaded: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));
-                                }
-                              });
-                            }><strong>{display_name}</strong><small>"Saved on this device"</small></button>
-                            <button class=move || if favourites.get().personal.contains(&fav_hash_class){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().personal.contains(&fav_hash_pressed).to_string() aria-label=move || if favourites.get().personal.contains(&fav_hash_label){format!("Remove {name} from favourites")}else{format!("Add {name} to favourites")} on:click=move |event:web_sys::MouseEvent|{
-                              event.stop_propagation();
-                              favourites.update(|value|value.toggle_personal(fav_hash.as_str()));
-                              persist_favourites(favourites.get_untracked(),import_error);
-                            }><span aria-hidden="true"><Star size=14/></span></button>
-                            <button id=format!("delete-import-{delete_hash}") class="library-delete" aria-label=format!("Delete {delete_name}") on:click=move |event:web_sys::MouseEvent|{
-                              event.stop_propagation();
-                              pending_import_delete.set(Some((delete_hash.clone(),delete_name.clone())));
-                              focus_import_delete_cancel();
-                            }>"Delete"</button>
-                          </article>
-                        }.into_any()
-                      })).collect_view().into_any()
-                    }
-                  }}
-                </div>
-              </section>
-              {move || pending_import_delete.get().map(|(hash,name)|{
-                let backdrop_hash=hash.clone();
-                let cancel_hash=hash.clone();
-                let confirm_hash=hash.clone();
-                view!{
-                  <div class="delete-confirm-backdrop" on:click=move |event:web_sys::MouseEvent|{event.stop_propagation();dismiss_import_delete(pending_import_delete,backdrop_hash.clone());}>
-                    <section id="import-delete-dialog" class="delete-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="import-delete-title" aria-describedby="import-delete-description" on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
-                      if event.key()=="Tab"{
-                        trap_dialog_tab(&event,"#import-delete-dialog");
-                        event.stop_propagation();
-                      }
-                    }>
-                      <span class="eyebrow">"REMOVE IMPORT"</span>
-                      <h2 id="import-delete-title">"Delete MIDI file?"</h2>
-                      <p id="import-delete-description">{format!("“{name}” will be permanently removed from the MIDI library on this browser.")}</p>
-                      <div class="delete-confirm-actions">
-                        <button id="import-delete-cancel" on:click=move |event:web_sys::MouseEvent|{event.stop_propagation();dismiss_import_delete(pending_import_delete,cancel_hash.clone());}>"Cancel"</button>
-                        <button class="delete-confirm-danger" on:click=move |event:web_sys::MouseEvent|{
-                          event.stop_propagation();
-                          pending_import_delete.set(None);
-                          focus_library_close();
-                          let hash=confirm_hash.clone();
-                          spawn_local(async move{
-                            match JsFuture::from(delete_import(&hash)).await{
-                              Ok(_)=>{
-                                saved_imports.update(|items|items.retain(|item|item.hash!=hash));
-                                // A deleted import leaves no dangling favourite.
-                                favourites.update(|value|value.personal.retain(|id|id!=&hash));
-                                persist_favourites(favourites.get_untracked(),import_error);
-                                if selected_import.get_untracked().as_deref()==Some(hash.as_str()){
-                                  selected_import.set(None);
-                                  if let Err(error)=JsFuture::from(save_last_import(JsValue::NULL)).await{
-                                    import_error.set(Some(format!("File deleted, but the last-selection setting could not be updated: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));
-                                  }
-                                }
-                              }
-                              Err(error)=>import_error.set(Some(format!("Could not delete saved MIDI file: {}",error.as_string().unwrap_or_else(||format!("{error:?}"))))),
-                            }
-                          });
-                        }>"Delete file"</button>
-                      </div>
-                    </section>
-                  </div>
-                }
-              })}
-            </div>
+            {library_ui::library_dialog(
+              library.clone(),
+              library_ui::LibraryDialogInputs {
+                library_open,
+                pending_import_delete,
+                saved_imports,
+                choose_cb,
+                stop_for_import,
+                imported_name,
+                imported_bytes,
+                exercise,
+                import_error,
+                selected_import,
+              },
+            )}
 
         {move || if stats_open.get(){
           view!{
@@ -12662,7 +12428,6 @@ mod precision_projection_tests {
 mod tests {
     use super::*;
     use crate::learning_paths::same_exercise;
-    use rudiment_core::adaptive::AdaptiveController;
     use rudiment_core::learning::PrecisionAuthority;
     use rudiment_core::practice::loop_label;
     use rudiment_core::{Hand, PerformanceAward};
@@ -12710,7 +12475,6 @@ mod tests {
                 &AdaptiveAttempt {
                     summary: failed.clone(),
                     performed_bars: vec![0],
-                    current_bpm: bpm,
                 },
                 adaptive_conditions(bpm, metronome),
             );
@@ -12772,7 +12536,6 @@ mod tests {
                 &AdaptiveAttempt {
                     summary: late.clone(),
                     performed_bars: vec![0],
-                    current_bpm: previous_bpm,
                 },
                 PracticeConditions::new(60.0, metronome, previous_tolerance, 200.0),
             );
@@ -12836,7 +12599,6 @@ mod tests {
             &AdaptiveAttempt {
                 summary: clean,
                 performed_bars: vec![0, 2],
-                current_bpm: 60.0,
             },
             adaptive_conditions(60.0, MetronomeSupport::Off),
         );
@@ -12877,7 +12639,6 @@ mod tests {
                 &AdaptiveAttempt {
                     summary: empty.clone(),
                     performed_bars: vec![0],
-                    current_bpm: bpm,
                 },
                 adaptive_conditions(bpm, metronome),
             );
@@ -13040,180 +12801,6 @@ mod tests {
         for reserved in ["r", " ", "escape", "tab"] {
             assert_eq!(keyboard_drum_binding(reserved), None);
         }
-    }
-
-    #[test]
-    fn adaptive_attempts_count_in_on_full_sheets_and_tempo_changes() {
-        // The configured count-in applies to every full-sheet assessment
-        // attempt and to a tempo change decided during single-bar practice
-        // (issue 194). Unchanged-tempo single-bar repetitions never count in.
-        let expected = two_note_bar();
-        let clean_attempt = score_session_with_tempo_map(
-            &expected,
-            &[observed_at(0.0), observed_at(1_000.0)],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let empty_attempt = score_session_with_tempo_map(
-            &expected,
-            &[],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let attempt = |summary: &SessionSummary| AdaptiveAttempt {
-            summary: summary.clone(),
-            performed_bars: vec![0],
-            current_bpm: 60.0,
-        };
-
-        let mut controller =
-            AdaptiveController::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 2.0);
-
-        // The initial full-sheet attempt has a count-in.
-        let previous = controller.phase();
-        let decision = controller.start();
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.action, AdaptiveAction::Start);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-        // The half-bar option is a configured, non-off count-in (stored as 3)
-        // and is carried through adaptive transitions unchanged.
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 3), 3);
-
-        // A completely missed full-sheet attempt slows down and enters
-        // single-bar practice: the tempo change and the remediation entry
-        // share one count-in at the new tempo instead of two.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::ReduceTempo);
-        assert_eq!(decision.bpm, 42.0);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // Failing the bar at an unchanged tempo repeats it without a count-in.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 0);
-
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 0);
-
-        // Three consecutive failures reduce the tempo during remediation: the
-        // next remedial bar begins with a count-in at the new BPM.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::ReduceTempo);
-        assert_eq!(decision.bpm, 37.0);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // Passing the bar returns to whole-piece consolidation with a count-in.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&clean_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::Consolidation);
-        assert_eq!(decision.action, AdaptiveAction::BeginConsolidation);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // A clean full-sheet pass raises the tempo; the next attempt at the
-        // new BPM still has a count-in.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&clean_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.action, AdaptiveAction::IncreaseTempo);
-        assert_eq!(decision.bpm, 47.0);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // Repeating the full sheet at the same tempo (100% with extra hits)
-        // keeps the count-in.
-        let extras_attempt = score_session_with_tempo_map(
-            &expected,
-            &[observed_at(0.0), observed_at(500.0), observed_at(1_000.0)],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&extras_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(decision.bpm, controller.current_bpm());
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // With the count-in turned off, no transition counts in, not even a
-        // tempo change: the configured count-in bars remain authoritative.
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 0), 0);
-    }
-
-    #[test]
-    fn adaptive_clamped_remediation_entry_still_counts_in() {
-        // Issue 193: when a failed full-sheet assessment cannot reduce the
-        // tempo because it already sits at the supported floor, the decision
-        // reports a plain repeat in bar practice — yet entry into remediation
-        // still needs the one count-in before the first remedial bar.
-        // Subsequent unchanged-tempo remedial repeats stay continuous.
-        let expected = two_note_bar();
-        let empty_attempt = score_session_with_tempo_map(
-            &expected,
-            &[],
-            30.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let attempt = |summary: &SessionSummary| AdaptiveAttempt {
-            summary: summary.clone(),
-            performed_bars: vec![0],
-            current_bpm: 30.0,
-        };
-
-        // The exercise tempo equals the supported minimum, so the first
-        // failed full-sheet attempt cannot reduce the tempo.
-        let mut controller =
-            AdaptiveController::new(AdaptiveSettings::default(), 30.0, vec![0], 1, vec![2], 2.0);
-        let decision = controller.start();
-        assert_eq!(decision.phase, AdaptivePhase::Assessment);
-        assert_eq!(decision.bpm, 30.0);
-
-        // The clamped entry into remediation reports `Repeat` at the
-        // unchanged tempo but still counts in before the first remedial bar.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(decision.bpm, 30.0);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 2);
-
-        // Repeating the same remedial bar at the unchanged tempo continues
-        // seamlessly without another count-in.
-        let previous = controller.phase();
-        let decision = controller.observe(&attempt(&empty_attempt));
-        assert_eq!(decision.phase, AdaptivePhase::BarPractice);
-        assert_eq!(decision.action, AdaptiveAction::Repeat);
-        assert_eq!(decision.bpm, 30.0);
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 2), 0);
-
-        // The captured phase is the discriminator: the very same repeat
-        // decision counts in once when it follows a full-sheet attempt but
-        // not when it follows another remedial bar. With the count-in turned
-        // off, the configured bars remain authoritative and nothing counts in.
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Assessment, 2),
-            2
-        );
-        assert_eq!(adaptive_count_in_bars(&decision, previous, 0), 0);
     }
 
     #[test]
@@ -15988,6 +15575,38 @@ mod tests {
         );
         assert_eq!(recovered.rejected, vec!["precision"]);
         assert_eq!(recovered.recovered, 2);
+    }
+
+    #[test]
+    fn legacy_adaptive_settings_keep_loading_with_defaults() {
+        // Settings saved by the previous algorithm may contain only some of
+        // the fields (or none at all). Every missing field keeps its default
+        // and an unknown legacy key is ignored, so old records still load.
+        let partial: AdaptiveSettings = serde_json::from_value(serde_json::json!({
+            "minBpm": 40.0,
+            "legacyAdaptiveEnabled": true
+        }))
+        .expect("legacy adaptive settings");
+        assert_eq!(partial.min_bpm, 40.0);
+        assert_eq!(partial.max_bpm, AdaptiveSettings::default().max_bpm);
+        assert_eq!(
+            partial.tempo_increase_bpm,
+            AdaptiveSettings::default().tempo_increase_bpm
+        );
+        assert_eq!(
+            partial.failures_before_slowdown,
+            AdaptiveSettings::default().failures_before_slowdown
+        );
+        assert_eq!(
+            partial.slowdown_bpm,
+            AdaptiveSettings::default().slowdown_bpm
+        );
+
+        let empty: AdaptiveSettings =
+            serde_json::from_value(serde_json::json!({})).expect("empty adaptive settings");
+        assert_eq!(empty, AdaptiveSettings::default());
+        let round_trip = serde_json::to_value(empty).expect("adaptive settings serialize");
+        assert_eq!(round_trip["minBpm"], 30.0);
     }
 
     #[test]

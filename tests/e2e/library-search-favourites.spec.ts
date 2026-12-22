@@ -296,6 +296,41 @@ test('deleting a starred import removes its favourite reference', async ({ page 
   }))).toMatchObject({ personal: [] });
 });
 
+test('cancelling an import deletion keeps the favourite, saved bytes and selection', async ({ page }) => {
+  await seedFavourites(page);
+  await page.goto('/');
+  let library = await openLibrary(page);
+  // The seeded import is a favourite and the startup exercise is selected.
+  await expect(library.locator('.personal-library-card .library-favourite')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
+
+  await library.getByRole('button', { name: 'Delete Imported Favourite.mid' }).click();
+  const deleteDialog = page.getByRole('alertdialog', { name: 'Delete MIDI file?' });
+  await expect(deleteDialog).toBeVisible();
+  await deleteDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(deleteDialog).toHaveCount(0);
+
+  // Closing and reopening the library must not resurrect the cancelled dialog.
+  await library.getByRole('button', { name: 'Close MIDI library' }).click();
+  library = await openLibrary(page);
+  await expect(page.getByRole('alertdialog', { name: 'Delete MIDI file?' })).toHaveCount(0);
+  // The favourite is unchanged and the saved import's bytes are still stored.
+  await expect(library.locator('.personal-library-card .library-favourite')).toHaveAttribute('aria-pressed', 'true');
+  const savedBytes = await page.evaluate(() => new Promise<number[]>((resolve, reject) => {
+    const request = indexedDB.open('rudiment');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const get = request.result.transaction('imports').objectStore('imports').get('fav-import-1');
+      get.onerror = () => reject(get.error);
+      get.onsuccess = () => resolve(Array.from(get.result?.bytes as number[]));
+    };
+  }));
+  const fixtureBytes = Array.from(await readFile('web/public/exercises/quarter-note-reference.mid'));
+  expect(savedBytes).toEqual(fixtureBytes);
+  // The selected exercise is unchanged by the cancelled deletion.
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
+});
+
 test('the library shows no horizontal overflow in iPad portrait and landscape', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto('/');

@@ -121,5 +121,5 @@ bridge responsibilities, not a second scheduler.
 - The bridge cannot share Rust constants or typed values, so its numeric clamp
   and Tone interval mapping stay documented platform duplicates.
 - Adaptive pedagogy and the decision of when to repeat or count in remain in
-  `crates/core/src/adaptive.rs` and the application policy; the practice engine
+  the Coach session in `web/src/main.rs` and the application policy; the practice engine
   only executes explicit requests.
