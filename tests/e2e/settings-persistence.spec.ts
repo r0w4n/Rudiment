@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 // Issue 306: saved settings must never be overwritten by defaults after a
 // failed or partially malformed load, and a failed IndexedDB write must be
@@ -138,4 +139,128 @@ test('reset settings keeps performance history and imported files', async ({ pag
   await expect.poll(async () => (await readSettings(page))?.value?.bpm).toBe(60);
   expect(await readStore(page, 'sessions')).toHaveLength(1);
   expect(await readStore(page, 'imports')).toHaveLength(1);
+});
+
+const historyRecord = (id: string, overrides: Record<string, unknown> = {}) => ({
+  id,
+  endedAt: '2026-11-10T18:00:00Z',
+  exerciseId: 'exercise',
+  exerciseTitle: 'Exercise',
+  exerciseHash: 'hash',
+  bpm: 80,
+  inputMode: 'demo',
+  scoringVersion: 'v3',
+  toleranceMs: 60,
+  latencyMs: 0,
+  summary: { score: 80, matched: 8, expected: 10, missed: 2, extras: 0, wrong_instrument: 0, mean_abs_error_ms: 20, signed_mean_error_ms: 0, timing_consistency_ms: 10, scoring_version: 'v3', results: [] },
+  observed: [],
+  schemaVersion: 1,
+  mode: 'performance',
+  ...overrides,
+});
+
+test('history JSON import merges by id and is idempotent', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(async (record) => (window as any).rudiment.saveSession(record), historyRecord('local'));
+
+  const imported = [
+    historyRecord('local', { summary: { ...historyRecord('local').summary, score: 90 } }),
+    historyRecord('remote'),
+  ];
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#import-history').click();
+  await (await chooser).setFiles({
+    name: 'history.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(imported)),
+  });
+  await expect(page.getByText(/Imported 1 new and 1 updated performance/)).toBeVisible();
+  expect(await readStore(page, 'sessions')).toHaveLength(2);
+
+  // Importing the same file again changes nothing: ids are immutable facts.
+  const repeat = page.waitForEvent('filechooser');
+  await page.locator('#import-history').click();
+  await (await repeat).setFiles({
+    name: 'history.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(imported)),
+  });
+  await expect(page.getByText(/Imported 0 new and 0 updated performance/)).toBeVisible();
+  expect(await readStore(page, 'sessions')).toHaveLength(2);
+});
+
+test('history JSON import rejects a newer schema before writing', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#import-history').click();
+  await (await chooser).setFiles({
+    name: 'future.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ schemaVersion: 2, records: [] })),
+  });
+  await expect(page.getByText(/schema version 2/)).toBeVisible();
+  expect(await readStore(page, 'sessions')).toHaveLength(0);
+});
+
+test('history JSON export round-trips through import', async ({ page }) => {
+  await page.goto('/');
+  const saved = historyRecord('round-trip', {
+    observed: [
+      { timestamp_ms: 100, instrument: 'snare', velocity: 90, source: 'demo', raw_note: 38, raw_channel: 0 },
+    ],
+    summary: {
+      ...historyRecord('round-trip').summary,
+      results: [
+        { expected_id: 'hit-1', expected_beat: 1, observed_ms: 100, error_ms: 0, window_ms: 60, instrument: 'snare', judgement: 'perfect' },
+      ],
+    },
+  });
+  await page.evaluate(async (record) => (window as any).rudiment.saveSession(record), saved);
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export JSON' }).click();
+  const download = await downloadPromise;
+  const exported = await readFile((await download.path())!, 'utf8');
+
+  // Clear both stores through the UI so the import below is the only source.
+  await page.getByRole('button', { name: 'Clear history', exact: true }).click();
+  await page.locator('#clear-history-dialog').getByRole('button', { name: 'Clear history' }).click();
+  await expect.poll(async () => ((await readStore(page, 'sessions')) as unknown[]).length).toBe(0);
+  expect(await readStore(page, 'sessionDetails')).toHaveLength(0);
+
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#import-history').click();
+  await (await chooser).setFiles({
+    name: 'rudiment-history.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(exported),
+  });
+  await expect(page.getByText(/Imported 1 new and 0 updated performance/)).toBeVisible();
+  expect(await readStore(page, 'sessions')).toHaveLength(1);
+  const details = (await readStore(page, 'sessionDetails')) as Array<{
+    observed: unknown[];
+    results: unknown[];
+  }>;
+  expect(details).toHaveLength(1);
+  expect(details[0].observed).toHaveLength(1);
+  expect(details[0].results).toHaveLength(1);
+});
+
+test('history JSON import rejects a malformed record without writing', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#import-history').click();
+  await (await chooser).setFiles({
+    name: 'malformed.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify([historyRecord('bad', { summary: {} })])),
+  });
+  await expect(page.getByText(/incomplete session summary/)).toBeVisible();
+  expect(await readStore(page, 'sessions')).toHaveLength(0);
+  expect(await readStore(page, 'sessionDetails')).toHaveLength(0);
 });

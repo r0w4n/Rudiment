@@ -19,7 +19,6 @@ use rudiment_core::learning::{
     TempoRequest, TrialAcceptanceCriteria, TrialEvent, TrialRestoration, TrialSession, TrialStage,
     bar_patterns, baseline_accuracy_pct,
 };
-use rudiment_core::metadata::ExerciseMetadata;
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
     ScoringHit, SeamlessTransition, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX,
@@ -53,19 +52,36 @@ use std::{
     collections::{BTreeMap, HashSet, VecDeque},
     rc::Rc,
     sync::Arc,
-    sync::OnceLock,
     sync::atomic::{AtomicBool, Ordering},
 };
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
+mod catalogue;
 /// Learning Paths domain/data layer (issue 165): pure path definitions and
 /// selectors over the canonical built-in catalogue and saved performance
 /// history. Stage 2 (navigation UI) will consume its public selectors, so the
 /// domain surface is deliberately dormant (unused) until that stage lands.
 #[allow(dead_code)]
 mod learning_paths;
+mod library_filters;
 mod warm_up;
+
+// Crate-root aliases for the extracted modules. Existing paths such as
+// `crate::Difficulty` (learning paths, warm-up) and `crate::Favourites`
+// (warm-up) keep resolving, and sibling modules reach catalogue metadata
+// through these aliases rather than depending on each other directly.
+#[cfg(test)]
+use catalogue::builtin_count;
+use catalogue::{
+    BuiltinRudiment, Difficulty, builtin_catalogue, canonical_library_exercise,
+    library_display_order, parse_difficulty_label,
+};
+use library_filters::{
+    Favourites, LIBRARY_INSTRUMENTS, LIBRARY_SOURCES, LIBRARY_TECHNIQUES, LIBRARY_TYPES,
+    LibraryFilters, SavedLibraryFilters, builtin_instruments, builtin_type, persist_favourites,
+    sanitise_library_facet,
+};
 
 type FrameCallback = Closure<dyn FnMut(f64, f64, f64, f64)>;
 type DoneCallback = Closure<dyn FnMut()>;
@@ -133,437 +149,6 @@ fn save_adaptive_settings() {
 type HitInput = Rc<dyn Fn(f64, Instrument, Articulation, u8, InputSource, Option<u8>, Option<u8>)>;
 type MidiFileCallback = Closure<dyn FnMut(Uint8Array, String, String, JsValue, String)>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Difficulty {
-    Beginner,
-    Intermediate,
-    Advanced,
-}
-
-impl Difficulty {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Beginner => "Beginner",
-            Self::Intermediate => "Intermediate",
-            Self::Advanced => "Advanced",
-        }
-    }
-}
-
-fn parse_difficulty_label(label: &str) -> Option<Difficulty> {
-    match label {
-        "Beginner" => Some(Difficulty::Beginner),
-        "Intermediate" => Some(Difficulty::Intermediate),
-        "Advanced" => Some(Difficulty::Advanced),
-        _ => None,
-    }
-}
-
-/// One built-in catalogue entry, loaded from the authoritative versioned
-/// manifest (`web/public/exercises/rudiments/manifest.json`, issue 116) instead
-/// of a hand-maintained Rust list. Metadata beyond the library facets is kept
-/// verbatim so future consumers (#115 dynamics, #117 interface) can rely on the
-/// same contract.
-#[derive(Debug, Clone, PartialEq)]
-struct BuiltinRudiment {
-    id: String,
-    title: String,
-    description: String,
-    difficulty: Difficulty,
-    exercise_type: String,
-    technique_tags: Vec<String>,
-    metadata: ExerciseMetadata,
-    meter: String,
-    bars: u32,
-    starting_bpm: f64,
-    asset_path: String,
-    provenance: String,
-    instruments: Vec<String>,
-    note_count: usize,
-    sha256: String,
-    pas_number: Option<u32>,
-    pas_family: Option<String>,
-    pas_tier: Option<u32>,
-    pas_tier_order: Option<u32>,
-    pas_learning_order: Option<u32>,
-}
-
-/// Intermediate deserialisation shape; `difficulty` is validated separately so
-/// unknown levels can never silently demote an entry.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "snake_case")]
-struct CatalogueManifestFile {
-    exercises: Vec<CatalogueEntryFile>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CatalogueEntryFile {
-    id: String,
-    title: String,
-    #[serde(default)]
-    description: String,
-    difficulty: String,
-    exercise_type: String,
-    #[serde(default)]
-    technique_tags: Vec<String>,
-    metadata: ExerciseMetadata,
-    #[serde(default)]
-    meter: String,
-    #[serde(default)]
-    bars: u32,
-    #[serde(default)]
-    starting_bpm: f64,
-    asset_path: String,
-    #[serde(default)]
-    provenance: String,
-    #[serde(default)]
-    instruments: Vec<String>,
-    #[serde(default)]
-    note_count: usize,
-    #[serde(default)]
-    sha256: String,
-    #[serde(default)]
-    pas_number: Option<u32>,
-    #[serde(default)]
-    pas_family: Option<String>,
-    #[serde(default)]
-    pas_tier: Option<u32>,
-    #[serde(default)]
-    pas_tier_order: Option<u32>,
-    #[serde(default)]
-    pas_learning_order: Option<u32>,
-}
-
-/// The single authoritative built-in catalogue: parsed once from the embedded
-/// versioned manifest. Unknown personal/import metadata is handled by the
-/// library facet functions, which treat imports as matching only "All".
-fn builtin_catalogue() -> &'static [BuiltinRudiment] {
-    static CATALOGUE: OnceLock<Vec<BuiltinRudiment>> = OnceLock::new();
-    CATALOGUE.get_or_init(|| {
-        let file: CatalogueManifestFile =
-            serde_json::from_str(include_str!("../public/exercises/rudiments/manifest.json"))
-                .expect("built-in exercise catalogue manifest parses");
-        let entries: Vec<BuiltinRudiment> = file
-            .exercises
-            .into_iter()
-            .map(|entry| BuiltinRudiment {
-                difficulty: parse_difficulty_label(&entry.difficulty)
-                    .unwrap_or(Difficulty::Beginner),
-                id: entry.id,
-                title: entry.title,
-                description: entry.description,
-                exercise_type: entry.exercise_type,
-                technique_tags: entry.technique_tags,
-                metadata: entry.metadata,
-                meter: entry.meter,
-                bars: entry.bars,
-                starting_bpm: entry.starting_bpm,
-                asset_path: entry.asset_path,
-                provenance: entry.provenance,
-                instruments: entry.instruments,
-                note_count: entry.note_count,
-                sha256: entry.sha256,
-                pas_number: entry.pas_number,
-                pas_family: entry.pas_family,
-                pas_tier: entry.pas_tier,
-                pas_tier_order: entry.pas_tier_order,
-                pas_learning_order: entry.pas_learning_order,
-            })
-            .collect();
-        // Every exercise source shares the canonical metadata schema; the
-        // embedded manifest is validated once at catalogue construction so an
-        // unknown tag, duplicate ID, bad prerequisite or missing field can
-        // never reach the library silently.
-        let metadata: Vec<ExerciseMetadata> =
-            entries.iter().map(|entry| entry.metadata.clone()).collect();
-        if let Err(errors) = rudiment_core::metadata::validate_catalogue(&metadata) {
-            panic!("built-in exercise metadata is invalid: {errors:?}");
-        }
-        entries
-    })
-}
-
-#[cfg(test)]
-fn builtin_count(difficulty: Option<Difficulty>) -> usize {
-    builtin_catalogue()
-        .iter()
-        .filter(|item| difficulty.is_none_or(|level| item.difficulty == level))
-        .count()
-}
-
-/// Library display order (issue 122). The catalogue keeps its grouped
-/// progression — fundamentals first, then the PAS rudiments, the canonical
-/// startup paradiddle and finally the structured routines — but the PAS block
-/// follows the Vic Firth/John Wooton learning sequence recorded in the
-/// manifest (`pas_learning_order`) instead of PAS numerical order. Official
-/// PAS numbering and difficulty metadata stay untouched on each entry. The
-/// sort applied over this key is stable, so filtering, search and favourites
-/// only hide entries and never reorder the surviving ones.
-fn library_display_order(item: &BuiltinRudiment) -> (u8, u32) {
-    if item.pas_number.is_some() {
-        // Every PAS entry must carry a learning order; fall back on PAS
-        // numbering (deterministically behind all sequenced entries) if one is
-        // ever missing.
-        (1, item.pas_learning_order.unwrap_or(u32::MAX))
-    } else if item.id == "single-paradiddle" {
-        (2, 0)
-    } else if item.id.starts_with("w") {
-        (3, 0)
-    } else {
-        (0, 0)
-    }
-}
-
-/// Canonical built-in identity (issue 122): a library load carries the
-/// manifest's stable id, so the selectable exercise and the startup paradiddle
-/// share one logical identity for history, high scores and favourites. The
-/// override applies only when the loaded bytes hash to the catalogued asset
-/// (never misattributing scores to changed musical content), and personal
-/// imports (no builtin id) keep the parser's content-hash identity.
-fn canonical_library_exercise(mut parsed: Exercise, builtin_id: &str) -> Exercise {
-    if builtin_catalogue()
-        .iter()
-        .any(|entry| entry.id == builtin_id && entry.sha256 == parsed.content_hash)
-    {
-        parsed.id = builtin_id.to_string();
-    }
-    parsed
-}
-
-// Library catalogue metadata (issue 117, catalogue from #116). Built-in
-// entries carry their authoritative manifest metadata: exercise type,
-// technique tags and an instrument list derived from the supplied manifest's
-// GM mapping. Personal imports carry unknown metadata and match only the
-// "All" value of a facet.
-fn builtin_type(item: &BuiltinRudiment) -> &str {
-    &item.exercise_type
-}
-
-// The manifest stores lowercase tags; the library facet shows them
-// title-cased. Multi-technique entries match any of their tags.
-fn builtin_techniques(item: &BuiltinRudiment) -> Vec<String> {
-    item.technique_tags
-        .iter()
-        .map(|tag| {
-            let mut characters = tag.chars();
-            match characters.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect()
-}
-
-fn builtin_instruments(item: &BuiltinRudiment) -> String {
-    let available: std::collections::BTreeSet<&str> = item
-        .instruments
-        .iter()
-        .map(|instrument| instrument.as_str())
-        .collect();
-    let mut parts: Vec<&str> = Vec::new();
-    if available.contains("snare") {
-        parts.push("Snare");
-    }
-    if available.contains("closed hi-hat") || available.contains("pedal hi-hat") {
-        parts.push("Hi-hat");
-    }
-    if available.contains("kick") {
-        parts.push("Kick");
-    }
-    if available.contains("high tom")
-        || available.contains("mid tom")
-        || available.contains("floor tom")
-    {
-        parts.push("Toms");
-    }
-    if parts.is_empty() {
-        // Unknown instruments stay grouped under the generic kit label.
-        "Snare".to_string()
-    } else {
-        parts.join(", ")
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
-#[serde(rename_all = "camelCase")]
-struct Favourites {
-    builtin: Vec<String>,
-    personal: Vec<String>,
-}
-
-impl Favourites {
-    fn toggle_builtin(&mut self, id: &str) {
-        if let Some(position) = self.builtin.iter().position(|item| item == id) {
-            self.builtin.remove(position);
-        } else {
-            self.builtin.push(id.to_string());
-        }
-    }
-
-    fn toggle_personal(&mut self, hash: &str) {
-        if let Some(position) = self.personal.iter().position(|item| item == hash) {
-            self.personal.remove(position);
-        } else {
-            self.personal.push(hash.to_string());
-        }
-    }
-}
-
-// Shared filter rules so every view applies the same combinable predicates.
-#[derive(Clone)]
-struct LibraryFilters {
-    search: String,
-    difficulty: Option<Difficulty>,
-    kind: String,
-    technique: String,
-    instruments: String,
-    favourites_only: bool,
-    favourites: Favourites,
-}
-
-impl PartialEq for LibraryFilters {
-    fn eq(&self, other: &Self) -> bool {
-        self.search == other.search
-            && self.difficulty == other.difficulty
-            && self.kind == other.kind
-            && self.technique == other.technique
-            && self.instruments == other.instruments
-            && self.favourites_only == other.favourites_only
-            && self.favourites == other.favourites
-    }
-}
-
-impl LibraryFilters {
-    fn matches_builtin(&self, item: &BuiltinRudiment) -> bool {
-        if !self.search.is_empty() {
-            let query = self.search.to_lowercase();
-            let hay = format!(
-                "{} {} {}",
-                item.title,
-                item.description,
-                item.technique_tags.join(" ")
-            );
-            if !hay.to_lowercase().contains(&query) {
-                return false;
-            }
-        }
-        if self
-            .difficulty
-            .is_some_and(|level| item.difficulty != level)
-        {
-            return false;
-        }
-        if self.kind != "All" && builtin_type(item) != self.kind {
-            return false;
-        }
-        if self.technique != "All" && !builtin_techniques(item).contains(&self.technique) {
-            return false;
-        }
-        if self.instruments != "All" && builtin_instruments(item) != self.instruments {
-            return false;
-        }
-        if self.favourites_only && !self.favourites.builtin.contains(&item.id) {
-            return false;
-        }
-        true
-    }
-
-    fn matches_import(&self, item: &SavedMidiImport) -> bool {
-        // Imports carry unknown difficulty/technique/instrument facets, so a
-        // specific facet value excludes them; the name search and favourites
-        // still apply.
-        if !self.search.is_empty()
-            && !item
-                .name
-                .to_lowercase()
-                .contains(&self.search.to_lowercase())
-        {
-            return false;
-        }
-        if self.kind != "All"
-            || self.difficulty.is_some()
-            || self.technique != "All"
-            || self.instruments != "All"
-        {
-            return false;
-        }
-        if self.favourites_only && !self.favourites.personal.contains(&item.hash) {
-            return false;
-        }
-        true
-    }
-}
-
-// Filter selections persist in local storage (issue 117 feedback) so reopening
-// the library or reloading the page restores them. Only the *selections* are
-// persisted: the collapsed/expanded panel state deliberately starts collapsed
-// on every open. Values are sanitised against the current facet options so a
-// stale stored value can never hide the whole catalogue.
-#[derive(Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-struct SavedLibraryFilters {
-    source: Option<String>,
-    difficulty: Option<String>,
-    kind: Option<String>,
-    technique: Option<String>,
-    instruments: Option<String>,
-    favourites_only: Option<bool>,
-}
-
-const LIBRARY_SOURCES: [&str; 3] = ["All", "Built-in", "Your imports"];
-// Facet vocabularies follow the versioned catalogue manifest (#116): exercise
-// types come straight from `exercise_type`, techniques from the manifest's
-// lowercase `technique_tags` (shown title-cased), and instruments from the
-// manifest instrument lists (see `builtin_instruments`).
-const LIBRARY_TYPES: [&str; 6] = [
-    "All",
-    "Rudiment",
-    "Technical Exercise",
-    "Pyramid",
-    "Groove",
-    "Warm-up",
-];
-const LIBRARY_TECHNIQUES: [&str; 12] = [
-    "All",
-    "Accents",
-    "Coordination",
-    "Doubles",
-    "Drags",
-    "Flams",
-    "Ghost notes",
-    "Grooves",
-    "Paradiddles",
-    "Rolls",
-    "Singles",
-    "Subdivisions",
-];
-const LIBRARY_INSTRUMENTS: [&str; 5] = [
-    "All",
-    "Snare",
-    "Snare, Kick",
-    "Snare, Hi-hat, Kick",
-    "Snare, Hi-hat, Kick, Toms",
-];
-
-fn sanitise_library_facet(value: Option<String>, allowed: &[&str]) -> String {
-    value
-        .filter(|candidate| allowed.contains(&candidate.as_str()))
-        .unwrap_or_else(|| "All".to_string())
-}
-
-// Favourite persistence: one IndexedDB write per toggle, failures surface in
-// the existing import-error row without interrupting the library.
-fn persist_favourites(value: Favourites, import_error: RwSignal<Option<String>>) {
-    spawn_local(async move {
-        let payload = serde_wasm_bindgen::to_value(&value).unwrap_or(JsValue::NULL);
-        if let Err(error) = JsFuture::from(save_favourites(payload)).await {
-            import_error.set(Some(format!(
-                "Favourites could not be saved: {}",
-                error.as_string().unwrap_or_else(|| format!("{error:?}"))
-            )));
-        }
-    });
-}
 const CONTINUOUS_LOOP_CHUNK: u8 = 240;
 // Usable metronome tempo range (#54) is defined once by the practice
 // execution controls (`TEMPO_MIN_BPM`/`TEMPO_MAX_BPM`, aliased above): every
@@ -1331,6 +916,10 @@ extern "C" {
     fn load_practice_time() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = exportHistory)]
     fn export_history() -> Promise;
+    // Issue 463: merge a validated JSON export into this player's history.
+    // Resolves to null when the file picker is cancelled.
+    #[wasm_bindgen(js_namespace = rudiment, js_name = importHistory)]
+    fn import_history() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = saveSettings)]
     fn save_settings(value: JsValue) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = loadSettings)]
@@ -5956,6 +5545,84 @@ fn MetronomeSettings(
     }
 }
 
+/// Counts returned by the bridge after a history import merge (issue 463).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct HistoryImportSummary {
+    added: usize,
+    updated: usize,
+    unchanged: usize,
+    file_name: String,
+    schema_version: u32,
+}
+
+/// Message of a rejected JS promise, whether it rejected with a string or an
+/// Error object.
+fn js_error_message(error: &JsValue) -> String {
+    error
+        .as_string()
+        .or_else(|| {
+            js_sys::Reflect::get(error, &JsValue::from_str("message"))
+                .ok()
+                .and_then(|message| message.as_string())
+        })
+        .unwrap_or_else(|| format!("{error:?}"))
+}
+
+/// Reads the session index in bounded pages and publishes the compact records.
+///
+/// Issue 380 revision: each page is a small JS array; every record is
+/// deserialised, compacted and dropped before the next one, so legacy inline
+/// detail is never held for the whole store at once. Reused after a history
+/// import so the views see the merged store without a reload.
+async fn reload_history(
+    history: RwSignal<Vec<SessionRecord>>,
+    incomplete_history: RwSignal<usize>,
+    warm_up_history_ready: RwSignal<bool>,
+) {
+    const SESSION_PAGE_SIZE: usize = 20;
+    let mut items = Vec::new();
+    let mut total = 0usize;
+    let mut after: Option<String> = None;
+    loop {
+        let Ok(value) = JsFuture::from(load_session_page(after.clone(), SESSION_PAGE_SIZE)).await
+        else {
+            break;
+        };
+        let records = Array::from(&value);
+        let count = records.length() as usize;
+        if count == 0 {
+            break;
+        }
+        total += count;
+        for record in records.iter() {
+            if let Ok(parsed) = serde_wasm_bindgen::from_value::<SessionRecord>(record) {
+                items.push(parsed.into_compact());
+            }
+        }
+        let last_id = records.iter().last().and_then(|record| {
+            js_sys::Reflect::get(&record, &JsValue::from_str("id"))
+                .ok()
+                .and_then(|id| id.as_string())
+        });
+        if count < SESSION_PAGE_SIZE {
+            break;
+        }
+        match last_id {
+            Some(id) => after = Some(id),
+            None => break,
+        }
+    }
+    incomplete_history.set(total.saturating_sub(items.len()));
+    items.sort_by(|left, right| {
+        left.ended_at
+            .cmp(&right.ended_at)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    history.set(items);
+    warm_up_history_ready.set(true);
+}
+
 #[component]
 fn App() -> impl IntoView {
     let exercise = RwSignal::new(paradiddle());
@@ -6228,6 +5895,7 @@ fn App() -> impl IntoView {
     let pending_path_load: RwSignal<Option<String>> = RwSignal::new(None);
     let pending_import_delete = RwSignal::new(None::<(String, String)>);
     let pending_clear_history = RwSignal::new(false);
+    let history_import_status = RwSignal::new(None::<String>);
     let pending_reset_settings = RwSignal::new(false);
     // Issue 393: a rapid double activation of Reset asks whether to restore the
     // loaded exercise's own configuration. The dialog is only a request: no
@@ -9994,8 +9662,31 @@ fn App() -> impl IntoView {
                 );
             }
             input_mode.set(source);
-            if library_open.get_untracked() {
+            // A drum hit is a Back/Close action for exactly the topmost
+            // dismissible surface (issue 559). Nested views and confirmation
+            // dialogs are handled before their parent so one hit never closes
+            // two levels, and a dismissal is always consumed: it can never
+            // fall through to start, stop or score an exercise underneath.
+            // Required setup surfaces (onboarding, the player picker) and
+            // live MIDI learn/calibration capture are handled elsewhere and
+            // stay non-dismissible.
+            if pending_import_delete.get_untracked().is_some() {
                 pending_import_delete.set(None);
+                return;
+            }
+            if pending_clear_history.get_untracked() {
+                pending_clear_history.set(false);
+                return;
+            }
+            if pending_reset_settings.get_untracked() {
+                pending_reset_settings.set(false);
+                return;
+            }
+            if pending_exercise_reset.get_untracked() {
+                close_exercise_reset_view.get_value()();
+                return;
+            }
+            if library_open.get_untracked() {
                 library_open.set(false);
                 restore_library_focus();
                 return;
@@ -10006,8 +9697,14 @@ fn App() -> impl IntoView {
                 return;
             }
             if learning_paths_open.get_untracked() {
-                learning_paths_open.set(false);
-                restore_learning_paths_focus();
+                if learning_paths_detail.get_untracked() {
+                    // Return to the path overview, preserving the parent
+                    // modal and its selected path.
+                    learning_paths_detail.set(false);
+                } else {
+                    learning_paths_open.set(false);
+                    restore_learning_paths_focus();
+                }
                 return;
             }
             if !calibration_targets.get_untracked().is_empty() {
@@ -10048,7 +9745,16 @@ fn App() -> impl IntoView {
                 }
                 return;
             }
-            if settings_open.get_untracked() || context_popup.get_untracked().is_some() {
+            if context_popup.get_untracked().is_some() {
+                // A context popover (loops, bars) is not a modal: the hit is
+                // consumed so it cannot reach the transport, but the popover
+                // stays open for the player to finish choosing (results-input
+                // regression: changing loops during playback).
+                return;
+            }
+            if settings_open.get_untracked() {
+                settings_open.set(false);
+                restore_settings_focus();
                 return;
             }
             let phase_now = phase.get_untracked();
@@ -10931,54 +10637,11 @@ fn App() -> impl IntoView {
             imports_restored.set(true);
         });
     }
-    spawn_local(async move {
-        // Issue 380 revision: read the store in bounded pages. Each page is a
-        // small JS array; every record is deserialised, compacted and dropped
-        // before the next one, so legacy inline detail is never held for the
-        // whole store at once. The compact records are all that is retained.
-        const SESSION_PAGE_SIZE: usize = 20;
-        let mut items = Vec::new();
-        let mut total = 0usize;
-        let mut after: Option<String> = None;
-        loop {
-            let Ok(value) =
-                JsFuture::from(load_session_page(after.clone(), SESSION_PAGE_SIZE)).await
-            else {
-                break;
-            };
-            let records = Array::from(&value);
-            let count = records.length() as usize;
-            if count == 0 {
-                break;
-            }
-            total += count;
-            for record in records.iter() {
-                if let Ok(parsed) = serde_wasm_bindgen::from_value::<SessionRecord>(record) {
-                    items.push(parsed.into_compact());
-                }
-            }
-            let last_id = records.iter().last().and_then(|record| {
-                js_sys::Reflect::get(&record, &JsValue::from_str("id"))
-                    .ok()
-                    .and_then(|id| id.as_string())
-            });
-            if count < SESSION_PAGE_SIZE {
-                break;
-            }
-            match last_id {
-                Some(id) => after = Some(id),
-                None => break,
-            }
-        }
-        incomplete_history.set(total.saturating_sub(items.len()));
-        items.sort_by(|left, right| {
-            left.ended_at
-                .cmp(&right.ended_at)
-                .then_with(|| left.id.cmp(&right.id))
-        });
-        history.set(items);
-        warm_up_history_ready.set(true);
-    });
+    spawn_local(reload_history(
+        history,
+        incomplete_history,
+        warm_up_history_ready,
+    ));
     // Warm-up history is independent of ordinary exercise history: it powers
     // only the warm-up completion chart and never feeds high scores or paths.
     spawn_local(async move {
@@ -12487,7 +12150,8 @@ fn App() -> impl IntoView {
                   }else{
                     history.get().iter().rev().take(8).map(|session|{let selected=session.clone();view!{
                       <li>
-                        <button class="stats-session" on:click=move |_|{historical_result.set(Some(selected.clone()));stats_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);result_modal_open.set(true);focus_result_close();}>
+                        <button class="stats-session" on:click=move |_|{historical_result.set(Some(selected.clone()));stats_open.set(false);// A historical result is not the tail of a live hit, so no dismiss grace applies (issue 559).
+                          result_dismiss_after_ms.set(0.0);result_modal_open.set(true);focus_result_close();}>
                         <span><strong>{session.exercise_title.clone()}</strong><small>{let (perfect,good,early,late)=session.timing_counts();format!("{:.0} BPM · {} · {} · {} perfect, {} good, {} early, {} late, {} missed",session.bpm,match session.input_mode{InputSource::Demo=>"Demo",InputSource::Midi=>"MIDI"},session.ended_at.get(..10).unwrap_or_default(),perfect,good,early,late,session.summary.missed)}</small></span>
                         <b>{format!("{}/100",display_score(session.summary.score))}</b>
                         </button>
@@ -12535,13 +12199,16 @@ fn App() -> impl IntoView {
                           // reopen and result-dialog context) and returns to
                           // standalone practice; saved pathway progress in the
                           // performance history is never touched.
+                          // Issue 561: exiting keeps the Learning Paths modal
+                          // open and returns to its overview so another path
+                          // can be browsed or chosen immediately. Focus stays
+                          // inside the still-open dialog.
                           let exit_title=definition.title;
                           view!{<button class="learning-path-exit" aria-label=format!("Exit Pathway · {exit_title}") on:click=move |_|{
                             active_pathway.set(None);
                             learning_path_origin.set(None);
-                            learning_paths_open.set(false);
                             learning_paths_detail.set(false);
-                            restore_learning_paths_focus();
+                            focus_learning_paths_close();
                           }>"Exit Pathway"</button>}.into_any()
                         }else{().into_any()}}
                       </div>
@@ -12687,7 +12354,25 @@ fn App() -> impl IntoView {
               <label>"Required accuracy"<select aria-label="Repeat tolerance" prop:value=move || match repeat_tolerance.get(){RepeatTolerance::Relaxed=>"relaxed",RepeatTolerance::Standard=>"standard",RepeatTolerance::Strict=>"strict"} on:change=move |event|{repeat_tolerance.set(match event_target_value(&event).as_str(){"relaxed"=>RepeatTolerance::Relaxed,"strict"=>RepeatTolerance::Strict,_=>RepeatTolerance::Standard});save_repeat_tolerance();}><option value="relaxed">"Relaxed · no misses"</option><option value="standard">"Standard · Good or Perfect"</option><option value="strict">"Strict · Perfect only"</option></select><small class="help">"Extra hits and wrong drums always fail the current attempt. This setting does not change the timing windows."</small></label>
             </section>
             <section><h3>"Timing feedback"</h3><p class="help">{format!("Perfect hits are green (±{DEFAULT_PERFECT_MS:.0} ms by default), Good hits light green, Early hits orange and Late hits purple. Unplayed notes remain neutral. Matching closes outside ±{DEFAULT_MATCH_MS:.0} ms.")}</p><label>{move || format!("Perfect window · ±{:.0} ms",excellent_ms.get())}<input type="range" min="5" max="40" step="1" prop:value=move || excellent_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_PERFECT_MS).min(on_time_ms.get_untracked());excellent_ms.set(value);save_excellent();}/></label><label>{move || format!("Good window · ±{:.0} ms",on_time_ms.get())}<input type="range" min="20" max="60" step="1" prop:value=move || on_time_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_GOOD_MS);on_time_ms.set(value);if excellent_ms.get_untracked()>value{excellent_ms.set(value);}save_on_time();}/></label></section>
-            <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p><div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button class="danger" on:click=move |_|{pending_clear_history.set(true);}>"Clear history"</button></div><button class="wide-button" on:click=move |_|{pending_reset_settings.set(true);}>"Reset settings & mappings"</button></section>
+            <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p><div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button id="import-history" on:click=move |_|{
+              history_import_status.set(None);
+              let promise=import_history();
+              spawn_local(async move{
+                match JsFuture::from(promise).await{
+                  Ok(value) if !value.is_null() && !value.is_undefined() => {
+                    match serde_wasm_bindgen::from_value::<HistoryImportSummary>(value){
+                      Ok(summary) => {
+                        reload_history(history,incomplete_history,warm_up_history_ready).await;
+                        history_import_status.set(Some(format!("Imported {} new and {} updated performance(s) from {} ({} unchanged).",summary.added,summary.updated,summary.file_name,summary.unchanged)));
+                      }
+                      Err(error) => history_import_status.set(Some(format!("History was imported, but the result could not be read: {error}"))),
+                    }
+                  }
+                  Ok(_) => {}
+                  Err(error) => history_import_status.set(Some(format!("History could not be imported: {}",js_error_message(&error)))),
+                }
+              });
+            }>"Import JSON"</button><button class="danger" on:click=move |_|{pending_clear_history.set(true);}>"Clear history"</button></div>{move || history_import_status.get().map(|status| view!{<p class="help" role="status">{status}</p>})}<button class="wide-button" on:click=move |_|{pending_reset_settings.set(true);}>"Reset settings & mappings"</button></section>
             <details id="diagnostics-settings" class="settings-diagnostics" prop:open=move || diagnostics_open.get() on:toggle=move |event|{let open=event.target().and_then(|target|target.dyn_into::<web_sys::HtmlDetailsElement>().ok()).map(|details|details.open()).unwrap_or(false);diagnostics_open.set(open);}><summary>"Diagnostics"</summary>
               <p class="help">{format!("Session-only diagnostic switches for investigating playhead smoothness. They are never saved with your settings, and reloading the page restores normal operation. The ?playhead-debug=1, visual-hits, metronome-animation and highway-disable URL parameters still work and these toggles reflect them. Bridge build: {}.", bridge_build())}</p>
               <label class="toggle-row"><span>"Reference playhead overlay + trace"<small>"Blue wall-clock comparison line. It adds a moving overlay of its own, so enable Performance counters alone when you want undisturbed measurements. Export the full trace from a tethered console with rudiment.exportPlayheadDebugCsv()."</small></span><input type="checkbox" aria-label="Reference playhead overlay" prop:checked=move || diagnostic_reference_overlay.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_reference_overlay.set(value);set_diagnostic("referenceOverlay",value);}/></label>
@@ -15534,274 +15219,7 @@ mod tests {
         assert!(warm_up_progress_entries(&unscored, &[first, second]).is_empty());
     }
 
-    #[test]
-    fn pas_rudiments_display_in_the_manifest_learning_order() {
-        // The manifest supplies one complete Vic Firth/John Wooton learning
-        // sequence for the PAS 40; the library must present it instead of PAS
-        // numerical order while keeping every other block unchanged.
-        let catalogue = builtin_catalogue();
-        let pas: Vec<(u32, u32)> = catalogue
-            .iter()
-            .filter(|item| item.pas_number.is_some())
-            .map(|item| {
-                (
-                    item.pas_number.expect("filtered to PAS entries"),
-                    item.pas_learning_order.expect("PAS learning order"),
-                )
-            })
-            .collect();
-        assert_eq!(pas.len(), 40);
-        let mut orders: Vec<u32> = pas.iter().map(|(_, order)| *order).collect();
-        orders.sort_unstable();
-        assert_eq!(orders, (1..=40).collect::<Vec<u32>>());
-
-        let mut displayed: Vec<&BuiltinRudiment> =
-            catalogue.iter().collect::<Vec<&BuiltinRudiment>>();
-        displayed.sort_by_key(|item| library_display_order(item));
-        // Fundamentals keep the front of the catalogue, the PAS block follows
-        // in learning order, then the startup paradiddle and the routines.
-        let displayed_pas: Vec<u32> = displayed
-            .iter()
-            .filter(|item| item.pas_number.is_some())
-            .map(|item| item.pas_learning_order.expect("PAS learning order"))
-            .collect();
-        assert_eq!(displayed_pas, (1..=40).collect::<Vec<u32>>());
-        let displayed_ids: Vec<&str> = displayed.iter().map(|item| item.id.as_str()).collect();
-        assert_eq!(displayed_ids.first().copied(), Some("f01_singles_quarters"));
-        let paradiddle_position = displayed_ids
-            .iter()
-            .position(|id| *id == "single-paradiddle")
-            .expect("startup paradiddle is displayed");
-        assert!(
-            displayed[paradiddle_position..]
-                .iter()
-                .all(|item| item.pas_number.is_none()),
-            "the PAS block ends before the startup paradiddle and routines"
-        );
-        assert_eq!(displayed_ids.last().copied(), Some("w12_advanced_warmup"));
-        // The very first PAS entry shown must be the single stroke roll, and
-        // the fourth the single paradiddle — the learning order, not PAS 4.
-        let first_pas = displayed_ids[displayed
-            .iter()
-            .position(|item| item.pas_number.is_some())
-            .unwrap()..]
-            .iter()
-            .take(4);
-        assert_eq!(
-            first_pas.collect::<Vec<&&str>>(),
-            vec![
-                &"pas01_single_stroke_roll",
-                &"pas04_multiple_bounce_roll",
-                &"pas06_double_stroke_open_roll",
-                &"pas16_single_paradiddle"
-            ]
-        );
-    }
-
-    #[test]
-    fn startup_paradiddle_and_library_entry_share_canonical_identity() {
-        let entry = builtin_catalogue()
-            .iter()
-            .find(|item| item.id == "single-paradiddle")
-            .expect("canonical startup paradiddle is catalogued");
-        // The in-memory startup model carries the canonical built-in identity
-        // without changing its rhythm, sticking, velocities or 60 BPM tempo.
-        let startup = paradiddle();
-        assert_eq!(startup.id, entry.id);
-        assert_eq!(startup.content_hash, entry.sha256);
-        assert_eq!(startup.title, "Single Paradiddle");
-        assert_eq!(startup.tempo_bpm, 60.0);
-
-        // Selecting the same exercise from the library parses the canonical
-        // asset and adopts the manifest's stable id; the hash already agrees.
-        let path = format!(
-            "{}/public/exercises/rudiments/single-paradiddle.mid",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let data = std::fs::read(&path).expect("canonical startup MIDI is present");
-        let parsed = parse_midi(&data, &format!("{}.mid", entry.title), None)
-            .expect("canonical startup MIDI parses");
-        assert_eq!(parsed.content_hash, entry.sha256);
-        let loaded = canonical_library_exercise(parsed.clone(), &entry.id);
-        assert_eq!(loaded.id, "single-paradiddle");
-        assert_eq!(loaded.content_hash, startup.content_hash);
-        // Identical musical content: onsets, sticking, instruments, accents
-        // and velocities all agree with the startup model.
-        assert_eq!(loaded.hits.len(), startup.hits.len());
-        for (parsed_hit, model_hit) in loaded.hits.iter().zip(startup.hits.iter()) {
-            assert_eq!(parsed_hit.beat, model_hit.beat);
-            assert_eq!(parsed_hit.hand, model_hit.hand);
-            assert_eq!(parsed_hit.instrument, model_hit.instrument);
-            assert_eq!(parsed_hit.velocity, model_hit.velocity);
-            assert_eq!(parsed_hit.accent, model_hit.accent);
-        }
-        // A session recorded against either path keys to the same exercise.
-        let mut startup_session =
-            session_record("startup", &startup.content_hash, SCORING_VERSION, 80.0);
-        startup_session.exercise_id = startup.id.clone();
-        let mut library_session =
-            session_record("library", &loaded.content_hash, SCORING_VERSION, 90.0);
-        library_session.exercise_id = loaded.id.clone();
-        assert!(same_exercise(&library_session, &startup_session));
-        // Sessions recorded before the canonical identity was unified keep
-        // their history and high scores (non-destructive compatibility).
-        startup_session.exercise_hash = LEGACY_PARADIDDLE_HASH.into();
-        assert!(same_exercise(&library_session, &startup_session));
-        assert!(is_new_high_score(&library_session, &[startup_session]));
-    }
-
-    #[test]
-    fn canonical_identity_is_stable_across_repeat_loads_and_isolated_for_personal_imports() {
-        let path = format!(
-            "{}/public/exercises/rudiments/single-paradiddle.mid",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let data = std::fs::read(&path).expect("canonical startup MIDI is present");
-        let first = canonical_library_exercise(
-            parse_midi(&data, "Single Paradiddle - startup.mid", None).unwrap(),
-            "single-paradiddle",
-        );
-        let second = canonical_library_exercise(
-            parse_midi(&data, "Single Paradiddle - startup.mid", None).unwrap(),
-            "single-paradiddle",
-        );
-        assert_eq!(first.id, second.id);
-        assert_eq!(first.content_hash, second.content_hash);
-
-        // Personal imports keep their content-hash identity even when their
-        // file name matches a built-in exercise.
-        let personal =
-            parse_midi(&data, "single-paradiddle.mid", None).expect("personal import parses");
-        let untouched = canonical_library_exercise(personal.clone(), "");
-        assert_eq!(untouched.id, personal.id);
-        assert!(untouched.id.starts_with("import-"));
-        assert_eq!(untouched.content_hash, personal.content_hash);
-        let unknown = canonical_library_exercise(personal, "not-a-builtin-id");
-        assert!(unknown.id.starts_with("import-"));
-        // Personal imports keep their content-hash identity: byte-identical
-        // content still matches sessions by hash, but the import never adopts
-        // the built-in's stable id through a library-load override.
-    }
-
-    #[test]
-    fn every_builtin_exercise_has_canonical_metadata() {
-        // Issue 497: one canonical metadata record per exercise, keyed by the
-        // existing stable ID so learner progress identity is unchanged.
-        let catalogue = builtin_catalogue();
-        assert_eq!(catalogue.len(), 70);
-        let mut ids = HashSet::new();
-        for item in catalogue {
-            assert!(ids.insert(item.id.as_str()), "duplicate id {}", item.id);
-            assert_eq!(item.metadata.stable_id, item.id, "{}", item.title);
-            assert_eq!(
-                item.metadata.technique_tags, item.technique_tags,
-                "{}",
-                item.title
-            );
-            assert!(!item.metadata.skill_tags.is_empty(), "{}", item.title);
-            assert!(!item.sha256.is_empty(), "{}", item.title);
-            // Equipment gating always carries a fallback for unavailable kits.
-            assert!(item.metadata.equipment.fallback.is_some(), "{}", item.title);
-        }
-        let metadata: Vec<_> = catalogue.iter().map(|item| item.metadata.clone()).collect();
-        rudiment_core::metadata::validate_catalogue(&metadata)
-            .expect("built-in exercise metadata is valid");
-        // Weighted multi-skill membership lives on one record per exercise.
-        assert!(
-            catalogue
-                .iter()
-                .any(|item| item.metadata.skill_tags.len() >= 3),
-            "expected exercises training several skill areas"
-        );
-    }
-
-    #[test]
-    fn builtin_library_levels_have_valid_midi_and_simple_beginner_patterns() {
-        // Catalogue counts from the versioned issue 116 manifest.
-        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 21);
-        assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 24);
-        assert_eq!(builtin_count(Some(Difficulty::Advanced)), 25);
-        assert_eq!(builtin_count(None), 70);
-        for item in builtin_catalogue() {
-            // The manifest's asset path must resolve inside the deployed
-            // rudiments directory with a matching stable id.
-            let file_name = item
-                .asset_path
-                .rsplit('/')
-                .next()
-                .expect("asset path has a file name");
-            assert_eq!(file_name, format!("{}.mid", item.id), "{}", item.title);
-            let path = format!(
-                "{}/public/exercises/rudiments/{file_name}",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let data = std::fs::read(path).expect("built-in MIDI is present");
-            let exercise = parse_midi(&data, &item.title, None).expect("built-in MIDI parses");
-            assert!(!exercise.hits.is_empty(), "{}", item.title);
-            // The whole catalogue is a fixed-tempo 4/4 arrangement set; the
-            // manifest must agree with the parsed audio data.
-            assert!(
-                (exercise.tempo_bpm - item.starting_bpm).abs() < 0.01,
-                "{}",
-                item.title
-            );
-            assert_eq!(exercise.hits.len(), item.note_count, "{}", item.title);
-            assert_eq!(exercise.content_hash, item.sha256, "{}", item.title);
-            assert_eq!(
-                (exercise.meter_numerator, exercise.meter_denominator),
-                (4, 4),
-                "{}",
-                item.title
-            );
-            let last_bar = (exercise.hits.last().unwrap().beat / 4.0).floor() + 1.0;
-            assert!(last_bar <= item.bars as f64, "{}", item.title);
-            if item.difficulty == Difficulty::Beginner {
-                assert!(
-                    exercise
-                        .hits
-                        .iter()
-                        .all(|hit| hit.hand != rudiment_core::Hand::Unknown
-                            || hit.instrument == rudiment_core::Instrument::Kick),
-                    "{}",
-                    item.title
-                );
-                assert!(exercise.hits.last().unwrap().beat < item.bars as f64 * 4.0);
-                // Snare-only beginner stroke exercises keep one uniform
-                // subdivision; pyramids, warm-ups and grooves mix meters,
-                // subdivisions or instruments by design.
-                let mono = exercise
-                    .hits
-                    .iter()
-                    .all(|hit| hit.instrument == rudiment_core::Instrument::Snare);
-                if mono
-                    && matches!(
-                        item.id.as_str(),
-                        "f01_singles_quarters"
-                            | "f02_singles_eighths"
-                            | "f04_singles_sixteenths"
-                            | "f11_accent_displacement_eighths"
-                    )
-                {
-                    let expected_spacing = match item.id.as_str() {
-                        "f01_singles_quarters" => 1.0,
-                        "f04_singles_sixteenths" => 0.25,
-                        _ => 0.5,
-                    };
-                    assert!(
-                        exercise
-                            .hits
-                            .windows(2)
-                            .all(
-                                |pair| ((pair[1].beat - pair[0].beat) - expected_spacing).abs()
-                                    < 0.001
-                            ),
-                        "{}",
-                        item.title
-                    );
-                }
-            }
-        }
-    }
+    include!("checks/catalogue.rs");
 
     #[test]
     fn practice_time_formats_accumulated_minutes_and_hours() {
