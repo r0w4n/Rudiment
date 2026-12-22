@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, selectDisplayMode } from './fixtures';
 
 // Diagnostic-only Coach explanation preview: `?coach-preview=<Code>` feeds a
 // decision produced by the real learning policy into the ordinary status and
@@ -100,4 +100,33 @@ test('Coach preview renders the exact policy reason for every explanation code',
       expect(reason).not.toContain(name);
     }
   }
+});
+
+// Characterisation for the Coach status extraction: one fixed explanation is
+// asserted in both score display modes, including the single visible status
+// line and the published preview code. Switching between Notation and Highway
+// must not duplicate or change the Coach status.
+test('Coach preview keeps one exact status across both score display modes', async ({ page }) => {
+  const fixed = previews[0];
+  const expectedCodes = previews.map((preview) => preview.code);
+
+  await page.goto(`/?coach-preview=${fixed.code}`);
+  const status = page.locator('.adaptive-status');
+  const previewCodes = page.locator('[data-coach-preview-codes]');
+
+  await expect(previewCodes).toHaveAttribute(
+    'data-coach-preview-codes',
+    expectedCodes.join(','),
+  );
+  await expect(previewCodes).toHaveText(expectedCodes.join(','));
+  await expect(status).toHaveCount(1);
+  await expect(status).toHaveText(fixed.reason);
+
+  await selectDisplayMode(page, 'Notation');
+  await expect(status).toHaveCount(1);
+  await expect(status).toHaveText(fixed.reason);
+
+  await selectDisplayMode(page, 'Highway');
+  await expect(status).toHaveCount(1);
+  await expect(status).toHaveText(fixed.reason);
 });

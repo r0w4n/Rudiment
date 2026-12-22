@@ -1,0 +1,99 @@
+//! Coach presentation views: the drift cue, the phase splash and the adaptive
+//! status line.
+//!
+//! These render changing teaching state only. The Coach toggle, settings help
+//! and reset/stop plumbing stay in [`crate::App`].
+
+use leptos::prelude::*;
+use lucide_leptos::{FastForward, Rewind};
+use rudiment_core::timing_cue::TimingCue;
+
+use crate::{AdaptiveSplash, coach_status::AdaptiveStatus};
+
+/// Free captures of the Coach drift cue and its polite live region.
+pub(super) struct CoachCueInputs {
+    pub(super) adaptive_mode: RwSignal<bool>,
+    pub(super) coach_cue: RwSignal<TimingCue>,
+}
+
+/// Coach drift cue (issue 533): the visual is pre-rendered while Coach is on
+/// and only its `data-cue` attribute changes on a transition, so CSS animates
+/// opacity/transform alone. It never takes pointer events and the polite live
+/// region carries the plain-language equivalent without announcing per hit.
+pub(super) fn coach_cue_view(inputs: CoachCueInputs) -> impl IntoView {
+    let CoachCueInputs {
+        adaptive_mode,
+        coach_cue,
+    } = inputs;
+    view! {
+      {move || adaptive_mode.get().then(|| view!{
+        <div class="coach-cue" data-cue=move || coach_cue.get().as_str() aria-hidden="true">
+          <span class="coach-cue-icon coach-cue-rushing"><Rewind size=96/></span>
+          <span class="coach-cue-icon coach-cue-dragging"><FastForward size=96/></span>
+          <span class="coach-cue-label coach-cue-rushing">"Rushing"</span>
+          <span class="coach-cue-label coach-cue-dragging">"Dragging"</span>
+        </div>
+      })}
+      <p class="coach-cue-live sr-only" aria-live="polite" aria-atomic="true">{move || if adaptive_mode.get() { coach_cue.get().announcement() } else { "" }}</p>
+    }
+}
+
+/// Free captures of the phase splash announcement.
+pub(super) struct CoachSplashInputs {
+    pub(super) adaptive_splash: RwSignal<Option<AdaptiveSplash>>,
+    pub(super) coach_preview_splash: Option<AdaptiveSplash>,
+}
+
+/// The brief centrally positioned phase announcement (issue 208): shown only
+/// during the count-in before the upcoming attempt, non-interactive and
+/// cleared when the transport runs. It never blocks input or playback; the
+/// existing status line keeps the current phase visible throughout.
+pub(super) fn coach_splash_view(inputs: CoachSplashInputs) -> impl IntoView {
+    let CoachSplashInputs {
+        adaptive_splash,
+        coach_preview_splash,
+    } = inputs;
+    view! {
+      {move || adaptive_splash.get().or_else(|| coach_preview_splash.clone()).map(|splash| view!{
+        <aside class="adaptive-splash" role="status">
+          <strong class="adaptive-splash-heading">{splash.heading}</strong>
+          <span class="adaptive-splash-detail">{splash.detail}</span>
+        </aside>
+      })}
+    }
+}
+
+/// Free captures of the adaptive status line, preview codes and the timing-key
+/// alternative.
+pub(super) struct CoachStatusInputs {
+    pub(super) adaptive_session_active: RwSignal<bool>,
+    pub(super) coach_preview_active: bool,
+    pub(super) adaptive_status: RwSignal<Option<AdaptiveStatus>>,
+    pub(super) coach_preview_codes: String,
+}
+
+/// The adaptive status replaces the timing key while an adaptive session owns
+/// the run, and the key returns when the session ends. Both occupy the fourth
+/// transport column beside the compact Adaptive toggle, which sits immediately
+/// to the right of the Start button (issue 168).
+pub(super) fn coach_status_view(inputs: CoachStatusInputs) -> impl IntoView {
+    let CoachStatusInputs {
+        adaptive_session_active,
+        coach_preview_active,
+        adaptive_status,
+        coach_preview_codes,
+    } = inputs;
+    view! {
+      {move || if adaptive_session_active.get() || coach_preview_active {adaptive_status.get().map(|status|view!{<p class="adaptive-status" role="status">{status.reason()}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
+      {coach_preview_active.then(|| view!{<span class="sr-only" data-coach-preview-codes=coach_preview_codes.clone()>{coach_preview_codes.clone()}</span>})}
+      {move || if adaptive_session_active.get(){().into_any()}else{view!{
+        <aside class="timing-key" aria-label="Timing feedback key">
+          <span class="perfect"><i aria-hidden="true"></i>"Perfect"</span>
+          <span class="good"><i aria-hidden="true"></i>"Good"</span>
+          <span class="early"><i aria-hidden="true"></i>"Early"</span>
+          <span class="late"><i aria-hidden="true"></i>"Late"</span>
+          <span class="unmatched"><i aria-hidden="true"></i>"Unmatched"</span>
+        </aside>
+      }.into_any()}}
+    }
+}
