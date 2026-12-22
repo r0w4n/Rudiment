@@ -1,0 +1,42 @@
+.library-topbar-trigger{position:relative}.library-count{position:absolute;top:-3px;right:-5px;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;border:2px solid #111614;border-radius:999px;background:var(--teal);color:#08231c;font:800 7px Manrope,sans-serif;line-height:1}
+.library-modal{width:min(760px,100%);height:min(650px,90vh);display:flex;flex-direction:column;overflow:hidden}
+.library-modal-header{margin-bottom:12px}
+.library-modal-header p{margin:5px 0 0;color:var(--muted);font-size:11px}
+.library-header-actions{display:flex;flex:0 0 auto;align-items:center;gap:8px}
+.stats-modal-header .library-import{width:auto;height:38px;padding:0 13px;border:1px solid #3a4741;border-radius:10px;background:#1d2420;color:#d4ddd8;font-size:11px;font-weight:800;white-space:nowrap}
+.library-import:hover,.library-import:focus-visible{border-color:#65b49e;color:#d8eee6}
+/* Library filters (issue 117): a single bar above the scrolling list so the
+   controls stay accessible while the compact list scrolls beneath it. */
+.library-filter-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.library-filter-bar .library-search{flex:1 1 auto;min-width:0;min-height:36px;padding:0 11px;border:1px solid #405149;border-radius:8px;background:#1b231f;color:#e3eee8}
+/* The Filters toggle stays next to the search field while the collapsible
+   panel below holds the combinable facet controls, giving the scrolling list
+   the full modal height when collapsed (issue 117 feedback). */
+.library-filters-toggle{min-height:40px;padding:0 12px;border:1px solid #3a4741;border-radius:8px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800;white-space:nowrap}
+.library-filters-toggle:hover,.library-filters-toggle:focus-visible,.library-filters-toggle[aria-expanded="true"]{border-color:#65b49e;color:#d8eee6}
+.library-filter-panel{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:8px}
+.library-filter-panel select{flex:1 1 120px;min-width:0;min-height:36px;padding:0 10px;border:1px solid #405149;border-radius:8px;background:#1b231f;color:#e3eee8}
+.library-filter-panel select:disabled{opacity:.45}
+.library-filter-panel select:not(:disabled):hover,.library-filter-panel select:not(:disabled):focus-visible{border-color:#65b49e}
+.library-favourites-filter{display:inline-flex;align-items:center;gap:6px;min-height:36px;color:#aab8b0;font-size:11px;font-weight:700;white-space:nowrap}
+.library-favourites-filter input{width:16px;height:16px;accent-color:#65b49e}
+.library-reset{min-height:36px;padding:0 12px;border:1px solid #3a4741;border-radius:8px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800;white-space:nowrap}
+.library-reset:hover,.library-reset:focus-visible{border-color:#65b49e;color:#d8eee6}
+.library-result-count{margin:0 0 8px;color:#8e9b94;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.library-page{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:7px;padding:2px;scrollbar-width:thin}
+.library-card{min-width:0;min-height:66px;display:flex;align-items:stretch;border:1px solid #303b36;border-radius:12px;background:#1a211e;overflow:hidden}
+.library-card:hover{border-color:#4c6057;background:#1d2723}
+.library-card .library-load{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;padding:10px 12px;text-align:left;background:transparent;color:#dbe4df}
+.library-card .library-load strong{font-size:13px;line-height:1.25}
+.library-card .library-load small{color:#8e9b94;font-size:10px;font-weight:500;line-height:1.4}
+.library-card .library-load.selected{color:var(--teal)}
+/* Favourite star (revision feedback): a borderless icon-only star, vertically
+   centred inside the card and inset from the card edge, with a 44px touch
+   target and a visible keyboard focus ring. */
+.library-card .library-favourite{flex:0 0 auto;width:44px;height:44px;align-self:center;margin:0 3px 0 0;display:grid;place-items:center;border:0;border-radius:10px;background:transparent;color:#6d7d75;transition:color .15s}
+.library-card .library-favourite:hover{color:#e9c76a}
+.library-card .library-favourite:focus-visible{outline:2px solid #65b49e;outline-offset:1px;color:#e9c76a}
+.library-card .library-favourite.active{color:#d8b352}
+.library-card .library-favourite.active svg{fill:currentColor}
+.library-card .library-delete{flex:0 0 auto;margin:10px 10px 10px 0;padding:0 10px;border:1px solid #593d39;border-radius:8px;background:#2a1d1b;color:#ee9d95;font-size:10px;font-weight:800}
+.personal-library-card .library-favourite{margin-right:3px}
