@@ -1697,7 +1697,13 @@ fn App() -> impl IntoView {
     });
     let trial_observe_for_finish = trial_observe_boundary.clone();
     let run_metronome_for_finish = run_metronome.clone();
+    let timing_trend_for_finish = timing_trend.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
+        // The attempt is over: clear the live drift cue and its trend before
+        // any result is shown, so nothing presents a present-tense cue when
+        // there is no music left to correct.
+        timing_trend_for_finish.reset_for(TimingTrendBoundary::AttemptComplete);
+        adaptive_splash.set(None);
         set_practice_active(false);
         phase.set("finishing".into());
         // Diagnostic runs (scoring/UI tick disabled at any point) are not
@@ -2004,6 +2010,8 @@ fn App() -> impl IntoView {
         let scoring_for_launch = scoring_engine.clone();
         let presenter_frame = presenter.clone();
         let timing_trend_for_frame = timing_trend.clone();
+        let timing_trend_for_done = timing_trend.clone();
+        let timing_trend_for_handoff = timing_trend.clone();
         let drain_slot_for_launch = drain_slot.clone();
         let drain_slot_for_handoff = drain_slot.clone();
         let adaptive_controller_for_handoff = adaptive_controller.clone();
@@ -2663,6 +2671,8 @@ fn App() -> impl IntoView {
                 },
             ) as Box<dyn FnMut(f64, f64, f64, f64)>);
             let done_finish = finish_run.clone();
+            let timing_trend_for_done = timing_trend_for_done.clone();
+            let timing_trend_for_handoff = timing_trend_for_handoff.clone();
             let repeat_launch = launch_holder.clone();
             let trial_session_for_done = trial_session_for_done.clone();
             let start_holder_for_done = start_holder_for_done.clone();
@@ -2678,6 +2688,12 @@ fn App() -> impl IntoView {
                 if run_generation.get_untracked() != generation {
                     return;
                 }
+                // The attempt has settled. Clear its live trend at every
+                // boundary, including a seamless handoff to the next pass,
+                // without touching the transport. Results drained from the
+                // outgoing attempt are routed separately and cannot relight
+                // the successor's cue.
+                timing_trend_for_done.reset_for(TimingTrendBoundary::AttemptComplete);
                 set_practice_active(false);
                 if adaptive_session_active.get_untracked() {
                     let attempt_summary = {
@@ -3066,6 +3082,12 @@ fn App() -> impl IntoView {
                                 controller.phase() == AdaptivePhase::Assessment
                             });
                         let stalled_ledger = drain_for_handoff.borrow_mut().take();
+                        // The handoff takes ownership of the next pass and
+                        // bumps the run generation below, so the outgoing
+                        // done callback will not run. Discard the outgoing
+                        // attempt's trend here, before the placeholder can
+                        // score into it, while leaving the transport running.
+                        timing_trend_for_handoff.reset_for(TimingTrendBoundary::AttemptComplete);
                         if let Some(mut ledger) = stalled_ledger {
                             if ledger.scorer.unsettled_expected() == 0 {
                                 let drained_metronome = ledger.metronome;
@@ -3207,6 +3229,10 @@ fn App() -> impl IntoView {
                 // hits delivered after the handoff belong to the successor
                 // attempt by their own event identity.
                 run_generation.set(generation + 1);
+                // The settled attempt's done callback is generation-guarded
+                // out above, so clear its trend at this completion boundary
+                // too; a successor start would reset again harmlessly.
+                timing_trend_for_handoff.reset_for(TimingTrendBoundary::AttemptComplete);
                 let advance = if trial_handoff {
                     trial_advance_for_handoff.borrow().as_ref().cloned()
                 } else {
@@ -3390,7 +3416,13 @@ fn App() -> impl IntoView {
     let drain_for_navigation = drain_slot.clone();
     let pending_launch_for_navigation = pending_launch.clone();
     let presenter_for_navigation = presenter.clone();
+    let timing_trend_for_navigation = timing_trend.clone();
     let stop_for_navigation: Rc<dyn Fn()> = Rc::new(move || {
+        // Navigation ends the current activity (including a completed attempt
+        // whose cue is still on screen): discard the trend at the shared
+        // boundary and clear any stale splash, whether or not a run is active.
+        timing_trend_for_navigation.reset_for(TimingTrendBoundary::Navigation);
+        adaptive_splash.set(None);
         if matches!(
             phase.get_untracked().as_str(),
             "running" | "count_in" | "starting" | "paused"
@@ -4363,6 +4395,7 @@ fn App() -> impl IntoView {
     let scoring_for_file = scoring_engine.clone();
     let presenter_for_file = presenter.clone();
     let adaptive_controller_for_path = adaptive_controller.clone();
+    let timing_trend_for_file = timing_trend.clone();
     // Issue 167: the file callback consumes the pending path tag set by the
     // learning-paths load action, so exactly the load it initiated carries the
     // originating path and any other load (library, import, restore) clears it.
@@ -4382,6 +4415,11 @@ fn App() -> impl IntoView {
               error: String,
               save_to_library: JsValue,
               builtin_id: String| {
+            // Every load replaces the exercise (library, import, restore or
+            // pathway): clear the live cue and trend before the new content
+            // arrives, even when the previous attempt had already completed.
+            timing_trend_for_file.reset_for(TimingTrendBoundary::Navigation);
+            adaptive_splash.set(None);
             warm_up_request.update(|request| *request += 1);
             let is_warm_up = pending_warm_up_load.get_untracked();
             pending_warm_up_load.set(false);
@@ -7543,13 +7581,15 @@ mod tests {
 mod timing_trend_lifecycle_tests {
     use super::*;
 
-    const ALL_BOUNDARIES: [TimingTrendBoundary; 6] = [
+    const ALL_BOUNDARIES: [TimingTrendBoundary; 8] = [
         TimingTrendBoundary::AttemptStart,
         TimingTrendBoundary::TempoChange,
         TimingTrendBoundary::CountIn,
         TimingTrendBoundary::Pause,
         TimingTrendBoundary::Resume,
         TimingTrendBoundary::SelectionChange,
+        TimingTrendBoundary::AttemptComplete,
+        TimingTrendBoundary::Navigation,
     ];
 
     fn feedback(judgement: Judgement, error_ms: Option<f64>, confirmed: bool) -> ScoringFeedback {
@@ -7625,17 +7665,20 @@ mod timing_trend_lifecycle_tests {
     fn every_attempt_lifecycle_boundary_discards_the_prior_trend() {
         for boundary in ALL_BOUNDARIES {
             let trend = TimingTrendHandle::new();
-            for index in 0..8 {
-                trend.observe_update(
-                    &[feedback(Judgement::Late, Some(20.0 + index as f64), true)],
-                    false,
-                );
+            for _ in 0..8 {
+                trend.observe_update(&[feedback(Judgement::Late, Some(30.0), true)], false);
             }
             assert!(!trend.snapshot().is_empty(), "{boundary:?} needs history");
+            assert_eq!(trend.cue(), TimingCue::Dragging, "{boundary:?} needs a cue");
             trend.reset_for(boundary);
             assert!(
                 trend.snapshot().is_empty(),
                 "{boundary:?} must discard the prior trend"
+            );
+            assert_eq!(
+                trend.cue(),
+                TimingCue::Neutral,
+                "{boundary:?} must clear the visible cue"
             );
         }
     }

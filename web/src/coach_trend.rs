@@ -8,8 +8,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Attempt-lifecycle boundaries that must discard the live timing trend
-/// (issue 532): a trend never spans attempts, tempos, count-ins, pauses or
-/// selections.
+/// (issue 532): a trend never spans attempts, tempos, count-ins, pauses,
+/// selections, completion or a change of exercise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TimingTrendBoundary {
     AttemptStart,
@@ -18,6 +18,13 @@ pub(super) enum TimingTrendBoundary {
     Pause,
     Resume,
     SelectionChange,
+    /// The attempt settled at its boundary, whether the transport stops or
+    /// hands off seamlessly to the next pass, so the live cue must not span
+    /// attempts.
+    AttemptComplete,
+    /// The player navigated: another exercise loaded, an import replaced the
+    /// current one, or the current activity was stopped.
+    Navigation,
 }
 
 /// Shared handle to the pure core [`TimingTrendEstimator`] and its hysteretic

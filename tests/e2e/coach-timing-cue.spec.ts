@@ -39,7 +39,7 @@ function longSnareMidi(bars = 16): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-async function importLongExercise(page: import('@playwright/test').Page) {
+async function importLongExercise(page: import('@playwright/test').Page, bars = 16) {
   await page.locator('#midi-library-trigger').click();
   const library = page.getByRole('dialog', { name: 'MIDI library' });
   const chooser = page.waitForEvent('filechooser');
@@ -49,7 +49,7 @@ async function importLongExercise(page: import('@playwright/test').Page) {
   ).setFiles({
     name: 'long-snare.mid',
     mimeType: 'audio/midi',
-    buffer: longSnareMidi(),
+    buffer: longSnareMidi(bars),
   });
   await expect(library).toHaveCount(0);
 }
@@ -156,4 +156,27 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   await page.getByRole('button', { name: /Pause/ }).click();
   await page.getByRole('button', { name: 'Coach' }).click();
   await expect(page.locator('.coach-cue')).toHaveCount(0);
+});
+
+test('Coach cue and live text clear when another exercise loads', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto('/');
+  await importLongExercise(page, 6);
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+
+  // Enter the Dragging cue, then navigate to another exercise from the
+  // library while the cue is still presenting live coaching state.
+  await driveHits(page, { hits: 14, offsetMs: 30 });
+  await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'dragging', {
+    timeout: 15_000,
+  });
+  await page.locator('#midi-library-trigger').click();
+  const library = page.getByRole('dialog', { name: 'MIDI library' });
+  await library.locator('.library-card.bundled-entry .library-load').first().click();
+  await expect(library).toHaveCount(0);
+  await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
+  await expect(page.locator('.coach-cue-live')).toHaveText('');
 });
