@@ -999,7 +999,10 @@ pub fn check_chester_like(
 }
 
 fn repeats(actual: &[OnsetKey], cycle: &[OnsetKey]) -> bool {
-    if cycle.is_empty() || actual.len() % cycle.len() != 0 || actual.len() < cycle.len() * 2 {
+    if cycle.is_empty()
+        || !actual.len().is_multiple_of(cycle.len())
+        || actual.len() < cycle.len() * 2
+    {
         return false;
     }
     // Compare one cycle's worth of relative positions: the second repeat sits
@@ -1462,8 +1465,7 @@ mod tests {
 
     #[test]
     fn a_meter_mismatch_is_rejected() {
-        let mut hits = Vec::new();
-        hits.push(hit(0, 38, 96, Hand::R));
+        let hits = vec![hit(0, 38, 96, Hand::R)];
         let evidence = MusicalEvidence::from_hits(
             Meter {
                 numerator: 3,
