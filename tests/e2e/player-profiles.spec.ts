@@ -432,6 +432,91 @@ test('switching waits for a pending session save and keeps it with the outgoing 
   expect(await readStore(page, 'rudiment-profile-b', 'sessions')).toHaveLength(0);
 });
 
+// Characterisation for the storage extraction (issue 606): a favourite and a
+// session issued immediately before a handover must land exactly once in the
+// outgoing player's stores (with per-hit detail), never in the incoming one,
+// while installation-wide MIDI preferences stay shared.
+test('a handover keeps pending personal writes with the outgoing player and shares MIDI settings', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', {
+    settings: { latencyMs: 12 },
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
+  });
+  await seedDatabase(page, 'rudiment-profile-a', { settings: { bpm: 90 } });
+  await seedDatabase(page, 'rudiment-profile-b', { settings: { bpm: 130 } });
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan', exact: true }).click();
+  await expect.poll(async () => currentTempo(page)).toBe('90');
+
+  const favourite = { builtin: ['rudiment-single-stroke'], personal: ['handover-import'] };
+  const record = {
+    id: 'handover-session',
+    endedAt: 3,
+    bpm: 90,
+    summary: { score: 88, results: [{ note: 38, deltaMs: 2 }] },
+    observed: [{ note: 38, velocity: 100 }],
+  };
+  const switched = page.waitForEvent('load');
+  await page
+    .evaluate(
+      async ({ favourite, record }) => {
+        const rudiment = (
+          window as unknown as {
+            rudiment: Record<string, (...args: unknown[]) => Promise<unknown> | unknown>;
+          }
+        ).rudiment;
+        // Issue the writes and hand over without waiting for them: the
+        // transition must settle them against the outgoing player.
+        void rudiment.saveFavourites(favourite);
+        void rudiment.saveSession(record);
+        await rudiment.selectProfile('b');
+      },
+      { favourite, record },
+    )
+    .catch(() => {
+      // The switch replaces the page, so the evaluation can be torn down
+      // before it resolves.
+    });
+  await switched;
+  await expect.poll(async () => currentTempo(page)).toBe('130');
+
+  // Nothing leaks into the incoming player's database.
+  expect(await readStore(page, 'rudiment-profile-b', 'settings', 'favourites')).toBeUndefined();
+  expect(await readStore(page, 'rudiment-profile-b', 'sessions')).toHaveLength(0);
+  expect(await readStore(page, 'rudiment-profile-b', 'sessionDetails')).toHaveLength(0);
+
+  // Installation-wide MIDI configuration is shared, not moved per player.
+  expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(12);
+  expect(await page.evaluate(() => localStorage.getItem('rudiment-midi-input'))).toBe('startup-kit');
+
+  // Returning to the outgoing player finds both writes exactly once.
+  const back = page.waitForEvent('load');
+  await page
+    .evaluate(() =>
+      (window as unknown as { rudiment: { selectProfile: (id: string) => Promise<boolean> } }).rudiment.selectProfile('a'),
+    )
+    .catch(() => {});
+  await back;
+  await expect.poll(async () => currentTempo(page)).toBe('90');
+  expect(await readStore(page, 'rudiment-profile-a', 'settings', 'favourites')).toEqual({ key: 'favourites', value: favourite });
+  expect(((await readStore(page, 'rudiment-profile-a', 'sessions')) as { id: string }[]).map((session) => session.id)).toEqual([
+    'handover-session',
+  ]);
+  const details = (await readStore(page, 'rudiment-profile-a', 'sessionDetails')) as {
+    id: string;
+    observed: unknown[];
+    results: unknown[];
+  }[];
+  expect(details).toHaveLength(1);
+  expect(details[0].id).toBe('handover-session');
+  expect(details[0].observed).toEqual(record.observed);
+  expect(details[0].results).toEqual(record.summary.results);
+});
+
 test('profiles can be added, renamed and deleted without affecting the others or MIDI settings', async ({ page }) => {
   await seedDatabase(page, 'rudiment', {
     settings: { latencyMs: 9 },
