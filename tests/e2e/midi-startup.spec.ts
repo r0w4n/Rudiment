@@ -1,5 +1,108 @@
 import { expect, test } from '@playwright/test';
 
+// The bridge's public surface is the contract every bridge extraction must
+// preserve: names stay identical and each entry keeps its kind. Sorted so the
+// fixture does not depend on declaration order inside window.rudiment.
+const BRIDGE_SURFACE: Record<string, string> = {
+  addProfile: 'function',
+  audioDiagnostics: 'function',
+  audioOutputRunning: 'function',
+  audioState: 'function',
+  autoConnectMidi: 'function',
+  bindDrop: 'function',
+  bindPresentationSnapshot: 'function',
+  bindScoreSelection: 'function',
+  bridgeBuild: 'function',
+  chooseMidi: 'function',
+  clearHistory: 'function',
+  clearScoreFeedback: 'function',
+  clearScoreFeedbackPreserveViewport: 'function',
+  configuredMidiInputId: 'function',
+  connectMidi: 'function',
+  currentAudioBeat: 'function',
+  deleteImport: 'function',
+  deleteProfile: 'function',
+  diagnosticsSnapshot: 'function',
+  enableMultiUser: 'function',
+  ensureAudio: 'function',
+  exportHistory: 'function',
+  exportPlayheadDebugCsv: 'function',
+  fetchBundledMidi: 'function',
+  flushScoreFeedback: 'function',
+  identifyMetronomeBuffer: 'function',
+  importHistory: 'function',
+  loadBundled: 'function',
+  loadBundledFromLibrary: 'function',
+  loadFavourites: 'function',
+  loadImport: 'function',
+  loadImports: 'function',
+  loadPracticeTime: 'function',
+  loadProfileRegistry: 'function',
+  loadProfiles: 'function',
+  loadSavedImport: 'function',
+  loadSessionDetail: 'function',
+  loadSessionPage: 'function',
+  loadSessions: 'function',
+  loadSettings: 'function',
+  loadWarmUpSessions: 'function',
+  mountPresentationRenderer: 'function',
+  pauseAudio: 'function',
+  performanceDiagnostics: 'function',
+  playDrum: 'function',
+  playSnare: 'function',
+  playheadDebugCsv: 'function',
+  playheadDebugSnapshot: 'function',
+  playheadHudSnapshot: 'function',
+  presentationActive: 'function',
+  presentationConfiguration: 'function',
+  presentationExerciseChanged: 'function',
+  presentationJudgements: 'function',
+  previewClick: 'function',
+  queueScoreFeedback: 'function',
+  renameProfile: 'function',
+  renderScore: 'function',
+  resetDiagnostics: 'function',
+  resetLocalSetup: 'function',
+  resetPerformanceDiagnostics: 'function',
+  resetPlayheadDebug: 'function',
+  saveFavourites: 'function',
+  saveHighwayMode: 'function',
+  saveImport: 'function',
+  saveLastImport: 'function',
+  saveLibraryFilters: 'function',
+  saveNotationTheme: 'function',
+  saveOnboardingSkip: 'function',
+  saveProfile: 'function',
+  saveSession: 'function',
+  saveSettings: 'function',
+  saveWarmUpSession: 'function',
+  savedHighwayMode: 'function',
+  savedLibraryFilters: 'function',
+  savedNotationTheme: 'function',
+  savedOnboardingSkip: 'function',
+  scrollScoreToBeat: 'function',
+  selectMidi: 'function',
+  selectProfile: 'function',
+  sessionLoadStats: 'function',
+  setAdaptiveFocusBar: 'function',
+  setAudioTempo: 'function',
+  setDiagnostic: 'function',
+  setHighwayMode: 'function',
+  setPracticeActive: 'function',
+  setSelectedBars: 'function',
+  setVolumes: 'function',
+  setWakeLockActive: 'function',
+  settledAudioBeat: 'function',
+  startAudio: 'function',
+  startCalibration: 'function',
+  stopAudio: 'function',
+  stopCalibration: 'function',
+  switchUser: 'function',
+  trapDialogTab: 'function',
+  unbindPresentation: 'function',
+  updateScore: 'function',
+};
+
 // Issue #34: first-run setup moved to a dedicated onboarding page shown from
 // the first paint, and the delayed three-second startup MIDI modal is retired.
 
@@ -230,6 +333,19 @@ test('a previously configured available kit skips onboarding automatically', asy
   await expect(page.locator('main.app')).not.toHaveAttribute('inert', '');
   await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('rudiment-midi-input'))).toBe('returning-kit');
+});
+
+test('the bridge public surface keeps its names and kinds across slices', async ({ page }) => {
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => Boolean((window as any).rudiment))).toBe(true);
+  const surface = await page.evaluate(() =>
+    Object.fromEntries(
+      Object.keys((window as any).rudiment)
+        .sort()
+        .map((key) => [key, typeof (window as any).rudiment[key]]),
+    ),
+  );
+  expect(surface).toEqual(BRIDGE_SURFACE);
 });
 
 test('a missing previously configured kit keeps onboarding available', async ({ page }) => {
