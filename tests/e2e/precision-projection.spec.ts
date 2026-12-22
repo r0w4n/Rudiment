@@ -16,6 +16,16 @@ test.use({ skipOnboarding: false });
 
 const perfectFeedback = (page: Page) => page.locator('.score-note[data-judgement="perfect"]');
 
+const transportActive = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          rudiment?: { audioDiagnostics?: () => { activeRun?: boolean } };
+        }
+      ).rudiment?.audioDiagnostics?.().activeRun ?? false,
+  );
+
 async function installMidiKit(page: Page) {
   await page.addInitScript(() => {
     const input = {
@@ -103,20 +113,45 @@ test('adaptive mode shows the combined Good projection and standard practice kee
   const assessedNote = page.locator(`.score-note[data-score-bar="${bar}"][data-beat="${beat}"]`);
   await expect(assessedNote).toHaveAttribute('data-judgement', 'perfect');
 
+  // Pause before switching so no metronome callback already scheduled by the
+  // simulated input can arrive in the idle state and auto-start a new run.
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+
   // Adaptive Learning on (the practice-only projection applies to the same
-  // matched hits without changing their canonical judgements): the same
-  // ~0 ms in-window hits collapse Perfect/Good into the single visible Good.
+  // matched hits without changing their canonical judgements): a fresh attempt
+  // shows the combined Good instead of Perfect.
+  //
+  // Issue 563: toggling Coach during an active attempt stops and resets it
+  // rather than continuing under the changed coaching state.
   await page.getByRole('button', { name: 'Coach' }).click();
   await expect(page.locator('.adaptive-button')).toHaveAttribute('aria-pressed', 'true');
-  await expect(assessedNote).toHaveAttribute('data-judgement', 'good');
+  await expect(page.locator('.start-button')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pause|Resume/ })).toHaveCount(0);
+  await expect.poll(() => transportActive(page)).toBe(false);
+  await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
+
+  await page.locator('.start-button').click();
+  await expect.poll(() => page.evaluate(() => Math.abs((window as unknown as { __beatError?: number }).__beatError ?? 1)))
+    .toBeLessThan(.035);
+  const adaptiveGood = page.locator('.score-note[data-judgement="good"]').first();
+  await expect(adaptiveGood).toBeVisible();
   await expect(perfectFeedback(page)).toHaveCount(0);
 
-  // Leaving adaptive training mid-session restores the canonical judgement
-  // on the next visual commit; playback continues unchanged.
+  // Leaving adaptive training mid-attempt also stops and resets: the Coach
+  // setting is applied, but no stale feedback, transport, metronome or scoring
+  // from the interrupted attempt survives.
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
   await page.getByRole('button', { name: 'Coach' }).click();
   await expect(page.locator('.adaptive-button')).toHaveAttribute('aria-pressed', 'false');
-  await expect(perfectFeedback(page).first()).toBeVisible();
-  await expect(assessedNote).toHaveAttribute('data-judgement', 'perfect');
+  await expect(page.locator('.start-button')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pause|Resume/ })).toHaveCount(0);
+  await expect.poll(() => transportActive(page)).toBe(false);
+  await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
 
+  // A fresh explicit Start with Coach off judges canonically again.
+  await page.locator('.start-button').click();
+  await expect(perfectFeedback(page).first()).toBeVisible();
   await page.getByRole('button', { name: /Pause/ }).click();
 });

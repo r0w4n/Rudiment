@@ -9066,7 +9066,12 @@ fn App() -> impl IntoView {
         // scoring ledger, playhead, scheduled callbacks and metronome. It also
         // ends an adaptive session and restores its original tempo and loop
         // scope, so the interrupted attempt cannot be recorded or awarded.
+        // The stop transition restores the exercise's original tempo, but the
+        // player was practising at the adapted tempo (issue 248): keep the
+        // tempo in effect across the toggle while still resetting the attempt.
+        let tempo_in_effect = bpm.get_untracked();
         stop_for_toggle();
+        bpm.set(tempo_in_effect);
         adaptive_mode.set(enable);
         // Coach cues are mode-scoped: switching either way starts clean, and
         // the overlay is absent entirely while Coach is off.
