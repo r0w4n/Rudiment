@@ -2,7 +2,7 @@ use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
     ChartGantt, ChartNoAxesCombined, FastForward, ListMusic, Pause, Pencil, Play, Plus, Rewind,
-    RotateCcw, Route, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
+    RotateCcw, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
 };
 use rudiment_core::learning::{
     AdaptiveLearningPolicy, AttemptObservation, AttemptQuality, BarObservation, BarPattern,
@@ -63,6 +63,8 @@ mod catalogue;
 mod learning_paths;
 mod library_filters;
 mod library_ui;
+mod pathway_advance;
+mod pathway_ui;
 mod warm_up;
 
 // Crate-root aliases for the extracted modules. Existing paths such as
@@ -81,6 +83,7 @@ use library_filters::{
     sanitise_library_facet,
 };
 use library_ui::LibraryBindings;
+use pathway_ui::{focus_learning_paths_close, restore_learning_paths_focus};
 
 type FrameCallback = Closure<dyn FnMut(f64, f64, f64, f64)>;
 type DoneCallback = Closure<dyn FnMut()>;
@@ -181,18 +184,6 @@ fn result_dismiss_deadline() -> f64 {
         .map(|performance| performance.now() + RESULT_DISMISS_GRACE_MS)
         .unwrap_or(Date::now() + RESULT_DISMISS_GRACE_MS)
 }
-/// Issue 181: the short, visible automatic-advancement countdown shown in the
-/// results modal after a three-star pathway result. The manual "Next exercise"
-/// action is available immediately and never has to wait for it.
-const PATH_ADVANCE_COUNTDOWN_MS: f64 = 5000.0;
-/// Tick interval of the visible countdown; fast enough to render whole
-/// seconds smoothly without doing meaningful per-tick work.
-const PATH_ADVANCE_TICK_MS: i32 = 200;
-/// Issue 284: how long the three-star success announcement stays visible over
-/// the workspace after the results modal closes during the transition. Long
-/// enough to read while the next exercise loads, then it clears itself so a
-/// stale message never lingers into unrelated practice.
-const PATH_ADVANCE_ANNOUNCEMENT_MS: i32 = 6000;
 const SCORING_DELIVERY_GRACE_MS: f64 = 32.0;
 const SCORING_TAIL_MS: f64 = 2.0 * DEFAULT_MATCH_MS + SCORING_DELIVERY_GRACE_MS + 2.0;
 const LIVE_UNMATCHED_FEEDBACK_LIMIT: usize = 256;
@@ -1368,26 +1359,6 @@ impl AdaptiveSplash {
             } else {
                 format!("{target} \u{00b7} {accuracy}")
             },
-        }
-    }
-
-    /// Issue 284: the pathway advancement announcement, in the same
-    /// short-heading-plus-detail presentation as the adaptive phase
-    /// transitions. The destination is the actually selected next step.
-    fn path_advance(next_title: &str) -> Self {
-        Self {
-            heading: "Congratulations \u{2014} three stars!".into(),
-            detail: format!("Moving on to {next_title}."),
-        }
-    }
-
-    /// Issue 284: the distinct pathway-completion announcement for the final
-    /// step's three-star result. It never implies another exercise or another
-    /// path is starting.
-    fn path_complete(path_title: &str) -> Self {
-        Self {
-            heading: "Congratulations \u{2014} three stars!".into(),
-            detail: format!("{path_title} complete \u{2014} every step earned."),
         }
     }
 }
@@ -4766,93 +4737,6 @@ fn focus_stats_close() {
     }
 }
 
-fn restore_learning_paths_focus() {
-    if let Some(button) = web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id("learning-paths-trigger"))
-        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let _ = button.focus();
-    }
-}
-
-fn focus_learning_paths_close() {
-    let callback = Closure::once_into_js(|| {
-        if let Some(button) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id("learning-paths-close"))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = button.focus();
-        }
-    });
-    if let Some(window) = web_sys::window() {
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    }
-}
-
-/// Loads a canonical built-in exercise chosen from a learning path through the
-/// exact same shared bundle-loading mechanism the library uses, closing the
-/// learning-paths modal without starting playback (issue 166). The initiating
-/// path is recorded so the result dialog can show path context (issue 167).
-/// Issue 180: loading a step also keeps that pathway as the active context, so
-/// the highlighted trigger and roadmap survive practising individual exercises.
-fn load_bundled_path_step(
-    path_id: &'static str,
-    exercise_id: &'static str,
-    learning_paths_open: RwSignal<bool>,
-    learning_paths_detail: RwSignal<bool>,
-    pending_path_load: RwSignal<Option<String>>,
-    active_pathway: RwSignal<Option<String>>,
-) {
-    learning_paths_open.set(false);
-    learning_paths_detail.set(false);
-    restore_learning_paths_focus();
-    pending_path_load.set(Some(path_id.to_string()));
-    active_pathway.set(Some(path_id.to_string()));
-    let url = format!("public/exercises/rudiments/{exercise_id}.mid");
-    let title = learning_paths::catalogue_entry(exercise_id)
-        .map(|entry| entry.title.clone())
-        .unwrap_or_else(|| exercise_id.to_string());
-    let display_name = format!("{title}.mid");
-    load_bundled_from_library(&url, &display_name, exercise_id);
-}
-
-/// Brings one roadmap step into view inside the learning-paths modal after the
-/// modal has rendered, without scrolling the page behind the modal: only the
-/// modal's own scroll container is moved, mirroring `scrollIntoView(nearest)`.
-fn scroll_learning_path_step_into_view(position: usize) {
-    let callback = Closure::once_into_js(move || {
-        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-            return;
-        };
-        let Some(list) = document
-            .get_element_by_id("learning-path-step-list")
-            .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
-        else {
-            return;
-        };
-        let Some(step) = document
-            .get_element_by_id(&format!("learning-path-step-{position}"))
-            .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
-        else {
-            return;
-        };
-        let list_rect = list.get_bounding_client_rect();
-        let step_rect = step.get_bounding_client_rect();
-        let top = step_rect.top() - list_rect.top() + list.scroll_top() as f64;
-        let bottom = top + step_rect.height();
-        if top < list.scroll_top() as f64 {
-            list.set_scroll_top(top.round() as i32);
-        } else if bottom > list.scroll_top() as f64 + list.client_height() as f64 {
-            list.set_scroll_top((bottom - list.client_height() as f64).round() as i32);
-        }
-    });
-    if let Some(window) = web_sys::window() {
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    }
-}
-
 fn restore_settings_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -5037,64 +4921,6 @@ fn dismiss_result(
         // player can review it while idle. The next performance start clears
         // it before collecting the new attempt's feedback.
         restore_result_focus();
-    }
-}
-
-/// Shared holder for a self-rechaining `setTimeout` callback closure.
-type TimeoutClosureHolder = Rc<RefCell<Option<Closure<dyn Fn()>>>>;
-
-/// Issue 181: drives the automatic-advancement countdown armed for a
-/// three-star pathway result. The chain ticks the visible remaining seconds
-/// and fires the shared advancement exactly once when the deadline passes.
-/// `token`/`generation` are the cancellation mechanism: any manual selection,
-/// pause, dismissal or new exercise load bumps the token, so a pending tick
-/// sees a superseded generation and stops without firing — the countdown and
-/// the manual action can therefore never advance twice.
-fn schedule_path_advance_tick(
-    deadline_ms: f64,
-    generation: u64,
-    token: Rc<Cell<u64>>,
-    remaining: RwSignal<Option<f64>>,
-    fire: Rc<dyn Fn()>,
-) {
-    let holder: TimeoutClosureHolder = Rc::new(RefCell::new(None));
-    let tick: Closure<dyn Fn()> = {
-        let holder = holder.clone();
-        let fire = fire.clone();
-        Closure::new(move || {
-            if token.get() != generation {
-                return;
-            }
-            let now = performance_now_ms();
-            if now >= deadline_ms {
-                remaining.set(None);
-                fire();
-                return;
-            }
-            remaining.set(Some((deadline_ms - now) / 1000.0));
-            if let Some(window) = web_sys::window() {
-                let callback = holder
-                    .borrow()
-                    .as_ref()
-                    .map(|closure| closure.as_ref().unchecked_ref::<Function>().clone());
-                if let Some(callback) = callback {
-                    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
-                        &callback,
-                        PATH_ADVANCE_TICK_MS,
-                    );
-                }
-            }
-        })
-    };
-    *holder.borrow_mut() = Some(tick);
-    if let Some(window) = web_sys::window() {
-        let callback = holder
-            .borrow()
-            .as_ref()
-            .map(|closure| closure.as_ref().unchecked_ref::<Function>().clone());
-        if let Some(callback) = callback {
-            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&callback, 0);
-        }
     }
 }
 
@@ -5954,26 +5780,14 @@ fn App() -> impl IntoView {
         favourites,
         ..
     } = library.clone();
-    // Whenever a path roadmap opens (first open, reopen, or a different path),
-    // the first not-yet-3-star step in path order is brought into view. The
-    // scroll fires once per open/path change and reads the history untracked,
-    // so later performances and manual browsing inside the open modal never
-    // move the list behind the reader (issue 166).
-    Effect::new(move |_| {
-        if learning_paths_open.get() && learning_paths_detail.get() {
-            let path_id = selected_learning_path.get_untracked();
-            let next = learning_paths::next_recommended_step(&path_id, &history.get_untracked());
-            if let Some(position) = next.map(|step| step.position) {
-                scroll_learning_path_step_into_view(position);
-            }
-        }
-    });
-    // Closing the modal always returns to the path overview.
-    Effect::new(move |_| {
-        if !learning_paths_open.get() {
-            learning_paths_detail.set(false);
-        }
-    });
+    // The roadmap's scroll-into-view and close-to-overview watchers live with
+    // the pathway UI that owns the dialog.
+    pathway_ui::install_roadmap_effects(
+        learning_paths_open,
+        learning_paths_detail,
+        selected_learning_path,
+        history,
+    );
     // Playhead-smoothness diagnostics: session-only switches seeded from the
     // bridge so URL parameters still work, while the Settings drawer toggles
     // them at runtime without URL editing. They are never persisted.
@@ -5993,200 +5807,33 @@ fn App() -> impl IntoView {
     let diagnostic_run_invalid = RwSignal::new(false);
     let result_modal_open = RwSignal::new(false);
     let result_dismiss_after_ms = RwSignal::new(f64::INFINITY);
-    // Issue 181: automatic-advancement countdown state for a three-star
-    // pathway result. The results modal arms a short, visible countdown that
-    // loads the next pathway step when it expires; the manual "Next exercise"
-    // action shares the same advancement entry point and is available
-    // immediately. `path_advance_token` is the cancellation generation:
-    // dismissing the modal, pausing, cancelling, loading any other exercise
-    // or selecting the manual action bumps it, so a pending timer tick stops
-    // without firing and the action and the countdown can never advance twice.
-    let path_advance_token: Rc<Cell<u64>> = Rc::new(Cell::new(0));
-    let path_advance_target: RwSignal<Option<(&'static str, &'static str)>> = RwSignal::new(None);
-    let path_advance_deadline: RwSignal<Option<f64>> = RwSignal::new(None);
-    let path_advance_paused: RwSignal<bool> = RwSignal::new(false);
-    let path_advance_remaining: RwSignal<Option<f64>> = RwSignal::new(None);
-    // Issue 284: the shared success announcement for a qualifying three-star
-    // pathway result. It reuses the adaptive transition presentation
-    // (issue 208) and is shown prominently in the results modal while the
-    // countdown runs, then — after the modal closes with the advancement —
-    // stays visible over the workspace while the next exercise loads, before
-    // clearing itself. Cancellation, pausing, dismissal, a new run or a
-    // lower result clear it, so it never claims an advancement that is not
-    // happening.
-    let path_announcement: RwSignal<Option<AdaptiveSplash>> = RwSignal::new(None);
-    // Guards the announcement's self-clear timer: every set or clear bumps
-    // the epoch, so a superseded timer is inert and can never remove a newer
-    // announcement.
-    let path_announcement_epoch: Rc<Cell<u64>> = Rc::new(Cell::new(0));
-    let clear_path_announcement: Rc<dyn Fn()> = {
-        let announcement = path_announcement;
-        let epoch = path_announcement_epoch.clone();
-        Rc::new(move || {
-            epoch.set(epoch.get() + 1);
-            announcement.set(None);
-        })
-    };
-    let show_path_announcement: Rc<dyn Fn(AdaptiveSplash)> = {
-        let announcement = path_announcement;
-        let epoch = path_announcement_epoch.clone();
-        Rc::new(move |splash: AdaptiveSplash| {
-            epoch.set(epoch.get() + 1);
-            announcement.set(Some(splash));
-        })
-    };
-    let clear_path_announcement_after: Rc<dyn Fn()> = {
-        let epoch = path_announcement_epoch.clone();
-        let clear = clear_path_announcement.clone();
-        Rc::new(move || {
-            let generation = epoch.get();
-            let clear = clear.clone();
-            let epoch = epoch.clone();
-            let callback = Closure::once_into_js(move || {
-                if epoch.get() == generation {
-                    clear();
-                }
-            });
-            if let Some(window) = web_sys::window() {
-                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
-                    callback.unchecked_ref::<Function>(),
-                    PATH_ADVANCE_ANNOUNCEMENT_MS,
-                );
-            }
-        })
-    };
-
-    // Issue 284: set when an advancement hands off to the shared bundled
-    // file-load mechanism; the load callback re-states the announcement from
-    // the exercise that actually loaded, so the message survives the
-    // transition that load itself performs.
-    let path_advance_load_flag: Rc<Cell<bool>> = Rc::new(Cell::new(false));
-
-    let cancel_path_advance: Rc<dyn Fn()> = {
-        let token = path_advance_token.clone();
-        let clear_announcement = clear_path_announcement.clone();
-        Rc::new(move || {
-            token.set(token.get() + 1);
-            path_advance_target.set(None);
-            path_advance_deadline.set(None);
-            path_advance_paused.set(false);
-            path_advance_remaining.set(None);
-            // Issue 284: a cancelled countdown must never leave an
-            // announcement claiming an advancement that is no longer
-            // happening.
-            clear_announcement();
-        })
-    };
-    // The single advancement entry point shared by the manual "Next exercise"
-    // action and the countdown expiry: it dismisses the results modal and
-    // loads the next step through the exact pathway load mechanism, which
-    // re-asserts the active pathway and applies the issue 196 practice
-    // initialisation (adaptive off, full bar selection, single pass).
-    let fire_path_advance: Rc<dyn Fn()> = {
-        let cancel = cancel_path_advance.clone();
-        let load_flag = path_advance_load_flag.clone();
-        Rc::new(move || {
-            let Some((path_id, exercise_id)) = path_advance_target.get_untracked() else {
-                return;
-            };
-            // Exactly one advancement: bumping the token here supersedes a
-            // racing countdown tick, and the guard keeps an already-dismissed
-            // modal from advancing anything.
-            cancel();
-            if !result_modal_open.get_untracked() {
-                return;
-            }
-            dismiss_result(
-                result_modal_open,
-                result_dismiss_after_ms,
-                historical_result,
-                stats_open,
-                &cancel,
-            );
-            // Issue 284: the announcement is re-stated by the shared file-load
-            // callback once the next exercise actually loaded (the same
-            // callback would otherwise clear it as an exercise change), so
-            // the success message stays visible across the transition and
-            // then self-clears.
-            load_flag.set(true);
-            load_bundled_path_step(
-                path_id,
-                exercise_id,
-                learning_paths_open,
-                learning_paths_detail,
-                pending_path_load,
-                active_pathway,
-            );
-        })
-    };
-    // Arms (or re-arms, after a resume) the countdown chain at `delay_ms`.
-    let start_path_advance: Rc<dyn Fn(f64)> = {
-        let token = path_advance_token.clone();
-        let fire = fire_path_advance.clone();
-        Rc::new(move |delay_ms: f64| {
-            let delay_ms = delay_ms.max(0.0);
-            token.set(token.get() + 1);
-            let generation = token.get();
-            let deadline = performance_now_ms() + delay_ms;
-            path_advance_deadline.set(Some(deadline));
-            path_advance_paused.set(false);
-            path_advance_remaining.set(Some(delay_ms / 1000.0));
-            schedule_path_advance_tick(
-                deadline,
-                generation,
-                token.clone(),
-                path_advance_remaining,
-                fire.clone(),
-            );
-        })
-    };
-    // Pausing stops the ticking chain by bumping the generation and freezes
-    // the visible remaining time; the manual action stays available and the
-    // countdown can be resumed or cancelled. Issue 284: while paused, the
-    // announcement must not claim the learner is advancing, so it clears and
-    // is re-stated on resume.
-    let pause_path_advance: Rc<dyn Fn()> = {
-        let token = path_advance_token.clone();
-        let clear_announcement = clear_path_announcement.clone();
-        Rc::new(move || {
-            if path_advance_deadline.get_untracked().is_some()
-                && !path_advance_paused.get_untracked()
-            {
-                token.set(token.get() + 1);
-                path_advance_paused.set(true);
-                if let Some(deadline) = path_advance_deadline.get_untracked() {
-                    path_advance_remaining
-                        .set(Some(((deadline - performance_now_ms()) / 1000.0).max(0.0)));
-                }
-                clear_announcement();
-            }
-        })
-    };
-    let resume_path_advance: Rc<dyn Fn()> = {
-        let start = start_path_advance.clone();
-        let fire = fire_path_advance.clone();
-        let show = show_path_announcement.clone();
-        Rc::new(move || {
-            if !path_advance_paused.get_untracked() {
-                return;
-            }
-            let remaining = path_advance_remaining.get_untracked().unwrap_or(0.0);
-            path_advance_paused.set(false);
-            if remaining <= 0.0 {
-                fire();
-            } else {
-                start(remaining * 1000.0);
-                // Issue 284: resuming re-arms the advancing claim from the
-                // still-armed target.
-                if let Some((_, exercise_id)) = path_advance_target.get_untracked() {
-                    let next_title = learning_paths::catalogue_entry(exercise_id)
-                        .map(|entry| entry.title.clone())
-                        .unwrap_or_else(|| exercise_id.to_string());
-                    show(AdaptiveSplash::path_advance(&next_title));
-                }
-            }
-        })
-    };
+    // The automatic-advancement countdown and its success announcement are
+    // owned by the pathway-advance module; App keeps the handles the result
+    // view, file callback and finish handler share.
+    let pathway_advance::PathAdvanceBindings {
+        path_advance_target,
+        path_announcement,
+        clear_path_announcement,
+        show_path_announcement,
+        clear_path_announcement_after,
+        path_advance_load_flag,
+        path_advance_paused,
+        path_advance_remaining,
+        cancel_path_advance,
+        start_path_advance,
+        pause_path_advance,
+        resume_path_advance,
+        fire_path_advance,
+    } = pathway_advance::init_path_advance(pathway_advance::PathAdvanceInputs {
+        result_modal_open,
+        result_dismiss_after_ms,
+        historical_result,
+        stats_open,
+        learning_paths_open,
+        learning_paths_detail,
+        pending_path_load,
+        active_pathway,
+    });
     let auto_show_statistics = RwSignal::new(true);
     // Dedicated first-run onboarding page. It is open from the first paint
     // (seeded synchronously from local preference storage), so returning users
@@ -7156,41 +6803,15 @@ fn App() -> impl IntoView {
             result_dismiss_after_ms.set(result_dismiss_deadline());
             result_modal_open.set(true);
             focus_result_close();
-            // Issue 181: a three-star performance inside the pathway that
-            // initiated the run arms the short, visible automatic-advancement
-            // countdown next to the immediately available manual action. Any
-            // lower result, a finished path and every non-path performance
-            // never arm it, so failed attempts cannot advance; progress was
-            // saved exactly once by the store above and is untouched here.
-            let history_value = history.get_untracked();
-            let next_step = learning_path_origin.get_untracked().and_then(|path_id| {
-                learning_paths::next_recommended_step(&path_id, &history_value)
+            pathway_advance::arm_after_result(pathway_advance::PathAdvanceArmInputs {
+                fresh_stars,
+                history: history.get_untracked(),
+                learning_path_origin: learning_path_origin.get_untracked(),
+                cancel: cancel_for_finish.clone(),
+                show: show_for_finish.clone(),
+                target: path_advance_target,
+                start: start_for_finish.clone(),
             });
-            // Issue 284: any non-qualifying outcome clears any leftover
-            // announcement before a qualifying one is stated below.
-            cancel_for_finish();
-            if fresh_stars == 3 {
-                if let Some(step) = next_step {
-                    // Issue 284: acknowledge the three-star achievement and
-                    // explain the imminent next step — named from the actual
-                    // selected target — alongside the existing countdown.
-                    let next_title = learning_paths::catalogue_entry(step.exercise_id)
-                        .map(|entry| entry.title.clone())
-                        .unwrap_or_else(|| step.exercise_id.to_string());
-                    show_for_finish(AdaptiveSplash::path_advance(&next_title));
-                    path_advance_target.set(Some((step.path_id, step.exercise_id)));
-                    start_for_finish(PATH_ADVANCE_COUNTDOWN_MS);
-                } else if let Some(path_id) = learning_path_origin.get_untracked() {
-                    // Issue 284: the final step's three-star result completes
-                    // the whole pathway: a distinct congratulatory completion
-                    // message that never implies another exercise or another
-                    // path is starting, and no automatic path selection.
-                    let path_title = learning_paths::path(&path_id)
-                        .map(|definition| definition.title.to_string())
-                        .unwrap_or_else(|| path_id.clone());
-                    show_for_finish(AdaptiveSplash::path_complete(&path_title));
-                }
-            }
         } else {
             result_dismiss_after_ms.set(f64::INFINITY);
             cancel_for_finish();
@@ -11411,17 +11032,7 @@ fn App() -> impl IntoView {
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">
                   <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
-                  <button id="learning-paths-trigger" class=move || if active_pathway.get().is_some(){"stats-trigger pathway-active"}else{"stats-trigger"} type="button" aria-label=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning Paths".to_string()) title=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning paths".to_string()) aria-haspopup="dialog" aria-expanded=move || learning_paths_open.get().to_string() aria-pressed=move || active_pathway.get().is_some().to_string() on:click=move |_|{
-                    // Issue 180: while a pathway is active, the highlighted
-                    // trigger reopens that pathway's roadmap directly; without
-                    // one it opens the overview as before.
-                    if let Some(path_id)=active_pathway.get_untracked(){
-                      selected_learning_path.set(path_id);
-                      learning_paths_detail.set(true);
-                    }
-                    learning_paths_open.set(true);
-                    focus_learning_paths_close();
-                  }><Route size=19/></button>
+                  {pathway_ui::pathway_trigger(active_pathway,learning_paths_open,selected_learning_path,learning_paths_detail)}
                   {library_ui::library_trigger(library_ui::LibraryTriggerInputs {
                     library_open,
                     saved_imports,
@@ -11489,17 +11100,7 @@ fn App() -> impl IntoView {
               // unobtrusive overlay presentation as the adaptive transitions.
               // While the modal is open the announcement lives inside the
               // modal instead, so the two never duplicate at once.
-              {move || {
-                if result_modal_open.get() {
-                  return ().into_any();
-                }
-                path_announcement.get().map(|splash| view!{
-                  <aside class="adaptive-splash learning-path-splash" role="status">
-                    <strong class="adaptive-splash-heading">{splash.heading}</strong>
-                    <span class="adaptive-splash-detail">{splash.detail}</span>
-                  </aside>
-                }).into_any()
-              }}
+              {pathway_ui::pathway_announcement(result_modal_open,path_announcement)}
               // #361: a lightweight, dismissible diagnosis at the settled
               // attempt boundary. It never changes tempo, metronome or
               // precision, never offers an automated cycle (that is part 2),
@@ -11930,147 +11531,16 @@ fn App() -> impl IntoView {
           }.into_any()
         }else{().into_any()}}
 
-        {move || if learning_paths_open.get(){
-          view!{
-            <div class="stats-backdrop" on:click=move |_|{learning_paths_open.set(false);restore_learning_paths_focus();}>
-              <section id="learning-paths-dialog" class="stats-modal learning-paths-modal" role="dialog" aria-modal="true" aria-labelledby="learning-paths-title" on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
-                match event.key().as_str(){
-                  "Escape"=>{event.prevent_default();learning_paths_open.set(false);restore_learning_paths_focus();},
-                  "Tab"=>trap_dialog_tab(&event,"#learning-paths-dialog"),
-                  _=>{},
-                }
-              }>
-                <div class="stats-modal-header">
-                  <div><span class="eyebrow">"LEARNING PATHS"</span><h2 id="learning-paths-title">"Learning paths"</h2></div>
-                  <button id="learning-paths-close" autofocus=true aria-label="Close learning paths" on:click=move |_|{learning_paths_open.set(false);restore_learning_paths_focus();}><X size=20/></button>
-                </div>
-                {move || if learning_paths_detail.get(){
-                  let path_id=selected_learning_path.get();
-                  let Some(definition)=learning_paths::path(&path_id) else {return ().into_any()};
-                  let history_value=history.get();
-                  // Issue 180: the exercise currently loaded in the workspace is
-                  // marked in the roadmap when it belongs to this pathway.
-                  let current_exercise_id=exercise.get().id;
-                  let steps=learning_paths::path_steps(&path_id).unwrap_or_default();
-                  let next=learning_paths::next_recommended_step(&path_id,&history_value);
-                  let complete=learning_paths::path_complete(&path_id,&history_value);
-                  let progress=learning_paths::path_progress(&path_id,&history_value);
-                  view!{
-                    <div class="learning-path-detail">
-                      <div class="learning-path-detail-head">
-                        <button class="learning-path-back" aria-label="Back to all learning paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
-                        {if active_pathway.get().as_deref()==Some(path_id.as_str()){
-                          // Issue 180: the unambiguous exit action. It clears the
-                          // active pathway context (highlight, direct roadmap
-                          // reopen and result-dialog context) and returns to
-                          // standalone practice; saved pathway progress in the
-                          // performance history is never touched.
-                          // Issue 561: exiting keeps the Learning Paths modal
-                          // open and returns to its overview so another path
-                          // can be browsed or chosen immediately. Focus stays
-                          // inside the still-open dialog.
-                          let exit_title=definition.title;
-                          view!{<button class="learning-path-exit" aria-label=format!("Exit Pathway · {exit_title}") on:click=move |_|{
-                            active_pathway.set(None);
-                            learning_path_origin.set(None);
-                            learning_paths_detail.set(false);
-                            focus_learning_paths_close();
-                          }>"Exit Pathway"</button>}.into_any()
-                        }else{().into_any()}}
-                      </div>
-                      <h3>{definition.title}</h3>
-                      <p class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</p>
-                      {if complete{view!{<p class="learning-path-complete" role="status">"Every step in this path has earned three gold stars. Replay any step to improve, or start again from the top."</p>}.into_any()}else{().into_any()}}
-                      <div id="learning-path-step-list" class="learning-path-steps" aria-label="Path roadmap">
-                        {definition.stages.iter().enumerate().map(|(stage_index,stage)|{
-                          let stage_title=stage.title;
-                          view!{
-                            <section class="learning-path-stage">
-                              <h4>{stage_title}</h4>
-                              {steps.iter().filter(|step|step.stage_index==stage_index).filter_map(|step|{
-                                let entry=learning_paths::catalogue_entry(step.exercise_id)?;
-                                let status=learning_paths::step_status(step,&history_value);
-                                let recommended=next.as_ref().is_some_and(|next|next.position==step.position);
-                                let is_current=step.exercise_id==current_exercise_id;
-                                let step_id=format!("learning-path-step-{}",step.position);
-                                let stars=match status{learning_paths::StepStatus::Attempted{best_stars}=>best_stars,learning_paths::StepStatus::Completed=>3,_=>0};
-                                let class=match status{
-                                  learning_paths::StepStatus::Completed=>"learning-path-step completed",
-                                  learning_paths::StepStatus::Attempted{..}=>"learning-path-step in-progress",
-                                  _=>"learning-path-step",
-                                };
-                                let class=if recommended{format!("{class} recommended")}else{class.to_string()};
-                                let class=if is_current{format!("{class} current")}else{class};
-                                let status_label=match status{
-                                  learning_paths::StepStatus::Completed=>"Completed",
-                                  learning_paths::StepStatus::Attempted{..}=>"In progress",
-                                  _=>"Not attempted",
-                                };
-                                let meta=match step.pas_number{Some(number)=>format!("\u{b7} PAS {number}"),None=>String::new()};
-                                let label=match status{
-                                  learning_paths::StepStatus::Completed=>format!("{}: completed, best result 3 of 3 gold stars",entry.title),
-                                  learning_paths::StepStatus::Attempted{best_stars}=>format!("{}: in progress, best result {best_stars} of 3 gold stars",entry.title),
-                                  _=>format!("{}: not attempted",entry.title),
-                                };
-                                let label=if recommended{format!("{label}, up next")}else{label};
-                                let label=if is_current{format!("{label}, currently loaded in the workspace")}else{label};
-                                let load_exercise=step.exercise_id;
-                                let load_path=step.path_id;
-                                Some(view!{
-                                  <button id=step_id class=class type="button" aria-current=if recommended{"true"}else{"false"} aria-label=label.clone() title=label.clone() on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>
-                                    <span class="learning-path-step-head"><strong>{entry.title.clone()}</strong>
-                                      {if recommended{view!{<span class="learning-path-recommended" aria-hidden="true">"Up next"</span>}.into_any()}else{().into_any()}}
-                                      {if is_current{view!{<span class="learning-path-current" aria-hidden="true">"Current"</span>}.into_any()}else{().into_any()}}
-                                    </span>
-                                    <small>{format!("{}{}",entry.difficulty.label(),if meta.is_empty(){String::new()}else{format!(" {meta}")})}</small>
-                                    <span class="learning-path-stars" aria-hidden="true">
-                                      {(0..3).map(|index|view!{<Star size=13 fill=if index<stars{"currentColor"}else{"none"}/>}).collect_view()}
-                                    </span>
-                                    <span class="learning-path-status">{status_label}</span>
-                                  </button>
-                                })}).collect_view()}
-                            </section>
-                          }
-                        }).collect_view()}
-                      </div>
-                      <footer class="learning-path-footer">
-                        {if let Some(next_step)=next{
-                          let load_path=next_step.path_id;
-                          let load_exercise=next_step.exercise_id;
-                          let title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
-                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>{format!("Practise {title}")}</button>}.into_any()
-                        }else if let Some(first)=steps.first(){
-                          let load_path=first.path_id;
-                          let load_exercise=first.exercise_id;
-                          view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway)>"Replay from the start"</button>}.into_any()
-                        }else{().into_any()}}
-                      </footer>
-                    </div>
-                  }.into_any()
-                }else{
-                  view!{
-                    <div class="learning-path-overview">
-                      {learning_paths::learning_paths().iter().map(|definition|{
-                        let path_id=definition.id;
-                        view!{
-                          <article class="learning-path-card">
-                            <h3>{definition.title}</h3>
-                            <p>{definition.description}</p>
-                            <div class="learning-path-card-meta">
-                              {move || {let progress=learning_paths::path_progress(path_id,&history.get());view!{<span class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</span>}.into_any()}}
-                              {move || {let percent=learning_paths::path_progress(path_id,&history.get()).map(|progress|progress.percent).unwrap_or(0.0);view!{<span class="learning-path-bar" aria-hidden="true"><i style=move || format!("width:{:.0}%",percent)></i></span>}.into_any()}}
-                            </div>
-                            <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{selected_learning_path.set(path_id.to_string());active_pathway.set(Some(path_id.to_string()));learning_paths_detail.set(true);}>"Continue"</button>
-                          </article>
-                        }
-                      }).collect_view()}
-                    </div>
-                  }.into_any()
-                }}
-              </section>
-            </div>
-          }.into_any()
-        }else{().into_any()}}
+        {pathway_ui::pathway_dialog(pathway_ui::PathwayDialogInputs{
+          learning_paths_open,
+          learning_paths_detail,
+          selected_learning_path,
+          history,
+          exercise,
+          active_pathway,
+          learning_path_origin,
+          pending_path_load,
+        })}
 
         <aside id="settings-dialog" class=move || if settings_open.get(){"settings-drawer open"}else{"settings-drawer"} role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden=move || (!settings_open.get()).to_string() inert=move || !settings_open.get() on:keydown=move |event:web_sys::KeyboardEvent|{
           match event.key().as_str(){
