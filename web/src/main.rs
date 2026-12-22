@@ -2011,6 +2011,7 @@ fn App() -> impl IntoView {
         let presenter_frame = presenter.clone();
         let timing_trend_for_frame = timing_trend.clone();
         let timing_trend_for_done = timing_trend.clone();
+        let timing_trend_for_handoff = timing_trend.clone();
         let drain_slot_for_launch = drain_slot.clone();
         let drain_slot_for_handoff = drain_slot.clone();
         let adaptive_controller_for_handoff = adaptive_controller.clone();
@@ -2671,6 +2672,7 @@ fn App() -> impl IntoView {
             ) as Box<dyn FnMut(f64, f64, f64, f64)>);
             let done_finish = finish_run.clone();
             let timing_trend_for_done = timing_trend_for_done.clone();
+            let timing_trend_for_handoff = timing_trend_for_handoff.clone();
             let repeat_launch = launch_holder.clone();
             let trial_session_for_done = trial_session_for_done.clone();
             let start_holder_for_done = start_holder_for_done.clone();
@@ -3080,6 +3082,12 @@ fn App() -> impl IntoView {
                                 controller.phase() == AdaptivePhase::Assessment
                             });
                         let stalled_ledger = drain_for_handoff.borrow_mut().take();
+                        // The handoff takes ownership of the next pass and
+                        // bumps the run generation below, so the outgoing
+                        // done callback will not run. Discard the outgoing
+                        // attempt's trend here, before the placeholder can
+                        // score into it, while leaving the transport running.
+                        timing_trend_for_handoff.reset_for(TimingTrendBoundary::AttemptComplete);
                         if let Some(mut ledger) = stalled_ledger {
                             if ledger.scorer.unsettled_expected() == 0 {
                                 let drained_metronome = ledger.metronome;
@@ -3221,6 +3229,10 @@ fn App() -> impl IntoView {
                 // hits delivered after the handoff belong to the successor
                 // attempt by their own event identity.
                 run_generation.set(generation + 1);
+                // The settled attempt's done callback is generation-guarded
+                // out above, so clear its trend at this completion boundary
+                // too; a successor start would reset again harmlessly.
+                timing_trend_for_handoff.reset_for(TimingTrendBoundary::AttemptComplete);
                 let advance = if trial_handoff {
                     trial_advance_for_handoff.borrow().as_ref().cloned()
                 } else {
