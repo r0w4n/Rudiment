@@ -9062,11 +9062,17 @@ fn App() -> impl IntoView {
     let stop_for_toggle = stop_for_navigation.clone();
     let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
         let enable = !adaptive_mode.get_untracked();
+        // The tempo in effect is the one the player is practising at, which
+        // may already be adapted (issue 248). The stop transition restores the
+        // adaptive session's original tempo; keep the effective tempo across
+        // it so a toggle never silently undoes an adaptation.
+        let tempo_before_toggle = bpm.get_untracked();
         // Reuse the established stop/reset lifecycle for the transport,
         // scoring ledger, playhead, scheduled callbacks and metronome. It also
         // ends an adaptive session and restores its original tempo and loop
         // scope, so the interrupted attempt cannot be recorded or awarded.
         stop_for_toggle();
+        bpm.set(tempo_before_toggle);
         adaptive_mode.set(enable);
         // Coach cues are mode-scoped: switching either way starts clean, and
         // the overlay is absent entirely while Coach is off.
