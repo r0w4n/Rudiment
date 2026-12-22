@@ -2042,7 +2042,7 @@ mod tests {
             to_role: LineRole::System,
         };
         assert_eq!(
-            compare_with_transfers(&[from], &[to], &[transfer.clone()]),
+            compare_with_transfers(&[from], &[to], std::slice::from_ref(&transfer)),
             Ok(MusicalDifference::DeclaredTransfer {
                 transfers: vec![(from, to)]
             })
