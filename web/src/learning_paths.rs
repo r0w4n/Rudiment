@@ -153,6 +153,19 @@ impl SelectionRule {
         }
     }
 
+    /// Only the entries named in the view's curated order.
+    ///
+    /// This is a positive membership rule, so a view's curated sequence is the
+    /// single source of truth for both its members and their order. A larger
+    /// pool cannot silently expand it.
+    pub const fn curated() -> Self {
+        Self {
+            source: PoolSource::Curated,
+            skill_tags: Vec::new(),
+            difficulty: None,
+        }
+    }
+
     /// Require one skill area at a minimum weight.
     pub fn requiring(mut self, skill: WeightedSkillTag) -> Self {
         self.skill_tags.push(skill);
@@ -165,11 +178,12 @@ impl SelectionRule {
         self
     }
 
-    fn matches(&self, entry: &BuiltinRudiment) -> bool {
+    fn matches(&self, entry: &BuiltinRudiment, curated_order: &[&'static str]) -> bool {
         let source_matches = match self.source {
             PoolSource::Any => true,
             PoolSource::Pas => entry.pas_number.is_some(),
             PoolSource::NonPas => entry.pas_number.is_none(),
+            PoolSource::Curated => curated_order.iter().any(|id| entry.id == *id),
         };
         source_matches
             && self.skill_tags.iter().all(|required| {
@@ -197,6 +211,8 @@ pub enum PoolSource {
     Pas,
     /// Everything else: fundamentals, routines and the startup paradiddle.
     NonPas,
+    /// Only entries named in the view's curated order.
+    Curated,
 }
 
 /// An inclusive range on one skill's composite difficulty (0-100).
@@ -481,9 +497,14 @@ pub fn path(path_id: &str) -> Option<&'static LearningPathDefinition> {
 
 /// The catalogue entry backing a canonical built-in exercise ID.
 pub fn catalogue_entry(exercise_id: &str) -> Option<&'static BuiltinRudiment> {
-    builtin_catalogue()
-        .iter()
-        .find(|entry| entry.id == exercise_id)
+    catalogue_entry_in(builtin_catalogue(), exercise_id)
+}
+
+fn catalogue_entry_in(
+    catalogue: &'static [BuiltinRudiment],
+    exercise_id: &str,
+) -> Option<&'static BuiltinRudiment> {
+    catalogue.iter().find(|entry| entry.id == exercise_id)
 }
 
 fn curated_rank(view: &PoolView, exercise_id: &str) -> (u8, usize) {
@@ -507,15 +528,22 @@ fn composite_key(entry: &BuiltinRudiment, skill: SkillTag) -> (u8, u8) {
 
 /// Resolve the view's members in display order.
 fn view_entries(view: &PoolView) -> Vec<&'static BuiltinRudiment> {
-    let mut entries: Vec<&'static BuiltinRudiment> = builtin_catalogue()
+    view_entries_in(view, builtin_catalogue())
+}
+
+fn view_entries_in(
+    view: &PoolView,
+    catalogue: &'static [BuiltinRudiment],
+) -> Vec<&'static BuiltinRudiment> {
+    let mut entries: Vec<&'static BuiltinRudiment> = catalogue
         .iter()
-        .filter(|entry| view.selection.matches(entry))
+        .filter(|entry| view.selection.matches(entry, &view.curated_order))
         .collect();
 
     // Pins are explicit inclusions: they may add an entry the rule did not
     // select, but a later exclusion still removes it.
     for pin in &view.pins {
-        if let Some(entry) = catalogue_entry(pin.exercise_id)
+        if let Some(entry) = catalogue_entry_in(catalogue, pin.exercise_id)
             && !entries.iter().any(|candidate| candidate.id == entry.id)
         {
             entries.push(entry);
@@ -607,7 +635,14 @@ fn assign_stage_indices(
 }
 
 fn steps_of(definition: &LearningPathDefinition) -> Vec<PathStep> {
-    let entries = view_entries(&definition.view);
+    steps_of_in(definition, builtin_catalogue())
+}
+
+fn steps_of_in(
+    definition: &LearningPathDefinition,
+    catalogue: &'static [BuiltinRudiment],
+) -> Vec<PathStep> {
+    let entries = view_entries_in(&definition.view, catalogue);
     let (stage_indices, _) = assign_stage_indices(&entries, &definition.stages);
     let mut ordered: Vec<(usize, usize, &'static BuiltinRudiment)> = entries
         .iter()
@@ -647,15 +682,27 @@ pub fn path_steps(path_id: &str) -> Option<Vec<PathStep>> {
 /// documented fallback is fully available instead.
 pub fn path_steps_with_equipment(path_id: &str, available: &[Equipment]) -> Option<Vec<PathStep>> {
     let definition = path(path_id)?;
-    let mut steps = steps_of(definition);
+    Some(steps_with_equipment(
+        definition,
+        available,
+        builtin_catalogue(),
+    ))
+}
+
+fn steps_with_equipment(
+    definition: &LearningPathDefinition,
+    available: &[Equipment],
+    catalogue: &'static [BuiltinRudiment],
+) -> Vec<PathStep> {
+    let mut steps = steps_of_in(definition, catalogue);
     steps.retain(|step| {
-        catalogue_entry(step.exercise_id)
+        catalogue_entry_in(catalogue, step.exercise_id)
             .is_some_and(|entry| equipment_satisfied(&entry.metadata.equipment, available))
     });
     for (position, step) in steps.iter_mut().enumerate() {
         step.position = position;
     }
-    Some(steps)
+    steps
 }
 
 /// Whether an equipment profile can be used with the available setup.
@@ -724,7 +771,15 @@ pub(crate) fn record_matches_builtin(session: &SessionRecord, entry: &BuiltinRud
 /// Best-ever gold stars across the saved history for a built-in exercise, or
 /// `None` when no eligible scored performance exists.
 fn best_scored_stars(exercise_id: &str, history: &[SessionRecord]) -> Option<u8> {
-    let entry = catalogue_entry(exercise_id)?;
+    best_scored_stars_in(exercise_id, history, builtin_catalogue())
+}
+
+fn best_scored_stars_in(
+    exercise_id: &str,
+    history: &[SessionRecord],
+    catalogue: &'static [BuiltinRudiment],
+) -> Option<u8> {
+    let entry = catalogue_entry_in(catalogue, exercise_id)?;
     history
         .iter()
         .filter(|session| eligible_for_best(session))
@@ -742,18 +797,32 @@ pub fn best_gold_stars(exercise_id: &str, history: &[SessionRecord]) -> u8 {
 /// Whether every declared prerequisite of an exercise has been mastered
 /// (3 gold stars) in the shared history.
 pub fn prerequisites_met(exercise_id: &str, history: &[SessionRecord]) -> bool {
-    catalogue_entry(exercise_id).is_some_and(|entry| {
-        entry
-            .metadata
-            .prerequisites
-            .iter()
-            .all(|prerequisite| best_gold_stars(prerequisite, history) >= 3)
+    prerequisites_met_in(exercise_id, history, builtin_catalogue())
+}
+
+fn prerequisites_met_in(
+    exercise_id: &str,
+    history: &[SessionRecord],
+    catalogue: &'static [BuiltinRudiment],
+) -> bool {
+    catalogue_entry_in(catalogue, exercise_id).is_some_and(|entry| {
+        entry.metadata.prerequisites.iter().all(|prerequisite| {
+            best_scored_stars_in(prerequisite, history, catalogue).unwrap_or(0) >= 3
+        })
     })
 }
 
 /// Status of one resolved step against the saved history.
 pub fn step_status(step: &PathStep, history: &[SessionRecord]) -> StepStatus {
-    match best_scored_stars(step.exercise_id, history) {
+    step_status_in(step, history, builtin_catalogue())
+}
+
+fn step_status_in(
+    step: &PathStep,
+    history: &[SessionRecord],
+    catalogue: &'static [BuiltinRudiment],
+) -> StepStatus {
+    match best_scored_stars_in(step.exercise_id, history, catalogue) {
         Some(stars) if stars >= 3 => StepStatus::Completed,
         Some(best_stars) => StepStatus::Attempted { best_stars },
         None => StepStatus::Unattempted,
@@ -761,11 +830,19 @@ pub fn step_status(step: &PathStep, history: &[SessionRecord]) -> StepStatus {
 }
 
 fn progress_of(definition: &LearningPathDefinition, history: &[SessionRecord]) -> PathProgress {
-    let steps = steps_of(definition);
+    progress_of_in(definition, history, builtin_catalogue())
+}
+
+fn progress_of_in(
+    definition: &LearningPathDefinition,
+    history: &[SessionRecord],
+    catalogue: &'static [BuiltinRudiment],
+) -> PathProgress {
+    let steps = steps_of_in(definition, catalogue);
     let total_steps = steps.len();
     let completed_steps = steps
         .iter()
-        .filter(|step| step_status(step, history) == StepStatus::Completed)
+        .filter(|step| step_status_in(step, history, catalogue) == StepStatus::Completed)
         .count();
     let percent = if total_steps == 0 {
         0.0
@@ -790,11 +867,20 @@ fn next_recommended_step_of(
     history: &[SessionRecord],
     available: &[Equipment],
 ) -> Option<PathStep> {
-    steps_of(definition).into_iter().find(|step| {
-        step_status(step, history) != StepStatus::Completed
-            && catalogue_entry(step.exercise_id)
+    next_recommended_step_of_in(definition, history, available, builtin_catalogue())
+}
+
+fn next_recommended_step_of_in(
+    definition: &LearningPathDefinition,
+    history: &[SessionRecord],
+    available: &[Equipment],
+    catalogue: &'static [BuiltinRudiment],
+) -> Option<PathStep> {
+    steps_of_in(definition, catalogue).into_iter().find(|step| {
+        step_status_in(step, history, catalogue) != StepStatus::Completed
+            && catalogue_entry_in(catalogue, step.exercise_id)
                 .is_some_and(|entry| equipment_satisfied(&entry.metadata.equipment, available))
-            && prerequisites_met(step.exercise_id, history)
+            && prerequisites_met_in(step.exercise_id, history, catalogue)
     })
 }
 
@@ -886,6 +972,13 @@ pub fn validate_pathways() -> Result<(), Vec<PathwayError>> {
 
 /// Validate one pathway view. See [`validate_pathways`].
 pub fn validate_pathway(definition: &LearningPathDefinition) -> Result<(), Vec<PathwayError>> {
+    validate_pathway_in(definition, builtin_catalogue())
+}
+
+fn validate_pathway_in(
+    definition: &LearningPathDefinition,
+    catalogue: &'static [BuiltinRudiment],
+) -> Result<(), Vec<PathwayError>> {
     let mut errors = Vec::new();
     {
         let path_id = definition.id;
@@ -918,10 +1011,11 @@ pub fn validate_pathway(definition: &LearningPathDefinition) -> Result<(), Vec<P
             }
         }
 
-        // Curated order only ranks view members; it never decides membership.
-        // Pins can therefore contribute curated entries the selection rule did
-        // not match, while an excluded entry is not part of the view at all.
-        let entries = view_entries(view);
+        // Curated order may decide membership (for a curated selection rule)
+        // or only rank view members; pins can contribute curated entries the
+        // selection rule did not match, while an excluded entry is not part of
+        // the view at all.
+        let entries = view_entries_in(view, catalogue);
         let members: std::collections::HashSet<&str> =
             entries.iter().map(|entry| entry.id.as_str()).collect();
         let mut curated = std::collections::HashSet::new();
@@ -932,7 +1026,7 @@ pub fn validate_pathway(definition: &LearningPathDefinition) -> Result<(), Vec<P
                     exercise_id,
                 });
             }
-            match catalogue_entry(exercise_id) {
+            match catalogue_entry_in(catalogue, exercise_id) {
                 None => errors.push(PathwayError::UnknownCuratedExercise {
                     path_id,
                     exercise_id,
@@ -955,7 +1049,7 @@ pub fn validate_pathway(definition: &LearningPathDefinition) -> Result<(), Vec<P
                     exercise_id: pin.exercise_id,
                 });
             }
-            if catalogue_entry(pin.exercise_id).is_none() {
+            if catalogue_entry_in(catalogue, pin.exercise_id).is_none() {
                 errors.push(PathwayError::UnknownPinnedExercise {
                     path_id,
                     exercise_id: pin.exercise_id,
@@ -977,7 +1071,7 @@ pub fn validate_pathway(definition: &LearningPathDefinition) -> Result<(), Vec<P
                     exercise_id: exclude.exercise_id,
                 });
             }
-            if catalogue_entry(exclude.exercise_id).is_none() {
+            if catalogue_entry_in(catalogue, exclude.exercise_id).is_none() {
                 errors.push(PathwayError::UnknownExcludedExercise {
                     path_id,
                     exercise_id: exclude.exercise_id,
@@ -1096,6 +1190,74 @@ mod tests {
                 focus_exception: None,
             }],
         }
+    }
+
+    /// A view whose membership comes exclusively from its curated order.
+    fn curated_fixture(id: &'static str, exercise_ids: &[&'static str]) -> LearningPathDefinition {
+        LearningPathDefinition {
+            id,
+            title: id,
+            description: "test fixture",
+            view: PoolView {
+                selection: SelectionRule::curated(),
+                ordering: OrderingRule::Curated,
+                pins: Vec::new(),
+                excludes: Vec::new(),
+                curated_order: exercise_ids.to_vec(),
+            },
+            stages: vec![LearningStageDefinition {
+                id: "curated-stage",
+                title: "Curated",
+                selector: StageSelector::Take(None),
+                focus_skill: None,
+                focus_exception: None,
+            }],
+        }
+    }
+
+    /// Synthetic non-PAS specialists inserted around the legacy entries. They
+    /// are test-only records, never additions to the shipped catalogue.
+    const SYNTHETIC_SPECIALIST_IDS: [&str; 3] = [
+        "specialist-before-legacy",
+        "specialist-within-legacy",
+        "specialist-after-legacy",
+    ];
+
+    fn synthetic_specialist(id: &'static str) -> BuiltinRudiment {
+        let mut entry = catalogue_entry("single-paradiddle")
+            .expect("startup paradiddle is catalogued")
+            .clone();
+        entry.id = id.to_string();
+        entry.title = format!("Synthetic specialist {id}");
+        entry.description = "Test-only specialist exercise.".into();
+        entry.metadata.stable_id = id.to_string();
+        entry.metadata.prerequisites.clear();
+        entry.metadata.skill_tags = vec![
+            WeightedSkillTag::new(SkillTag::Syncopation, 80),
+            WeightedSkillTag::new(SkillTag::Rudiments, 40),
+        ];
+        entry.sha256 = format!("synthetic-{id}");
+        entry.pas_number = None;
+        entry.pas_family = None;
+        entry.pas_tier = None;
+        entry.pas_tier_order = None;
+        entry.pas_learning_order = None;
+        entry
+    }
+
+    /// The real catalogue plus three synthetic specialists inserted before,
+    /// within and after the legacy entries. Reusable across pathway tests so
+    /// they all exercise the same view and stage logic as production.
+    fn specialist_test_catalogue() -> &'static [BuiltinRudiment] {
+        static CATALOGUE: std::sync::OnceLock<Vec<BuiltinRudiment>> = std::sync::OnceLock::new();
+        CATALOGUE.get_or_init(|| {
+            let mut entries = builtin_catalogue().to_vec();
+            entries.insert(0, synthetic_specialist(SYNTHETIC_SPECIALIST_IDS[0]));
+            let middle = entries.len() / 2;
+            entries.insert(middle, synthetic_specialist(SYNTHETIC_SPECIALIST_IDS[1]));
+            entries.push(synthetic_specialist(SYNTHETIC_SPECIALIST_IDS[2]));
+            entries
+        })
     }
 
     /// The order the previous hand-maintained PNAS grouping produced. It is
@@ -1736,10 +1898,23 @@ mod tests {
 
     #[test]
     fn selection_rules_filter_by_skill_and_difficulty() {
+        // The non-PAS rule still selects every non-PAS entry globally; only
+        // Foundations' own view changed to curated membership.
+        let non_pas = SelectionRule::non_pas();
+        let selected = builtin_catalogue()
+            .iter()
+            .filter(|entry| non_pas.matches(entry, &[]))
+            .count();
+        let expected = builtin_catalogue()
+            .iter()
+            .filter(|entry| entry.pas_number.is_none())
+            .count();
+        assert_eq!(selected, expected);
+
         let reading = SelectionRule::all().requiring(WeightedSkillTag::new(SkillTag::Reading, 1));
         let entries = builtin_catalogue()
             .iter()
-            .filter(|entry| reading.matches(entry))
+            .filter(|entry| reading.matches(entry, &[]))
             .count();
         assert_eq!(entries, builtin_catalogue().len(), "every entry reads");
 
@@ -1748,7 +1923,7 @@ mod tests {
             .with_difficulty(CompositeRange::new(SkillTag::Groove, 0, 100));
         for entry in builtin_catalogue()
             .iter()
-            .filter(|entry| narrow.matches(entry))
+            .filter(|entry| narrow.matches(entry, &[]))
         {
             assert!(entry.pas_number.is_none());
             assert!(
@@ -1772,7 +1947,11 @@ mod tests {
         // An impossible range selects nothing.
         let none =
             SelectionRule::all().with_difficulty(CompositeRange::new(SkillTag::Groove, 101, 255));
-        assert!(builtin_catalogue().iter().all(|entry| !none.matches(entry)));
+        assert!(
+            builtin_catalogue()
+                .iter()
+                .all(|entry| !none.matches(entry, &[]))
+        );
     }
 
     #[test]
@@ -2181,6 +2360,68 @@ mod tests {
             ],
         ),
     ];
+
+    /// Stable stage IDs of every pathway, independent of the production stage
+    /// definitions. The three specialist paths must stay unchanged when
+    /// Foundations membership changes.
+    const PATHWAY_STAGE_IDS: &[(&str, &[&str])] = &[
+        (
+            "foundations",
+            &[
+                "foundations-beginner",
+                "foundations-intermediate",
+                "foundations-advanced",
+            ],
+        ),
+        (
+            "pas-40",
+            &["pas-beginner", "pas-intermediate", "pas-advanced"],
+        ),
+        (
+            "syncopation",
+            &[
+                "syncopation-offbeats",
+                "syncopation-rests",
+                "syncopation-displacement",
+                "syncopation-sixteenths",
+                "syncopation-mixed-phrases",
+                "syncopation-kit-voices",
+            ],
+        ),
+        (
+            "limb-independence",
+            &[
+                "limb-independence-ostinato",
+                "limb-independence-reading",
+                "limb-independence-third-limb",
+                "limb-independence-pyramid",
+                "limb-independence-hi-hat-pedal",
+                "limb-independence-advanced-ostinato",
+            ],
+        ),
+        (
+            "groove",
+            &[
+                "groove-backbeat",
+                "groove-steady-hat",
+                "groove-kick-variation",
+                "groove-dynamics",
+            ],
+        ),
+    ];
+
+    #[test]
+    fn pathway_stage_ids_are_stable() {
+        for (path_id, expected) in PATHWAY_STAGE_IDS {
+            let actual: Vec<&str> = path(path_id)
+                .unwrap_or_else(|| panic!("missing path {path_id}"))
+                .stages
+                .iter()
+                .map(|stage| stage.id)
+                .collect();
+            assert_eq!(&actual, expected, "{path_id}");
+        }
+    }
 
     #[test]
     fn pathway_step_sequences_survive_the_family_split() {

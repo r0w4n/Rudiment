@@ -48,9 +48,10 @@ pub(super) fn foundations_definition() -> LearningPathDefinition {
         description: "A curated progression through every fundamentals, groove and routine \
              exercise, from first singles to the advanced capstones.",
         view: PoolView {
-            // Membership is every non-PAS pool entry; the curated order only
-            // decides the pedagogical sequence inside that view.
-            selection: SelectionRule::non_pas(),
+            // Membership is the curated Foundations sequence itself, so the
+            // same list is the single source for both members and order. A
+            // larger specialist pool cannot silently expand the curriculum.
+            selection: SelectionRule::curated(),
             ordering: OrderingRule::Curated,
             pins: Vec::new(),
             excludes: Vec::new(),
