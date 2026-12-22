@@ -141,29 +141,27 @@ test('the Adaptive toggle changes only the training mode, not playback', async (
   await expect.poll(() => idleDiagnostics(page)).toStrictEqual({ activeRun: false, scheduledVoices: 0 });
 });
 
-test('switching Adaptive off mid-session continues as normal practice without a reset', async ({
-  page,
-}) => {
+test('switching Coach off mid-session stops and resets the attempt', async ({ page }) => {
   await page.goto('/');
   await disableCountIn(page);
-  const bpmLabel = page.locator('.visual-metronome-label');
   await adaptiveToggle(page).click();
   await startButton(page).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
-  const bpmDuringSession = await bpmLabel.textContent();
-  // Leave adaptive training while the session is still running.
+  // Leaving Coach while the session is still running stops and resets it
+  // (issue 563) instead of continuing under the changed coaching state.
   await adaptiveToggle(page).click();
   await expect(adaptiveToggle(page)).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => sessionActive(page)).toBe(false);
-  // Playback keeps running at the same tempo - no jump, reset or halt.
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect(bpmLabel).toHaveText(bpmDuringSession!);
-  await expect
-    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
-    .toBe(true);
-  // Restart after the switch runs a standard practice session again.
-  await page.getByRole('button', { name: /Restart/ }).click();
+  // Playback, its scheduled voices and the pause action are all gone.
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+  await expect(startButton(page)).toContainText(/Start (practice|performance)/);
+  await expect.poll(() => idleDiagnostics(page)).toStrictEqual({
+    activeRun: false,
+    scheduledVoices: 0,
+  });
+  // An explicit Start after the switch runs a standard practice session again.
+  await startButton(page).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   expect(await sessionActive(page)).toBe(false);
 });

@@ -116,6 +116,113 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expect(page.locator('.error-row')).toContainText(/malformed|truncated/i);
 });
 
+test('competing bundled loads deliver only the newest callback', async ({ page }) => {
+  await page.goto('/');
+  const calls = await page.evaluate(async () => {
+    type Deferred = { resolve: (response: Response) => void; reject: (error: Error) => void };
+    const deferred = new Map<string, Deferred>();
+    const originalFetch = window.fetch;
+    window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (!url.includes('deferred-')) return originalFetch(input, init);
+      return new Promise<Response>((resolve, reject) => deferred.set(url, { resolve, reject }));
+    }) as typeof window.fetch;
+    const calls: Array<Record<string, unknown>> = [];
+    const record =
+      (label: string) =>
+      (bytes: Uint8Array, name: string, error: string, saveToLibrary?: boolean, builtinId?: string) =>
+        calls.push({
+          label,
+          bytes: Array.from(bytes),
+          name,
+          error,
+          saveToLibrary: saveToLibrary ?? null,
+          builtinId: builtinId ?? null,
+        });
+    try {
+      const older = (window as any).rudiment.loadBundled(
+        '/deferred-older.mid',
+        record('older'),
+        true,
+        'Older name',
+        'older-id',
+      );
+      const newer = (window as any).rudiment.loadBundled(
+        '/deferred-newer.mid',
+        record('newer'),
+        true,
+        'Newer name',
+        'newer-id',
+      );
+      deferred.get('/deferred-newer.mid')!.resolve(new Response(new Uint8Array([3, 2, 1])));
+      await newer;
+      deferred.get('/deferred-older.mid')!.resolve(new Response(new Uint8Array([9, 9])));
+      await older;
+      return calls;
+    } finally {
+      window.fetch = originalFetch;
+    }
+  });
+  // Every competing display load shares one generation: the superseded older
+  // response must not call back at all, while the newest keeps its exact
+  // bytes, display name, built-in ID and save flag.
+  expect(calls).toEqual([
+    { label: 'newer', bytes: [3, 2, 1], name: 'Newer name', error: '', saveToLibrary: true, builtinId: 'newer-id' },
+  ]);
+});
+
+test('an obsolete bundled load rejection is not reported after a newer load', async ({ page }) => {
+  await page.goto('/');
+  const calls = await page.evaluate(async () => {
+    type Deferred = { resolve: (response: Response) => void; reject: (error: Error) => void };
+    const deferred = new Map<string, Deferred>();
+    const originalFetch = window.fetch;
+    window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (!url.includes('deferred-')) return originalFetch(input, init);
+      return new Promise<Response>((resolve, reject) => deferred.set(url, { resolve, reject }));
+    }) as typeof window.fetch;
+    const calls: Array<Record<string, unknown>> = [];
+    const record =
+      (label: string) =>
+      (bytes: Uint8Array, name: string, error: string, saveToLibrary?: boolean, builtinId?: string) =>
+        calls.push({
+          label,
+          bytes: Array.from(bytes),
+          name,
+          error,
+          saveToLibrary: saveToLibrary ?? null,
+          builtinId: builtinId ?? null,
+        });
+    try {
+      const older = (window as any).rudiment.loadBundled(
+        '/deferred-rejected.mid',
+        record('older'),
+        false,
+        'Older name',
+        'older-id',
+      );
+      const newer = (window as any).rudiment.loadBundled(
+        '/deferred-resolved.mid',
+        record('newer'),
+        false,
+        'Newer name',
+        'newer-id',
+      );
+      deferred.get('/deferred-resolved.mid')!.resolve(new Response(new Uint8Array([7])));
+      await newer;
+      deferred.get('/deferred-rejected.mid')!.reject(new Error('network down'));
+      await older;
+      return calls;
+    } finally {
+      window.fetch = originalFetch;
+    }
+  });
+  expect(calls).toEqual([
+    { label: 'newer', bytes: [7], name: 'Newer name', error: '', saveToLibrary: false, builtinId: 'newer-id' },
+  ]);
+});
+
 test('MIDI file picker and drop preflight use the parser size boundary before reading', async ({ page }) => {
   await page.addInitScript(() => {
     const read = File.prototype.arrayBuffer;

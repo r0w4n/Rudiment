@@ -1,5 +1,4 @@
 import * as Tone from 'tone';
-import { WebMidi } from 'webmidi';
 import { openDB } from 'idb';
 import { Renderer, Stave, StaveNote, GraceNote, GraceNoteGroup, Voice, Formatter, Beam, Annotation, AnnotationVerticalJustify, Articulation, BarlineType, Dot, Fraction, Tuplet, Metrics, VexFlow } from 'vexflow';
 import { createPresentationHost } from './presentation-host.mjs';
@@ -8,6 +7,8 @@ import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './se
 import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-in-origin.mjs';
 import { mergeSessionRecord, parseHistoryExport } from './history-import.mjs';
 import { isMetronomeMainBeat, metronomeIndicator } from './metronome-lights.mjs';
+import { createExerciseLoad } from './exercise-load.mjs';
+import { createMidiInput } from './midi-input.mjs';
 
 const DB_NAME = 'rudiment';
 const DB_VERSION = 4;
@@ -275,8 +276,8 @@ async function loadSettings(){
   const personal=(await (await profileDbPromise).get('settings','app'))?.value||{};
   return {...personal,...global};
 }
-let midiLoadGeneration=0;
-async function loadSavedImport(hash){const generation=++midiLoadGeneration;try{const item=await withDataStore('imports','readonly',store=>store.get(hash));if(generation!==midiLoadGeneration)return;if(!item)throw new Error('This MIDI file is no longer in the local library.');if(!midiFileCallback)throw new Error('MIDI import is not ready yet.');midiFileCallback(new Uint8Array(item.bytes),item.name,'',undefined,'');}catch(error){if(generation===midiLoadGeneration)throw error;}}
+const exerciseLoad=createExerciseLoad({withDataStore});
+const {loadSavedImport,chooseMidi,loadBundled,loadBundledFromLibrary,fetchBundledMidi,bindDrop}=exerciseLoad;
 function saveLastImport(hash){
   // Last-import bookkeeping shares the single `app` settings record with
   // autosave, so it must join the same serialised queue instead of racing it.
@@ -2980,81 +2981,9 @@ function clearScoreFeedback(preserveViewport=false) {
 }
 function clearScoreFeedbackPreserveViewport(){clearScoreFeedback(true);}
 
-const MIDI_INPUT_ID_KEY='rudiment-midi-input',MIDI_INPUT_IDENTITY_KEY='rudiment-midi-input-identity';
-// Captured before auto-connect rewrites the preference, so onboarding can tell
-// whether the input available now is the one the user configured previously.
-const initiallyConfiguredMidiInputId=(()=>{try{return localStorage.getItem(MIDI_INPUT_ID_KEY);}catch{return null;}})();
-let selectedInput = null, midiCallback = null, midiBound = false;
-const portInfo = input => ({id:input.id,name:input.name||'Unnamed MIDI input',manufacturer:input.manufacturer||'Unknown manufacturer',state:input.state,connection:input.connection});
-const connectedMidiInputs = () => WebMidi.inputs.filter(input=>input.state==='connected'&&input.connection==='open');
-function rememberMidiInput(input){
-  if(!input)return;
-  localStorage.setItem(MIDI_INPUT_ID_KEY,input.id);
-  localStorage.setItem(MIDI_INPUT_IDENTITY_KEY,JSON.stringify({name:input.name||'',manufacturer:input.manufacturer||''}));
-}
-function rememberedMidiIdentity(){
-  try{return JSON.parse(localStorage.getItem(MIDI_INPUT_IDENTITY_KEY)||'null');}
-  catch{return null;}
-}
-function sendMidiState(extra={}) { midiCallback?.({kind:'state',ports:WebMidi.enabled?WebMidi.inputs.map(portInfo):[],selectedId:selectedInput?.id||null,wrapperVersion:typeof WebMidi.version==='string'?WebMidi.version:null,...extra}); }
-function bindMidiInputs() {
-  if(!WebMidi.enabled)return;
-  for(const input of WebMidi.inputs){input.removeListener('midimessage');input.addListener('midimessage',event=>{
-    // Receipt time is taken before any wrapper or envelope work so the app can
-    // compare the wrapper's own event.timestamp against the performance clock
-    // it arrived on. This is diagnostics only: scoring still consumes
-    // event.timestamp unchanged.
-    const receiptMs=performance.now();
-    const profileStart=performanceProfile.enabled?performance.now():0;
-    // Never merge multiple kits implicitly. With no selected port, input is
-    // deliberately silent until the user chooses one.
-    if(!selectedInput||selectedInput.id!==input.id)return;
-    const raw=Array.from(event.rawData||[]),status=raw[0]||0,data1=raw[1]||0,data2=raw[2]||0,command=status&0xf0,channel=(status&0x0f)+1;
-    const type=command===0x90?(data2===0?'note_off':'note_on'):command===0x80?'note_off':command===0xb0?'cc':'other';
-    midiCallback?.({kind:'message',type,note:data1,velocity:data2,channel,timestamp:event.timestamp,receiptMs,rawBytes:raw,inputId:input.id,inputName:input.name||'MIDI input'});
-    performanceProfile.record('midi_callback_ms',performance.now()-profileStart);
-  });}
-}
-function choosePreferredInput(){
-  const inputs=connectedMidiInputs();
-  const savedId=localStorage.getItem(MIDI_INPUT_ID_KEY),savedIdentity=rememberedMidiIdentity();
-  const identityMatches=savedIdentity?inputs.filter(input=>(input.name||'')===savedIdentity.name&&(input.manufacturer||'')===savedIdentity.manufacturer):[];
-  selectedInput=inputs.find(input=>input.id===savedId)
-    ||(identityMatches.length===1?identityMatches[0]:null)
-    ||(selectedInput&&inputs.find(input=>input.id===selectedInput.id))
-    ||(inputs.length===1?inputs[0]:null)
-    ||null;
-  rememberMidiInput(selectedInput);
-}
-function bindMidiLifecycle(){if(midiBound)return;WebMidi.addListener('connected',event=>{if(event.port?.type!=='input')return;bindMidiInputs();choosePreferredInput();sendMidiState({permission:'granted',reconnected:true});});WebMidi.addListener('disconnected',event=>{if(event.port?.type!=='input')return;const selectedDisconnected=event.port.id===selectedInput?.id;if(selectedDisconnected)selectedInput=null;bindMidiInputs();choosePreferredInput();sendMidiState({disconnectedId:selectedDisconnected?event.port.id:null,permission:'granted'});});midiBound=true;}
-async function connectMidi(callback) {
-  midiCallback=callback;
-  try {
-    if(!WebMidi.enabled)await WebMidi.enable({sysex:false});
-    bindMidiLifecycle();bindMidiInputs();choosePreferredInput();sendMidiState({permission:'granted'});
-  } catch(error) { sendMidiState({error:error?.message||'MIDI permission was denied.',permission:'denied'}); }
-}
-async function autoConnectMidi(callback){midiCallback=callback;if(!navigator.requestMIDIAccess){sendMidiState({permission:'unsupported'});return;}await connectMidi(callback);}
-function selectMidi(id){selectedInput=connectedMidiInputs().find(input=>input.id===id)||null;rememberMidiInput(selectedInput);sendMidiState({permission:'granted'});}
+const midiInput=createMidiInput({performanceProfile});
+const {MIDI_INPUT_ID_KEY,MIDI_INPUT_IDENTITY_KEY,initiallyConfiguredMidiInputId,connectMidi,autoConnectMidi,selectMidi}=midiInput;
 
-async function readFile(file,callback,maxFileBytes){if(!file)return;const generation=++midiLoadGeneration;if(file.size>maxFileBytes){callback(new Uint8Array(),file.name,`Files larger than ${maxFileBytes/1024/1024} MB are not supported.`,undefined,'');return;}try{const bytes=await file.arrayBuffer();if(generation===midiLoadGeneration)callback(new Uint8Array(bytes),file.name,'',undefined,'');}catch(error){if(generation===midiLoadGeneration)callback(new Uint8Array(),file.name,error?.message||'Could not read file.',undefined,'');}}
-function chooseMidi(callback,maxFileBytes){midiFileCallback=callback;const input=document.createElement('input');input.type='file';input.accept='.mid,.midi,audio/midi';input.onchange=()=>readFile(input.files?.[0],callback,maxFileBytes);input.click();}
-async function loadBundled(url,callback,saveToLibrary=false,displayName='',builtinId=''){const generation=++midiLoadGeneration;try{const response=await fetch(url);if(!response.ok)throw new Error(`HTTP ${response.status}`);const bytes=await response.arrayBuffer();if(generation===midiLoadGeneration)callback(new Uint8Array(bytes),displayName||url.split('/').pop(),'',saveToLibrary,builtinId||'');}catch(error){if(generation===midiLoadGeneration)callback(new Uint8Array(),displayName||url,error?.message||'Could not load bundled exercise.');}}
-async function loadBundledFromLibrary(url,displayName='',builtinId=''){if(!midiFileCallback)return;return loadBundled(url,midiFileCallback,false,displayName,builtinId);}
-async function fetchBundledMidi(url){const response=await fetch(url);if(!response.ok)throw new Error(`HTTP ${response.status}`);return new Uint8Array(await response.arrayBuffer());}
-let dropController;
-let midiFileCallback;
-function bindDrop(callback,maxFileBytes){
-  midiFileCallback=callback;
-  dropController?.abort();
-  dropController = new AbortController();
-  const element=document.getElementById('score-card');if(!element)return;
-  const options={signal:dropController.signal};
-  const over=event=>{event.preventDefault();element.classList.add('dragging');};
-  element.addEventListener('dragover',over,options);
-  element.addEventListener('dragleave',()=>element.classList.remove('dragging'),options);
-  element.addEventListener('drop',event=>{event.preventDefault();element.classList.remove('dragging');readFile(event.dataTransfer?.files?.[0],callback,maxFileBytes);},options);
-}
 function trapDialogTab(event,selector){
   if(event.key!=='Tab')return;
   const root=document.querySelector(selector);if(!root)return;
