@@ -182,7 +182,7 @@ export function recordEvidence({ role, shard = null, projects = null, suites = n
 // recorded jobs. Records arrive through workflow artifacts and are treated
 // as untrusted input: malformed, missing, duplicated, contradictory or
 // incomplete records are all failures.
-export function evaluateCoverage(records, { requireWebkit = true } = {}) {
+export function evaluateCoverage(records, { requireWebkit = true, allowFull = false } = {}) {
   const errors = [];
   const fail = (message) => errors.push(message);
   if (!Array.isArray(records))
@@ -195,7 +195,10 @@ export function evaluateCoverage(records, { requireWebkit = true } = {}) {
     if (!record || typeof record !== 'object' || Array.isArray(record)) return fail(`${label} is not an object.`);
     if (record.schemaVersion !== 1)
       return fail(`${label} has unsupported schema version ${JSON.stringify(record.schemaVersion)}.`);
-    if (typeof record.role !== 'string' || !['chrome', 'webkit', 'accessibility'].includes(record.role)) {
+    // The `full` role is a local Chrome-only run; the aggregate reads hosted
+    // artifacts and refuses it unless a local caller asks for it explicitly.
+    const roles = allowFull ? ['chrome', 'webkit', 'accessibility', 'full'] : ['chrome', 'webkit', 'accessibility'];
+    if (typeof record.role !== 'string' || !roles.includes(record.role)) {
       return fail(`${label} has unknown role ${JSON.stringify(record.role)}.`);
     }
     if (
@@ -245,17 +248,25 @@ export function evaluateCoverage(records, { requireWebkit = true } = {}) {
       if (byRole.chrome.has(record.shard))
         fail(`Chrome shard ${record.shard} recorded coverage evidence more than once.`);
       byRole.chrome.set(record.shard, { label, record });
-    } else {
+    } else if (record.role !== 'full') {
+      // A local `full` record has no required role count; it is still counted
+      // in the exactly-once pass below.
       byRole[record.role].push({ label, record });
     }
   }
-  for (let shard = 1; shard <= chromeShardCount; shard += 1) {
-    if (!byRole.chrome.has(shard)) fail(`Chrome shard ${shard} of ${chromeShardCount} recorded no coverage evidence.`);
-  }
-  if (byRole.webkit.length !== 1)
-    fail(`Exactly one WebKit coverage record is required; found ${byRole.webkit.length}.`);
-  if (byRole.accessibility.length !== 1) {
-    fail(`Exactly one accessibility coverage record is required; found ${byRole.accessibility.length}.`);
+  // A local `full` record covers the whole checkout in one run, so the hosted
+  // per-role counts do not apply to it.
+  const localFull = allowFull && accepted.some(({ record }) => record.role === 'full');
+  if (!localFull) {
+    for (let shard = 1; shard <= chromeShardCount; shard += 1) {
+      if (!byRole.chrome.has(shard))
+        fail(`Chrome shard ${shard} of ${chromeShardCount} recorded no coverage evidence.`);
+    }
+    if (byRole.webkit.length !== 1)
+      fail(`Exactly one WebKit coverage record is required; found ${byRole.webkit.length}.`);
+    if (byRole.accessibility.length !== 1) {
+      fail(`Exactly one accessibility coverage record is required; found ${byRole.accessibility.length}.`);
+    }
   }
 
   const { chrome, webkit } = browserProjects;
@@ -347,12 +358,19 @@ export function loadEvidenceRecords(directory) {
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const directory = process.argv[2];
-  if (!directory) throw new Error('Expected: node scripts/qa/browser-evidence.mjs <directory>');
+  // `--local` verifies evidence recorded by a developer's own run: the
+  // documented Chrome-only setup has no WebKit project and records a `full`
+  // role, while the hosted aggregate keeps requiring WebKit.
+  const local = process.argv.includes('--local');
+  const directory = process.argv.slice(2).find((value) => !value.startsWith('--'));
+  if (!directory) throw new Error('Expected: node scripts/qa/browser-evidence.mjs [--local] <directory>');
   let outcome;
   try {
     const records = loadEvidenceRecords(directory);
-    outcome = evaluateCoverage(records.map((entry) => entry.record));
+    outcome = evaluateCoverage(
+      records.map((entry) => entry.record),
+      { requireWebkit: !local, allowFull: local },
+    );
     if (outcome.ok) {
       const total = records.reduce((sum, entry) => sum + entry.record.executed.length, 0);
       console.log(

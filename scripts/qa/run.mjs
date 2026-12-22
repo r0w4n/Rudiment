@@ -273,7 +273,10 @@ for (const name of selected) {
     status: passed ? 'passed' : 'failed',
     mandatory: true,
     durationMs: Date.now() - checkStarted,
-    command: [check.command, ...check.args].join(' '),
+    // The command that actually ran: a browser check may have been narrowed
+    // to one shard, project or suite, and latest.json is read first when
+    // diagnosing a failed leg.
+    command: [check.command, ...args].join(' '),
     log: path.relative(process.cwd(), logPath),
     ...(reason ? { reason } : {}),
   });

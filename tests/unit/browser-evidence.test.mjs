@@ -407,3 +407,22 @@ test('evidence records are loaded from nested or flat artifact directories only'
   writeFileSync(path.join(root, 'browser-evidence.json'), '{not json');
   assert.throws(() => loadEvidenceRecords(root), /JSON/);
 });
+
+test('a local full-suite record is accepted only by the local verification path', () => {
+  const localList = {
+    suites: list.suites.map((suite) => ({
+      ...suite,
+      specs: suite.specs.map((spec) => ({
+        ...spec,
+        tests: spec.tests.filter((entry) => entry.projectName === chrome),
+      })),
+    })),
+  };
+  const keys = intendedTests(localList);
+  const record = recordEvidence({ role: 'full', listReport: localList, report: reportFor(keys) });
+  assert.equal(evaluateCoverage([record]).ok, false, 'the hosted aggregate refuses a local role');
+  assert.deepEqual(evaluateCoverage([record], { requireWebkit: false, allowFull: true }), {
+    ok: true,
+    errors: [],
+  });
+});
