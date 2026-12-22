@@ -5,6 +5,8 @@
 //! The advancement countdown lives in [`crate::pathway_advance`]; this module
 //! only presents its state inside the result fragment and the trigger dialog.
 
+use std::rc::Rc;
+
 use leptos::prelude::*;
 use lucide_leptos::{Route, Star, X};
 use wasm_bindgen::{JsCast, prelude::Closure};
@@ -178,6 +180,139 @@ pub(super) fn pathway_announcement(
                 }
             })
             .into_any()
+    }
+}
+
+/// Free captures of the learning-path result fragment shown inside the results
+/// modal after a path-initiated performance.
+pub(super) struct PathwayResultInputs {
+    pub(super) displayed_result: Signal<Option<SessionRecord>>,
+    pub(super) historical_result: RwSignal<Option<SessionRecord>>,
+    pub(super) learning_path_origin: RwSignal<Option<String>>,
+    pub(super) history: RwSignal<Vec<SessionRecord>>,
+    pub(super) path_announcement: RwSignal<Option<AdaptiveSplash>>,
+    pub(super) path_advance_paused: RwSignal<bool>,
+    pub(super) path_advance_remaining: RwSignal<Option<f64>>,
+    pub(super) fire: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    pub(super) pause: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    pub(super) resume: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    pub(super) cancel: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    pub(super) result_modal_open: RwSignal<bool>,
+    pub(super) result_dismiss_after_ms: RwSignal<f64>,
+    pub(super) learning_paths_open: RwSignal<bool>,
+    pub(super) learning_paths_detail: RwSignal<bool>,
+}
+
+/// Issue 167: unobtrusive learning-path context for a fresh, path-initiated
+/// performance. It never replaces the result cards and never forces a new
+/// exercise; historical results opened from the statistics dialog keep their
+/// own view.
+pub(super) fn pathway_result(inputs: PathwayResultInputs) -> impl IntoView {
+    let PathwayResultInputs {
+        displayed_result,
+        historical_result,
+        learning_path_origin,
+        history,
+        path_announcement,
+        path_advance_paused,
+        path_advance_remaining,
+        fire,
+        pause,
+        resume,
+        cancel,
+        result_modal_open,
+        result_dismiss_after_ms,
+        learning_paths_open,
+        learning_paths_detail,
+    } = inputs;
+    move || {
+        let Some(session) = displayed_result.get() else {
+            return ().into_any();
+        };
+        if historical_result.get().is_some() {
+            return ().into_any();
+        }
+        let Some(path_id) = learning_path_origin.get() else {
+            return ().into_any();
+        };
+        let Some(definition) = learning_paths::path(&path_id) else {
+            return ().into_any();
+        };
+        let history_value = history.get();
+        let stars = learning_paths::best_gold_stars(&session.exercise_id, &history_value);
+        let progress = learning_paths::path_progress(&path_id, &history_value);
+        let next = learning_paths::next_recommended_step(&path_id, &history_value);
+        let status = match progress {
+            Some(progress) => format!(
+                "Best result {stars} of 3 gold stars \u{b7} {} of {} steps complete",
+                progress.completed_steps, progress.total_steps
+            ),
+            None => format!("Best result {stars} of 3 gold stars"),
+        };
+        // Issue 181: the progression action - and the visible
+        // automatic-advancement countdown beside it - belongs to a
+        // three-star result only. Anything below three stars keeps
+        // the unobtrusive context and the established retry controls
+        // without any next-exercise action or automatic advancement.
+        if session.stars() == 3
+            && let Some(next_step) = next
+        {
+            let next_title = learning_paths::catalogue_entry(next_step.exercise_id)
+                .map(|entry| entry.title.clone())
+                .unwrap_or_else(|| next_step.exercise_id.to_string());
+            let fire = fire.get_value();
+            let cancel = cancel.get_value();
+            view! {
+              <aside class="learning-path-result" aria-label="Learning path progress">
+                {move || path_announcement.get().map(|splash|view!{
+                  <p class="learning-path-announcement" role="status">
+                    <strong class="learning-path-announcement-heading">{splash.heading}</strong>
+                    <span class="learning-path-announcement-detail">{splash.detail}</span>
+                  </p>
+                })}
+                <span class="learning-path-result-path">{definition.title}</span>
+                <p role="status">{status}</p>
+                // The prominent manual action: immediately available,
+                // never waiting for the countdown, and sharing the
+                // single advancement entry point with it.
+                <button class="learning-path-next" on:click=move |_|fire()>{format!("Next exercise \u{b7} {next_title}")}</button>
+                <div class="learning-path-advance">
+                  {move || path_advance_remaining.get().map(|remaining|view!{
+                    <span class="learning-path-advance-countdown" role="timer">{format!("Advancing automatically in {} s",remaining.ceil() as u64)}</span>
+                  })}
+                  {move || {let pause=pause.get_value();let resume=resume.get_value();if path_advance_paused.get(){view!{
+                    <button class="learning-path-advance-control" aria-label="Resume automatic advancement" on:click=move |_|resume()>"Resume"</button>
+                  }.into_any()}else{view!{
+                    <button class="learning-path-advance-control" aria-label="Pause automatic advancement" on:click=move |_|pause()>"Pause"</button>
+                  }.into_any()}}}
+                  <button class="learning-path-advance-control" aria-label="Cancel automatic advancement" on:click=move |_|cancel()>"Cancel"</button>
+                </div>
+              </aside>
+            }.into_any()
+        } else if next.is_some() {
+            // Below three stars: context only, no progression action.
+            view! {
+              <aside class="learning-path-result" aria-label="Learning path progress">
+                <span class="learning-path-result-path">{definition.title}</span>
+                <p role="status">{status}</p>
+              </aside>
+            }
+            .into_any()
+        } else {
+            view! {
+              <aside class="learning-path-result" aria-label="Learning path progress">
+                {move || path_announcement.get().map(|splash|view!{
+                  <p class="learning-path-announcement" role="status">
+                    <strong class="learning-path-announcement-heading">{splash.heading}</strong>
+                    <span class="learning-path-announcement-detail">{splash.detail}</span>
+                  </p>
+                })}
+                <span class="learning-path-result-path">{definition.title}</span>
+                <p role="status">{format!("{status} \u{b7} path complete")}</p>
+                <button on:click=move |_|{result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);learning_paths_detail.set(true);learning_paths_open.set(true);focus_learning_paths_close();}>"Open learning paths"</button>
+              </aside>
+            }.into_any()
+        }
     }
 }
 

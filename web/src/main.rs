@@ -83,7 +83,7 @@ use library_filters::{
     sanitise_library_facet,
 };
 use library_ui::LibraryBindings;
-use pathway_ui::{focus_learning_paths_close, restore_learning_paths_focus};
+use pathway_ui::restore_learning_paths_focus;
 
 type FrameCallback = Closure<dyn FnMut(f64, f64, f64, f64)>;
 type DoneCallback = Closure<dyn FnMut()>;
@@ -11340,83 +11340,23 @@ fn App() -> impl IntoView {
                     {comparison_text.map(|text| view!{<p class="warm-up-comparison" role="status">{text}</p>})}
                   }.into_any()}).unwrap_or_else(||().into_any())}
                 </section>
-                {move || {
-                  // Issue 167: unobtrusive learning-path context for a fresh,
-                  // path-initiated performance. It never replaces the result
-                  // cards and never forces a new exercise; historical results
-                  // opened from the statistics dialog keep their own view.
-                  let Some(session)=displayed_result.get() else {return ().into_any()};
-                  if historical_result.get().is_some(){return ().into_any()};
-                  let Some(path_id)=learning_path_origin.get() else {return ().into_any()};
-                  let Some(definition)=learning_paths::path(&path_id) else {return ().into_any()};
-                  let history_value=history.get();
-                  let stars=learning_paths::best_gold_stars(&session.exercise_id,&history_value);
-                  let progress=learning_paths::path_progress(&path_id,&history_value);
-                  let next=learning_paths::next_recommended_step(&path_id,&history_value);
-                  let status=match progress{
-                    Some(progress)=>format!("Best result {stars} of 3 gold stars \u{b7} {} of {} steps complete",progress.completed_steps,progress.total_steps),
-                    None=>format!("Best result {stars} of 3 gold stars"),
-                  };
-                  // Issue 181: the progression action — and the visible
-                  // automatic-advancement countdown beside it — belongs to a
-                  // three-star result only. Anything below three stars keeps
-                  // the unobtrusive context and the established retry controls
-                  // without any next-exercise action or automatic advancement.
-                  if session.stars()==3 && let Some(next_step)=next{
-                    let next_title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
-                    let fire=fire_for_view.get_value();
-                    let cancel=cancel_for_view.get_value();
-                    view!{
-                      <aside class="learning-path-result" aria-label="Learning path progress">
-                        {move || path_announcement.get().map(|splash|view!{
-                          <p class="learning-path-announcement" role="status">
-                            <strong class="learning-path-announcement-heading">{splash.heading}</strong>
-                            <span class="learning-path-announcement-detail">{splash.detail}</span>
-                          </p>
-                        })}
-                        <span class="learning-path-result-path">{definition.title}</span>
-                        <p role="status">{status}</p>
-                        // The prominent manual action: immediately available,
-                        // never waiting for the countdown, and sharing the
-                        // single advancement entry point with it.
-                        <button class="learning-path-next" on:click=move |_|fire()>{format!("Next exercise \u{b7} {next_title}")}</button>
-                        <div class="learning-path-advance">
-                          {move || path_advance_remaining.get().map(|remaining|view!{
-                            <span class="learning-path-advance-countdown" role="timer">{format!("Advancing automatically in {} s",remaining.ceil() as u64)}</span>
-                          })}
-                          {move || {let pause=pause_for_view.get_value();let resume=resume_for_view.get_value();if path_advance_paused.get(){view!{
-                            <button class="learning-path-advance-control" aria-label="Resume automatic advancement" on:click=move |_|resume()>"Resume"</button>
-                          }.into_any()}else{view!{
-                            <button class="learning-path-advance-control" aria-label="Pause automatic advancement" on:click=move |_|pause()>"Pause"</button>
-                          }.into_any()}}}
-                          <button class="learning-path-advance-control" aria-label="Cancel automatic advancement" on:click=move |_|cancel()>"Cancel"</button>
-                        </div>
-                      </aside>
-                    }.into_any()
-                  }else if next.is_some(){
-                    // Below three stars: context only, no progression action.
-                    view!{
-                      <aside class="learning-path-result" aria-label="Learning path progress">
-                        <span class="learning-path-result-path">{definition.title}</span>
-                        <p role="status">{status}</p>
-                      </aside>
-                    }.into_any()
-                  }else{
-                    view!{
-                      <aside class="learning-path-result" aria-label="Learning path progress">
-                        {move || path_announcement.get().map(|splash|view!{
-                          <p class="learning-path-announcement" role="status">
-                            <strong class="learning-path-announcement-heading">{splash.heading}</strong>
-                            <span class="learning-path-announcement-detail">{splash.detail}</span>
-                          </p>
-                        })}
-                        <span class="learning-path-result-path">{definition.title}</span>
-                        <p role="status">{format!("{status} \u{b7} path complete")}</p>
-                        <button on:click=move |_|{result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);learning_paths_detail.set(true);learning_paths_open.set(true);focus_learning_paths_close();}>"Open learning paths"</button>
-                      </aside>
-                    }.into_any()
-                  }
-                }}
+                {pathway_ui::pathway_result(pathway_ui::PathwayResultInputs {
+                  displayed_result,
+                  historical_result,
+                  learning_path_origin,
+                  history,
+                  path_announcement,
+                  path_advance_paused,
+                  path_advance_remaining,
+                  fire: fire_for_view,
+                  pause: pause_for_view,
+                  resume: resume_for_view,
+                  cancel: cancel_for_view,
+                  result_modal_open,
+                  result_dismiss_after_ms,
+                  learning_paths_open,
+                  learning_paths_detail,
+                })}
                 </div>
                 <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
                 </section>
