@@ -5,17 +5,15 @@ use lucide_leptos::{
     RotateCcw, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
 };
 use rudiment_core::learning::{
-    AdaptiveLearningPolicy, AttemptObservation, AttemptQuality, BarObservation, BarPattern,
-    BarRange, CanonicalAttemptResult, CanonicalWindows, CountInChoice, DiagnosisChoice,
+    AttemptObservation, BarObservation, CanonicalAttemptResult, CanonicalWindows, DiagnosisChoice,
     DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
-    DiagnosisRecommendation, EvidenceSample, ExplanationCode, LearningDecision, LearningPolicy,
-    LearningPolicyConfig, LearningSession, LearningState, MetronomeRequest, MetronomeSupport,
-    PracticeConditions, PracticeIntent, PracticeMode, PracticeScope, PrecisionAuthority,
-    PrecisionCommand, PrecisionHold, PrecisionMechanism, PrecisionPolicyConfig, PrecisionRequest,
-    ReassessmentVerdict, SupportProgressionConfig, TempoPolicyConfig, TempoProgressionConfig,
-    TempoRequest, TrialAcceptanceCriteria, TrialEvent, TrialRestoration, TrialSession, TrialStage,
+    DiagnosisRecommendation, ExplanationCode, LearningState, MetronomeRequest, MetronomeSupport,
+    PracticeConditions, PracticeMode, ReassessmentVerdict, SupportProgressionConfig,
+    TempoProgressionConfig, TrialAcceptanceCriteria, TrialRestoration, TrialSession, TrialStage,
     bar_patterns, baseline_accuracy_pct,
 };
+#[cfg(test)]
+use rudiment_core::learning::{BarRange, TrialEvent};
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
     ScoringHit, SeamlessTransition, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX,
@@ -31,18 +29,17 @@ use rudiment_core::precision::{
 };
 #[cfg(test)]
 use rudiment_core::score_session_with_tempo_map;
-use rudiment_core::timing_cue::{TimingCue, TimingCueState};
-use rudiment_core::timing_trend::TimingTrendEstimator;
-#[cfg(test)]
-use rudiment_core::timing_trend::TimingTrendSnapshot;
+use rudiment_core::timing_cue::TimingCue;
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, DeliveryOutcome, Exercise,
-    ExpectedHit, HitResult, IncrementalScorer, InputSource, Instrument, Judgement,
-    MAX_MIDI_FILE_BYTES, MidiBinding, ObservedHit, SCORING_INVALID_HIT_PENALTY, SCORING_VERSION,
-    ScoringConfig, ScoringFeedback, SessionSummary, TempoChange, beat_at_elapsed_ms, classify_midi,
+    ExpectedHit, IncrementalScorer, InputSource, Instrument, Judgement, MAX_MIDI_FILE_BYTES,
+    MidiBinding, ObservedHit, SCORING_INVALID_HIT_PENALTY, SCORING_VERSION, ScoringConfig,
+    ScoringFeedback, SessionSummary, TempoChange, beat_at_elapsed_ms, classify_midi,
     elapsed_ms_at_beat, paradiddle, parse_midi, performance_rating,
-    performance_rating_with_perfect, summary_from_results,
+    performance_rating_with_perfect,
 };
+#[cfg(test)]
+use rudiment_core::{HitResult, summary_from_results};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
@@ -55,6 +52,12 @@ use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 mod catalogue;
+mod coach_observation;
+mod coach_preview;
+mod coach_session;
+mod coach_status;
+mod coach_trend;
+mod coach_trial;
 /// Learning Paths domain/data layer (issue 165): pure path definitions and
 /// selectors over the canonical built-in catalogue and saved performance
 /// history. Stage 2 (navigation UI) will consume its public selectors, so the
@@ -76,6 +79,26 @@ use catalogue::builtin_count;
 use catalogue::{
     BuiltinRudiment, Difficulty, builtin_catalogue, canonical_library_exercise,
     library_display_order, parse_difficulty_label,
+};
+#[cfg(test)]
+use coach_observation::diagnosis_bar_observations;
+use coach_observation::{
+    ContinuousRepetitionDiagnosis, DiagnosisBarMap, DiagnosisPromptSignals,
+    RepetitionDiagnosisContext, attempt_metronome_support, diagnosis_metronome_support,
+    diagnosis_observation, diagnosis_prompt_key, diagnosis_prompt_suppressed,
+    diagnosis_recommendation_identity, empty_bar_observation, record_bar_judgement,
+    record_repetition_summaries,
+};
+use coach_preview::{coach_preview_code, coach_preview_status};
+use coach_session::{
+    AdaptiveSession, PlaceholderChanges, adaptive_count_in_bars, placeholder_matches_decision,
+};
+use coach_status::AdaptiveStatus;
+use coach_trend::{TimingTrendBoundary, TimingTrendHandle};
+use coach_trial::{
+    TrialBoundaryAction, TrialPrompt, build_trial_observer, discard_trial_for_exercise_reset,
+    resolve_practice_tolerance, restore_metronome_support, restore_trial_settings,
+    trial_boundary_action, trial_continues_after_attempt,
 };
 use library_filters::{
     Favourites, LIBRARY_INSTRUMENTS, LIBRARY_SOURCES, LIBRARY_TECHNIQUES, LIBRARY_TYPES,
@@ -730,40 +753,6 @@ enum RepeatTolerance {
     Strict,
 }
 
-/// #362: the focused-repetition trial's user-facing state.
-#[derive(Clone, PartialEq)]
-enum TrialPrompt {
-    Practising {
-        range: BarRange,
-        clean_streak: u32,
-        required: u32,
-        note: String,
-    },
-    NotComparable {
-        range: BarRange,
-        note: String,
-    },
-    Competent {
-        range: BarRange,
-        note: String,
-    },
-    Reassessed {
-        range: BarRange,
-        verdict: ReassessmentVerdict,
-        note: String,
-    },
-}
-
-impl TrialPrompt {
-    fn range(&self) -> BarRange {
-        match self {
-            Self::Practising { range, .. }
-            | Self::NotComparable { range, .. }
-            | Self::Competent { range, .. }
-            | Self::Reassessed { range, .. } => *range,
-        }
-    }
-}
 // Runtime state of the bridge's session-only diagnostic switches, seeded
 // once on mount; camelCase matches the bridge's `diagnosticsSnapshot()` keys.
 #[derive(Debug, Clone, Copy, Deserialize, Default)]
@@ -1209,56 +1198,6 @@ struct AdaptiveDecision {
     baseline_accuracy: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-struct AdaptiveStatus {
-    phase: AdaptivePhase,
-    bpm: f64,
-    bars: Vec<usize>,
-    explanation: String,
-    /// Accuracy of the just-completed attempt, reported only for
-    /// whole-selection attempts so bar and full-piece figures stay apart.
-    attempt_accuracy: Option<f64>,
-    /// Tempo the just-completed attempt was performed at.
-    attempt_bpm: f64,
-    /// Comparable improvement in percentage points versus the previous
-    /// full-piece attempt at the same tempo, when meaningful.
-    improvement_points: Option<f64>,
-    /// Accuracy of the diagnostic baseline when the decision concludes a
-    /// diagnostic attempt (issue 241); the announcement pairs it with the
-    /// attempt accuracy so both comparable original-tempo scores show.
-    baseline_accuracy: Option<f64>,
-}
-
-impl AdaptiveStatus {
-    fn from_decision(decision: &AdaptiveDecision) -> Self {
-        Self {
-            phase: decision.phase,
-            bpm: decision.bpm,
-            bars: decision.bars.clone(),
-            explanation: decision.explanation.clone(),
-            attempt_accuracy: decision.attempt_accuracy,
-            attempt_bpm: decision.attempt_bpm,
-            improvement_points: decision.improvement_points,
-            baseline_accuracy: decision.baseline_accuracy,
-        }
-    }
-
-    /// The coach announcement for this decision: the learning policy's own
-    /// reason text, never an internal phase name. A focused-bar decision says
-    /// so in learner terms, and the upcoming tempo is appended only when the
-    /// reason does not already state it.
-    fn reason(&self) -> String {
-        let mut reason = match self.phase {
-            AdaptivePhase::BarPractice => format!("Focused bars \u{2014} {}", self.explanation),
-            _ => self.explanation.clone(),
-        };
-        if !reason.contains("BPM") {
-            reason.push_str(&format!(" \u{00b7} {} BPM", splash_bpm(self.bpm)));
-        }
-        reason
-    }
-}
-
 /// The brief centrally positioned phase announcement shown during the
 /// count-in before the upcoming adaptive attempt (issue 208). It carries the
 /// completed attempt's accuracy and tempo, the upcoming phase and tempo, and
@@ -1267,804 +1206,6 @@ impl AdaptiveStatus {
 struct AdaptiveSplash {
     heading: String,
     detail: String,
-}
-
-/// Whole-number BPM formatting for the announcement: "80" or "77.5".
-fn splash_bpm(value: f64) -> String {
-    if (value - value.round()).abs() < 0.05 {
-        format!("{:.0}", value.round())
-    } else {
-        format!("{value:.1}")
-    }
-}
-
-impl AdaptiveSplash {
-    /// The factual detail shared by every announcement: the completed
-    /// whole-selection attempt's accuracy at its tempo plus a comparable
-    /// improvement when one exists — factual data only, no praise.
-    fn detail_from_status(status: &AdaptiveStatus) -> String {
-        let Some(accuracy) = status.attempt_accuracy else {
-            return String::new();
-        };
-        // Issue 241: a diagnostic result reports the two comparable
-        // original-tempo scores beside each other with the signed
-        // percentage-point change — factual even when performance has not
-        // improved, so nothing improvement-shaped is claimed for an equal
-        // or worse result.
-        if let Some(baseline) = status.baseline_accuracy {
-            let signed = status
-                .improvement_points
-                .map(|delta| format!(" ({delta:+.0} pp)"))
-                .unwrap_or_default();
-            return format!(
-                "Baseline {:.0}% \u{2192} {:.0}% at {} BPM{signed}",
-                baseline,
-                accuracy,
-                splash_bpm(status.attempt_bpm)
-            );
-        }
-        let mut detail = format!(
-            "{:.0}% accuracy at {} BPM",
-            accuracy,
-            splash_bpm(status.attempt_bpm)
-        );
-        if let Some(delta) = status.improvement_points {
-            detail.push_str(&format!(" ({delta:+.0} pp)"));
-        }
-        detail
-    }
-
-    /// Build the announcement from the decision the controller returned for
-    /// a completed attempt: "Bar practice · 72 BPM" over
-    /// "65% accuracy at 80 BPM (+4 pp)" for whole-selection attempts, or the
-    /// factual explanation for guided bar attempts, which keeps bar and
-    /// full-piece scopes distinct.
-    fn from_status(status: &AdaptiveStatus) -> Self {
-        Self {
-            heading: status.reason(),
-            detail: Self::detail_from_status(status),
-        }
-    }
-
-    /// The entry announcement (issue 230) shown during the count-in that
-    /// precedes the first attempt of a bar-practice episode: it names the
-    /// upcoming remedial bars in the displayed numbering so the learner knows
-    /// what will be repeated before the count-in starts, with the completed
-    /// attempt's factual detail underneath.
-    fn bar_practice_entry(status: &AdaptiveStatus) -> Self {
-        let accuracy = Self::detail_from_status(status);
-        let bars = displayed_bar_list(&status.bars);
-        Self {
-            heading: status.reason(),
-            detail: if accuracy.is_empty() {
-                bars
-            } else {
-                format!("{bars} \u{00b7} {accuracy}")
-            },
-        }
-    }
-
-    /// The diagnostic-transition announcement (issue 241): the clear
-    /// progress-check phrasing with the original target tempo, shown during
-    /// the configured count-in before the full-piece attempt. No
-    /// confirmation is required; the completed consolidation run's factual
-    /// detail stays underneath.
-    fn diagnostic_entry(status: &AdaptiveStatus) -> Self {
-        let accuracy = Self::detail_from_status(status);
-        let target = format!("Target tempo check \u{00b7} {} BPM", splash_bpm(status.bpm));
-        Self {
-            heading: status.reason(),
-            detail: if accuracy.is_empty() {
-                target
-            } else {
-                format!("{target} \u{00b7} {accuracy}")
-            },
-        }
-    }
-}
-
-/// URL-gated Coach explanation preview (`?coach-preview=<Code>`).
-///
-/// Diagnostic only, in the spirit of the existing `?playhead-debug=1`
-/// channel: the requested code is fed through the real learning policy and
-/// the resulting decision is rendered by the ordinary status/splash views. It
-/// never mutates practice state or saved settings, and is dormant without the
-/// parameter.
-fn coach_preview_code() -> Option<ExplanationCode> {
-    let search = web_sys::window()?.location().search().ok()?;
-    let query = search.strip_prefix('?').unwrap_or(&search);
-    query.split('&').find_map(|pair| {
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        (key == "coach-preview")
-            .then(|| ExplanationCode::from_name(value))
-            .flatten()
-    })
-}
-
-fn preview_conditions(
-    bpm: f64,
-    metronome: MetronomeSupport,
-    tolerance_ms: f64,
-) -> PracticeConditions {
-    PracticeConditions::new(bpm, metronome, tolerance_ms, 100.0)
-}
-
-fn preview_observation(
-    attempt: u64,
-    conditions: PracticeConditions,
-    perfect: usize,
-    expected: usize,
-) -> AttemptObservation {
-    let mut observation = AttemptObservation::new(attempt, "coach-preview", vec![0], conditions);
-    observation.canonical = CanonicalAttemptResult {
-        expected,
-        perfect,
-        ..CanonicalAttemptResult::default()
-    };
-    observation
-}
-
-/// A state whose evidence window is exactly the supplied samples, so each
-/// preview scenario is deterministic and independent of scoring replay.
-fn preview_state(conditions: PracticeConditions, samples: &[(f64, bool, usize)]) -> LearningState {
-    let mut state = LearningState::new(8);
-    for (index, (accuracy_pct, clean, bar_failures)) in samples.iter().enumerate() {
-        state.evidence_mut().push(EvidenceSample {
-            attempt: index as u64 + 1,
-            accuracy_pct: *accuracy_pct,
-            clean: *clean,
-            bar_failures: *bar_failures,
-            conditions,
-        });
-    }
-    state
-}
-
-/// Run one deterministic scenario through the real adaptive policy. The
-/// match is exhaustive: a new [`ExplanationCode`] variant fails compilation
-/// until it has a scenario here.
-fn coach_preview_decision(code: ExplanationCode) -> Option<LearningDecision> {
-    // Scenarios other than Familiarising start after familiarisation so they
-    // reach the assessed branches; their evidence is supplied directly.
-    let config = LearningPolicyConfig {
-        familiarisation_attempts: 0,
-        ..LearningPolicyConfig::default()
-    }
-    .validated()
-    .ok()?;
-    let off = preview_conditions(60.0, MetronomeSupport::Off, 60.0);
-    let click = preview_conditions(60.0, MetronomeSupport::Click, 60.0);
-    let observation = preview_observation(1, off, 4, 4);
-    let decide = |state: &LearningState, observation: &AttemptObservation, config| {
-        AdaptiveLearningPolicy.decide(state, observation, config, PrecisionAuthority::PolicyOwned)
-    };
-    let decision = match code {
-        ExplanationCode::Familiarising => {
-            let config = LearningPolicyConfig {
-                familiarisation_attempts: 3,
-                ..config
-            };
-            decide(
-                &LearningState::new(config.evidence_capacity),
-                &observation,
-                &config,
-            )
-        }
-        ExplanationCode::ConditionBoundaryHold => {
-            let mut state = LearningState::new(config.evidence_capacity);
-            let changed = preview_observation(
-                2,
-                preview_conditions(65.0, MetronomeSupport::Off, 60.0),
-                4,
-                4,
-            );
-            state.record(&observation, 0);
-            state.record(&changed, 0);
-            decide(&state, &changed, &config)
-        }
-        ExplanationCode::EvidenceInsufficient => {
-            let config = LearningPolicyConfig {
-                familiarisation_attempts: 0,
-                ..config
-            };
-            decide(
-                &LearningState::new(config.evidence_capacity),
-                &observation,
-                &config,
-            )
-        }
-        ExplanationCode::SupportRemoved => {
-            let state = preview_state(click, &[(100.0, true, 0); 3]);
-            decide(&state, &preview_observation(4, click, 4, 4), &config)
-        }
-        ExplanationCode::TempoAdvanced => {
-            let state = preview_state(off, &[(100.0, true, 0); 3]);
-            decide(&state, &observation, &config)
-        }
-        ExplanationCode::MasteryUnderConditions | ExplanationCode::Complete => {
-            let top = preview_conditions(200.0, MetronomeSupport::Off, 60.0);
-            let mut state = preview_state(top, &[(100.0, true, 0); 3]);
-            if code == ExplanationCode::Complete {
-                state.record_mastery(top, 100.0, 4);
-            }
-            decide(&state, &preview_observation(4, top, 4, 4), &config)
-        }
-        ExplanationCode::SustainedSuccess | ExplanationCode::PrecisionAdjusted => {
-            // Two sustained successes are not yet enough for acceptance, so
-            // the decision reaches the precision branch. With adaptation off
-            // it holds (SustainedSuccess); with it on it tightens the window.
-            let config = LearningPolicyConfig {
-                sustained_attempts: 2,
-                precision: PrecisionPolicyConfig {
-                    adapt_on_success: code == ExplanationCode::PrecisionAdjusted,
-                    ..config.precision
-                },
-                ..config
-            };
-            let state = preview_state(off, &[(100.0, true, 0); 2]);
-            decide(&state, &observation, &config)
-        }
-        ExplanationCode::SupportAdded => {
-            let state = preview_state(off, &[(50.0, true, 1); 3]);
-            decide(&state, &observation, &config)
-        }
-        ExplanationCode::TempoReduced | ExplanationCode::PolicyHold => {
-            let bpm = if code == ExplanationCode::PolicyHold {
-                config.tempo.min_bpm
-            } else {
-                60.0
-            };
-            let conditions = preview_conditions(bpm, MetronomeSupport::Click, 60.0);
-            let config = LearningPolicyConfig {
-                precision: PrecisionPolicyConfig {
-                    adapt_on_difficulty: false,
-                    ..config.precision
-                },
-                ..config
-            };
-            let state = preview_state(conditions, &[(50.0, true, 1); 3]);
-            decide(&state, &preview_observation(4, conditions, 4, 4), &config)
-        }
-    };
-    (decision.explanation.code == code).then_some(decision)
-}
-
-/// Preview status built from the real decision, using the same presentation
-/// mapping as a live Coach session.
-fn coach_preview_status(code: ExplanationCode) -> Option<AdaptiveStatus> {
-    let decision = coach_preview_decision(code)?;
-    // Never substitute a different decision: PrecisionAdjusted and
-    // SustainedSuccess share reason text, so a silent code drift would be
-    // invisible to the rendered-text browser assertions.
-    if decision.explanation.code != code {
-        return None;
-    }
-    let bpm = match decision.tempo {
-        TempoRequest::Set(bpm) => bpm,
-        TempoRequest::Hold => 60.0,
-    };
-    let phase = phase_for_decision(
-        decision.intent,
-        decision.scope,
-        AdaptivePhase::Assessment,
-        60.0,
-        bpm,
-    );
-    let bars = match decision.scope {
-        PracticeScope::Section(range) => range.bars().collect(),
-        PracticeScope::FullSelection => Vec::new(),
-    };
-    Some(AdaptiveStatus {
-        phase,
-        bpm,
-        bars,
-        explanation: decision.explanation.summary.clone(),
-        attempt_accuracy: None,
-        attempt_bpm: 60.0,
-        improvement_points: None,
-        baseline_accuracy: None,
-    })
-}
-
-/// Displayed (1-based) description of the announced bars: "bar 3" for a
-/// single bar, "bars 3–5" for a consecutive span and "bars 1, 3–5" for a
-/// mix of single bars and spans, always in ascending order.
-fn displayed_bar_list(bars: &[usize]) -> String {
-    let mut sorted = bars.to_vec();
-    sorted.sort_unstable();
-    sorted.dedup();
-    let mut spans: Vec<(usize, usize)> = Vec::new();
-    for &bar in &sorted {
-        match spans.last_mut() {
-            Some((_, end)) if *end + 1 == bar => *end = bar,
-            _ => spans.push((bar, bar)),
-        }
-    }
-    let parts: Vec<String> = spans
-        .iter()
-        .map(|(start, end)| {
-            if start == end {
-                format!("{}", start + 1)
-            } else {
-                format!("{}\u{2013}{}", start + 1, end + 1)
-            }
-        })
-        .collect();
-    let noun = if sorted.len() == 1 { "bar" } else { "bars" };
-    format!("{noun} {}", parts.join(", "))
-}
-
-/// Count-in bars for an automatic adaptive attempt transition.
-///
-/// Every full-sheet assessment attempt begins with the configured count-in at
-/// the upcoming attempt's tempo — the initial attempt, same-tempo repeats,
-/// tempo changes and the return from single-bar practice (issue 131). A tempo
-/// change decided during single-bar practice also starts the next remedial
-/// bar with the configured count-in at the new tempo so the player can
-/// establish it before the next notes arrive (issue 194); when such a change
-/// coincides with entry into remediation or another transition that already
-/// requires a count-in, that one count-in serves both (issue 193). Entering
-/// remediation after a completed full-piece attempt at an unchanged BPM —
-/// the reduction was clamped to the supported floor or the floor switch
-/// replaced it, so the decision reports a plain repeat — still counts in once
-/// before the first remedial bar (issue 230). Only
-/// unchanged-tempo repetitions within remediation continue seamlessly without
-/// a count-in so focused repetitions remain continuous.
-///
-/// `previous_phase` is the controller phase the completed attempt was
-/// performed in, captured before the controller observed it: it distinguishes
-/// a genuine entry into remediation from any full-piece phase from repeats
-/// inside remediation.
-fn adaptive_count_in_bars(
-    decision: &AdaptiveDecision,
-    previous_phase: AdaptivePhase,
-    configured_bars: u8,
-) -> u8 {
-    match decision.phase {
-        AdaptivePhase::Assessment
-        | AdaptivePhase::Reassessment
-        | AdaptivePhase::Consolidation
-        | AdaptivePhase::Acceleration
-        | AdaptivePhase::Deceleration
-        | AdaptivePhase::Diagnostic => configured_bars,
-        AdaptivePhase::BarPractice => match decision.action {
-            // Only these actions imply an actual tempo change: both the
-            // clamped reductions and unchanged repeats use `Repeat`, and
-            // passing a bar never raises the tempo.
-            AdaptiveAction::IncreaseTempo | AdaptiveAction::ReduceTempo => configured_bars,
-            // A genuine entry into remediation after a full-piece attempt
-            // keeps the tempo but still prepares the player for the first
-            // remedial bar with the one count-in (issues 193 and 230).
-            AdaptiveAction::Repeat if previous_phase != AdaptivePhase::BarPractice => {
-                configured_bars
-            }
-            // A one-bar section entered from a full-piece attempt is a scope
-            // change, not a continuation of guided practice: it maps to
-            // `AdvanceBar`, but it still prepares the first remedial bar with
-            // the one count-in. Inside bar practice the same action is a
-            // seamless handoff to the next bar.
-            AdaptiveAction::AdvanceBar if previous_phase != AdaptivePhase::BarPractice => {
-                configured_bars
-            }
-            AdaptiveAction::Start
-            | AdaptiveAction::Repeat
-            | AdaptiveAction::AdvanceBar
-            | AdaptiveAction::BeginConsolidation
-            | AdaptiveAction::BeginReassessment
-            | AdaptiveAction::BeginDiagnostic => 0,
-        },
-        AdaptivePhase::Inactive => 0,
-    }
-}
-
-/// Whether the running seamless placeholder already is the attempt a learning
-/// decision asks for.
-///
-/// A run's bars, tempo and metronome click are fixed when it launches, so any
-/// difference between the decision and the running attempt invalidates it.
-/// A metronome-only decision is included deliberately: keeping the placeholder
-/// would silently drop the support change the learner was supposed to hear.
-#[derive(Debug, Clone, Copy, Default)]
-struct PlaceholderChanges {
-    metronome: bool,
-    precision: bool,
-}
-
-fn placeholder_matches_decision(
-    count_bars: u8,
-    filler_active: bool,
-    changes: PlaceholderChanges,
-    decided_bpm: f64,
-    running_bpm: f64,
-    decided_bars: &[usize],
-    running_bars: &[usize],
-) -> bool {
-    count_bars == 0
-        && !filler_active
-        && !changes.metronome
-        && !changes.precision
-        && (decided_bpm - running_bpm).abs() < 0.000_001
-        && decided_bars == running_bars
-}
-
-/// The execution-relevant result of one learning decision. The adaptive
-/// advance applies the scope and tempo through the existing practice
-/// execution and the metronome request through the bridge-backed signals.
-struct AdaptiveStep {
-    decision: AdaptiveDecision,
-    metronome: MetronomeRequest,
-    precision: PrecisionCommand,
-}
-
-/// Adaptive-mode integration of the composable learning policy.
-///
-/// This is the runtime boundary the architecture reserves for the
-/// application: it assembles an [`AttemptObservation`] from authoritative
-/// scoring evidence and the actual attempt conditions, feeds
-/// [`LearningSession<AdaptiveLearningPolicy>`], and translates the returned
-/// [`LearningDecision`] into the existing execution settings at the attempt
-/// boundary. It never matches hits, scores, schedules audio or owns the
-/// transport clock. The learning policy owns the practice-only tolerance:
-/// `PrecisionMechanism` only applies its safety bounds, context cap and
-/// tempo-change hold, and the legacy tracker is no longer consulted here.
-struct AdaptiveSession {
-    learning: LearningSession<AdaptiveLearningPolicy>,
-    precision: PrecisionMechanism,
-    previous_attempt_bpm: Option<f64>,
-    /// The user's active selection, in score order.
-    selection: Vec<usize>,
-    total_bars: usize,
-    bar_beats: f64,
-    exercise: String,
-    content_hash: String,
-    selected_track: usize,
-    attempt: u64,
-    phase: AdaptivePhase,
-    current_bpm: f64,
-    target_bpm: f64,
-    scope: Vec<usize>,
-    metronome: MetronomeSupport,
-    last_attempt_accuracy: Option<f64>,
-    last_attempt_bpm: f64,
-    recent_full_accuracy: Option<(f64, f64)>,
-    last_improvement: Option<f64>,
-}
-
-impl AdaptiveSession {
-    fn new(
-        settings: AdaptiveSettings,
-        target_bpm: f64,
-        original_bars: Vec<usize>,
-        total_bars: usize,
-        _expected_per_bar: Vec<usize>,
-        bar_beats: f64,
-    ) -> Self {
-        let settings = settings.normalized();
-        let target_bpm = target_bpm.max(1.0);
-        let total_bars = total_bars.max(1);
-        let mut selection = original_bars
-            .into_iter()
-            .filter(|bar| *bar < total_bars)
-            .collect::<Vec<_>>();
-        selection.sort_unstable();
-        selection.dedup();
-        if selection.is_empty() {
-            selection = (0..total_bars).collect();
-        }
-        let min_bpm = settings.min_bpm.min(target_bpm);
-        let max_bpm = settings.max_bpm.max(target_bpm);
-        let config = LearningPolicyConfig {
-            max_consecutive_reductions: settings.failures_before_slowdown,
-            tempo: TempoPolicyConfig {
-                start_bpm: target_bpm,
-                min_bpm,
-                max_bpm,
-                step_bpm: settings.tempo_increase_bpm,
-            },
-            ..LearningPolicyConfig::default()
-        };
-        // The normalized settings keep the start tempo inside its range and
-        // the default acceptance/precision parameters are valid, so this only
-        // fails if the defaults themselves become invalid.
-        let mut learning = LearningSession::new(AdaptiveLearningPolicy, config)
-            .expect("adaptive settings must produce a valid learning configuration");
-        // Coach 2/4 (#514): the adaptive session always cuts precision over to
-        // the learning policy. There is no opt-in switch and no second owner:
-        // after this point the legacy tracker may not move the tolerance.
-        let cut_over = learning.cut_over_precision();
-        debug_assert!(
-            cut_over,
-            "a new learning session starts with the legacy precision authority"
-        );
-        Self {
-            learning,
-            precision: PrecisionMechanism::default(),
-            previous_attempt_bpm: None,
-            scope: selection.clone(),
-            selection,
-            total_bars,
-            bar_beats: bar_beats.max(0.000_001),
-            exercise: String::new(),
-            content_hash: String::new(),
-            selected_track: 0,
-            attempt: 0,
-            phase: AdaptivePhase::Inactive,
-            current_bpm: target_bpm,
-            target_bpm,
-            metronome: MetronomeSupport::Off,
-            last_attempt_accuracy: None,
-            last_attempt_bpm: target_bpm,
-            recent_full_accuracy: None,
-            last_improvement: None,
-        }
-    }
-
-    /// Attach the material identity the observation records, so a track or
-    /// material change cannot reuse mastery evidence from another piece.
-    fn identify(&mut self, exercise: &str, content_hash: &str, selected_track: usize) {
-        self.exercise = exercise.to_string();
-        self.content_hash = content_hash.to_string();
-        self.selected_track = selected_track;
-    }
-
-    fn phase(&self) -> AdaptivePhase {
-        self.phase
-    }
-
-    /// Begin a fresh adaptive session with the full selection at the original
-    /// tempo. The learning policy starts deciding from the first completed
-    /// attempt; no decision is invented here beyond the launch itself.
-    fn start(&mut self) -> AdaptiveDecision {
-        self.phase = AdaptivePhase::Assessment;
-        self.current_bpm = self.target_bpm;
-        self.scope = self.selection.clone();
-        self.attempt = 0;
-        self.previous_attempt_bpm = None;
-        self.last_attempt_accuracy = None;
-        self.last_attempt_bpm = self.target_bpm;
-        self.recent_full_accuracy = None;
-        self.last_improvement = None;
-        let bars = self.selection.clone();
-        self.decision(
-            AdaptiveAction::Start,
-            self.target_bpm,
-            bars,
-            format!(
-                "Coach ready at {} BPM: play the whole selection; the first decision follows your attempt.",
-                splash_bpm(self.target_bpm)
-            ),
-        )
-    }
-
-    /// Consume one completed attempt and apply the learning decision to the
-    /// next attempt's scope, tempo and metronome support.
-    fn observe(
-        &mut self,
-        attempt: &AdaptiveAttempt,
-        conditions: PracticeConditions,
-    ) -> AdaptiveStep {
-        self.attempt += 1;
-        self.last_attempt_bpm = conditions.bpm;
-        self.last_attempt_accuracy = None;
-        self.last_improvement = None;
-        let performed = attempt.performed_bars.clone();
-        let full_scope = performed.len() == self.selection.len()
-            && self.selection.iter().all(|bar| performed.contains(bar));
-        let observation = self.observation(&attempt.summary, &performed, conditions);
-        if full_scope {
-            let accuracy = observation.canonical.accuracy_pct();
-            self.last_attempt_accuracy = Some(accuracy);
-            self.last_improvement =
-                self.recent_full_accuracy
-                    .and_then(|(recent_accuracy, recent_bpm)| {
-                        if (recent_bpm - conditions.bpm).abs() <= 0.000_001 {
-                            let delta = accuracy - recent_accuracy;
-                            (delta.round().abs() >= 1.0).then_some(delta)
-                        } else {
-                            None
-                        }
-                    });
-            self.recent_full_accuracy = Some((accuracy, conditions.bpm));
-        }
-
-        let previous_phase = self.phase;
-        let previous_bpm = conditions.bpm;
-        let previous_scope = self.scope.clone();
-        // A boundary that follows a tempo change is not comparable timing
-        // evidence: the precision mechanism holds the prior tolerance.
-        let tempo_changed = self
-            .previous_attempt_bpm
-            .is_some_and(|previous| (previous - conditions.bpm).abs() > 0.000_001);
-        self.previous_attempt_bpm = Some(conditions.bpm);
-        let (
-            intent,
-            requested_scope,
-            tempo_request,
-            metronome_request,
-            precision_request,
-            explanation,
-        ) = match self.learning.observe(&observation) {
-            Ok(decision) => (
-                decision.intent,
-                decision.scope,
-                decision.tempo,
-                decision.metronome,
-                decision.precision,
-                decision.explanation.summary,
-            ),
-            Err(_) => (
-                PracticeIntent::Hold,
-                PracticeScope::FullSelection,
-                TempoRequest::Hold,
-                MetronomeRequest::Hold,
-                PrecisionRequest::Hold,
-                "Holding the current practice conditions at this boundary.".to_string(),
-            ),
-        };
-        // The policy is the only precision authority after cutover; the
-        // mechanism applies its request within the safety bounds, the material
-        // context cap and the tempo-change hold.
-        let precision = self.learning.apply_precision(
-            &self.precision,
-            precision_request,
-            conditions.practice_tolerance_ms,
-            tempo_changed,
-            conditions.context_cap_ms,
-            AttemptQuality::from_canonical(observation.canonical),
-        );
-
-        let bpm = match tempo_request {
-            TempoRequest::Hold => conditions.bpm,
-            TempoRequest::Set(bpm) => bpm,
-        };
-        let bars = match requested_scope {
-            PracticeScope::FullSelection => self.selection.clone(),
-            PracticeScope::Section(range) => self.scoped_bars(range),
-        };
-        self.metronome = match metronome_request {
-            MetronomeRequest::Hold => self.metronome,
-            MetronomeRequest::Set(metronome) => metronome,
-        };
-        self.current_bpm = bpm;
-        self.phase = phase_for_decision(intent, requested_scope, previous_phase, previous_bpm, bpm);
-        self.scope = bars.clone();
-        let action = action_for_decision(
-            intent,
-            requested_scope,
-            previous_bpm,
-            bpm,
-            &bars,
-            &previous_scope,
-        );
-        AdaptiveStep {
-            decision: self.decision(action, bpm, bars, explanation),
-            metronome: metronome_request,
-            precision,
-        }
-    }
-
-    fn observation(
-        &self,
-        summary: &SessionSummary,
-        performed: &[usize],
-        conditions: PracticeConditions,
-    ) -> AttemptObservation {
-        let mut observation = diagnosis_observation(
-            self.attempt,
-            &self.exercise,
-            performed,
-            conditions,
-            self.bar_beats,
-            summary,
-        );
-        observation.content_hash = self.content_hash.clone();
-        observation.selected_track = self.selected_track;
-        observation
-    }
-
-    fn scoped_bars(&self, range: BarRange) -> Vec<usize> {
-        let selected = self
-            .selection
-            .iter()
-            .copied()
-            .filter(|bar| range.contains(*bar))
-            .collect::<Vec<_>>();
-        if !selected.is_empty() {
-            return selected;
-        }
-        let within_material = range
-            .bars()
-            .filter(|bar| *bar < self.total_bars)
-            .collect::<Vec<_>>();
-        if within_material.is_empty() {
-            self.selection.clone()
-        } else {
-            within_material
-        }
-    }
-
-    fn decision(
-        &self,
-        action: AdaptiveAction,
-        bpm: f64,
-        bars: Vec<usize>,
-        explanation: String,
-    ) -> AdaptiveDecision {
-        AdaptiveDecision {
-            phase: self.phase,
-            action,
-            bpm,
-            bars,
-            explanation,
-            attempt_accuracy: self.last_attempt_accuracy,
-            attempt_bpm: self.last_attempt_bpm,
-            improvement_points: self.last_improvement,
-            baseline_accuracy: None,
-        }
-    }
-}
-
-/// Presentation phase for a learning decision. A section scope is the
-/// established bar-practice presentation; full-selection intents keep the
-/// existing phase vocabulary so count-in and announcement behaviour stay
-/// unchanged.
-fn phase_for_decision(
-    intent: PracticeIntent,
-    scope: PracticeScope,
-    previous_phase: AdaptivePhase,
-    previous_bpm: f64,
-    bpm: f64,
-) -> AdaptivePhase {
-    if matches!(scope, PracticeScope::Section(_)) {
-        return AdaptivePhase::BarPractice;
-    }
-    match intent {
-        PracticeIntent::Familiarise | PracticeIntent::Repeat | PracticeIntent::Hold => {
-            AdaptivePhase::Assessment
-        }
-        PracticeIntent::Consolidate => AdaptivePhase::Consolidation,
-        PracticeIntent::Advance => AdaptivePhase::Acceleration,
-        PracticeIntent::Revisit => {
-            if bpm < previous_bpm - 0.000_001 {
-                AdaptivePhase::Deceleration
-            } else {
-                AdaptivePhase::Assessment
-            }
-        }
-        PracticeIntent::AddSupport | PracticeIntent::RemoveSupport => previous_phase,
-        PracticeIntent::Complete => AdaptivePhase::Consolidation,
-    }
-}
-
-/// Execution action for a learning decision, preserving the existing
-/// count-in/continuity rules (a scope or tempo change restarts; an unchanged
-/// single-bar repeat continues seamlessly).
-fn action_for_decision(
-    intent: PracticeIntent,
-    scope: PracticeScope,
-    previous_bpm: f64,
-    bpm: f64,
-    bars: &[usize],
-    previous_bars: &[usize],
-) -> AdaptiveAction {
-    if bpm > previous_bpm + 0.000_001 {
-        return AdaptiveAction::IncreaseTempo;
-    }
-    if bpm < previous_bpm - 0.000_001 {
-        return AdaptiveAction::ReduceTempo;
-    }
-    match intent {
-        PracticeIntent::Consolidate => AdaptiveAction::BeginConsolidation,
-        PracticeIntent::Complete => AdaptiveAction::BeginReassessment,
-        _ if matches!(scope, PracticeScope::Section(_)) => {
-            if bars != previous_bars && bars.len() == 1 {
-                AdaptiveAction::AdvanceBar
-            } else {
-                AdaptiveAction::Repeat
-            }
-        }
-        _ => AdaptiveAction::Repeat,
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -2784,108 +1925,6 @@ struct LiveJudgement {
     event_id: Option<String>,
     #[serde(default)]
     confirmed: bool,
-}
-
-/// Attempt-lifecycle boundaries that must discard the live timing trend
-/// (issue 532): a trend never spans attempts, tempos, count-ins, pauses or
-/// selections.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TimingTrendBoundary {
-    AttemptStart,
-    TempoChange,
-    CountIn,
-    Pause,
-    Resume,
-    SelectionChange,
-}
-
-/// Shared handle to the pure core [`TimingTrendEstimator`] and its hysteretic
-/// [`TimingCueState`] on the practice path. The estimator is fed exactly once
-/// per confirmed scoring result and reset at every attempt-lifecycle boundary.
-/// It is presentation/coaching state: it never changes scoring, precision
-/// ownership or learning decisions. The optional cue signal is published only
-/// when the cue actually changes, so a steady trend performs no DOM work.
-#[derive(Clone, Default)]
-struct TimingTrendHandle {
-    estimator: Rc<RefCell<TimingTrendEstimator>>,
-    cue: Rc<RefCell<TimingCueState>>,
-    cue_signal: Option<RwSignal<TimingCue>>,
-}
-
-impl TimingTrendHandle {
-    #[cfg(test)]
-    fn new() -> Self {
-        Self::default()
-    }
-
-    /// Production constructor: publish cue transitions to the overlay.
-    fn with_cue(cue_signal: RwSignal<TimingCue>) -> Self {
-        Self {
-            cue_signal: Some(cue_signal),
-            ..Self::default()
-        }
-    }
-
-    /// Feed one authoritative scoring update from `take_feedback_update`.
-    ///
-    /// The scorer delivers each newly confirmed result exactly once (its
-    /// feedback cursor is pinned by the core test
-    /// `v4_confirmed_updates_are_emitted_once_from_the_single_result_store`)
-    /// plus the current provisional projection, so feeding every update counts
-    /// a confirmed matched hit once and provisional hits are ignored by the
-    /// estimator itself. `outgoing_attempt` marks results routed through the
-    /// retained ledger of an attempt that already handed off: they settle the
-    /// previous attempt and must never join the successor's trend.
-    fn observe_update(&self, feedback: &[ScoringFeedback], outgoing_attempt: bool) {
-        if feedback.is_empty() || outgoing_attempt {
-            return;
-        }
-        let mut estimator = self.estimator.borrow_mut();
-        let mut cue = self.cue.borrow_mut();
-        for item in feedback {
-            if estimator.observe_feedback(item) {
-                let next = cue.observe(estimator.snapshot());
-                self.publish_cue(next);
-            }
-        }
-    }
-
-    /// Publish only real transitions. With no signal (unit tests) this is a
-    /// no-op, so the pure handle needs no reactive runtime.
-    fn publish_cue(&self, next: TimingCue) {
-        let Some(signal) = self.cue_signal else {
-            return;
-        };
-        if signal.get_untracked() != next {
-            signal.set(next);
-        }
-    }
-
-    /// Discard all history at a lifecycle boundary. `boundary` documents the
-    /// owner at the call site and keeps the reset rule in one place.
-    fn reset_for(&self, _boundary: TimingTrendBoundary) {
-        self.estimator.borrow_mut().reset();
-        self.reset_cue();
-    }
-
-    /// Clear only the visible cue, keeping the estimator history. Used when the
-    /// Coach mode is switched, so a stale cue can never reappear.
-    fn reset_cue(&self) {
-        let next = self.cue.borrow_mut().reset();
-        self.publish_cue(next);
-    }
-
-    /// Read-only snapshot for the coaching cue (slice 2/2).
-    #[cfg(test)]
-    fn snapshot(&self) -> TimingTrendSnapshot {
-        self.estimator.borrow().snapshot()
-    }
-
-    /// Current coaching cue (neutral when inactive or before enough hits).
-    #[cfg(test)]
-    fn cue(&self) -> TimingCue {
-        self.cue.borrow().cue()
-    }
 }
 
 fn format_practice_time(milliseconds: f64) -> String {
@@ -3978,599 +3017,6 @@ fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary {
     summary_from_results(expected, results)
 }
 
-/// Facts about one transport run that turn its settled summary into
-/// independent per-repetition attempts (#444).
-///
-/// A looped run scores every musical repetition in one continuous ledger.
-/// Diagnosis must see each repetition as its own settled attempt, so this
-/// context partitions that ledger on the expected-note timeline. It never
-/// re-scores: each partition is the same canonical summary arithmetic over the
-/// results the authoritative scorer already produced, so a scoring tail stays
-/// owned by the repetition whose expected note it belongs to.
-#[derive(Debug, Clone)]
-struct RepetitionDiagnosisContext {
-    exercise: String,
-    content_hash: String,
-    selected_track: usize,
-    performed_bars: Vec<usize>,
-    patterns: Vec<BarPattern>,
-    conditions: PracticeConditions,
-    bar_beats: f64,
-    sequence_origin: f64,
-    sequence_length: f64,
-    expected_per_repetition: usize,
-    origin_ms: f64,
-    bpm: f64,
-    tempo_map: Vec<TempoChange>,
-}
-
-impl RepetitionDiagnosisContext {
-    /// Zero-based repetition of one expected timeline beat.
-    fn repetition_of_beat(&self, beat: f64) -> Option<usize> {
-        if !beat.is_finite() || self.sequence_length <= 0.0 {
-            return None;
-        }
-        let relative = beat - self.sequence_origin;
-        if relative < -0.000_001 {
-            return None;
-        }
-        Some((relative.max(0.0) / self.sequence_length).floor() as usize)
-    }
-
-    /// Performance-time bounds of one repetition, on the same origin the
-    /// scorer used.
-    fn repetition_bounds_ms(&self, repetition: usize) -> (f64, f64) {
-        let start = self.sequence_origin + repetition as f64 * self.sequence_length;
-        let end = start + self.sequence_length;
-        (
-            self.origin_ms + elapsed_ms_at_beat(start, self.bpm, &self.tempo_map),
-            self.origin_ms + elapsed_ms_at_beat(end, self.bpm, &self.tempo_map),
-        )
-    }
-
-    /// Repetition that owns an unaddressed hit (extra or wrong instrument) at
-    /// a performance time. These carry no expected beat, so the performed
-    /// timeline is the only honest owner.
-    fn repetition_of_time(&self, time_ms: f64, repetitions: usize) -> usize {
-        if repetitions == 0 || !time_ms.is_finite() {
-            return 0;
-        }
-        for repetition in 0..repetitions {
-            if time_ms < self.repetition_bounds_ms(repetition).1 {
-                return repetition;
-            }
-        }
-        repetitions - 1
-    }
-
-    /// The canonical summary of one repetition inside a longer run.
-    fn summary_for(
-        &self,
-        summary: &SessionSummary,
-        repetition: usize,
-        repetitions: usize,
-    ) -> SessionSummary {
-        if repetitions == 0 {
-            return summary_from_results(0, Vec::new());
-        }
-        let repetition = repetition.min(repetitions - 1);
-        let mut grouped: Vec<Vec<HitResult>> = vec![Vec::new(); repetitions];
-        for result in &summary.results {
-            let index = match result.expected_beat {
-                Some(beat) => self
-                    .repetition_of_beat(beat)
-                    .unwrap_or(0)
-                    .min(repetitions - 1),
-                None => result
-                    .actual_timestamp_ms
-                    .or(result.observed_ms)
-                    .map(|time| self.repetition_of_time(time, repetitions))
-                    .unwrap_or(repetitions - 1),
-            };
-            grouped[index].push(result.clone());
-        }
-        summary_from_results(
-            self.expected_per_repetition,
-            std::mem::take(&mut grouped[repetition]),
-        )
-    }
-
-    /// Fully attributed attempt observation for one repetition.
-    fn observation(&self, attempt: u64, summary: &SessionSummary) -> AttemptObservation {
-        let mut observation = diagnosis_observation(
-            attempt,
-            &self.exercise,
-            &self.performed_bars,
-            self.conditions,
-            self.bar_beats,
-            summary,
-        );
-        observation.content_hash = self.content_hash.clone();
-        observation.selected_track = self.selected_track;
-        observation.patterns = self.patterns.clone();
-        observation
-    }
-}
-
-/// Per-repetition diagnosis of a continuous ordinary-practice run.
-///
-/// It reads the authoritative scorer; it never owns a second ledger. A
-/// repetition is consumed only once its scoring tail has settled
-/// (`target + 2 * match` behind the scorer watermark), so a boundary hit or a
-/// late delivery cannot be attributed to the following repetition.
-struct ContinuousRepetitionDiagnosis {
-    context: RepetitionDiagnosisContext,
-    next: usize,
-    match_ms: f64,
-}
-
-impl ContinuousRepetitionDiagnosis {
-    fn settled(&mut self, scorer: &IncrementalScorer, repetitions: usize) -> Vec<SessionSummary> {
-        let watermark = scorer.watermark_ms();
-        if !watermark.is_finite() {
-            return Vec::new();
-        }
-        let mut count = 0;
-        while self.next + count < repetitions {
-            let (_, end_ms) = self.context.repetition_bounds_ms(self.next + count);
-            if watermark < end_ms + 2.0 * self.match_ms {
-                break;
-            }
-            count += 1;
-        }
-        if count == 0 {
-            return Vec::new();
-        }
-        let summary = scorer.summary();
-        let mut settled = Vec::with_capacity(count);
-        for _ in 0..count {
-            settled.push(self.context.summary_for(&summary, self.next, repetitions));
-            self.next += 1;
-        }
-        settled
-    }
-
-    /// Every repetition still outstanding after the run's final settlement.
-    fn remaining(&mut self, summary: &SessionSummary, repetitions: usize) -> Vec<SessionSummary> {
-        let mut remaining = Vec::new();
-        while self.next < repetitions {
-            remaining.push(self.context.summary_for(summary, self.next, repetitions));
-            self.next += 1;
-        }
-        remaining
-    }
-}
-
-/// UI signals for a surfaced diagnosis prompt.
-struct DiagnosisPromptSignals<'a> {
-    prompt: &'a RwSignal<Option<DiagnosisRecommendation>>,
-    dismissed: &'a RwSignal<Option<String>>,
-    run_dismissed: &'a RwSignal<Option<String>>,
-}
-
-/// Record settled repetition summaries as independent diagnosis attempts.
-///
-/// One attempt id, one `LearningState` record and at most one policy decision
-/// per repetition: a long loop session therefore produces exactly one
-/// observation per completed musical repetition, never one per transport chunk
-/// and never a duplicate for the same repetition.
-fn record_repetition_summaries(
-    state: &Rc<RefCell<LearningState>>,
-    policy: &Rc<RefCell<DiagnosisPolicy>>,
-    attempt_counter: &Rc<Cell<u64>>,
-    signals: &DiagnosisPromptSignals,
-    context: &RepetitionDiagnosisContext,
-    summaries: &[SessionSummary],
-    consult_policy: bool,
-) {
-    if summaries.is_empty() {
-        return;
-    }
-    let mut state = state.borrow_mut();
-    let mut policy = policy.borrow_mut();
-    for summary in summaries {
-        let attempt = attempt_counter.get() + 1;
-        attempt_counter.set(attempt);
-        let observation = context.observation(attempt, summary);
-        state.record(&observation, 0);
-        if !consult_policy {
-            continue;
-        }
-        if let DiagnosisOutcome::Recommendation(recommendation) =
-            policy.observe(&state, &observation, PracticeMode::Practice)
-        {
-            if diagnosis_prompt_suppressed(
-                &recommendation,
-                signals.dismissed.get_untracked().as_deref(),
-                signals.run_dismissed.get_untracked().as_deref(),
-            ) {
-                policy.choose(DiagnosisChoice::Dismiss, &recommendation);
-            } else {
-                signals.prompt.set(Some(recommendation));
-            }
-        }
-    }
-}
-
-/// Metronome support active for an attempt, in the diagnosis policy's terms.
-fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> MetronomeSupport {
-    if !metronome {
-        MetronomeSupport::Off
-    } else if subdivision > 1 {
-        MetronomeSupport::Subdivision
-    } else {
-        MetronomeSupport::Click
-    }
-}
-
-/// The metronome conditions an attempt actually ran with.
-///
-/// A drained attempt keeps the value captured at its own launch; support
-/// applied while its seamless successor is already playing must not be
-/// attributed to it. An ordinary attempt uses its own launched conditions.
-fn attempt_metronome_support(
-    drained: Option<MetronomeSupport>,
-    launched: MetronomeSupport,
-) -> MetronomeSupport {
-    drained.unwrap_or(launched)
-}
-
-/// Maps timeline beats back to source bars for diagnosis.
-///
-/// `expected_beat` is a timeline beat from the expanded sequence, not a source
-/// beat. The playback layer expands the selection onto a contiguous timeline
-/// starting at the first performed bar, so the timeline bar maps back through
-/// the performed sequence: `position = timeline_bar - first`, then
-/// `performed[position % performed.len()]` for loops.
-struct DiagnosisBarMap<'a> {
-    bar_beats: f64,
-    performed_bars: &'a [usize],
-}
-
-impl<'a> DiagnosisBarMap<'a> {
-    fn new(bar_beats: f64, performed_bars: &'a [usize]) -> Option<Self> {
-        if !bar_beats.is_finite() || bar_beats <= 0.0 || performed_bars.is_empty() {
-            return None;
-        }
-        Some(Self {
-            bar_beats,
-            performed_bars,
-        })
-    }
-
-    fn source_bar(&self, beat: f64) -> Option<usize> {
-        if !beat.is_finite() {
-            return None;
-        }
-        let timeline_bar = (beat.max(0.0) / self.bar_beats).floor() as usize;
-        let first = *self.performed_bars.first()?;
-        let position = timeline_bar.checked_sub(first)?;
-        self.performed_bars
-            .get(position % self.performed_bars.len())
-            .copied()
-    }
-}
-
-fn empty_bar_observation(bar: usize) -> BarObservation {
-    BarObservation {
-        bar,
-        expected: 0,
-        perfect: 0,
-        good: 0,
-        early: 0,
-        late: 0,
-        missed: 0,
-        extra: 0,
-        wrong_instrument: 0,
-        matched_errors_ms: Vec::new(),
-    }
-}
-
-fn record_bar_judgement(entry: &mut BarObservation, judgement: Judgement) {
-    entry.expected += 1;
-    match judgement {
-        Judgement::Perfect => entry.perfect += 1,
-        Judgement::Good | Judgement::OnTime => entry.good += 1,
-        Judgement::Early => entry.early += 1,
-        Judgement::Late => entry.late += 1,
-        Judgement::Missed => entry.missed += 1,
-        Judgement::Extra => entry.extra += 1,
-        Judgement::WrongInstrument => entry.wrong_instrument += 1,
-    }
-}
-
-/// Group canonical hit results into per-bar observations for diagnosis.
-///
-/// Extra hits carry no expected beat and stay in the attempt-level canonical
-/// counts.
-fn diagnosis_bar_observations(
-    results: &[rudiment_core::HitResult],
-    bar_beats: f64,
-    performed_bars: &[usize],
-) -> Vec<BarObservation> {
-    let Some(bar_map) = DiagnosisBarMap::new(bar_beats, performed_bars) else {
-        return Vec::new();
-    };
-    let mut bars: BTreeMap<usize, BarObservation> = BTreeMap::new();
-    for result in results {
-        let Some(bar) = result
-            .expected_beat
-            .and_then(|beat| bar_map.source_bar(beat))
-        else {
-            continue;
-        };
-        let entry = bars
-            .entry(bar)
-            .or_insert_with(|| empty_bar_observation(bar));
-        record_bar_judgement(entry, result.judgement);
-        if matches!(
-            result.judgement,
-            Judgement::Perfect
-                | Judgement::Good
-                | Judgement::OnTime
-                | Judgement::Early
-                | Judgement::Late
-        ) && let Some(error) = result.error_ms
-        {
-            entry.matched_errors_ms.push(error);
-        }
-    }
-    bars.into_values().collect()
-}
-
-/// Build the read-only attempt observation the diagnosis policy consumes.
-fn diagnosis_observation(
-    attempt: u64,
-    exercise: &str,
-    performed_bars: &[usize],
-    conditions: PracticeConditions,
-    bar_beats: f64,
-    summary: &SessionSummary,
-) -> AttemptObservation {
-    let mut observation =
-        AttemptObservation::new(attempt, exercise, performed_bars.to_vec(), conditions);
-    observation.canonical =
-        CanonicalAttemptResult::from_results(summary.expected, &summary.results);
-    observation.bars = diagnosis_bar_observations(&summary.results, bar_beats, performed_bars);
-    observation
-}
-
-/// Stable identity of a surfaced recommendation for persisted dismissal.
-///
-/// It mirrors the policy's own prompt key: the same exercise, section,
-/// practice conditions and evidence digest never re-prompt after a dismissal,
-/// while changed or worsening evidence produces a new key.
-fn diagnosis_prompt_key(recommendation: &DiagnosisRecommendation) -> String {
-    let evidence = &recommendation.evidence;
-    format!(
-        "{}|{}|{}|{}|{}",
-        diagnosis_recommendation_identity(recommendation),
-        evidence.failing_attempts,
-        evidence.failed_required,
-        evidence.wrong_instrument,
-        evidence.extra,
-    )
-}
-
-/// The part of a recommendation's identity that does not grow with every
-/// further failing repetition: exercise, suggested section and the conditions
-/// the evidence was performed under.
-///
-/// During one continuous loop run the evidence counts increase monotonically
-/// while the weakness itself is unchanged. Dismissal is therefore remembered
-/// by this stable identity for the rest of the run, so dismissing a suggestion
-/// and continuing to loop does not bring it straight back.
-fn diagnosis_recommendation_identity(recommendation: &DiagnosisRecommendation) -> String {
-    let evidence = &recommendation.evidence;
-    let conditions = evidence.conditions;
-    let canonical = conditions.canonical;
-    format!(
-        "{}|{}|{}|{:.6}|{}|{:.9}|{:.9}|{:.6}|{:.6}|{:.6}",
-        evidence.exercise,
-        recommendation.range.start,
-        recommendation.range.end,
-        conditions.bpm,
-        conditions.metronome.label(),
-        conditions.practice_tolerance_ms,
-        conditions.context_cap_ms,
-        canonical.perfect_ms,
-        canonical.good_ms,
-        canonical.match_ms,
-    )
-}
-
-/// Whether a surfaced recommendation is already dismissed.
-///
-/// The persisted key suppresses the exact evidence across reloads. The
-/// run-scoped identity additionally suppresses the same section and conditions
-/// while a continuous loop keeps producing more of the same evidence.
-fn diagnosis_prompt_suppressed(
-    recommendation: &DiagnosisRecommendation,
-    persisted: Option<&str>,
-    run_dismissed: Option<&str>,
-) -> bool {
-    persisted == Some(diagnosis_prompt_key(recommendation).as_str())
-        || run_dismissed == Some(diagnosis_recommendation_identity(recommendation).as_str())
-}
-
-/// #362: what a settled focused-trial attempt should do with the running
-/// seamless placeholder, if there is one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TrialBoundaryAction {
-    /// The placeholder already performs the decided stage; keep it running.
-    KeepPlaceholder,
-    /// The placeholder performs the stage just left; adopt the decision at its
-    /// own musical boundary.
-    DeferLaunch,
-    /// No placeholder is running: launch the decided pass immediately.
-    Launch,
-    /// The trial consumption is over; stop a leftover placeholder.
-    Stop,
-}
-
-fn trial_boundary_action(
-    stage: Option<TrialStage>,
-    awaiting_choice: bool,
-    placeholder_running: bool,
-    placeholder_stage: Option<TrialStage>,
-) -> TrialBoundaryAction {
-    // #364: a bounded recovery offer is a choice point, not another pass. Stop
-    // the transport and wait for the learner to restart at the same tempo or
-    // exit, so persistent difficulty cannot loop or oscillate.
-    if awaiting_choice {
-        return TrialBoundaryAction::Stop;
-    }
-    match stage {
-        Some(TrialStage::Focus | TrialStage::Reassess) => {
-            if !placeholder_running {
-                TrialBoundaryAction::Launch
-            } else if placeholder_stage == stage {
-                TrialBoundaryAction::KeepPlaceholder
-            } else {
-                TrialBoundaryAction::DeferLaunch
-            }
-        }
-        _ => TrialBoundaryAction::Stop,
-    }
-}
-
-/// #364: whether a settled focused-trial attempt may launch another pass
-/// automatically.
-///
-/// A bounded recovery offer waits for the learner's restart or exit, and an
-/// incomparable attempt is not evidence for continuing the cycle.
-fn trial_continues_after_attempt(
-    stage: Option<TrialStage>,
-    awaiting_choice: bool,
-    last_comparable: bool,
-) -> bool {
-    !awaiting_choice
-        && last_comparable
-        && matches!(stage, Some(TrialStage::Focus | TrialStage::Reassess))
-}
-
-/// #364: apply the settings a cancelled focused trial must restore.
-///
-/// A trial may have started below the original target tempo, so the original
-/// tempo is part of the restoration: leaving the slowed practice tempo behind
-/// would make the next adaptive session adopt it as its target.
-#[allow(clippy::too_many_arguments)]
-fn restore_trial_settings(
-    restored: TrialRestoration,
-    selected_bars: RwSignal<Vec<usize>>,
-    loops: RwSignal<u8>,
-    repeat_bar_until_good: RwSignal<bool>,
-    precision_tolerance: RwSignal<f64>,
-    bpm: RwSignal<f64>,
-    metronome: RwSignal<bool>,
-    subdivision: RwSignal<u8>,
-) {
-    selected_bars.set(restored.selection);
-    loops.set(restored.loops);
-    repeat_bar_until_good.set(restored.repeat_until_good);
-    precision_tolerance.set(restored.tolerance_ms);
-    bpm.set(restored.bpm);
-    restore_metronome_support(
-        restored.metronome,
-        restored.subdivision,
-        metronome,
-        subdivision,
-    );
-}
-
-/// #393: discard the focused trial when the whole exercise is restored.
-///
-/// A full reset supersedes the trial: applying its [`TrialRestoration`] would
-/// put the pre-trial tempo, selection and loops back and silently undo the
-/// reset. Only the exact metronome support the trial interrupted is restored,
-/// together with the autonomous precision tolerance the trial had frozen.
-#[allow(clippy::too_many_arguments)]
-fn discard_trial_for_exercise_reset(
-    trial_session: &Rc<RefCell<Option<TrialSession>>>,
-    trial_pending: &Rc<RefCell<Option<ExecutionStart>>>,
-    trial_placeholder_stage: &Rc<Cell<Option<TrialStage>>>,
-    trial_prompt: RwSignal<Option<TrialPrompt>>,
-    trial_precision_hold: RwSignal<Option<f64>>,
-    precision_tolerance: RwSignal<f64>,
-    precision_tracker: &Rc<RefCell<PrecisionTracker>>,
-    metronome: RwSignal<bool>,
-    subdivision: RwSignal<u8>,
-) {
-    if let Some(mut session) = trial_session.borrow_mut().take() {
-        let restored = session.cancel();
-        // Deliberately ignore restored tempo/selection/loops: the full reset
-        // already installed the exercise defaults. Support is presentation
-        // state the reset does not otherwise own, so put the learner's own
-        // metronome back exactly.
-        restore_metronome_support(
-            restored.metronome,
-            restored.subdivision,
-            metronome,
-            subdivision,
-        );
-    }
-    trial_pending.borrow_mut().take();
-    trial_placeholder_stage.set(None);
-    trial_prompt.set(None);
-    trial_precision_hold.set(None);
-    precision_tolerance.set(precision_tracker.borrow().tolerance_ms());
-}
-
-/// #365: map a practice-support level onto the existing metronome controls.
-///
-/// This is presentation integration only: the click itself is still scheduled
-/// by the existing audio layer, and canonical scoring never sees it.
-fn apply_metronome_support(
-    support: MetronomeSupport,
-    metronome: RwSignal<bool>,
-    subdivision: RwSignal<u8>,
-) {
-    match support {
-        MetronomeSupport::Off => metronome.set(false),
-        MetronomeSupport::Click => {
-            metronome.set(true);
-            subdivision.set(1);
-        }
-        MetronomeSupport::Subdivision => {
-            metronome.set(true);
-            subdivision.set(2);
-        }
-    }
-}
-
-/// Restore the exact metronome settings a trial interrupted.
-///
-/// [`apply_metronome_support`] describes a support *level* for the next
-/// attempt, where any subdivision above a click is equivalent. Leaving the
-/// trial is different: the learner's own subdivision (for example sixteenth
-/// notes) must come back exactly, together with whether the click was on.
-fn restore_metronome_support(
-    support: MetronomeSupport,
-    subdivision_steps: u8,
-    metronome: RwSignal<bool>,
-    subdivision: RwSignal<u8>,
-) {
-    metronome.set(support != MetronomeSupport::Off);
-    subdivision.set(subdivision_steps.max(1));
-}
-
-/// #362: the practice-only tolerance at an attempt boundary.
-///
-/// A focused trial owns it while held: an autonomous precision request is
-/// ignored by [`PrecisionHold::request`] and only the material safety cap can
-/// lower the frozen value. Without a hold the caller keeps its own value.
-fn resolve_practice_tolerance(
-    held: Option<f64>,
-    autonomous_request: Option<f64>,
-    context_cap_ms: f64,
-) -> Option<f64> {
-    held.map(|held| {
-        let hold = PrecisionHold::new(held);
-        hold.request(autonomous_request)
-            .unwrap_or_else(|| hold.effective(context_cap_ms).tolerance_ms)
-    })
-}
-
 fn confirmed_attempt_is_good(summary: &SessionSummary, tolerance: RepeatTolerance) -> bool {
     // A rest-only bar expects no notes, so it is a valid attempt that passes
     // exactly when the player stayed silent: every expected note (none) was
@@ -5487,6 +3933,211 @@ async fn reload_history(
     warm_up_history_ready.set(true);
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_adaptive_advance(
+    start: StartRun,
+    controller: Rc<RefCell<Option<AdaptiveSession>>>,
+    bpm_signal: RwSignal<f64>,
+    adaptive_bars_signal: RwSignal<Option<Vec<usize>>>,
+    adaptive_status_signal: RwSignal<Option<AdaptiveStatus>>,
+    adaptive_splash_signal: RwSignal<Option<AdaptiveSplash>>,
+    pending_launch_for_advance: PendingLaunchSlot,
+    filler_active_for_advance: Rc<Cell<bool>>,
+    metronome_for_advance: RwSignal<bool>,
+    subdivision_for_advance: RwSignal<u8>,
+    run_metronome_for_advance: Rc<Cell<MetronomeSupport>>,
+    drained_metronome_for_advance: Rc<Cell<Option<MetronomeSupport>>>,
+    precision_for_advance: RwSignal<f64>,
+    excellent_for_advance: RwSignal<f64>,
+    on_time_for_advance: RwSignal<f64>,
+    exercise_for_advance: RwSignal<Exercise>,
+    bar_sequence: Memo<Arc<BarSequence>>,
+    count_in: RwSignal<u8>,
+) -> AdaptiveAdvance {
+    Rc::new(move |summary: SessionSummary, placeholder_running: bool| {
+        // Consume any retained-attempt conditions first so an early return
+        // can never leave them to be attributed to a later attempt.
+        let drained_metronome = drained_metronome_for_advance.take();
+        let mut controller_ref = controller.borrow_mut();
+        let Some(controller) = controller_ref.as_mut() else {
+            // No active session: nothing will launch a successor, so the
+            // continuous adaptive transport must be stopped here.
+            stop_audio();
+            return;
+        };
+        let performed = bar_sequence.get_untracked().bars().to_vec();
+        let performed_for_placeholder = performed.clone();
+        let current_bpm = bpm_signal.get_untracked();
+        let current_exercise = exercise_for_advance.get_untracked();
+        // The conditions the completed attempt actually ran with are part
+        // of the observation: a conclusion can never be detached from the
+        // tempo, metronome support, tolerance and material cap that
+        // produced its evidence.
+        let conditions = PracticeConditions {
+            bpm: current_bpm,
+            // The support this attempt actually launched with: a drained
+            // attempt keeps its own captured value, and support applied
+            // while its seamless successor already runs is never
+            // attributed to it.
+            metronome: attempt_metronome_support(
+                drained_metronome,
+                run_metronome_for_advance.get(),
+            ),
+            practice_tolerance_ms: precision_for_advance.get_untracked(),
+            context_cap_ms: context_cap_ms(
+                &current_exercise.hits,
+                current_bpm,
+                &current_exercise.tempo_map,
+            ),
+            canonical: CanonicalWindows {
+                perfect_ms: excellent_for_advance.get_untracked(),
+                good_ms: on_time_for_advance.get_untracked(),
+                match_ms: DEFAULT_MATCH_MS,
+            },
+        };
+        // The controller phase before `observe` is the phase the completed
+        // attempt was performed in; it distinguishes a full-sheet attempt
+        // ending in remediation entry (issue 193) from a repeat inside
+        // remediation.
+        let previous_phase = controller.phase();
+        let step = controller.observe(
+            &AdaptiveAttempt {
+                summary: summary.clone(),
+                performed_bars: performed,
+            },
+            conditions,
+        );
+        let decision = step.decision;
+        let metronome_request = step.metronome;
+        // #514: the policy owns the practice-only tolerance in an adaptive
+        // session. The mechanism has already applied its safety bounds,
+        // context cap and tempo-change hold, so applying this value is the
+        // only tolerance mutation at the boundary.
+        let precision_changed =
+            (step.precision.tolerance_ms - conditions.practice_tolerance_ms).abs() > f64::EPSILON;
+        precision_for_advance.set(step.precision.tolerance_ms);
+        adaptive_status_signal.set(Some(AdaptiveStatus::from_decision(&decision)));
+        drop(controller_ref);
+        // The learning policy's metronome request is applied through the
+        // same bridge-backed controls the user owns; it never schedules
+        // audio itself. A run's click is fixed when it launches, so a
+        // support change is an execution change too: the seamless
+        // placeholder shortcut below must not keep a run whose support the
+        // decision just replaced.
+        let metronome_before = diagnosis_metronome_support(
+            metronome_for_advance.get_untracked(),
+            subdivision_for_advance.get_untracked(),
+        );
+        let metronome_changed = matches!(
+            metronome_request,
+            MetronomeRequest::Set(support) if support != metronome_before
+        );
+        match metronome_request {
+            MetronomeRequest::Hold => {}
+            MetronomeRequest::Set(MetronomeSupport::Off) => {
+                metronome_for_advance.set(false);
+            }
+            MetronomeRequest::Set(MetronomeSupport::Click) => {
+                metronome_for_advance.set(true);
+                subdivision_for_advance.set(1);
+            }
+            MetronomeRequest::Set(MetronomeSupport::Subdivision) => {
+                metronome_for_advance.set(true);
+                if subdivision_for_advance.get_untracked() < 2 {
+                    subdivision_for_advance.set(2);
+                }
+            }
+        }
+        let start = start.clone();
+        // Full-sheet attempts (the initial assessment, repeats, tempo
+        // changes and the return from bar practice) always begin with the
+        // configured count-in at the upcoming attempt's tempo. A tempo
+        // change during the single-bar looping phase also counts in at
+        // the new tempo (issue 194), and so does the unchanged-tempo
+        // entry into remediation after a full-piece attempt (issues 193
+        // and 230); only unchanged-tempo bar repetitions inside
+        // remediation continue seamlessly without a count-in so focused
+        // repetitions stay continuous.
+        let count_bars =
+            adaptive_count_in_bars(&decision, previous_phase, count_in.get_untracked());
+        // The transition announcement shows during the count-in before
+        // the upcoming attempt. Unchanged-tempo repetitions without a
+        // count-in stay uninterrupted: no splash, only the status line.
+        // A genuine entry into bar practice announces the upcoming
+        // remedial bars instead of the plain phase heading (issue 230).
+        if count_bars > 0 {
+            let status = AdaptiveStatus::from_decision(&decision);
+            let splash = if decision.action == AdaptiveAction::BeginDiagnostic {
+                // Issue 241: the diagnostic transition announces the
+                // progress check at the original tempo.
+                AdaptiveSplash::diagnostic_entry(&status)
+            } else if decision.phase == AdaptivePhase::BarPractice
+                && previous_phase != AdaptivePhase::BarPractice
+            {
+                AdaptiveSplash::bar_practice_entry(&status)
+            } else {
+                AdaptiveSplash::from_status(&status)
+            };
+            adaptive_splash_signal.set(Some(splash));
+        }
+        // Placeholder successor (issue 158): when the drain hands back a
+        // summary after the boundary, a seamless successor at the current
+        // tempo, scope and metronome support is already running. If the
+        // decision would launch exactly that attempt, keep it instead of
+        // relaunching it; any different outcome (tempo, scope or support
+        // change, configured count-in) replaces it with a fresh clock at
+        // the upcoming attempt's parameters.
+        if placeholder_running {
+            // A non-filler placeholder already is the decided attempt
+            // when the decision repeats it at the same tempo, scope and
+            // support; an assessment filler never is (issue 158): the
+            // decided attempt replaces the filler at the filler's own
+            // boundary handoff.
+            if placeholder_matches_decision(
+                count_bars,
+                filler_active_for_advance.get(),
+                PlaceholderChanges {
+                    metronome: metronome_changed,
+                    precision: precision_changed,
+                },
+                decision.bpm,
+                current_bpm,
+                &decision.bars,
+                &performed_for_placeholder,
+            ) {
+                // The running placeholder already is the decided attempt.
+                return;
+            }
+            // The decision changed the upcoming attempt (tempo, scope or
+            // metronome support).
+            // Launching it immediately would restart the clock mid-bar and
+            // pull its first downbeat ahead of the bar grid; instead defer
+            // the launch to the placeholder's own boundary handoff, where
+            // the still-running transport adopts the decided attempt
+            // exactly at the musical boundary.
+            *pending_launch_for_advance.borrow_mut() = Some(PendingAdaptiveLaunch {
+                start: ExecutionStart::resolve(CountIn::from_stored(count_bars), count_bars == 0),
+                bpm: Tempo::clamped(decision.bpm),
+                bars: decision.bars,
+            });
+            return;
+        }
+        bpm_signal.set(decision.bpm);
+        adaptive_bars_signal.set(Some(decision.bars));
+        spawn_local(async move {
+            // An adaptive successor attempt adopts the still-running
+            // transport so a repeated bar continues seamlessly at the
+            // musical boundary (issue 127); full-sheet attempts (issue
+            // 131) restart with the configured count-in at the upcoming
+            // attempt's tempo.
+            start(ExecutionStart::resolve(
+                CountIn::from_stored(count_bars),
+                count_bars == 0,
+            ));
+        });
+    })
+}
+
 #[component]
 fn App() -> impl IntoView {
     let exercise = RwSignal::new(paradiddle());
@@ -6368,176 +5019,20 @@ fn App() -> impl IntoView {
     // seamless trial continuation makes the same decision as a restarted one.
     // It only updates trial state, its prompt and the settings the trial owns;
     // it never changes tempo or metronome.
-    let trial_observe_boundary: Rc<dyn Fn(&AttemptObservation)> = {
-        let trial_session = trial_session.clone();
-        Rc::new(move |observation| {
-            let mut trial = trial_session.borrow_mut();
-            let Some(session) = trial.as_mut() else {
-                return;
-            };
-            let required = session.acceptance().required_clean_attempts;
-            let range = session.focus();
-            match session.observe(observation) {
-                TrialEvent::Familiarising { remaining } => {
-                    trial_prompt.set(Some(TrialPrompt::Practising {
-                        range,
-                        clean_streak: 0,
-                        required,
-                        note: format!(
-                            "Familiarising: {remaining} attempt(s) before the section is assessed."
-                        ),
-                    }));
-                }
-                TrialEvent::Practising {
-                    clean_streak,
-                    required,
-                    effective_tolerance_ms,
-                } => {
-                    trial_prompt.set(Some(TrialPrompt::Practising {
-                        range,
-                        clean_streak,
-                        required,
-                        note: format!(
-                            "Focused bars {}-{} · {clean_streak}/{required} clean repetitions · tolerance {effective_tolerance_ms:.0} ms held",
-                            range.start + 1,
-                            range.end + 1
-                        ),
-                    }));
-                }
-                TrialEvent::NotComparable {
-                    effective_tolerance_ms,
-                    requested_tolerance_ms,
-                } => {
-                    trial_prompt.set(Some(TrialPrompt::NotComparable {
-                        range,
-                        note: format!(
-                            "Conditions changed: effective tolerance {effective_tolerance_ms:.0} ms versus the held {requested_tolerance_ms:.0} ms. This attempt is not comparable, so the clean streak restarted."
-                        ),
-                    }));
-                }
-                TrialEvent::Competent {
-                    clean_attempts,
-                    mean_accuracy_pct,
-                    restoration,
-                } => {
-                    // Return to the original context before reassessment, but
-                    // keep the trial's precision ownership through the
-                    // reassessment pass: autonomous adjustments would change
-                    // the conditions being compared. The pass is also
-                    // single-pass: a continuous loop would never settle it.
-                    selected_bars.set(restoration.selection.clone());
-                    loops.set(session.single_pass_loops());
-                    repeat_bar_until_good.set(false);
-                    // Competence is only concluded at the original target.
-                    bpm.set(restoration.bpm);
-                    let cap = observation.conditions.context_cap_ms;
-                    trial_precision_hold.set(Some(restoration.tolerance_ms));
-                    precision_tolerance.set(
-                        resolve_practice_tolerance(Some(restoration.tolerance_ms), None, cap)
-                            .unwrap_or(restoration.tolerance_ms),
-                    );
-                    if phase.get_untracked() == "paused" {
-                        selection_changed.set(true);
-                    }
-                    trial_prompt.set(Some(TrialPrompt::Competent {
-                        range,
-                        note: format!(
-                            "{clean_attempts} clean repetitions at {mean_accuracy_pct:.0}% mean accuracy. Original selection restored: run the full exercise once to reassess."
-                        ),
-                    }));
-                }
-                TrialEvent::TempoAdvanced {
-                    from_bpm,
-                    to_bpm,
-                    count_in,
-                    target_reached,
-                } => {
-                    // Apply the tempo at this musical boundary. A changed tempo
-                    // is a new attempt, so the execution layer's configured
-                    // count-in governs it.
-                    bpm.set(to_bpm);
-                    if phase.get_untracked() == "paused" {
-                        selection_changed.set(true);
-                    }
-                    let count_in = match count_in {
-                        CountInChoice::Configured => "configured count-in",
-                        CountInChoice::Seamless => "seamless",
-                    };
-                    trial_prompt.set(Some(TrialPrompt::Practising {
-                        range,
-                        clean_streak: 0,
-                        required,
-                        note: format!(
-                            "Tempo advanced {from_bpm:.0} → {to_bpm:.0} BPM after sustained success ({count_in}).{}",
-                            if target_reached {
-                                " Original target reached: rebuild three clean repetitions to conclude competence."
-                            } else {
-                                " Conditions stay fixed."
-                            }
-                        ),
-                    }));
-                }
-                TrialEvent::RecoveryOffered { at_bpm, attempts } => {
-                    // Bounded recovery: the tempo never keeps dropping. The
-                    // existing prompt actions offer a restart at the same tempo
-                    // or an exit that restores the original settings.
-                    trial_prompt.set(Some(TrialPrompt::Practising {
-                        range,
-                        clean_streak: 0,
-                        required,
-                        note: format!(
-                            "{attempts} difficult attempts at the {at_bpm:.0} BPM floor. Practise again at the same tempo or exit; the tempo will not keep dropping."
-                        ),
-                    }));
-                }
-                TrialEvent::Reassessed(reassessment) => {
-                    // The reassessment pass is over: give the learner back
-                    // their original loop, repeat, tempo and tolerance settings
-                    // while keeping the session available for an explicit retry.
-                    let restored = session.restoration().clone();
-                    loops.set(restored.loops);
-                    repeat_bar_until_good.set(restored.repeat_until_good);
-                    bpm.set(restored.bpm);
-                    precision_tolerance.set(restored.tolerance_ms);
-                    restore_metronome_support(
-                        restored.metronome,
-                        restored.subdivision,
-                        metronome,
-                        subdivision,
-                    );
-                    trial_precision_hold.set(None);
-                    trial_prompt.set(Some(TrialPrompt::Reassessed {
-                        range,
-                        verdict: reassessment.verdict,
-                        note: reassessment.explanation,
-                    }));
-                }
-                TrialEvent::SupportChanged { change } => {
-                    // #365: apply exactly one support dimension at this
-                    // boundary. The trial stays the single tolerance owner;
-                    // the metronome controls are presentation only and the
-                    // existing audio layer still schedules the click.
-                    let cap = observation.conditions.context_cap_ms;
-                    trial_precision_hold.set(Some(change.to.tolerance_ms));
-                    precision_tolerance.set(
-                        resolve_practice_tolerance(Some(change.to.tolerance_ms), None, cap)
-                            .unwrap_or(change.to.tolerance_ms),
-                    );
-                    apply_metronome_support(change.to.metronome, metronome, subdivision);
-                    if phase.get_untracked() == "paused" {
-                        selection_changed.set(true);
-                    }
-                    trial_prompt.set(Some(TrialPrompt::Practising {
-                        range,
-                        clean_streak: 0,
-                        required,
-                        note: change.explanation.clone(),
-                    }));
-                }
-                TrialEvent::Finished => {}
-            }
-        })
-    };
+    let trial_observe_boundary = build_trial_observer(
+        trial_session.clone(),
+        trial_prompt,
+        selected_bars,
+        loops,
+        repeat_bar_until_good,
+        bpm,
+        trial_precision_hold,
+        precision_tolerance,
+        phase,
+        selection_changed,
+        metronome,
+        subdivision,
+    );
     let trial_observe_for_finish = trial_observe_boundary.clone();
     let run_metronome_for_finish = run_metronome.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
@@ -8963,210 +7458,26 @@ fn App() -> impl IntoView {
     let close_exercise_reset_view = StoredValue::new_local(close_exercise_reset.clone());
     let confirm_exercise_reset_view = StoredValue::new_local(confirm_exercise_reset.clone());
 
-    let adaptive_advance = {
-        let start = start_new_run.clone();
-        let controller = adaptive_controller.clone();
-        let bpm_signal = bpm;
-        let adaptive_bars_signal = adaptive_bars;
-        let adaptive_status_signal = adaptive_status;
-        let adaptive_splash_signal = adaptive_splash;
-        let pending_launch_for_advance = pending_launch.clone();
-        let filler_active_for_advance = placeholder_is_filler.clone();
-        let metronome_for_advance = metronome;
-        let subdivision_for_advance = subdivision;
-        let run_metronome_for_advance = run_metronome.clone();
-        let drained_metronome_for_advance = drained_metronome.clone();
-        let precision_for_advance = precision_tolerance;
-        let excellent_for_advance = excellent_ms;
-        let on_time_for_advance = on_time_ms;
-        let exercise_for_advance = exercise;
-        Rc::new(move |summary: SessionSummary, placeholder_running: bool| {
-            // Consume any retained-attempt conditions first so an early return
-            // can never leave them to be attributed to a later attempt.
-            let drained_metronome = drained_metronome_for_advance.take();
-            let mut controller_ref = controller.borrow_mut();
-            let Some(controller) = controller_ref.as_mut() else {
-                // No active session: nothing will launch a successor, so the
-                // continuous adaptive transport must be stopped here.
-                stop_audio();
-                return;
-            };
-            let performed = bar_sequence.get_untracked().bars().to_vec();
-            let performed_for_placeholder = performed.clone();
-            let current_bpm = bpm_signal.get_untracked();
-            let current_exercise = exercise_for_advance.get_untracked();
-            // The conditions the completed attempt actually ran with are part
-            // of the observation: a conclusion can never be detached from the
-            // tempo, metronome support, tolerance and material cap that
-            // produced its evidence.
-            let conditions = PracticeConditions {
-                bpm: current_bpm,
-                // The support this attempt actually launched with: a drained
-                // attempt keeps its own captured value, and support applied
-                // while its seamless successor already runs is never
-                // attributed to it.
-                metronome: attempt_metronome_support(
-                    drained_metronome,
-                    run_metronome_for_advance.get(),
-                ),
-                practice_tolerance_ms: precision_for_advance.get_untracked(),
-                context_cap_ms: context_cap_ms(
-                    &current_exercise.hits,
-                    current_bpm,
-                    &current_exercise.tempo_map,
-                ),
-                canonical: CanonicalWindows {
-                    perfect_ms: excellent_for_advance.get_untracked(),
-                    good_ms: on_time_for_advance.get_untracked(),
-                    match_ms: DEFAULT_MATCH_MS,
-                },
-            };
-            // The controller phase before `observe` is the phase the completed
-            // attempt was performed in; it distinguishes a full-sheet attempt
-            // ending in remediation entry (issue 193) from a repeat inside
-            // remediation.
-            let previous_phase = controller.phase();
-            let step = controller.observe(
-                &AdaptiveAttempt {
-                    summary: summary.clone(),
-                    performed_bars: performed,
-                },
-                conditions,
-            );
-            let decision = step.decision;
-            let metronome_request = step.metronome;
-            // #514: the policy owns the practice-only tolerance in an adaptive
-            // session. The mechanism has already applied its safety bounds,
-            // context cap and tempo-change hold, so applying this value is the
-            // only tolerance mutation at the boundary.
-            let precision_changed =
-                (step.precision.tolerance_ms - conditions.practice_tolerance_ms).abs()
-                    > f64::EPSILON;
-            precision_for_advance.set(step.precision.tolerance_ms);
-            adaptive_status_signal.set(Some(AdaptiveStatus::from_decision(&decision)));
-            drop(controller_ref);
-            // The learning policy's metronome request is applied through the
-            // same bridge-backed controls the user owns; it never schedules
-            // audio itself. A run's click is fixed when it launches, so a
-            // support change is an execution change too: the seamless
-            // placeholder shortcut below must not keep a run whose support the
-            // decision just replaced.
-            let metronome_before = diagnosis_metronome_support(
-                metronome_for_advance.get_untracked(),
-                subdivision_for_advance.get_untracked(),
-            );
-            let metronome_changed = matches!(
-                metronome_request,
-                MetronomeRequest::Set(support) if support != metronome_before
-            );
-            match metronome_request {
-                MetronomeRequest::Hold => {}
-                MetronomeRequest::Set(MetronomeSupport::Off) => {
-                    metronome_for_advance.set(false);
-                }
-                MetronomeRequest::Set(MetronomeSupport::Click) => {
-                    metronome_for_advance.set(true);
-                    subdivision_for_advance.set(1);
-                }
-                MetronomeRequest::Set(MetronomeSupport::Subdivision) => {
-                    metronome_for_advance.set(true);
-                    if subdivision_for_advance.get_untracked() < 2 {
-                        subdivision_for_advance.set(2);
-                    }
-                }
-            }
-            let start = start.clone();
-            // Full-sheet attempts (the initial assessment, repeats, tempo
-            // changes and the return from bar practice) always begin with the
-            // configured count-in at the upcoming attempt's tempo. A tempo
-            // change during the single-bar looping phase also counts in at
-            // the new tempo (issue 194), and so does the unchanged-tempo
-            // entry into remediation after a full-piece attempt (issues 193
-            // and 230); only unchanged-tempo bar repetitions inside
-            // remediation continue seamlessly without a count-in so focused
-            // repetitions stay continuous.
-            let count_bars =
-                adaptive_count_in_bars(&decision, previous_phase, count_in.get_untracked());
-            // The transition announcement shows during the count-in before
-            // the upcoming attempt. Unchanged-tempo repetitions without a
-            // count-in stay uninterrupted: no splash, only the status line.
-            // A genuine entry into bar practice announces the upcoming
-            // remedial bars instead of the plain phase heading (issue 230).
-            if count_bars > 0 {
-                let status = AdaptiveStatus::from_decision(&decision);
-                let splash = if decision.action == AdaptiveAction::BeginDiagnostic {
-                    // Issue 241: the diagnostic transition announces the
-                    // progress check at the original tempo.
-                    AdaptiveSplash::diagnostic_entry(&status)
-                } else if decision.phase == AdaptivePhase::BarPractice
-                    && previous_phase != AdaptivePhase::BarPractice
-                {
-                    AdaptiveSplash::bar_practice_entry(&status)
-                } else {
-                    AdaptiveSplash::from_status(&status)
-                };
-                adaptive_splash_signal.set(Some(splash));
-            }
-            // Placeholder successor (issue 158): when the drain hands back a
-            // summary after the boundary, a seamless successor at the current
-            // tempo, scope and metronome support is already running. If the
-            // decision would launch exactly that attempt, keep it instead of
-            // relaunching it; any different outcome (tempo, scope or support
-            // change, configured count-in) replaces it with a fresh clock at
-            // the upcoming attempt's parameters.
-            if placeholder_running {
-                // A non-filler placeholder already is the decided attempt
-                // when the decision repeats it at the same tempo, scope and
-                // support; an assessment filler never is (issue 158): the
-                // decided attempt replaces the filler at the filler's own
-                // boundary handoff.
-                if placeholder_matches_decision(
-                    count_bars,
-                    filler_active_for_advance.get(),
-                    PlaceholderChanges {
-                        metronome: metronome_changed,
-                        precision: precision_changed,
-                    },
-                    decision.bpm,
-                    current_bpm,
-                    &decision.bars,
-                    &performed_for_placeholder,
-                ) {
-                    // The running placeholder already is the decided attempt.
-                    return;
-                }
-                // The decision changed the upcoming attempt (tempo, scope or
-                // metronome support).
-                // Launching it immediately would restart the clock mid-bar and
-                // pull its first downbeat ahead of the bar grid; instead defer
-                // the launch to the placeholder's own boundary handoff, where
-                // the still-running transport adopts the decided attempt
-                // exactly at the musical boundary.
-                *pending_launch_for_advance.borrow_mut() = Some(PendingAdaptiveLaunch {
-                    start: ExecutionStart::resolve(
-                        CountIn::from_stored(count_bars),
-                        count_bars == 0,
-                    ),
-                    bpm: Tempo::clamped(decision.bpm),
-                    bars: decision.bars,
-                });
-                return;
-            }
-            bpm_signal.set(decision.bpm);
-            adaptive_bars_signal.set(Some(decision.bars));
-            spawn_local(async move {
-                // An adaptive successor attempt adopts the still-running
-                // transport so a repeated bar continues seamlessly at the
-                // musical boundary (issue 127); full-sheet attempts (issue
-                // 131) restart with the configured count-in at the upcoming
-                // attempt's tempo.
-                start(ExecutionStart::resolve(
-                    CountIn::from_stored(count_bars),
-                    count_bars == 0,
-                ));
-            });
-        })
-    };
+    let adaptive_advance = build_adaptive_advance(
+        start_new_run.clone(),
+        adaptive_controller.clone(),
+        bpm,
+        adaptive_bars,
+        adaptive_status,
+        adaptive_splash,
+        pending_launch.clone(),
+        placeholder_is_filler.clone(),
+        metronome,
+        subdivision,
+        run_metronome.clone(),
+        drained_metronome.clone(),
+        precision_tolerance,
+        excellent_ms,
+        on_time_ms,
+        exercise,
+        bar_sequence,
+        count_in,
+    );
     *adaptive_advance_holder.borrow_mut() = Some(adaptive_advance);
 
     let start_for_hit = start_new_run.clone();
@@ -11837,310 +10148,13 @@ mod precision_projection_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coach_preview::coach_preview_decision;
     use crate::learning_paths::same_exercise;
-    use rudiment_core::learning::PrecisionAuthority;
+    use rudiment_core::learning::{AttemptQuality, PrecisionAuthority, PrecisionRequest};
     use rudiment_core::practice::loop_label;
     use rudiment_core::{Hand, PerformanceAward};
 
-    fn adaptive_conditions(bpm: f64, metronome: MetronomeSupport) -> PracticeConditions {
-        PracticeConditions::new(bpm, metronome, DEFAULT_GOOD_MS, 200.0)
-    }
-
-    #[test]
-    fn adaptive_session_applies_learning_decision_at_attempt_boundary() {
-        // The Adaptive toggle path uses the composable policy: each completed
-        // attempt becomes an observation, and the returned decision changes at
-        // most one difficulty dimension, eventually lowering tempo after
-        // support has been tried.
-        let expected = two_note_bar();
-        let failed = score_session_with_tempo_map(
-            &expected,
-            &[],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let mut session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
-        session.identify("exercise", "hash", 0);
-        let start = session.start();
-        assert_eq!(start.phase, AdaptivePhase::Assessment);
-        assert_eq!(start.action, AdaptiveAction::Start);
-        assert_eq!(
-            session.learning.precision_authority(),
-            PrecisionAuthority::PolicyOwned,
-            "the adaptive session cuts precision over to the learning policy"
-        );
-
-        let mut bpm = 60.0;
-        let mut metronome = MetronomeSupport::Off;
-        let mut metronome_added = false;
-        let mut tempo_reduced = false;
-        for _ in 0..12 {
-            let previous_bpm = bpm;
-            let previous_metronome = metronome;
-            let step = session.observe(
-                &AdaptiveAttempt {
-                    summary: failed.clone(),
-                    performed_bars: vec![0],
-                },
-                adaptive_conditions(bpm, metronome),
-            );
-            bpm = step.decision.bpm;
-            if let MetronomeRequest::Set(support) = step.metronome {
-                metronome = support;
-            }
-            let changed = [bpm != previous_bpm, metronome != previous_metronome]
-                .into_iter()
-                .filter(|changed| *changed)
-                .count();
-            assert!(
-                changed <= 1,
-                "a boundary changes at most one difficulty dimension, got {changed}"
-            );
-            metronome_added |= metronome != previous_metronome;
-            tempo_reduced |= bpm < previous_bpm;
-        }
-        assert!(metronome_added, "sustained difficulty first adds support");
-        assert!(
-            tempo_reduced,
-            "sustained difficulty eventually reduces tempo"
-        );
-    }
-
-    #[test]
-    fn adaptive_session_policy_owns_precision_and_holds_across_tempo_changes() {
-        // Clean late hits are attributable timing evidence: after support has
-        // been added, the policy may widen the practice-only tolerance. The
-        // legacy tracker is not advanced at all.
-        let expected = two_note_bar();
-        let late = score_session_with_tempo_map(
-            &expected,
-            &[observed_at(80.0), observed_at(1_080.0)],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let tracker = PrecisionTracker::new();
-        let tracker_tolerance = tracker.tolerance_ms();
-        let mut session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
-        session.identify("exercise", "hash", 0);
-        session.start();
-        assert_eq!(
-            session.learning.precision_authority(),
-            PrecisionAuthority::PolicyOwned
-        );
-
-        let mut metronome = MetronomeSupport::Off;
-        let mut tolerance = tracker_tolerance;
-        let mut precision_widened = false;
-        for _ in 0..20 {
-            let previous_tolerance = tolerance;
-            let previous_bpm = 60.0;
-            let step = session.observe(
-                &AdaptiveAttempt {
-                    summary: late.clone(),
-                    performed_bars: vec![0],
-                },
-                PracticeConditions::new(60.0, metronome, previous_tolerance, 200.0),
-            );
-            if let MetronomeRequest::Set(support) = step.metronome {
-                metronome = support;
-            }
-            tolerance = step.precision.tolerance_ms;
-            if tolerance > previous_tolerance + f64::EPSILON {
-                precision_widened = true;
-                assert_eq!(
-                    step.decision.bpm, previous_bpm,
-                    "precision and tempo never change at the same boundary"
-                );
-            }
-        }
-        assert_eq!(metronome, MetronomeSupport::Click);
-        assert!(precision_widened, "the policy adapts the tolerance");
-        assert_eq!(
-            tracker.tolerance_ms(),
-            tracker_tolerance,
-            "the demoted tracker never mutates the tolerance"
-        );
-
-        // A tempo-change boundary holds the tolerance even when the policy
-        // asks for a change.
-        let held = session.learning.apply_precision(
-            &session.precision,
-            PrecisionRequest::SetToleranceMs(20.0),
-            tolerance,
-            true,
-            200.0,
-            AttemptQuality::new(2, 2, true),
-        );
-        assert_eq!(held.tolerance_ms, tolerance);
-        assert!(held.policy_request_ignored);
-    }
-
-    #[test]
-    fn adaptive_session_preserves_noncontiguous_selection() {
-        let expected = two_note_bar();
-        let clean = score_session_with_tempo_map(
-            &expected,
-            &[observed_at(0.0), observed_at(1_000.0)],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let mut session = AdaptiveSession::new(
-            AdaptiveSettings::default(),
-            60.0,
-            vec![2, 0],
-            4,
-            vec![2, 0, 2, 0],
-            4.0,
-        );
-        session.identify("exercise", "hash", 0);
-        session.start();
-        let step = session.observe(
-            &AdaptiveAttempt {
-                summary: clean,
-                performed_bars: vec![0, 2],
-            },
-            adaptive_conditions(60.0, MetronomeSupport::Off),
-        );
-        assert_eq!(
-            step.decision.bars,
-            vec![0, 2],
-            "the active noncontiguous selection stays the practice scope"
-        );
-    }
-
-    #[test]
-    fn adaptive_session_count_in_preserves_entry_and_seamless_repeats() {
-        let expected = two_note_bar();
-        let empty = score_session_with_tempo_map(
-            &expected,
-            &[],
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
-            &[],
-        );
-        let mut session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
-        session.identify("exercise", "hash", 0);
-        let start = session.start();
-        assert_eq!(
-            adaptive_count_in_bars(&start, AdaptivePhase::Inactive, 2),
-            2,
-            "the initial assessment counts in"
-        );
-        let mut bpm = 60.0;
-        let mut metronome = MetronomeSupport::Off;
-        let mut entered_bar_practice = None;
-        for _ in 0..8 {
-            let previous_phase = session.phase();
-            let step = session.observe(
-                &AdaptiveAttempt {
-                    summary: empty.clone(),
-                    performed_bars: vec![0],
-                },
-                adaptive_conditions(bpm, metronome),
-            );
-            if let MetronomeRequest::Set(support) = step.metronome {
-                metronome = support;
-            }
-            bpm = step.decision.bpm;
-            if step.decision.phase == AdaptivePhase::BarPractice
-                && previous_phase != AdaptivePhase::BarPractice
-            {
-                entered_bar_practice =
-                    Some(adaptive_count_in_bars(&step.decision, previous_phase, 2));
-            } else if step.decision.phase == AdaptivePhase::BarPractice
-                && entered_bar_practice.is_some()
-            {
-                assert_eq!(
-                    adaptive_count_in_bars(&step.decision, previous_phase, 2),
-                    0,
-                    "unchanged bar repeats continue seamlessly"
-                );
-                break;
-            }
-        }
-        assert_eq!(
-            entered_bar_practice,
-            Some(2),
-            "entering bar practice counts in once"
-        );
-    }
-
-    #[test]
-    fn adaptive_placeholder_is_replaced_when_the_decision_changes_support() {
-        // A running seamless placeholder already is the decided attempt only
-        // when every execution dimension matches: its bars, tempo, scope and
-        // the metronome support it launched with.
-        let unchanged = PlaceholderChanges::default();
-        assert!(placeholder_matches_decision(
-            0,
-            false,
-            unchanged,
-            60.0,
-            60.0,
-            &[0],
-            &[0]
-        ));
-        assert!(
-            !placeholder_matches_decision(
-                0,
-                false,
-                PlaceholderChanges {
-                    metronome: true,
-                    ..unchanged
-                },
-                60.0,
-                60.0,
-                &[0],
-                &[0]
-            ),
-            "a metronome-only decision must relaunch so the learner hears the support change"
-        );
-        assert!(
-            !placeholder_matches_decision(
-                0,
-                false,
-                PlaceholderChanges {
-                    precision: true,
-                    ..unchanged
-                },
-                60.0,
-                60.0,
-                &[0],
-                &[0]
-            ),
-            "a precision-only decision replaces the placeholder so feedback uses it"
-        );
-        assert!(
-            !placeholder_matches_decision(0, false, unchanged, 54.0, 60.0, &[0], &[0]),
-            "a tempo change replaces the placeholder"
-        );
-        assert!(
-            !placeholder_matches_decision(0, false, unchanged, 60.0, 60.0, &[2], &[0]),
-            "a scope change replaces the placeholder"
-        );
-        assert!(
-            !placeholder_matches_decision(1, false, unchanged, 60.0, 60.0, &[0], &[0]),
-            "a configured count-in replaces the placeholder"
-        );
-        assert!(
-            !placeholder_matches_decision(0, true, unchanged, 60.0, 60.0, &[0], &[0]),
-            "an assessment filler is never the decided attempt"
-        );
-    }
+    include!("checks/coach_session.rs");
 
     #[test]
     fn midi_learn_is_disarmed_only_when_its_surface_closes() {
@@ -12211,387 +10225,6 @@ mod tests {
         for reserved in ["r", " ", "escape", "tab"] {
             assert_eq!(keyboard_drum_binding(reserved), None);
         }
-    }
-
-    #[test]
-    fn adaptive_bar_practice_reentry_counts_in_after_leaving() {
-        // Issue 230: every genuine entry into bar practice — including the
-        // unchanged-tempo floor switch from another full-piece phase after
-        // the session already left bar practice — counts in once before the
-        // first remedial bar, while unchanged repeats inside bar practice
-        // never do. The configured count-in bars stay authoritative when the
-        // count-in is turned off.
-        let decision = AdaptiveDecision {
-            phase: AdaptivePhase::BarPractice,
-            action: AdaptiveAction::Repeat,
-            bpm: 30.0,
-            bars: vec![2],
-            explanation: String::new(),
-            attempt_accuracy: None,
-            attempt_bpm: 30.0,
-            improvement_points: None,
-            baseline_accuracy: None,
-        };
-        // Genuine entries from each full-piece phase count in.
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Assessment, 2),
-            2
-        );
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Consolidation, 2),
-            2
-        );
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Reassessment, 2),
-            2
-        );
-        // A repeat inside bar practice continues seamlessly.
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::BarPractice, 2),
-            0
-        );
-        // With the count-in turned off, nothing counts in.
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Consolidation, 0),
-            0
-        );
-    }
-
-    #[test]
-    fn adaptive_single_bar_section_entry_counts_in() {
-        // Entering a one-bar section from a full-sheet attempt is a scope
-        // change (mapped to `AdvanceBar`), not a continuation of guided
-        // practice: it must count in once before the first remedial bar. The
-        // same action inside bar practice stays a seamless bar handoff.
-        let decision = AdaptiveDecision {
-            phase: AdaptivePhase::BarPractice,
-            action: AdaptiveAction::AdvanceBar,
-            bpm: 60.0,
-            bars: vec![2],
-            explanation: String::new(),
-            attempt_accuracy: None,
-            attempt_bpm: 60.0,
-            improvement_points: None,
-            baseline_accuracy: None,
-        };
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Assessment, 2),
-            2
-        );
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Consolidation, 2),
-            2
-        );
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::BarPractice, 2),
-            0
-        );
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Assessment, 0),
-            0
-        );
-    }
-
-    /// The entry announcement names the upcoming remedial bars in the
-    /// displayed 1-based numbering and carries the policy's reason text, not
-    /// an internal phase name.
-    #[test]
-    fn adaptive_bar_practice_entry_announces_displayed_bars_and_reason() {
-        let reason = "Difficult attempts: reducing tempo to 72 BPM after exhausting support and precision options.";
-        let status = AdaptiveStatus {
-            phase: AdaptivePhase::BarPractice,
-            bpm: 72.0,
-            bars: vec![2],
-            explanation: reason.into(),
-            attempt_accuracy: Some(65.0),
-            attempt_bpm: 80.0,
-            improvement_points: Some(4.0),
-            baseline_accuracy: None,
-        };
-        let splash = AdaptiveSplash::bar_practice_entry(&status);
-        assert_eq!(splash.heading, format!("Focused bars \u{2014} {reason}"));
-        assert_eq!(
-            splash.detail,
-            "bar 3 \u{00b7} 65% accuracy at 80 BPM (+4 pp)"
-        );
-
-        // Several remedial bars read as a displayed 1-based span.
-        let status = AdaptiveStatus {
-            bars: vec![2, 3, 4],
-            ..status
-        };
-        let splash = AdaptiveSplash::bar_practice_entry(&status);
-        assert!(splash.detail.starts_with("bars 3\u{2013}5 \u{00b7} "));
-
-        // Noncontiguous and unsorted selections stay complete and ordered.
-        let status = AdaptiveStatus {
-            bars: vec![3, 0, 2],
-            ..status
-        };
-        let splash = AdaptiveSplash::bar_practice_entry(&status);
-        assert!(splash.detail.starts_with("bars 1, 3\u{2013}4 \u{00b7} "));
-
-        // The ordinary transition announcement uses the same reason text.
-        assert_eq!(
-            AdaptiveSplash::from_status(&status).heading,
-            status.reason()
-        );
-    }
-
-    /// The transition announcement reports the policy reason, the completed
-    /// whole-selection attempt's accuracy at the previous tempo plus the
-    /// comparable improvement, and keeps guided bar attempts on their
-    /// factual detail so unlike scopes never compare.
-    #[test]
-    fn adaptive_splash_reports_reason_accuracy_and_improvement() {
-        let reason = "Difficult attempts: reducing tempo to 72 BPM after exhausting support and precision options.";
-        let status = AdaptiveStatus {
-            phase: AdaptivePhase::BarPractice,
-            bpm: 72.0,
-            bars: vec![0],
-            explanation: reason.into(),
-            attempt_accuracy: Some(65.0),
-            attempt_bpm: 80.0,
-            improvement_points: Some(4.0),
-            baseline_accuracy: None,
-        };
-        let splash = AdaptiveSplash::from_status(&status);
-        assert_eq!(splash.heading, format!("Focused bars \u{2014} {reason}"));
-        assert_eq!(splash.detail, "65% accuracy at 80 BPM (+4 pp)");
-
-        // A guided bar attempt has no comparable full-piece accuracy: the
-        // announcement keeps no unrelated detail.
-        let status = AdaptiveStatus {
-            attempt_accuracy: None,
-            attempt_bpm: 72.0,
-            improvement_points: None,
-            explanation: "Practice conditions changed at this boundary.".into(),
-            ..status
-        };
-        let splash = AdaptiveSplash::from_status(&status);
-        assert_eq!(
-            splash.heading,
-            "Focused bars \u{2014} Practice conditions changed at this boundary. \u{00b7} 72 BPM"
-        );
-        assert_eq!(splash.detail, "");
-
-        // Fractional tempos keep their decimal when the reason has no tempo.
-        let status = AdaptiveStatus {
-            bpm: 77.5,
-            ..status
-        };
-        assert_eq!(
-            AdaptiveSplash::from_status(&status).heading,
-            "Focused bars \u{2014} Practice conditions changed at this boundary. \u{00b7} 77.5 BPM"
-        );
-    }
-
-    /// Every constructible explanation code has a deterministic preview
-    /// produced by the real policy, with a non-empty reason that never names
-    /// an internal phase, and the preview names stay unique.
-    #[test]
-    fn coach_preview_covers_every_explanation_code() {
-        let mut names = HashSet::new();
-        for code in ExplanationCode::ALL {
-            assert!(
-                names.insert(code.as_str()),
-                "duplicate code name for {code:?}"
-            );
-            let status = coach_preview_status(*code)
-                .unwrap_or_else(|| panic!("no preview decision for {code:?}"));
-            assert_eq!(
-                coach_preview_decision(*code).map(|decision| decision.explanation.code),
-                Some(*code),
-                "preview decision drifted for {code:?}"
-            );
-            let reason = status.reason();
-            assert!(!reason.is_empty(), "empty reason for {code:?}");
-            for name in [
-                "Inactive",
-                "Assessment",
-                "Bar practice",
-                "Consolidation",
-                "Acceleration",
-                "Deceleration",
-                "Reassessment",
-                "Progress check",
-            ] {
-                assert!(
-                    !reason.contains(name),
-                    "phase name {name:?} leaked into {reason:?}"
-                );
-            }
-        }
-        assert_eq!(names.len(), ExplanationCode::ALL.len());
-    }
-
-    /// Coach announcements carry the policy reason and never an internal
-    /// phase name, for every phase.
-    #[test]
-    fn coach_announcements_never_use_phase_names() {
-        let phases = [
-            AdaptivePhase::Inactive,
-            AdaptivePhase::Assessment,
-            AdaptivePhase::BarPractice,
-            AdaptivePhase::Consolidation,
-            AdaptivePhase::Acceleration,
-            AdaptivePhase::Deceleration,
-            AdaptivePhase::Reassessment,
-            AdaptivePhase::Diagnostic,
-        ];
-        for phase in phases {
-            let status = AdaptiveStatus {
-                phase,
-                bpm: 90.0,
-                bars: vec![0],
-                explanation: "The policy's own reason.".into(),
-                attempt_accuracy: None,
-                attempt_bpm: 90.0,
-                improvement_points: None,
-                baseline_accuracy: None,
-            };
-            let text = format!(
-                "{} {} {}",
-                status.reason(),
-                AdaptiveSplash::from_status(&status).heading,
-                AdaptiveSplash::bar_practice_entry(&status).heading
-            );
-            for name in [
-                "Inactive",
-                "Assessment",
-                "Bar practice",
-                "Consolidation",
-                "Acceleration",
-                "Deceleration",
-                "Reassessment",
-                "Progress check",
-            ] {
-                assert!(
-                    !text.contains(name),
-                    "phase name {name:?} leaked into {text:?}"
-                );
-            }
-        }
-    }
-
-    /// Issue 241: the diagnostic transition announces the progress check at
-    /// the original target tempo during the configured count-in, and the
-    /// status line keeps the phase available throughout.
-    #[test]
-    fn adaptive_diagnostic_transition_announces_the_progress_check() {
-        let status = AdaptiveStatus {
-            phase: AdaptivePhase::Diagnostic,
-            bpm: 100.0,
-            bars: vec![0, 1, 2, 3],
-            explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
-            attempt_accuracy: Some(99.0),
-            attempt_bpm: 70.0,
-            improvement_points: None,
-            baseline_accuracy: None,
-        };
-        let splash = AdaptiveSplash::diagnostic_entry(&status);
-        assert_eq!(
-            splash.heading,
-            "Let's check your progress at the target tempo: 100 BPM."
-        );
-        assert_eq!(
-            splash.detail,
-            "Target tempo check \u{00b7} 100 BPM \u{00b7} 99% accuracy at 70 BPM"
-        );
-        // The plain transition announcement uses the same reason text.
-        assert_eq!(
-            AdaptiveSplash::from_status(&status).heading,
-            status.reason()
-        );
-    }
-
-    /// Issue 241: the diagnostic result announcement shows the original
-    /// BPM, the baseline and latest comparable accuracies and the signed
-    /// percentage-point change — accurately, without claiming improvement
-    /// for an equal or worse result.
-    #[test]
-    fn adaptive_diagnostic_comparison_reports_both_scores_and_signed_change() {
-        let status = AdaptiveStatus {
-            phase: AdaptivePhase::Diagnostic,
-            bpm: 70.0,
-            bars: vec![0, 1, 2, 3],
-            explanation: "30% at 100 BPM against a 12% baseline — resuming training at 70 BPM."
-                .into(),
-            attempt_accuracy: Some(30.0),
-            attempt_bpm: 100.0,
-            improvement_points: Some(18.0),
-            baseline_accuracy: Some(12.0),
-        };
-        assert_eq!(
-            AdaptiveSplash::from_status(&status).heading,
-            "30% at 100 BPM against a 12% baseline \u{2014} resuming training at 70 BPM."
-        );
-        assert_eq!(
-            AdaptiveSplash::from_status(&status).detail,
-            "Baseline 12% \u{2192} 30% at 100 BPM (+18 pp)"
-        );
-        // An unchanged result states no change instead of claiming progress.
-        let status = AdaptiveStatus {
-            attempt_accuracy: Some(12.0),
-            improvement_points: None,
-            explanation: "12% at 100 BPM against a 12% baseline — resuming training at 70 BPM."
-                .into(),
-            ..status
-        };
-        assert_eq!(
-            AdaptiveSplash::from_status(&status).detail,
-            "Baseline 12% \u{2192} 12% at 100 BPM"
-        );
-        // A worse result keeps the factual negative change.
-        let status = AdaptiveStatus {
-            attempt_accuracy: Some(10.0),
-            improvement_points: Some(-2.0),
-            explanation: "10% at 100 BPM against a 12% baseline — resuming training at 70 BPM."
-                .into(),
-            ..status
-        };
-        assert_eq!(
-            AdaptiveSplash::from_status(&status).detail,
-            "Baseline 12% \u{2192} 10% at 100 BPM (-2 pp)"
-        );
-    }
-
-    /// Issue 241: the diagnostic attempt is a full-sheet attempt and always
-    /// begins with the configured count-in at the original tempo; the
-    /// configured count-in bars remain authoritative when turned off.
-    #[test]
-    fn adaptive_diagnostic_attempt_counts_in_at_the_original_tempo() {
-        let decision = AdaptiveDecision {
-            phase: AdaptivePhase::Diagnostic,
-            action: AdaptiveAction::BeginDiagnostic,
-            bpm: 100.0,
-            bars: vec![0, 1, 2, 3],
-            explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
-            attempt_accuracy: Some(99.0),
-            attempt_bpm: 70.0,
-            improvement_points: None,
-            baseline_accuracy: None,
-        };
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Consolidation, 2),
-            2
-        );
-        assert_eq!(
-            adaptive_count_in_bars(&decision, AdaptivePhase::Consolidation, 0),
-            0
-        );
-        // The diagnostic result resumes consolidation at the earned tempo
-        // with its own count-in.
-        let resumed = AdaptiveDecision {
-            phase: AdaptivePhase::Consolidation,
-            action: AdaptiveAction::BeginConsolidation,
-            bpm: 70.0,
-            ..decision
-        };
-        assert_eq!(
-            adaptive_count_in_bars(&resumed, AdaptivePhase::Diagnostic, 2),
-            2
-        );
     }
 
     fn observed_at(timestamp_ms: f64) -> ObservedHit {
@@ -15035,887 +12668,9 @@ mod tests {
         assert_eq!(recovered.rejected, vec!["bpm", "precision"]);
     }
 
-    fn diagnosis_hit(beat: Option<f64>, judgement: Judgement, error: Option<f64>) -> HitResult {
-        HitResult {
-            expected_id: beat.map(|_| "expected".into()),
-            expected_beat: beat,
-            expected_timestamp_ms: None,
-            observed_ms: error.map(|error| 1_000.0 + error),
-            actual_timestamp_ms: None,
-            error_ms: error,
-            window_ms: 100.0,
-            instrument: Instrument::Snare,
-            midi_note: None,
-            judgement,
-            excellent: false,
-            note_score: 0.0,
-            missed: matches!(judgement, Judgement::Missed),
-        }
-    }
+    include!("checks/coach_observation.rs");
 
-    #[test]
-    fn diagnosis_groups_canonical_results_by_source_bar() {
-        let results = vec![
-            diagnosis_hit(Some(0.0), Judgement::Perfect, Some(5.0)),
-            diagnosis_hit(Some(5.0), Judgement::Missed, None),
-            diagnosis_hit(Some(4.0), Judgement::Good, Some(-3.0)),
-            // Extra hits carry no expected beat and stay attempt-level.
-            diagnosis_hit(None, Judgement::Extra, None),
-        ];
-        let bars = diagnosis_bar_observations(&results, 4.0, &[0, 1]);
-        assert_eq!(bars.len(), 2);
-        assert_eq!(bars[0].bar, 0);
-        assert_eq!(bars[0].expected, 1);
-        assert_eq!(bars[0].perfect, 1);
-        assert_eq!(bars[0].matched_errors_ms, vec![5.0]);
-        assert_eq!(bars[1].bar, 1);
-        assert_eq!(bars[1].expected, 2);
-        assert_eq!(bars[1].good, 1);
-        assert_eq!(bars[1].missed, 1);
-        assert_eq!(bars[1].matched_errors_ms, vec![-3.0]);
-
-        let summary = SessionSummary {
-            score: None,
-            matched: 2,
-            expected: 3,
-            missed: 1,
-            extras: 1,
-            wrong_instrument: 0,
-            mean_abs_error_ms: None,
-            signed_mean_error_ms: None,
-            timing_consistency_ms: None,
-            scoring_version: SCORING_VERSION.into(),
-            results,
-        };
-        let conditions = PracticeConditions::new(
-            60.0,
-            diagnosis_metronome_support(true, 1),
-            DEFAULT_GOOD_MS,
-            80.0,
-        );
-        let observation = diagnosis_observation(7, "exercise", &[0, 1], conditions, 4.0, &summary);
-        assert_eq!(observation.attempt, 7);
-        assert_eq!(observation.performed_bars, vec![0, 1]);
-        assert_eq!(observation.canonical.expected, 3);
-        assert_eq!(observation.canonical.perfect, 1);
-        assert_eq!(observation.canonical.good, 1);
-        assert_eq!(observation.canonical.missed, 1);
-        assert_eq!(observation.canonical.extra, 1);
-        assert_eq!(observation.bars.len(), 2);
-        assert_eq!(conditions.metronome, MetronomeSupport::Click);
-    }
-
-    fn diagnosis_summary_of(results: Vec<HitResult>) -> SessionSummary {
-        let missed = results
-            .iter()
-            .filter(|result| result.judgement == Judgement::Missed)
-            .count();
-        let matched = results
-            .iter()
-            .filter(|result| {
-                matches!(
-                    result.judgement,
-                    Judgement::Perfect
-                        | Judgement::Good
-                        | Judgement::OnTime
-                        | Judgement::Early
-                        | Judgement::Late
-                )
-            })
-            .count();
-        SessionSummary {
-            score: None,
-            matched,
-            expected: matched + missed,
-            missed,
-            extras: 0,
-            wrong_instrument: 0,
-            mean_abs_error_ms: None,
-            signed_mean_error_ms: None,
-            timing_consistency_ms: None,
-            scoring_version: SCORING_VERSION.into(),
-            results,
-        }
-    }
-
-    #[test]
-    fn diagnosis_maps_noncontiguous_timeline_beats_to_performed_bars() {
-        // Performed bars 1 and 3: timeline bar 1 is source 1, timeline bar 2
-        // is source 3 (not source 2).
-        let results = vec![
-            diagnosis_hit(Some(4.0), Judgement::Perfect, Some(2.0)),
-            diagnosis_hit(Some(8.0), Judgement::Missed, None),
-        ];
-        let bars = diagnosis_bar_observations(&results, 4.0, &[1, 3]);
-        assert_eq!(
-            bars.iter().map(|bar| bar.bar).collect::<Vec<_>>(),
-            vec![1, 3]
-        );
-        assert_eq!(bars[0].perfect, 1);
-        assert_eq!(bars[1].missed, 1);
-    }
-
-    #[test]
-    fn looped_noncontiguous_diagnosis_practises_only_performed_weak_bars() {
-        // Two loops over bars [1, 3]: timeline bars 1..4 map to 1, 3, 1, 3.
-        let results = vec![
-            diagnosis_hit(Some(4.0), Judgement::Perfect, Some(2.0)),
-            diagnosis_hit(Some(8.0), Judgement::Missed, None),
-            diagnosis_hit(Some(12.0), Judgement::Perfect, Some(2.0)),
-            diagnosis_hit(Some(16.0), Judgement::Missed, None),
-        ];
-        let summary = diagnosis_summary_of(results);
-        let bars = diagnosis_bar_observations(&summary.results, 4.0, &[1, 3]);
-        assert_eq!(
-            bars.iter().map(|bar| bar.bar).collect::<Vec<_>>(),
-            vec![1, 3]
-        );
-        assert_eq!(bars[0].perfect, 2);
-        assert_eq!(bars[1].missed, 2);
-
-        let mut state = LearningState::new(16);
-        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
-        let conditions =
-            PracticeConditions::new(60.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 80.0);
-        let mut recommendation = None;
-        for attempt in 1..=4u64 {
-            let observation =
-                diagnosis_observation(attempt, "exercise", &[1, 3], conditions, 4.0, &summary);
-            state.record(&observation, 0);
-            if let DiagnosisOutcome::Recommendation(found) =
-                policy.observe(&state, &observation, PracticeMode::Practice)
-            {
-                recommendation = Some(found);
-            }
-        }
-        let recommendation = recommendation.expect("expected a recommendation");
-        assert_eq!(recommendation.range, BarRange::new(3, 3));
-        let practise_selection: Vec<usize> = recommendation.range.bars().collect();
-        assert_eq!(practise_selection, vec![3]);
-    }
-
-    #[test]
-    fn diagnosis_metronome_support_tracks_enablement_and_subdivision() {
-        assert_eq!(diagnosis_metronome_support(false, 4), MetronomeSupport::Off);
-        assert_eq!(
-            diagnosis_metronome_support(true, 1),
-            MetronomeSupport::Click
-        );
-        assert_eq!(
-            diagnosis_metronome_support(true, 2),
-            MetronomeSupport::Subdivision
-        );
-    }
-
-    #[test]
-    fn a_drained_attempt_keeps_its_launch_time_metronome() {
-        // A seamless successor may already play new support when the previous
-        // attempt's scoring tail drains. The drained attempt is observed with
-        // what it launched with; an ordinary attempt uses its own launch.
-        assert_eq!(
-            attempt_metronome_support(Some(MetronomeSupport::Click), MetronomeSupport::Subdivision,),
-            MetronomeSupport::Click
-        );
-        assert_eq!(
-            attempt_metronome_support(None, MetronomeSupport::Subdivision),
-            MetronomeSupport::Subdivision
-        );
-    }
-
-    fn diagnosis_summary(fail_bar_one: bool) -> SessionSummary {
-        let results = (0..4)
-            .map(|bar| {
-                let beat = bar as f64 * 4.0;
-                if bar == 1 && fail_bar_one {
-                    diagnosis_hit(Some(beat), Judgement::Missed, None)
-                } else {
-                    diagnosis_hit(Some(beat), Judgement::Perfect, Some(2.0))
-                }
-            })
-            .collect::<Vec<_>>();
-        let missed = results
-            .iter()
-            .filter(|result| result.judgement == Judgement::Missed)
-            .count();
-        SessionSummary {
-            score: None,
-            matched: results.len() - missed,
-            expected: results.len(),
-            missed,
-            extras: 0,
-            wrong_instrument: 0,
-            mean_abs_error_ms: None,
-            signed_mean_error_ms: None,
-            timing_consistency_ms: None,
-            scoring_version: SCORING_VERSION.into(),
-            results,
-        }
-    }
-
-    #[test]
-    fn assembled_observations_drive_a_dismissible_recommendation() {
-        let mut state = LearningState::new(16);
-        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
-        let conditions =
-            PracticeConditions::new(60.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 80.0);
-        let mut last = None;
-        for attempt in 1..=4u64 {
-            // The first attempt is warm-up; the next three repeat the weak bar.
-            let summary = diagnosis_summary(attempt >= 2);
-            let observation = diagnosis_observation(
-                attempt,
-                "exercise",
-                &[0, 1, 2, 3],
-                conditions,
-                4.0,
-                &summary,
-            );
-            state.record(&observation, 0);
-            let outcome = policy.observe(&state, &observation, PracticeMode::Practice);
-            last = Some((observation, outcome));
-        }
-        let (observation, outcome) = last.unwrap();
-        let DiagnosisOutcome::Recommendation(recommendation) = outcome else {
-            panic!("expected a recommendation, got {outcome:?}");
-        };
-        assert!(recommendation.range.contains(1));
-        let key = diagnosis_prompt_key(&recommendation);
-        policy.choose(DiagnosisChoice::Dismiss, &recommendation);
-        // Unchanged evidence is suppressed after a dismissal.
-        assert_eq!(
-            policy.observe(&state, &observation, PracticeMode::Practice),
-            DiagnosisOutcome::Dismissed
-        );
-        assert_eq!(diagnosis_prompt_key(&recommendation), key);
-    }
-
-    fn repetition_context(expected_per_repetition: usize) -> RepetitionDiagnosisContext {
-        RepetitionDiagnosisContext {
-            exercise: "exercise".into(),
-            content_hash: "hash".into(),
-            selected_track: 0,
-            performed_bars: vec![0],
-            patterns: Vec::new(),
-            conditions: PracticeConditions::new(
-                60.0,
-                MetronomeSupport::Click,
-                DEFAULT_GOOD_MS,
-                80.0,
-            ),
-            bar_beats: 4.0,
-            sequence_origin: 0.0,
-            sequence_length: 4.0,
-            expected_per_repetition,
-            origin_ms: 0.0,
-            bpm: 60.0,
-            tempo_map: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn looped_run_splits_into_one_independent_attempt_per_repetition() {
-        // Four repetitions of one bar: repetitions 2 and 4 fail the bar.
-        let results = vec![
-            diagnosis_hit(Some(0.0), Judgement::Perfect, Some(2.0)),
-            diagnosis_hit(Some(1.0), Judgement::Perfect, Some(-2.0)),
-            diagnosis_hit(Some(4.0), Judgement::Missed, None),
-            diagnosis_hit(Some(5.0), Judgement::Perfect, Some(3.0)),
-            diagnosis_hit(Some(8.0), Judgement::Perfect, Some(1.0)),
-            diagnosis_hit(Some(9.0), Judgement::Perfect, Some(-1.0)),
-            diagnosis_hit(Some(12.0), Judgement::Missed, None),
-            diagnosis_hit(Some(13.0), Judgement::Missed, None),
-        ];
-        let summary = diagnosis_summary_of(results);
-        let context = repetition_context(2);
-        let attempts = (0..4)
-            .map(|repetition| context.summary_for(&summary, repetition, 4))
-            .collect::<Vec<_>>();
-        assert_eq!(attempts.len(), 4);
-        assert!(attempts.iter().all(|attempt| attempt.expected == 2));
-        assert_eq!(attempts[0].missed, 0);
-        assert_eq!(attempts[1].missed, 1);
-        assert_eq!(attempts[2].missed, 0);
-        assert_eq!(attempts[3].missed, 2);
-
-        // Each repetition is its own diagnosis attempt: the first is
-        // familiarisation and the remaining three are comparable evidence.
-        let mut state = LearningState::new(16);
-        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
-        let mut recommendation = None;
-        for (index, attempt) in attempts.iter().enumerate() {
-            let observation = context.observation(index as u64 + 1, attempt);
-            state.record(&observation, 0);
-            if let DiagnosisOutcome::Recommendation(found) =
-                policy.observe(&state, &observation, PracticeMode::Practice)
-            {
-                recommendation = Some(found);
-            }
-        }
-        let recommendation =
-            recommendation.expect("four finite loops should establish persistent weakness");
-        assert_eq!(recommendation.range, BarRange::new(0, 0));
-    }
-
-    fn observe_looped_summaries(
-        context: &RepetitionDiagnosisContext,
-        state: &mut LearningState,
-        policy: &mut DiagnosisPolicy,
-        attempt_offset: u64,
-        summaries: &[SessionSummary],
-    ) -> Vec<DiagnosisOutcome> {
-        summaries
-            .iter()
-            .enumerate()
-            .map(|(index, summary)| {
-                let observation = context.observation(attempt_offset + index as u64 + 1, summary);
-                state.record(&observation, 0);
-                policy.observe(state, &observation, PracticeMode::Practice)
-            })
-            .collect()
-    }
-
-    #[test]
-    fn clean_looped_repetitions_never_suggest_focused_practice() {
-        // Four clean repetitions: enough comparable attempts, but no weakness.
-        let results = (0..4)
-            .flat_map(|repetition| {
-                let base = repetition as f64 * 4.0;
-                [
-                    diagnosis_hit(Some(base), Judgement::Perfect, Some(1.0)),
-                    diagnosis_hit(Some(base + 1.0), Judgement::Perfect, Some(-1.0)),
-                ]
-            })
-            .collect::<Vec<_>>();
-        let summary = diagnosis_summary_of(results);
-        let context = repetition_context(2);
-        let summaries = (0..4)
-            .map(|repetition| context.summary_for(&summary, repetition, 4))
-            .collect::<Vec<_>>();
-        let mut state = LearningState::new(16);
-        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
-        let outcomes = observe_looped_summaries(&context, &mut state, &mut policy, 0, &summaries);
-        assert!(
-            outcomes
-                .iter()
-                .all(|outcome| !matches!(outcome, DiagnosisOutcome::Recommendation(_))),
-            "clean repetitions must not diagnose: {outcomes:?}"
-        );
-    }
-
-    #[test]
-    fn too_few_looped_repetitions_stay_below_the_evidence_threshold() {
-        // Three failing repetitions are still one warm-up plus only two
-        // assessed attempts, one short of the policy's default requirement.
-        let results = (0..3)
-            .flat_map(|repetition| {
-                let base = repetition as f64 * 4.0;
-                [
-                    diagnosis_hit(Some(base), Judgement::Missed, None),
-                    diagnosis_hit(Some(base + 1.0), Judgement::Missed, None),
-                ]
-            })
-            .collect::<Vec<_>>();
-        let summary = diagnosis_summary_of(results);
-        let context = repetition_context(2);
-        let summaries = (0..3)
-            .map(|repetition| context.summary_for(&summary, repetition, 3))
-            .collect::<Vec<_>>();
-        let mut state = LearningState::new(16);
-        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
-        let outcomes = observe_looped_summaries(&context, &mut state, &mut policy, 0, &summaries);
-        assert!(
-            outcomes
-                .iter()
-                .all(|outcome| !matches!(outcome, DiagnosisOutcome::Recommendation(_))),
-            "insufficient repetitions must not diagnose: {outcomes:?}"
-        );
-        assert!(matches!(
-            outcomes.last(),
-            Some(DiagnosisOutcome::InsufficientEvidence { .. })
-        ));
-    }
-
-    #[test]
-    fn changed_conditions_do_not_pool_repetition_evidence() {
-        let failing = diagnosis_summary_of(vec![
-            diagnosis_hit(Some(0.0), Judgement::Missed, None),
-            diagnosis_hit(Some(1.0), Judgement::Missed, None),
-        ]);
-        let context = repetition_context(2);
-        let summaries = (0..4).map(|_| failing.clone()).collect::<Vec<_>>();
-        let mut state = LearningState::new(16);
-        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
-        let outcomes = observe_looped_summaries(&context, &mut state, &mut policy, 0, &summaries);
-        assert!(
-            outcomes
-                .iter()
-                .any(|outcome| matches!(outcome, DiagnosisOutcome::Recommendation(_))),
-            "the first run should establish persistent weakness: {outcomes:?}"
-        );
-
-        // A tempo change makes the new repetition incomparable with the first
-        // run, so it starts a fresh warm-up instead of inheriting a prompt.
-        let mut faster = repetition_context(2);
-        faster.conditions =
-            PracticeConditions::new(75.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 80.0);
-        faster.bpm = 75.0;
-        let outcomes = observe_looped_summaries(&faster, &mut state, &mut policy, 4, &[failing]);
-        assert_eq!(outcomes, vec![DiagnosisOutcome::WarmingUp { remaining: 1 }]);
-    }
-
-    #[test]
-    fn dismissal_identity_ignores_monotonic_evidence_counts() {
-        let failing = diagnosis_summary_of(vec![
-            diagnosis_hit(Some(0.0), Judgement::Missed, None),
-            diagnosis_hit(Some(1.0), Judgement::Missed, None),
-        ]);
-        let context = repetition_context(2);
-        let summaries = (0..5).map(|_| failing.clone()).collect::<Vec<_>>();
-        let mut state = LearningState::new(16);
-        let mut policy = DiagnosisPolicy::new(DiagnosisPolicyConfig::default()).unwrap();
-        let outcomes = observe_looped_summaries(&context, &mut state, &mut policy, 0, &summaries);
-        let recommendations = outcomes
-            .iter()
-            .filter_map(|outcome| match outcome {
-                DiagnosisOutcome::Recommendation(recommendation) => Some(recommendation),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        let (first, later) = (
-            recommendations.first().expect("first recommendation"),
-            recommendations.last().expect("later recommendation"),
-        );
-        // The exact evidence digest changes as the weakness continues...
-        assert_ne!(diagnosis_prompt_key(first), diagnosis_prompt_key(later));
-        // ...but the stable identity does not, so a dismissal still holds.
-        let identity = diagnosis_recommendation_identity(first);
-        assert_eq!(identity, diagnosis_recommendation_identity(later));
-        assert!(diagnosis_prompt_suppressed(later, None, Some(&identity)));
-    }
-
-    #[test]
-    fn unaddressed_hits_are_owned_by_the_repetition_they_sounded_in() {
-        let mut extra = diagnosis_hit(None, Judgement::Extra, None);
-        extra.actual_timestamp_ms = Some(4_500.0);
-        let results = vec![
-            diagnosis_hit(Some(0.0), Judgement::Perfect, Some(2.0)),
-            diagnosis_hit(Some(1.0), Judgement::Perfect, Some(-2.0)),
-            diagnosis_hit(Some(4.0), Judgement::Missed, None),
-            diagnosis_hit(Some(5.0), Judgement::Perfect, Some(3.0)),
-            extra,
-            diagnosis_hit(Some(8.0), Judgement::Perfect, Some(1.0)),
-            diagnosis_hit(Some(9.0), Judgement::Perfect, Some(-1.0)),
-        ];
-        let summary = diagnosis_summary_of(results);
-        let context = repetition_context(2);
-        let attempts = (0..3)
-            .map(|repetition| context.summary_for(&summary, repetition, 3))
-            .collect::<Vec<_>>();
-        assert_eq!(attempts[0].extras, 0);
-        assert_eq!(attempts[1].extras, 1);
-        assert_eq!(attempts[2].extras, 0);
-    }
-
-    #[test]
-    fn continuous_tracker_consumes_each_settled_repetition_exactly_once() {
-        let mut expected = two_note_bar();
-        let mut second = expected.clone();
-        for hit in &mut second {
-            hit.id = format!("{}-second", hit.id);
-            hit.beat += 4.0;
-            hit.notation_beat += 4.0;
-        }
-        expected.extend(second);
-        let mut scorer =
-            IncrementalScorer::new(&expected, 60.0, 0.0, ScoringConfig::default(), &[]);
-        let mut tracker = ContinuousRepetitionDiagnosis {
-            context: repetition_context(2),
-            next: 0,
-            match_ms: DEFAULT_MATCH_MS,
-        };
-
-        // The first repetition's tail is not settled yet.
-        let before_tail = 4_000.0 + DEFAULT_MATCH_MS;
-        scorer.advance_event_time(before_tail).unwrap();
-        assert!(tracker.settled(&scorer, 2).is_empty());
-        assert_eq!(tracker.next, 0);
-
-        // Once its last note can no longer match, exactly one attempt lands.
-        scorer
-            .advance_event_time(4_000.0 + 2.0 * DEFAULT_MATCH_MS + 1.0)
-            .unwrap();
-        let settled = tracker.settled(&scorer, 2);
-        assert_eq!(settled.len(), 1);
-        assert_eq!(settled[0].expected, 2);
-        assert_eq!(tracker.next, 1);
-        // Re-observing the same settled ledger must not duplicate it.
-        assert!(tracker.settled(&scorer, 2).is_empty());
-
-        scorer
-            .advance_event_time(8_000.0 + 2.0 * DEFAULT_MATCH_MS + 1.0)
-            .unwrap();
-        let settled = tracker.settled(&scorer, 2);
-        assert_eq!(settled.len(), 1);
-        assert_eq!(tracker.next, 2);
-        assert!(tracker.settled(&scorer, 2).is_empty());
-    }
-
-    #[test]
-    fn diagnosis_choice_persists_through_the_settings_store() {
-        let saved = Settings {
-            diagnosis_enabled: Some(false),
-            diagnosis_dismissed: Some("exercise|0|1|60".into()),
-            ..Settings::default()
-        };
-        let value = serde_json::to_value(&saved).unwrap();
-        assert_eq!(value["diagnosisEnabled"], false);
-        assert_eq!(value["diagnosisDismissed"], "exercise|0|1|60");
-        let restored: Settings = serde_json::from_value(value).unwrap();
-        assert_eq!(restored.diagnosis_enabled, Some(false));
-        assert_eq!(
-            restored.diagnosis_dismissed.as_deref(),
-            Some("exercise|0|1|60")
-        );
-
-        let recovered = recover_settings(&serde_json::json!({
-            "diagnosisEnabled": true,
-            "diagnosisDismissed": "other"
-        }))
-        .expect("object record");
-        assert_eq!(recovered.settings.diagnosis_enabled, Some(true));
-        assert_eq!(
-            recovered.settings.diagnosis_dismissed.as_deref(),
-            Some("other")
-        );
-    }
-
-    #[test]
-    fn trial_boundary_keeps_or_replaces_the_seamless_placeholder() {
-        use TrialBoundaryAction::*;
-        // No placeholder: launch the decided pass immediately.
-        assert_eq!(
-            trial_boundary_action(Some(TrialStage::Focus), false, false, None),
-            Launch
-        );
-        assert_eq!(
-            trial_boundary_action(Some(TrialStage::Reassess), false, false, None),
-            Launch
-        );
-        // The placeholder already performs the decided stage: keep it.
-        assert_eq!(
-            trial_boundary_action(
-                Some(TrialStage::Focus),
-                false,
-                true,
-                Some(TrialStage::Focus)
-            ),
-            KeepPlaceholder
-        );
-        assert_eq!(
-            trial_boundary_action(
-                Some(TrialStage::Reassess),
-                false,
-                true,
-                Some(TrialStage::Reassess)
-            ),
-            KeepPlaceholder
-        );
-        // Competence changed the stage while a focused placeholder runs: defer
-        // the reassessment launch to that placeholder's own boundary.
-        assert_eq!(
-            trial_boundary_action(
-                Some(TrialStage::Reassess),
-                false,
-                true,
-                Some(TrialStage::Focus)
-            ),
-            DeferLaunch
-        );
-        // The trial is finished: no further pass is launched.
-        assert_eq!(
-            trial_boundary_action(
-                Some(TrialStage::Finished),
-                false,
-                true,
-                Some(TrialStage::Focus)
-            ),
-            Stop
-        );
-        assert_eq!(trial_boundary_action(None, false, false, None), Stop);
-    }
-
-    #[test]
-    fn recovery_offer_stops_the_trial_instead_of_continuing() {
-        use TrialBoundaryAction::*;
-        // #364: at the floor the learner must choose; never launch another
-        // pass, whether or not a seamless placeholder is running.
-        assert_eq!(
-            trial_boundary_action(Some(TrialStage::Focus), true, false, None),
-            Stop
-        );
-        assert_eq!(
-            trial_boundary_action(Some(TrialStage::Focus), true, true, Some(TrialStage::Focus)),
-            Stop
-        );
-        assert!(!trial_continues_after_attempt(
-            Some(TrialStage::Focus),
-            true,
-            true
-        ));
-        // Without a recovery offer a comparable focused attempt continues,
-        // and an incomparable one does not.
-        assert!(trial_continues_after_attempt(
-            Some(TrialStage::Focus),
-            false,
-            true
-        ));
-        assert!(trial_continues_after_attempt(
-            Some(TrialStage::Reassess),
-            false,
-            true
-        ));
-        assert!(!trial_continues_after_attempt(
-            Some(TrialStage::Focus),
-            false,
-            false
-        ));
-        assert!(!trial_continues_after_attempt(
-            Some(TrialStage::Finished),
-            false,
-            true
-        ));
-    }
-
-    #[test]
-    fn cancelling_a_focused_trial_restores_the_original_tempo() {
-        // #364: a trial may start below the target. Cancelling it from
-        // adaptive start/toggle must restore the original tempo, not leave the
-        // slowed practice tempo for the adaptive session to adopt.
-        let selected_bars = RwSignal::new(vec![2, 3]);
-        let loops = RwSignal::new(1u8);
-        let repeat = RwSignal::new(false);
-        let tolerance = RwSignal::new(40.0);
-        let bpm = RwSignal::new(45.0);
-        let metronome = RwSignal::new(false);
-        let subdivision = RwSignal::new(1u8);
-        restore_trial_settings(
-            TrialRestoration {
-                selection: vec![0, 1, 2, 3],
-                loops: 2,
-                repeat_until_good: true,
-                tolerance_ms: 60.0,
-                bpm: 60.0,
-                metronome: MetronomeSupport::Click,
-                subdivision: 1,
-            },
-            selected_bars,
-            loops,
-            repeat,
-            tolerance,
-            bpm,
-            metronome,
-            subdivision,
-        );
-        assert_eq!(bpm.get_untracked(), 60.0);
-        assert!(metronome.get_untracked());
-        assert_eq!(selected_bars.get_untracked(), vec![0, 1, 2, 3]);
-        assert_eq!(loops.get_untracked(), 2);
-        assert!(repeat.get_untracked());
-        assert_eq!(tolerance.get_untracked(), 60.0);
-    }
-
-    #[test]
-    fn cancelling_a_focused_trial_restores_the_exact_subdivision() {
-        // The support level only distinguishes "some subdivision" from a
-        // click. Leaving the trial must put back the learner's exact
-        // subdivision (here sixteenth notes), not collapse it to eighths.
-        let selected_bars = RwSignal::new(vec![2, 3]);
-        let loops = RwSignal::new(1u8);
-        let repeat = RwSignal::new(false);
-        let tolerance = RwSignal::new(40.0);
-        let bpm = RwSignal::new(45.0);
-        let metronome = RwSignal::new(true);
-        let subdivision = RwSignal::new(2u8);
-        restore_trial_settings(
-            TrialRestoration {
-                selection: vec![0, 1, 2, 3],
-                loops: 2,
-                repeat_until_good: true,
-                tolerance_ms: 60.0,
-                bpm: 60.0,
-                metronome: MetronomeSupport::Subdivision,
-                subdivision: 4,
-            },
-            selected_bars,
-            loops,
-            repeat,
-            tolerance,
-            bpm,
-            metronome,
-            subdivision,
-        );
-        assert!(metronome.get_untracked());
-        assert_eq!(subdivision.get_untracked(), 4);
-    }
-
-    #[test]
-    fn full_reset_discards_the_focused_trial_without_restoring_its_context() {
-        // #393: confirming a full reset while a focused trial runs must not
-        // leave the trial alive to restore its pre-trial tempo, selection and
-        // loops on Exit or at the next boundary.
-        let conditions = PracticeConditions::new(45.0, MetronomeSupport::Off, 30.0, 80.0);
-        let session = TrialSession::start(
-            TrialAcceptanceCriteria::default(),
-            BarRange::new(1, 2),
-            conditions,
-            TrialRestoration {
-                selection: vec![0, 1, 2, 3],
-                loops: 2,
-                repeat_until_good: true,
-                tolerance_ms: 55.0,
-                bpm: 60.0,
-                metronome: MetronomeSupport::Subdivision,
-                subdivision: 4,
-            },
-            Some(75.0),
-        )
-        .unwrap();
-        let trial_session = Rc::new(RefCell::new(Some(session)));
-        let trial_pending = Rc::new(RefCell::new(Some(ExecutionStart::resolve(
-            CountIn::Off,
-            false,
-        ))));
-        let trial_placeholder_stage = Rc::new(Cell::new(Some(TrialStage::Focus)));
-        let trial_prompt = RwSignal::new(Some(TrialPrompt::Practising {
-            range: BarRange::new(1, 2),
-            clean_streak: 1,
-            required: 3,
-            note: "focused".into(),
-        }));
-        let trial_precision_hold = RwSignal::new(Some(30.0));
-        let precision_tolerance = RwSignal::new(30.0);
-        let precision_tracker = Rc::new(RefCell::new(PrecisionTracker::new()));
-        let tracker_tolerance = precision_tracker.borrow().tolerance_ms();
-        let metronome = RwSignal::new(false);
-        let subdivision = RwSignal::new(1u8);
-
-        discard_trial_for_exercise_reset(
-            &trial_session,
-            &trial_pending,
-            &trial_placeholder_stage,
-            trial_prompt,
-            trial_precision_hold,
-            precision_tolerance,
-            &precision_tracker,
-            metronome,
-            subdivision,
-        );
-
-        assert!(trial_session.borrow().is_none());
-        assert!(trial_pending.borrow().is_none());
-        assert_eq!(trial_placeholder_stage.get(), None);
-        assert!(trial_prompt.get_untracked().is_none());
-        assert!(trial_precision_hold.get_untracked().is_none());
-        // The trial's frozen tolerance is released to the autonomous tracker,
-        // not to the pre-trial value it would have restored on a normal exit.
-        assert_eq!(precision_tolerance.get_untracked(), tracker_tolerance);
-        // Exact support the trial interrupted comes back.
-        assert!(metronome.get_untracked());
-        assert_eq!(subdivision.get_untracked(), 4);
-    }
-
-    #[test]
-    fn trial_hold_wins_over_autonomous_precision_requests() {
-        // While held, an autonomous request (the adaptive tracker) can never
-        // change the practice tolerance; only the safety cap can lower it.
-        assert_eq!(
-            resolve_practice_tolerance(Some(60.0), Some(20.0), 100.0),
-            Some(60.0)
-        );
-        assert_eq!(
-            resolve_practice_tolerance(Some(60.0), Some(90.0), 100.0),
-            Some(60.0)
-        );
-        assert_eq!(
-            resolve_practice_tolerance(Some(60.0), None, 40.0),
-            Some(40.0)
-        );
-        // Without a hold the caller keeps its own autonomous value.
-        assert_eq!(resolve_practice_tolerance(None, Some(20.0), 100.0), None);
-    }
-
-    #[test]
-    fn focused_trial_uses_production_observations_and_restores_context() {
-        let conditions = PracticeConditions::new(60.0, MetronomeSupport::Click, 60.0, 80.0);
-        let selection = vec![0, 1, 2, 3];
-        let mut state = LearningState::new(8);
-        let baseline_summary = diagnosis_summary(true);
-        state.record(
-            &diagnosis_observation(
-                1,
-                "exercise",
-                &selection,
-                conditions,
-                4.0,
-                &baseline_summary,
-            ),
-            0,
-        );
-        let baseline = baseline_accuracy_pct(&state, &selection);
-        assert_eq!(baseline, Some(75.0));
-
-        let mut trial = TrialSession::start(
-            TrialAcceptanceCriteria::default(),
-            BarRange::new(1, 2),
-            conditions,
-            TrialRestoration {
-                selection: selection.clone(),
-                loops: 2,
-                repeat_until_good: false,
-                tolerance_ms: 60.0,
-                bpm: 60.0,
-                metronome: MetronomeSupport::Click,
-                subdivision: 1,
-            },
-            baseline,
-        )
-        .unwrap();
-        let mut competent = None;
-        for attempt in 2..=5u64 {
-            let event = trial.observe(&diagnosis_observation(
-                attempt,
-                "exercise",
-                &[1, 2],
-                conditions,
-                4.0,
-                &diagnosis_summary(false),
-            ));
-            if let TrialEvent::Competent { restoration, .. } = event {
-                competent = Some(restoration);
-            }
-        }
-        assert_eq!(
-            competent
-                .expect("three clean repetitions demonstrate competence")
-                .selection,
-            selection
-        );
-        assert_eq!(trial.stage(), rudiment_core::learning::TrialStage::Reassess);
-
-        let event = trial.observe(&diagnosis_observation(
-            6,
-            "exercise",
-            &selection,
-            conditions,
-            4.0,
-            &diagnosis_summary(false),
-        ));
-        let TrialEvent::Reassessed(reassessment) = event else {
-            panic!("expected a reassessment, got {event:?}");
-        };
-        assert_eq!(reassessment.verdict, ReassessmentVerdict::Improved);
-        assert_eq!(trial.stage(), rudiment_core::learning::TrialStage::Finished);
-    }
+    include!("checks/coach_trial.rs");
 }
 
 #[cfg(test)]

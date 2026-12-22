@@ -803,6 +803,101 @@ test('paused selection seeks through the normal app flow and restart resets the 
   expect(await page.evaluate(() => (window as any).__presentation.model.notes.some((note: any) => note.judgement))).toBe(false);
 });
 
+// The stylesheet extraction (#608) keeps one loaded file per UI region while
+// preserving the cascade. Characterise the computed presentation of the open
+// library and pathway dialogs at desktop and compact widths, plus the coach
+// cue's pointer behaviour and reduced-motion transition, so moving rules
+// between files cannot silently change the rendered result.
+test('separated stylesheets keep dialog, cue and reduced-motion presentation', async ({ page }) => {
+  await page.goto('/');
+  // Every region is represented in the loaded stylesheets. Before the split
+  // all anchors come from the single stylesheet; afterwards each comes from
+  // its own <link>, so a missing or reordered file fails here.
+  const selectors = await page.evaluate(() => {
+    const collect = (rules: CSSRuleList): string[] => [...rules].flatMap(rule => {
+      if (rule instanceof CSSStyleRule) return [rule.selectorText];
+      if ('cssRules' in rule) return collect((rule as CSSGroupingRule).cssRules);
+      return [];
+    });
+    return [...document.styleSheets].flatMap(sheet => {
+      try { return collect(sheet.cssRules); } catch { return []; }
+    }).join('\n');
+  });
+  for (const anchor of ['.library-topbar-trigger', '.learning-paths-modal', '.delete-confirm-backdrop', '.coach-cue', '.drawer-scroll a.wide-button']) {
+    expect(selectors, `${anchor} stays loaded`).toContain(anchor);
+  }
+
+  const readDialogs = async () => {
+    await page.locator('#midi-library-trigger').click();
+    const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+    await expect(libraryDialog).toBeVisible();
+    const library = await page.locator('.library-modal').evaluate(element => {
+      const modal = getComputedStyle(element);
+      return {
+        width: modal.width,
+        height: modal.height,
+        display: modal.display,
+        direction: modal.flexDirection,
+        overflow: modal.overflow,
+        filterDisplay: getComputedStyle(document.querySelector('.library-filter-bar')!).display,
+      };
+    });
+    await page.locator('#midi-library-close').click();
+    await expect(libraryDialog).toBeHidden();
+
+    await page.locator('#learning-paths-trigger').click();
+    const pathsDialog = page.getByRole('dialog', { name: 'Learning paths' });
+    await expect(pathsDialog).toBeVisible();
+    const pathways = await page.locator('.learning-paths-modal').evaluate(element => {
+      const modal = getComputedStyle(element);
+      return {
+        width: modal.width,
+        display: modal.display,
+        direction: modal.flexDirection,
+        overviewDisplay: getComputedStyle(document.querySelector('.learning-path-overview')!).display,
+      };
+    });
+    await page.locator('#learning-paths-close').click();
+    await expect(pathsDialog).toBeHidden();
+    return { library, pathways };
+  };
+
+  expect(await readDialogs()).toEqual({
+    library: { width: '680px', height: '650px', display: 'flex', direction: 'column', overflow: 'auto', filterDisplay: 'flex' },
+    pathways: { width: '680px', display: 'flex', direction: 'column', overviewDisplay: 'flex' },
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await readDialogs()).toEqual({
+    library: { width: '335px', height: '700px', display: 'flex', direction: 'column', overflow: 'auto', filterDisplay: 'flex' },
+    pathways: { width: '335px', display: 'flex', direction: 'column', overviewDisplay: 'flex' },
+  });
+
+  const readCue = () => page.evaluate(() => {
+    const cue = document.createElement('div');
+    cue.className = 'coach-cue';
+    const icon = document.createElement('span');
+    icon.className = 'coach-cue-icon';
+    const label = document.createElement('span');
+    label.className = 'coach-cue-label';
+    cue.append(icon, label);
+    document.body.append(cue);
+    const iconStyle = getComputedStyle(icon);
+    const value = {
+      pointerEvents: getComputedStyle(cue).pointerEvents,
+      transitionProperty: iconStyle.transitionProperty,
+      transitionDuration: iconStyle.transitionDuration,
+    };
+    cue.remove();
+    return value;
+  });
+  expect(await readCue()).toEqual({ pointerEvents: 'none', transitionProperty: 'opacity, transform', transitionDuration: '0.18s, 0.18s' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reduced = await readCue();
+  expect(reduced.pointerEvents).toBe('none');
+  expect(reduced.transitionProperty).toBe('none');
+  expect(parseFloat(reduced.transitionDuration)).toBeLessThanOrEqual(0.001);
+});
+
 test('simulated Web MIDI still reaches the shared scorer and notation while a renderer is mounted', async ({ page }) => {
   await page.addInitScript(() => {
     const input = {
