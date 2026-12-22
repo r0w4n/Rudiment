@@ -355,6 +355,50 @@ test('repeated remedial bar resets feedback, registers all sixteen hits and stay
     buffer: denseBarsMidi(BARS),
   });
   await expect(libraryDialog).toHaveCount(0);
+
+  // A queued projection that a reset supersedes before its pending paint must
+  // leave no stale judgement marks, while the next fresh projection still
+  // paints. This drives the same queue/flush/clear path the adaptive boundary
+  // uses, on the notation rendered for this run's imported exercise.
+  await page.locator('#notation svg .score-note').first().waitFor();
+  const feedbackProbe = await page.evaluate(async () => {
+    const runtime = window as unknown as {
+      rudiment: {
+        queueScoreFeedback(judgements: unknown[]): void;
+        clearScoreFeedbackPreserveViewport(): void;
+        clearScoreFeedback(): void;
+      };
+    };
+    const rudiment = runtime.rudiment;
+    const note = document.querySelector<HTMLElement>('#notation svg .score-note');
+    if (!note) throw new Error('no engraved note');
+    const instrument = (note.dataset.instruments ?? 'snare').split(',')[0] ?? 'snare';
+    const result = {
+      expected_beat: Number(note.dataset.beat),
+      actual_beat: Number(note.dataset.beat),
+      judgement: 'on_time',
+      instrument,
+      error_ms: 0,
+    };
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const painted = () => document.querySelectorAll('#notation svg [data-judgement]').length;
+    // Queue visible feedback, then reset before the queued frame can paint.
+    rudiment.queueScoreFeedback([result]);
+    rudiment.clearScoreFeedbackPreserveViewport();
+    await frame();
+    await frame();
+    const stale = painted();
+    // A fresh hit after the reset must still become visible.
+    rudiment.queueScoreFeedback([result]);
+    await frame();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const fresh = painted();
+    rudiment.clearScoreFeedback();
+    return { stale, fresh };
+  });
+  expect(feedbackProbe.stale, 'no stale marks after a reset supersedes queued feedback').toBe(0);
+  expect(feedbackProbe.fresh, 'a fresh hit is still visible after the reset').toBeGreaterThan(0);
+
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
 
   // Count-in Off: no attempt in this flow runs a lead-in, so every boundary
