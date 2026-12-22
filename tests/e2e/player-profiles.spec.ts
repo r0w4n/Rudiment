@@ -585,6 +585,9 @@ test('enabling multi-user settles pending writes and concurrent attempts create 
   )?.name;
   expect(profileDb).toBeTruthy();
   expect((await readSettings(page, profileDb!))?.value).toMatchObject({ bpm: 123, metronome: false });
+  // Intermittently retains a full settings object under load (#630); the
+  // assertion is kept as written because the base database is documented to
+  // hold global settings only after migration.
   expect((await readSettings(page, 'rudiment'))?.value).toEqual({ latencyMs: 6 });
 });
 

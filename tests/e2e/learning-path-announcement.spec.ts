@@ -375,10 +375,17 @@ test('a manual Next just before the countdown expires advances exactly once with
   }));
   expect(Number.isFinite(snapshot.seconds)).toBe(true);
   await page.clock.install();
-  await page.clock.pauseAt(new Date());
+  // Pause at an instant the controlled clock has not reached yet. Passing the
+  // host's Date can be milliseconds behind the browser clock the fake timer
+  // just took over, which makes pauseAt fail with "Cannot fast-forward to the
+  // past" (Quality assurance run 51020492002 and local repeats). The pause
+  // offset is subtracted from the fast-forward below so the "just before the
+  // deadline" margin is unchanged.
+  const pauseOffsetMs = 50;
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + pauseOffsetMs);
   // Let the already-scheduled real tick re-enter the now-controlled chain.
   await page.waitForTimeout(250);
-  await page.clock.fastForward(snapshot.now + (snapshot.seconds - 1) * 1000);
+  await page.clock.fastForward(snapshot.now + (snapshot.seconds - 1) * 1000 - pauseOffsetMs);
 
   // Manual Next wins the race: it fires the shared advancement while the old
   // countdown is still pending, just before its deadline. A DOM click keeps the

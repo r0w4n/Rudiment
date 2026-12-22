@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, setCountIn} from './fixtures';
+import { openApp, test, expect, setCountIn} from './fixtures';
 
 // Issue 138: the transport carries exactly three controls - an icon-only
 // Restart, the Coach toggle and one contextual primary action
@@ -38,7 +38,7 @@ async function disableCountIn(page: Page) {
 }
 
 test('the transport shows exactly three controls and Restart is icon-only', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   await expect(restartButton(page)).toBeVisible();
   await expect(restartButton(page)).toHaveAccessibleName('Restart practice');
   // Icon-only: the accessible name comes from the label, not visible text.
@@ -55,7 +55,7 @@ test('the transport shows exactly three controls and Restart is icon-only', asyn
 test('the three controls stay on one row without clipping at narrow mobile portrait widths', async ({
   page,
 }) => {
-  await page.goto('/');
+  await openApp(page);
   const viewports = [
     { name: 'desktop', width: 1440, height: 900 },
     { name: 'tablet-landscape', width: 915, height: 412 },
@@ -123,7 +123,7 @@ test('the three controls stay on one row without clipping at narrow mobile portr
 });
 
 test('the Adaptive toggle changes only the training mode, not playback', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   await disableCountIn(page);
   await expect(adaptiveToggle(page)).toHaveAttribute('aria-pressed', 'false');
   const inactiveStyle = await toggleStyle(page);
@@ -142,7 +142,7 @@ test('the Adaptive toggle changes only the training mode, not playback', async (
 });
 
 test('switching Coach off mid-session stops and resets the attempt', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   await disableCountIn(page);
   await adaptiveToggle(page).click();
   await startButton(page).click();
@@ -169,7 +169,7 @@ test('switching Coach off mid-session stops and resets the attempt', async ({ pa
 test('toggle and restart keep their accessible names consistent with their content', async ({
   page,
 }) => {
-  await page.goto('/');
+  await openApp(page);
   await expect(adaptiveToggle(page)).toBeVisible();
   // Regression guard for the axe label-content-name-mismatch rule: the
   // coach toggle's accessible name matches its visible "Coach" label,
@@ -189,7 +189,7 @@ test('toggle and restart keep their accessible names consistent with their conte
 test('Space after clicking a practice control starts practice without re-activating it', async ({
   page,
 }) => {
-  await page.goto('/');
+  await openApp(page);
   const toggle = adaptiveToggle(page);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -207,7 +207,7 @@ test('Space after clicking a practice control starts practice without re-activat
 // playback, and Ctrl/Meta/Alt combinations stay native to the browser.
 test('global shortcuts stay inert behind onboarding and with browser modifiers', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('rudiment-onboarding-skipped', 'false'));
-  await page.goto('/');
+  await openApp(page);
   await expect(page.locator('#onboarding')).toBeVisible();
   await page.keyboard.press('Space');
   await expect(page.locator('#onboarding')).toBeVisible();
@@ -224,7 +224,7 @@ test('global shortcuts stay inert behind onboarding and with browser modifiers',
 test('Space on a keyboard-focused control activates it natively without starting practice', async ({
   page,
 }) => {
-  await page.goto('/');
+  await openApp(page);
   const toggle = adaptiveToggle(page);
   await toggle.focus();
   await page.keyboard.press('Space');

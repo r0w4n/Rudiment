@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect } from './fixtures';
+import { openApp, test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // The library's combinable filters collapse behind the compact Filters toggle
@@ -41,7 +41,7 @@ async function expectNoWcagViolations(page: Page, context: string, disabledRules
 }
 
 test('Highway selector and musical feedback are accessible', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   // The display toggle lives in the score header (#100); keyboard operation
   // switches the view and updates its accessible name immediately.
   const viewToggle = page.locator('#view-toggle');
@@ -54,7 +54,7 @@ test('Highway selector and musical feedback are accessible', async ({ page }) =>
 });
 
 test('loop control names include the selected visible option', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   const trigger = page.locator('#loop-control-trigger');
   await expect(trigger).toHaveAccessibleName('Loops: 1/1 LOOPS');
   for (const [option, progress] of [
@@ -70,7 +70,7 @@ test('loop control names include the selected visible option', async ({ page }) 
 });
 
 test('controls retain a visible keyboard focus outline in both themes', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   await page.keyboard.press('Tab');
   // Paper controls keep the deep-green outline; controls inside the raised
   // dark settings overlays use the mint accent token (issue 295).
@@ -105,7 +105,7 @@ test('popover fields use a dark native scheme and contrast-safe colors', async (
   // Issue 295 replaces the legacy light settings popover with the approved
   // theme-aware raised surface; dark mode renders `color-scheme: dark` fields
   // whose foregrounds and control boundaries still meet WCAG 2.2 AA.
-  await page.goto('/');
+  await openApp(page);
   await page.locator('#visual-metronome').click();
   const popup = page.locator('#metronome-popover');
   const fields = popup.locator('select');
@@ -156,7 +156,7 @@ test('popover fields use a dark native scheme and contrast-safe colors', async (
 });
 
 test('result chart judgement colors contrast with the track', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   const colors = await page.evaluate(() => {
     return ['perfect', 'good', 'early', 'late', 'missed'].map((judgement) => {
       const row = document.createElement('div');
@@ -183,7 +183,7 @@ test('settings drawer remains scrollable and closable at narrow and zoomed sizes
     { width: 320, height: 180 },
   ]) {
     await page.setViewportSize({ width, height });
-    await page.goto('/');
+    await openApp(page);
     await page.getByRole('button', { name: 'Open settings' }).click();
     const drawer = page.getByRole('dialog', { name: 'Sound & drums' });
     const reset = drawer.getByRole('button', { name: 'Reset settings & mappings' });
@@ -197,7 +197,7 @@ test('settings drawer remains scrollable and closable at narrow and zoomed sizes
 
 test('library controls remain reachable in a very short viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 180 });
-  await page.goto('/');
+  await openApp(page);
   await page.getByRole('button', { name: 'MIDI library' }).click();
   const library = page.getByRole('dialog', { name: 'MIDI library' });
   const card = library.locator('.library-load').first();
@@ -214,7 +214,7 @@ test('library controls remain reachable in a very short viewport', async ({ page
 });
 
 test('practice workspace and score feedback pass automated WCAG checks', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   await expect(page.locator('.score-note').first()).toBeVisible();
   await expectNoWcagViolations(page, 'Practice workspace');
 
@@ -231,7 +231,7 @@ test('practice workspace and score feedback pass automated WCAG checks', async (
 });
 
 test('library, settings, and statistics dialogs pass axe and manage focus', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   await expect(page.locator('.score-note').first()).toBeVisible();
 
   for (const dialog of [
@@ -252,7 +252,7 @@ test('library, settings, and statistics dialogs pass axe and manage focus', asyn
 });
 
 test('library delete confirmation passes axe and restores focus on cancel', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   const libraryTrigger = page.locator('#midi-library-trigger');
   const library = page.getByRole('dialog', { name: 'MIDI library' });
   const chooserPromise = page.waitForEvent('filechooser');
@@ -275,7 +275,7 @@ test('library delete confirmation passes axe and restores focus on cancel', asyn
 });
 
 test('contextual metronome and bar controls pass axe and restore focus', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   for (const [triggerSelector, dialogName] of [
     ['#visual-metronome', 'Metronome'],
     ['#bar-selection-trigger', 'Bar selection'],
@@ -301,7 +301,7 @@ test('contextual metronome and bar controls pass axe and restore focus', async (
 
 test('keyboard focus remains visible at narrow and zoomed layouts', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await openApp(page);
   await expect(page.locator('.score-note').first()).toBeVisible();
   await expectNoWcagViolations(page, 'Narrow mobile layout');
 

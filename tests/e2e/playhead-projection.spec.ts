@@ -95,10 +95,13 @@ test('the playhead projects the transport at the animation-frame timestamp with 
   const delays = frames.map(frame => frame.green_callback_delay_ms).sort((a, b) => a - b);
   const p95Delay = delays[Math.floor(delays.length * 0.95)];
   // The rAF timestamp and callback-time performance.now() read the same clock,
-  // but the frame timestamp can read a hair ahead of the callback's own now
-  // (observed: -4.6e-11 ms). That is clock-read ordering noise, not early
-  // sampling; tolerate one 0.1 ms coarsening quantum of it.
-  expect(delays[0]).toBeGreaterThanOrEqual(-0.1);
+  // but each read is independently coarsened by the browser's timer precision
+  // (0.1 ms in Chrome), so an on-time frame can measure up to two quanta early
+  // (observed: -0.2 ms on run 50859468143 and -4.6e-11 ms elsewhere). That is
+  // clock-read noise, not early sampling: a genuinely early projection is at
+  // least a frame ahead and still fails this bound.
+  const clockCoarseningMs = 0.1;
+  expect(delays[0]).toBeGreaterThanOrEqual(-2 * clockCoarseningMs - 1e-6);
   expect(p95Delay).toBeLessThan(10);
   expect(delays.at(-1)).toBeLessThan(50);
 
