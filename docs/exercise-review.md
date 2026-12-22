@@ -1,0 +1,77 @@
+# Exercise review template (#568)
+
+This page is the checkout-runnable companion to
+[`exercise-authoring.md`](exercise-authoring.md). It turns the ten adversarial
+questions into a review record. Automated tests establish structure; they do
+not establish genuine human independence, originality or playability.
+
+## Runnable checks
+
+Run from the repository root, in this order. They are focused: they do not
+build the app or launch a browser.
+
+```sh
+# Schema, links, cycles, sequence isolation and the mutation controls.
+cargo test -p rudiment-core --locked authoring
+
+# Executable musical checks: exact onsets, fingerprints, profile/MIDI
+# reconciliation, R1-R8 and C1-C10 with passing and single-fault fixtures.
+cargo test -p rudiment-core --locked authoring_validation
+
+# Inventory join (manifest, MIDI, hashes, meter, note counts, profiles,
+# notation references) and difficulty recomputation at 120 BPM.
+cargo test -p rudiment-web --test difficulty_calibration
+
+# Browser engraving/highway/playback coverage (requires a built dist/).
+npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts
+```
+
+A musical mutation must regenerate any incidental hash in the fixture so that
+a hash mismatch cannot mask a weak predicate. When a check fails, fix the
+material or the predicate - never the assertion.
+
+## Review record
+
+For every new or changed exercise, complete each row. "Evidence" is a file,
+test name, MIDI event comparison or rendering, not an opinion.
+
+| #   | Question                                                              | Answer | Evidence |
+| --- | --------------------------------------------------------------------- | ------ | -------- |
+| 1   | What exactly does each limb play?                                      |        |          |
+| 2   | What skill does this exercise demonstrate?                             |        |          |
+| 3   | What new demand does it add over its predecessor?                      |        |          |
+| 4   | What accidental extra difficulty appears?                             |        |          |
+| 5   | Does an existing exercise already satisfy this objective?             |        |          |
+| 6   | Is it physically playable as notated?                                  |        |          |
+| 7   | Does the notation communicate the rhythm unambiguously?               |        |          |
+| 8   | Is the material original?                                             |        |          |
+| 9   | Is the pathway placement justified?                                   |        |          |
+| 10  | What deliberately incorrect alternative would still pass the tests?   |        |          |
+
+Question 10 is mandatory: name the wrong alternative and add the regression
+test that rejects it. A suite that cannot name one is not yet specific.
+
+For each row also record the closest existing exercise, a counterexample, the
+test that covers it and the result.
+
+## Reconstruction protocol
+
+The reviewer reconstructs the exercise from its MIDI *before* reading the
+author's claims:
+
+1. Parse the MIDI and write down bar-relative onsets, notes, velocities and
+   sticking per bar.
+2. Group them by limb from the sticking and the instrument map.
+3. Identify the repeating system, the reading line and every deviation.
+4. Only then compare with the profile and the review record above.
+5. Recompute difficulty features at 120 BPM and check the hand band,
+   prerequisites and benchmarks separately. Do not retag material to make a
+   selector agree.
+
+## Evidence limits
+
+MIDI and the schema establish onsets, durations, instruments, declared limbs,
+grid placement, repetition, selectors and structural links. They cannot
+establish physical limb use, genuine independence, sight-reading, feel or
+hardware latency. Simulated Web MIDI and headless browsers do not establish
+real-device behaviour.

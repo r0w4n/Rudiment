@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use thiserror::Error;
 
 pub mod authoring;
+pub mod authoring_validation;
 pub mod difficulty;
 pub mod dynamics;
 pub mod event_log;
