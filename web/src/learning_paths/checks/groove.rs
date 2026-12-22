@@ -1,0 +1,230 @@
+#[test]
+fn groove_view_is_tagged_pool_content_with_four_content_stages() {
+    let definition = path(GROOVE_ID).expect("groove path exists");
+    validate_pathway(definition).expect("committed groove view is valid");
+    assert_eq!(definition.stages.len(), 4);
+    let steps = path_steps(GROOVE_ID).expect("steps resolve");
+    assert!(!steps.is_empty());
+
+    // Pool membership, not a private list: every step carries the primary
+    // tag and the canonical metadata/difficulty vector the pathway reads.
+    for step in &steps {
+        let entry = catalogue_entry(step.exercise_id).expect("catalogued");
+        assert!(
+            entry
+                .metadata
+                .skill_weight(SkillTag::Groove)
+                .is_some_and(|weight| weight >= 20),
+            "{} is not groove tagged",
+            step.exercise_id
+        );
+        assert!(!entry.metadata.skill_tags.is_empty());
+        assert!(entry.metadata.difficulty.is_some());
+        assert!(!entry.metadata.prerequisites.is_empty());
+        let tempo = entry.metadata.tempo_benchmarks;
+        assert!(tempo.foundation > 0);
+        assert!(tempo.foundation <= tempo.gig_ready);
+        assert!(tempo.gig_ready <= tempo.stretch);
+        assert!(entry.pas_number.is_none());
+    }
+
+    fn features(step: &PathStep) -> &'static rudiment_core::difficulty::DifficultyFeatures {
+        &catalogue_entry(step.exercise_id)
+            .expect("catalogued")
+            .metadata
+            .difficulty
+            .as_ref()
+            .expect("profiled")
+            .features
+    }
+
+    // Stages are grouped by content: quarter-note backbeat, steady eighth
+    // hat with the kick on the beat, kick placement variation, then snare
+    // dynamics.
+    let by_stage = |index: usize| -> Vec<&PathStep> {
+        steps
+            .iter()
+            .filter(|step| step.stage_index == index)
+            .collect()
+    };
+    let backbeat = by_stage(0);
+    let steady_hat = by_stage(1);
+    let kick_variation = by_stage(2);
+    let dynamics = by_stage(3);
+    for stage in [&backbeat, &steady_hat, &kick_variation, &dynamics] {
+        assert!(!stage.is_empty(), "every groove stage has content");
+    }
+    for step in &backbeat {
+        assert!(
+            features(step).subdivision_depth <= 1,
+            "{}",
+            step.exercise_id
+        );
+        assert!(
+            features(step).simultaneous_hit_share >= 0.5,
+            "{}",
+            step.exercise_id
+        );
+    }
+    for step in &steady_hat {
+        assert!(
+            features(step).subdivision_depth >= 2,
+            "{}",
+            step.exercise_id
+        );
+        assert!(
+            features(step).offbeat_onset_share <= 0.35,
+            "{}",
+            step.exercise_id
+        );
+        assert!(features(step).limb_count <= 3, "{}", step.exercise_id);
+    }
+    for step in &kick_variation {
+        assert!(
+            features(step).offbeat_onset_share >= 0.35,
+            "{}",
+            step.exercise_id
+        );
+        // Placement varies before dynamics: no accent/ghost contrast yet.
+        assert!(
+            features(step).accent_ghost_contrast <= 0.1,
+            "{}",
+            step.exercise_id
+        );
+        assert!(features(step).limb_count >= 3, "{}", step.exercise_id);
+    }
+    for step in &dynamics {
+        assert!(
+            features(step).accent_ghost_contrast >= 0.2,
+            "{}",
+            step.exercise_id
+        );
+    }
+
+    // One principal dimension at a time: kick placement raises the offbeat
+    // share over the steady-hat stage, and dynamics raise accent/ghost
+    // contrast over the placement stage.
+    let mean = |stage: &[&PathStep], feature: DifficultyFeature| -> f64 {
+        stage
+            .iter()
+            .map(|step| features(step).value(feature))
+            .sum::<f64>()
+            / stage.len() as f64
+    };
+    assert!(
+        mean(&kick_variation, DifficultyFeature::OffbeatOnsetShare)
+            > mean(&steady_hat, DifficultyFeature::OffbeatOnsetShare)
+    );
+    assert!(
+        mean(&dynamics, DifficultyFeature::AccentGhostContrast)
+            > mean(&kick_variation, DifficultyFeature::AccentGhostContrast)
+    );
+
+    // Stage ordering follows the groove composite; no stage needs a pinned
+    // exception because each mean exceeds the previous one.
+    let stage_mean = |stage: &[&PathStep]| -> f64 {
+        stage
+            .iter()
+            .map(|step| {
+                f64::from(
+                    catalogue_entry(step.exercise_id)
+                        .unwrap()
+                        .metadata
+                        .difficulty
+                        .as_ref()
+                        .unwrap()
+                        .composite(SkillTag::Groove)
+                        .score,
+                )
+            })
+            .sum::<f64>()
+            / stage.len() as f64
+    };
+    let means = [
+        stage_mean(&backbeat),
+        stage_mean(&steady_hat),
+        stage_mean(&kick_variation),
+        stage_mean(&dynamics),
+    ];
+    assert!(
+        means.windows(2).all(|pair| pair[0] < pair[1]),
+        "groove stage composites must rise: {means:?}"
+    );
+    assert!(
+        definition
+            .stages
+            .iter()
+            .all(|stage| stage.focus_exception.is_none()),
+        "no groove stage currently departs from its composite order"
+    );
+}
+
+#[test]
+fn groove_dynamics_stage_records_velocity_assessment_in_metadata() {
+    let steps = path_steps(GROOVE_ID).expect("steps resolve");
+    let dynamics: Vec<&PathStep> = steps.iter().filter(|step| step.stage_index == 3).collect();
+    assert!(!dynamics.is_empty());
+    let mut techniques = std::collections::BTreeSet::new();
+    for step in &dynamics {
+        let entry = catalogue_entry(step.exercise_id).expect("catalogued");
+        let profile = entry
+            .metadata
+            .difficulty
+            .as_ref()
+            .expect("canonical difficulty vector");
+        // Velocity assessment lives in the canonical difficulty vector,
+        // not only in prose: both dynamic features are present and
+        // non-zero, and they contribute to the groove composite.
+        assert!(
+            profile.features.velocity_spread > 0.0,
+            "{}",
+            step.exercise_id
+        );
+        assert!(
+            profile.features.accent_ghost_contrast > 0.0,
+            "{}",
+            step.exercise_id
+        );
+        let contributions = profile.composite(SkillTag::Groove).contributions;
+        for feature in [
+            DifficultyFeature::VelocitySpread,
+            DifficultyFeature::AccentGhostContrast,
+        ] {
+            let contribution = contributions
+                .iter()
+                .find(|item| item.feature == feature)
+                .unwrap_or_else(|| panic!("{} lacks {feature:?}", step.exercise_id));
+            assert!(contribution.weight > 0.0);
+            assert!(contribution.normalized_value > 0.0);
+        }
+        techniques.extend(entry.metadata.technique_tags.iter().map(String::as_str));
+    }
+    // Both halves of the dynamic dimension are represented: accent
+    // placement and ghost-note control.
+    assert!(techniques.contains("accents"), "{techniques:?}");
+    assert!(techniques.contains("ghost notes"), "{techniques:?}");
+}
+
+#[test]
+fn groove_reuses_foundations_exercises_with_shared_mastery() {
+    let exercise = path_steps(GROOVE_ID)
+        .expect("groove steps")
+        .into_iter()
+        .map(|step| step.exercise_id)
+        .find(|exercise_id| {
+            path_steps(FOUNDATIONS_ID)
+                .expect("foundations steps")
+                .iter()
+                .any(|foundation| foundation.exercise_id == *exercise_id)
+        })
+        .expect("expected at least one reused exercise");
+    let history = vec![record("done", exercise, 99.0)];
+    for path_id in [FOUNDATIONS_ID, SYNCOPATION_ID, GROOVE_ID] {
+        let step = path_steps(path_id)
+            .expect("steps")
+            .into_iter()
+            .find(|step| step.exercise_id == exercise)
+            .expect("exercise is a step in every reusing path");
+        assert_eq!(step_status(&step, &history), StepStatus::Completed);
+    }
+}

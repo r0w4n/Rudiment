@@ -70,6 +70,18 @@ use rudiment_core::metadata::{
 
 use crate::{BuiltinRudiment, Difficulty, SessionRecord, builtin_catalogue, exercise_hash_matches};
 
+mod foundations;
+mod groove;
+mod limb_independence;
+mod pas;
+mod syncopation;
+
+use foundations::foundations_definition;
+use groove::groove_definition;
+use limb_independence::limb_independence_definition;
+use pas::pas_definition;
+use syncopation::syncopation_definition;
+
 /// A declarative, versioned learning path.
 ///
 /// `id` is stable across releases and is the handle stage 2 (navigation UI)
@@ -445,645 +457,6 @@ pub const ALL_EQUIPMENT: [Equipment; 11] = [
     Equipment::Tom,
     Equipment::Metronome,
 ];
-
-/// The curated Foundations sequence, preserved exactly from the previous
-/// hand-maintained definition so the migration is not learner-visible.
-const FOUNDATIONS_ORDER: [&str; 30] = [
-    // Foundations stage.
-    "f01_singles_quarters",
-    "f02_singles_eighths",
-    "f04_singles_sixteenths",
-    "f05_doubles_eighths",
-    "f06_doubles_sixteenths",
-    "w09_singles_to_doubles",
-    "f11_accent_displacement_eighths",
-    "single-paradiddle",
-    "w01_eight_on_a_hand",
-    "f07_singles_kick_quarters",
-    "f08_singles_kick_eighths",
-    "f14_basic_groove_quarters",
-    "f15_basic_groove_eighths",
-    "w10_beginner_warmup",
-    // Developing stage.
-    "w03_beginner_subdivision_pyramid",
-    "f03_singles_triplets",
-    "f09_singles_kick_triplets",
-    "f10_singles_kick_sixteenths",
-    "f12_accent_displacement_sixteenths",
-    "f13_accent_ghost_control",
-    "f16_basic_groove_moving_kick",
-    "f17_groove_and_fill",
-    "w02_hand_count_pyramid",
-    "w06_beginner_coordination_pyramid",
-    "w04_full_subdivision_pyramid",
-    "w07_full_coordination_pyramid",
-    "w11_intermediate_warmup",
-    // Advanced stage.
-    "w05_advanced_subdivision_pyramid",
-    "w08_advanced_coordination_pyramid",
-    "w12_advanced_warmup",
-];
-
-fn foundations_definition() -> LearningPathDefinition {
-    LearningPathDefinition {
-        id: FOUNDATIONS_ID,
-        title: "Foundations → Advanced",
-        description: "A curated progression through every fundamentals, groove and routine \
-             exercise, from first singles to the advanced capstones.",
-        view: PoolView {
-            // Membership is every non-PAS pool entry; the curated order only
-            // decides the pedagogical sequence inside that view.
-            selection: SelectionRule::non_pas(),
-            ordering: OrderingRule::Curated,
-            pins: Vec::new(),
-            excludes: Vec::new(),
-            curated_order: FOUNDATIONS_ORDER.to_vec(),
-        },
-        stages: vec![
-            LearningStageDefinition {
-                id: "foundations-beginner",
-                title: "Foundations",
-                selector: StageSelector::Take(Some(14)),
-                focus_skill: Some(SkillTag::Rudiments),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "foundations-intermediate",
-                title: "Developing",
-                selector: StageSelector::Take(Some(13)),
-                focus_skill: Some(SkillTag::Reading),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "foundations-advanced",
-                title: "Advanced",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::LimbIndependence),
-                focus_exception: None,
-            },
-        ],
-    }
-}
-
-fn pas_definition() -> LearningPathDefinition {
-    LearningPathDefinition {
-        id: PAS_ID,
-        title: "PAS 40",
-        description: "All 40 PAS rudiments in the Vic Firth/John Wooton learning sequence \
-             supplied with the catalogue.",
-        view: PoolView {
-            selection: SelectionRule::pas(),
-            ordering: OrderingRule::Curated,
-            pins: Vec::new(),
-            excludes: Vec::new(),
-            // Empty: the pool's library order already follows the manifest's
-            // `pas_learning_order`, so no ID list is duplicated here.
-            curated_order: Vec::new(),
-        },
-        stages: vec![
-            LearningStageDefinition {
-                id: "pas-beginner",
-                title: "Beginner",
-                selector: StageSelector::HandBand(Difficulty::Beginner),
-                focus_skill: Some(SkillTag::Rudiments),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "pas-intermediate",
-                title: "Intermediate",
-                selector: StageSelector::HandBand(Difficulty::Intermediate),
-                focus_skill: Some(SkillTag::Rudiments),
-                // The hand band stays authoritative. The rudiments composite
-                // dips slightly for the intermediate PAS rolls; the
-                // disagreement is already recorded in
-                // `docs/difficulty-calibration.md` for review.
-                focus_exception: Some(
-                    "Hand band is authoritative; PAS roll composites disagree (see difficulty-calibration.md).",
-                ),
-            },
-            LearningStageDefinition {
-                id: "pas-advanced",
-                title: "Advanced",
-                selector: StageSelector::HandBand(Difficulty::Advanced),
-                focus_skill: Some(SkillTag::Rudiments),
-                focus_exception: None,
-            },
-        ],
-    }
-}
-
-/// Content bounds for the Syncopation entry stage: mixed on-beat/offbeat
-/// reading (at least half the onsets offbeat, but never all of them, so the
-/// on-beat pulse stays present as the anchor), two-hand snare content, no
-/// rests, no displaced accents and no deep subdivision yet.
-static SYNCOPATION_OFFBEAT_BOUNDS: [FeatureBound; 6] = [
-    FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.5),
-    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.8),
-    FeatureBound::at_most(DifficultyFeature::OmittedDownbeatShare, 0.0),
-    FeatureBound::at_most(DifficultyFeature::DisplacedAccentShare, 0.0),
-    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
-    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 4.0),
-];
-
-/// Content bounds for the Syncopation rests stage: at least half of the bars
-/// omit the downbeat (a rest or a tie across it), read on two hands without
-/// displaced accents. Deeper sixteenth-note material is left to stage four.
-static SYNCOPATION_REST_BOUNDS: [FeatureBound; 4] = [
-    FeatureBound::at_least(DifficultyFeature::OmittedDownbeatShare, 0.5),
-    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 4.0),
-    FeatureBound::at_most(DifficultyFeature::DisplacedAccentShare, 0.0),
-    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
-];
-
-/// Content bounds for the Syncopation displacement stage: accents moved off
-/// the beat on two hands, with the downbeat still present.
-static SYNCOPATION_DISPLACEMENT_BOUNDS: [FeatureBound; 3] = [
-    FeatureBound::at_least(DifficultyFeature::DisplacedAccentShare, 0.5),
-    FeatureBound::at_most(DifficultyFeature::OmittedDownbeatShare, 0.0),
-    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
-];
-
-/// Content bounds for the sixteenth-placement stage: two-hand material at a
-/// sixteenth-note or deeper subdivision, which is where syncopated sixteenth
-/// cells, rolls and drag figures live.
-static SYNCOPATION_SIXTEENTH_BOUNDS: [FeatureBound; 2] = [
-    FeatureBound::at_least(DifficultyFeature::SubdivisionDepth, 6.0),
-    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
-];
-
-/// Content bounds for the mixed/displaced phrase stage: the remaining two-hand
-/// phrases that combine omitted downbeats with displaced accents (flams,
-/// ratamacues, drags).
-static SYNCOPATION_MIXED_BOUNDS: [FeatureBound; 2] = [
-    FeatureBound::at_least(DifficultyFeature::OmittedDownbeatShare, 0.5),
-    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
-];
-
-/// Content bounds for the kit-transfer stage: exercises that add a third or
-/// fourth limb, so the syncopated reading is applied across the kit rather
-/// than isolated on the snare.
-static SYNCOPATION_KIT_BOUNDS: [FeatureBound; 1] =
-    [FeatureBound::at_least(DifficultyFeature::LimbCount, 3.0)];
-
-/// The Syncopation pathway (issue #473 stages 1-3, issue #474 stages 4-6).
-///
-/// It is a metadata view, not a private exercise list: membership comes from
-/// the shared pool's weighted `syncopation` tag, order from that skill's
-/// composite difficulty, and only the pedagogical exceptions are explicit.
-/// Stages are grouped by content (offbeat onsets, omitted downbeats, displaced
-/// accents, sixteenth placements, mixed/displaced phrases, kit transfer)
-/// rather than by position, so each stage's title matches what it teaches.
-///
-/// The entry stage keeps the issue's on-beat entry point as the pulse anchor:
-/// it requires a mixed onset share (at least half offbeat, never all), because
-/// outside the groove fundamentals the non-PAS syncopation pool has no purely
-/// on-beat entry. That gap is recorded here rather than claimed as covered.
-/// The non-PAS pool also has no rest-bearing entry, so PAS rudiments are
-/// pinned for the rests stage; one exercise may serve several pathways and
-/// mastery stays shared with PAS 40 and Foundations.
-///
-/// Stages four to six extend the same view instead of introducing a second
-/// content list: sixteenth-note placements, the remaining mixed/displaced
-/// phrases, and finally transfer to kit voices (the groove fundamentals and
-/// kit warm-ups that add limbs). The kit stage deliberately records a
-/// composite exception, because limb coordination rises while the
-/// snare-centric syncopation composite falls.
-fn syncopation_definition() -> LearningPathDefinition {
-    LearningPathDefinition {
-        id: SYNCOPATION_ID,
-        title: "Syncopation",
-        description: "Offbeat onsets, rests and ties, then accent displacement against a \
-             steady pulse, ordered by the syncopation difficulty composite.",
-        view: PoolView {
-            selection: SelectionRule::non_pas()
-                .requiring(WeightedSkillTag::new(SkillTag::Syncopation, 20)),
-            ordering: OrderingRule::Composite(SkillTag::Syncopation),
-            pins: vec![
-                PoolPin {
-                    exercise_id: "pas16_single_paradiddle",
-                    reason: "Accented paradiddle sticking over a mostly-offbeat subdivision; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas22_flam_tap",
-                    reason: "Primary flam strokes fall off the downbeat, supplying the omitted-downbeat reading the non-PAS pool lacks; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas35_single_dragadiddle",
-                    reason: "Dragadiddle places drags inside an offbeat pattern against a steady pulse; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas38_single_ratamacue",
-                    reason: "Ratamacue phrasing omits downbeats, extending the rests and ties stage beyond the flam content; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas32_single_drag_tap",
-                    reason: "Drag-tap places the principal stroke off the downbeat, giving a compact rest-reading entry; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas34_lesson_25",
-                    reason: "Lesson 25 combines an omitted downbeat with a sixteenth-note drag cell; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas07_five_stroke_roll",
-                    reason: "Five-stroke roll closes on an offbeat sixteenth, a sixteenth-placement figure; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas09_seven_stroke_roll",
-                    reason: "Seven-stroke roll spreads a longer run across sixteenth placements; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas12_eleven_stroke_roll",
-                    reason: "Eleven-stroke roll sustains sixteenth-note placement over a longer phrase; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas13_thirteen_stroke_roll",
-                    reason: "Thirteen-stroke roll extends the sixteenth-placement run; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas14_fifteen_stroke_roll",
-                    reason: "Fifteen-stroke roll is the longest sixteenth-placement roll in the pool; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas28_swiss_army_triplet",
-                    reason: "Swiss army triplet mixes a flam with a displaced triplet inside sixteenth material; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas39_double_ratamacue",
-                    reason: "Double ratamacue combines displaced drags with omitted downbeats; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas23_flamacue",
-                    reason: "Flamacue mixes rests, flams and displaced accents in one phrase; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas24_flam_paradiddle",
-                    reason: "Flam paradiddle displaces the accent across a rest-bearing phrase; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas25_single_flammed_mill",
-                    reason: "Single flammed mill combines flams with a displaced accent; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas27_pataflafla",
-                    reason: "Pataflafla is a displaced flam phrase with omitted downbeats; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas26_flam_paradiddle_diddle",
-                    reason: "Flam paradiddle-diddle bridges flam phrasing with a partially displaced accent; shared with PAS 40.",
-                },
-                PoolPin {
-                    exercise_id: "pas29_inverted_flam_tap",
-                    reason: "Inverted flam tap places the flam off the beat inside a rest-bearing phrase; shared with PAS 40.",
-                },
-            ],
-            excludes: Vec::new(),
-            curated_order: Vec::new(),
-        },
-        stages: vec![
-            LearningStageDefinition {
-                id: "syncopation-offbeats",
-                title: "Offbeat onsets",
-                // Mixed on-beat/offbeat reading with no rests or displaced
-                // accents yet: the on-beat pulse is still present as the
-                // anchor while offbeats are introduced.
-                selector: StageSelector::Features(&SYNCOPATION_OFFBEAT_BOUNDS),
-                focus_skill: Some(SkillTag::Syncopation),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "syncopation-rests",
-                title: "Rests and ties",
-                // Omitted downbeats are the measurable rest content; the
-                // pinned PAS entries are the pool exercises that carry it.
-                selector: StageSelector::Features(&SYNCOPATION_REST_BOUNDS),
-                focus_skill: Some(SkillTag::Syncopation),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "syncopation-displacement",
-                title: "Accent displacement",
-                selector: StageSelector::Features(&SYNCOPATION_DISPLACEMENT_BOUNDS),
-                focus_skill: Some(SkillTag::Syncopation),
-                focus_exception: Some(
-                    "Stage three returns to two-hand accent displacement fundamentals after the rest-bearing PAS rudiments in stage two; their composite is higher, but this is the intended next reading skill.",
-                ),
-            },
-            LearningStageDefinition {
-                id: "syncopation-sixteenths",
-                title: "Sixteenth placements",
-                // Sixteenth-note cells, rolls and drag figures on two hands.
-                selector: StageSelector::Features(&SYNCOPATION_SIXTEENTH_BOUNDS),
-                focus_skill: Some(SkillTag::Syncopation),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "syncopation-mixed-phrases",
-                title: "Mixed and displaced phrases",
-                // Flam, ratamacue and drag phrases that combine omitted
-                // downbeats with displaced accents.
-                selector: StageSelector::Features(&SYNCOPATION_MIXED_BOUNDS),
-                focus_skill: Some(SkillTag::Syncopation),
-                focus_exception: Some(
-                    "Mixed flam and ratamacue phrases raise the syncopation composite but lower the all-skill calibration mean versus the preceding roll stage; the pathway focuses on syncopation, not on every skill at once.",
-                ),
-            },
-            LearningStageDefinition {
-                id: "syncopation-kit-voices",
-                title: "Transfer to kit voices",
-                // The syncopated reading applied across three or four limbs:
-                // groove fundamentals and kit warm-ups, reusing existing IDs.
-                selector: StageSelector::Features(&SYNCOPATION_KIT_BOUNDS),
-                focus_skill: Some(SkillTag::Syncopation),
-                focus_exception: Some(
-                    "Kit transfer raises limb coordination while the snare-centric syncopation composite falls; the groove voices are reused for musical application, not scored as harder snare reading.",
-                ),
-            },
-        ],
-    }
-}
-
-/// Content bounds for the limb-independence ostinato stage: on-beat-dominant
-/// material where the foot ostinato lands together with the hand line, read on
-/// at most three limbs at a shallow subdivision. The simultaneous-hit bound is
-/// what makes it an ostinato stage rather than a free reading exercise; the
-/// subdivision bound keeps the denser coordination pyramids in later stages.
-static LIMB_INDEPENDENCE_OSTINATO_BOUNDS: [FeatureBound; 4] = [
-    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.4),
-    FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.5),
-    FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
-    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 2.0),
-];
-
-/// Content bounds for the limb-independence reading stage: the reading line
-/// moves off the beat while the same three-limb setup is kept. The simultaneous
-/// floor keeps a coupled anchor in this stage; fully alternating limbs are the
-/// next stage. Deeper four-limb coordination belongs to later stages.
-static LIMB_INDEPENDENCE_READING_BOUNDS: [FeatureBound; 3] = [
-    FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.5),
-    FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.3),
-    FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
-];
-
-/// Content bounds for the limb-independence third-limb stage: the offbeat line
-/// is played across three limbs with little simultaneous striking, so the
-/// second and third limbs alternate independently instead of tracking an
-/// anchor.
-static LIMB_INDEPENDENCE_THIRD_LIMB_BOUNDS: [FeatureBound; 4] = [
-    FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.4),
-    FeatureBound::at_most(DifficultyFeature::SimultaneousHitShare, 0.3),
-    FeatureBound::at_least(DifficultyFeature::LimbCount, 3.0),
-    FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
-];
-
-/// Content bounds for the limb-independence coordination-pyramid stage: the
-/// sustained three-limb pyramids. Their phrase length and reading-line load
-/// exceed the earlier warm-ups while a strong ostinato anchor (≥ 0.9) remains,
-/// and a fourth limb is still reserved for the pedal stages.
-static LIMB_INDEPENDENCE_PYRAMID_BOUNDS: [FeatureBound; 4] = [
-    FeatureBound::at_least(DifficultyFeature::SubdivisionDepth, 4.0),
-    FeatureBound::at_least(DifficultyFeature::LimbCount, 3.0),
-    FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
-    FeatureBound::at_least(DifficultyFeature::OstinatoLoad, 0.9),
-];
-
-/// Content bounds for the limb-independence hi-hat-pedal stage: the fourth
-/// limb joins as a pedal hi-hat while the hands and feet still strike together
-/// often. Equipment requirements are pool metadata, not a pathway flag.
-static LIMB_INDEPENDENCE_HI_HAT_PEDAL_BOUNDS: [FeatureBound; 3] = [
-    FeatureBound::at_least(DifficultyFeature::LimbCount, 4.0),
-    FeatureBound::at_least(DifficultyFeature::IndependentPatterns, 4.0),
-    FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.5),
-];
-
-/// Content bounds for the limb-independence advanced-ostinato stage: four
-/// independent limbs with a strong repeating anchor and displaced accents, so
-/// the ostinato survives while the reading line moves against it.
-static LIMB_INDEPENDENCE_ADVANCED_OSTINATO_BOUNDS: [FeatureBound; 4] = [
-    FeatureBound::at_least(DifficultyFeature::LimbCount, 4.0),
-    FeatureBound::at_least(DifficultyFeature::IndependentPatterns, 4.0),
-    FeatureBound::at_least(DifficultyFeature::OstinatoLoad, 0.9),
-    FeatureBound::at_least(DifficultyFeature::DisplacedAccentShare, 0.5),
-];
-
-/// The Limb Independence pathway (issue #475 stages 1-2, issue #476 stages
-/// 3-4, issue #477 stages 5-6).
-///
-/// It is a metadata view over the shared pool, not a private exercise list.
-/// Membership is the pool's weighted `limb-independence` tag, ordering is that
-/// skill's composite, and only pedagogical exceptions are explicit. Stages are
-/// grouped by content:
-///
-/// 1. an on-beat foot ostinato under a hand line, where the limbs strike
-///    together;
-/// 2. the same setup with the reading line moving off the beat while a
-///    simultaneous anchor remains;
-/// 3. the offbeat line spread across three alternating limbs;
-/// 4. the sustained three-limb coordination pyramids, with a stronger ostinato
-///    anchor and a longer reading line;
-/// 5. the fourth limb joining as a pedal hi-hat, still striking together;
-/// 6. four independent limbs over a displaced, advanced ostinato.
-///
-/// Each stage adds one principal dimension: reading independence, then a third
-/// alternating limb, then a sustained pyramid, then a pedal fourth limb, then
-/// displacement over the advanced ostinato.
-///
-/// Groove fundamentals are excluded because they are musical application, not
-/// preparatory drills.
-///
-/// Equipment requirements and their non-pedal fallback come from each
-/// exercise's canonical metadata (`EquipmentProfile`), so stages five and six
-/// gate on the learner's setup without a pathway-local flag.
-///
-/// `ostinato_load` and `reading_line_load` in each exercise's canonical
-/// difficulty profile record the two structures separately, so a fixed anchor
-/// and a moving reading line are distinguishable instead of collapsing into
-/// one coordination score.
-fn limb_independence_definition() -> LearningPathDefinition {
-    LearningPathDefinition {
-        id: LIMB_INDEPENDENCE_ID,
-        title: "Limb Independence",
-        description: "A fixed foot ostinato under a hand reading line, moving from a tracked \
-             on-beat anchor to three alternating limbs and finally four independent patterns.",
-        view: PoolView {
-            selection: SelectionRule::non_pas()
-                .requiring(WeightedSkillTag::new(SkillTag::LimbIndependence, 20)),
-            ordering: OrderingRule::Composite(SkillTag::LimbIndependence),
-            pins: Vec::new(),
-            excludes: vec![
-                PoolExclude {
-                    exercise_id: "f14_basic_groove_quarters",
-                    reason: "Groove application, not a preparatory limb-independence drill.",
-                },
-                PoolExclude {
-                    exercise_id: "f15_basic_groove_eighths",
-                    reason: "Groove application, not a preparatory limb-independence drill.",
-                },
-                PoolExclude {
-                    exercise_id: "f16_basic_groove_moving_kick",
-                    reason: "Groove application, not a preparatory limb-independence drill.",
-                },
-                PoolExclude {
-                    exercise_id: "f17_groove_and_fill",
-                    reason: "Groove application, not a preparatory limb-independence drill.",
-                },
-            ],
-            curated_order: Vec::new(),
-        },
-        stages: vec![
-            LearningStageDefinition {
-                id: "limb-independence-ostinato",
-                title: "On-beat ostinato",
-                selector: StageSelector::Features(&LIMB_INDEPENDENCE_OSTINATO_BOUNDS),
-                focus_skill: Some(SkillTag::LimbIndependence),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "limb-independence-reading",
-                title: "Independent reading line",
-                selector: StageSelector::Features(&LIMB_INDEPENDENCE_READING_BOUNDS),
-                focus_skill: Some(SkillTag::LimbIndependence),
-                focus_exception: Some(
-                    "The reading line moves off the beat, so simultaneous hits fall even though limb independence rises; the composite therefore dips at the transfer from a tracked ostinato to an independent line.",
-                ),
-            },
-            LearningStageDefinition {
-                id: "limb-independence-third-limb",
-                title: "Third alternating limb",
-                selector: StageSelector::Features(&LIMB_INDEPENDENCE_THIRD_LIMB_BOUNDS),
-                focus_skill: Some(SkillTag::LimbIndependence),
-                focus_exception: Some(
-                    "Little simultaneous striking remains once three limbs alternate independently, so the limb-independence composite dips even though the coordination demand rises; the composite weights simultaneous hits as difficulty.",
-                ),
-            },
-            LearningStageDefinition {
-                id: "limb-independence-pyramid",
-                title: "Coordination pyramids",
-                selector: StageSelector::Features(&LIMB_INDEPENDENCE_PYRAMID_BOUNDS),
-                focus_skill: Some(SkillTag::LimbIndependence),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "limb-independence-hi-hat-pedal",
-                title: "Hi-hat pedal coordination",
-                selector: StageSelector::Features(&LIMB_INDEPENDENCE_HI_HAT_PEDAL_BOUNDS),
-                focus_skill: Some(SkillTag::LimbIndependence),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "limb-independence-advanced-ostinato",
-                title: "Advanced ostinato",
-                selector: StageSelector::Features(&LIMB_INDEPENDENCE_ADVANCED_OSTINATO_BOUNDS),
-                focus_skill: Some(SkillTag::LimbIndependence),
-                focus_exception: Some(
-                    "The displaced reading line lowers simultaneous striking and the limb-independence composite versus the pedal-coordination stage, even though the independent ostinato is harder; the composite weights simultaneous hits as difficulty.",
-                ),
-            },
-        ],
-    }
-}
-
-/// Content bounds for the groove backbeat stage: the quarter-note hi-hat
-/// foundation, where kick, snare and hat state the backbeat together. Eighth
-/// subdivisions belong to the steady-hi-hat stage.
-static GROOVE_BACKBEAT_BOUNDS: [FeatureBound; 2] = [
-    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 1.0),
-    FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.5),
-];
-
-/// Content bounds for the groove steady-hi-hat stage: a continuous eighth-note
-/// hat while the kick stays on the beat. The offbeat bound keeps the moving-kick
-/// exercises in the next stage; the limb bound keeps the four-limb capstones
-/// later still.
-static GROOVE_STEADY_HAT_BOUNDS: [FeatureBound; 3] = [
-    FeatureBound::at_least(DifficultyFeature::SubdivisionDepth, 2.0),
-    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.35),
-    FeatureBound::at_most(DifficultyFeature::LimbCount, 3.0),
-];
-
-/// Content bounds for the groove kick-placement stage: the kick leaves the
-/// downbeat while the hat keeps moving, read across three limbs. Dynamic
-/// accents are deliberately excluded here so this stage varies placement
-/// only; accent and ghost contrast is the next stage's principal dimension.
-static GROOVE_KICK_VARIATION_BOUNDS: [FeatureBound; 3] = [
-    FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.35),
-    FeatureBound::at_most(DifficultyFeature::AccentGhostContrast, 0.1),
-    FeatureBound::at_least(DifficultyFeature::LimbCount, 3.0),
-];
-
-/// Content bounds for the groove dynamics stage: authored accent/ghost
-/// contrast. This is the stage where MIDI velocity is assessed, and the
-/// canonical difficulty vector records that position through
-/// `accent-ghost-contrast` and `velocity-spread`.
-static GROOVE_DYNAMICS_BOUNDS: [FeatureBound; 1] = [FeatureBound::at_least(
-    DifficultyFeature::AccentGhostContrast,
-    0.2,
-)];
-
-/// The Groove pathway (issue #478 stages 1-2, issue #479 stages 3-4).
-///
-/// Groove is musical application, not a preparatory drill: it consumes
-/// prerequisites from the limb-independence and syncopation paths. It is a
-/// metadata view over the shared pool, so one saved result completes an
-/// exercise in Groove, Foundations and Syncopation alike. Membership is the
-/// weighted `groove` tag, ordering is that skill's composite, and only
-/// pedagogical exceptions are explicit. Stages are grouped by content, each
-/// adding one principal dimension:
-///
-/// 1. the quarter-note backbeat foundation, where the limbs state the pulse
-///    together;
-/// 2. the steady eighth-note hi-hat while the kick stays on the beat;
-/// 3. kick placement variation across three limbs, without dynamic accents;
-/// 4. snare dynamics: accents and ghost notes, where velocity is assessed.
-///
-/// The accent/ghost control exercise keeps its rudiment/syncopation ownership
-/// and gains a weighted `groove` tag rather than being duplicated under a new
-/// ID; the advanced warm-up is reused as the four-limb accent capstone.
-fn groove_definition() -> LearningPathDefinition {
-    LearningPathDefinition {
-        id: GROOVE_ID,
-        title: "Groove",
-        description: "Backbeat foundation, steady hi-hat, kick placement and snare dynamics, \
-             applied over the shared exercise pool.",
-        view: PoolView {
-            selection: SelectionRule::non_pas()
-                .requiring(WeightedSkillTag::new(SkillTag::Groove, 20)),
-            ordering: OrderingRule::Composite(SkillTag::Groove),
-            pins: Vec::new(),
-            excludes: Vec::new(),
-            curated_order: Vec::new(),
-        },
-        stages: vec![
-            LearningStageDefinition {
-                id: "groove-backbeat",
-                title: "Backbeat foundation",
-                selector: StageSelector::Features(&GROOVE_BACKBEAT_BOUNDS),
-                focus_skill: Some(SkillTag::Groove),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "groove-steady-hat",
-                title: "Steady hi-hat",
-                selector: StageSelector::Features(&GROOVE_STEADY_HAT_BOUNDS),
-                focus_skill: Some(SkillTag::Groove),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "groove-kick-variation",
-                title: "Kick placement variation",
-                selector: StageSelector::Features(&GROOVE_KICK_VARIATION_BOUNDS),
-                focus_skill: Some(SkillTag::Groove),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "groove-dynamics",
-                title: "Snare accents and ghost notes",
-                selector: StageSelector::Features(&GROOVE_DYNAMICS_BOUNDS),
-                focus_skill: Some(SkillTag::Groove),
-                focus_exception: None,
-            },
-        ],
-    }
-}
 
 /// Every committed learning path, in stable definition order.
 pub fn learning_paths() -> &'static [LearningPathDefinition] {
@@ -1788,214 +1161,7 @@ mod tests {
         validate_pathways().expect("committed views are valid");
     }
 
-    #[test]
-    fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
-        let definition = path(SYNCOPATION_ID).expect("syncopation pathway exists");
-        let stage_ids: Vec<&str> = definition.stages.iter().map(|stage| stage.id).collect();
-        assert_eq!(
-            stage_ids,
-            [
-                "syncopation-offbeats",
-                "syncopation-rests",
-                "syncopation-displacement",
-                "syncopation-sixteenths",
-                "syncopation-mixed-phrases",
-                "syncopation-kit-voices"
-            ]
-        );
-        let steps = path_steps(SYNCOPATION_ID).expect("steps resolve");
-        assert!(!steps.is_empty());
-        assert!(steps.iter().all(|step| step.stage_index < 6));
-
-        let features = |step: &PathStep| {
-            &catalogue_entry(step.exercise_id)
-                .expect("catalogued")
-                .metadata
-                .difficulty
-                .as_ref()
-                .expect("difficulty features")
-                .features
-        };
-
-        // Every member trains syncopation, and the *view* is ordered by that
-        // skill's composite (the pool's metadata, not a private list). Stage
-        // grouping regroups the view, so order is asserted before grouping.
-        for step in &steps {
-            let entry = catalogue_entry(step.exercise_id).expect("catalogued");
-            assert!(
-                entry
-                    .metadata
-                    .skill_weight(SkillTag::Syncopation)
-                    .is_some_and(|weight| weight >= 20),
-                "{} does not train syncopation",
-                step.exercise_id
-            );
-        }
-        let view_scores: Vec<u8> = view_entries(&definition.view)
-            .iter()
-            .map(|entry| composite_key(entry, SkillTag::Syncopation).1)
-            .collect();
-        assert!(
-            view_scores.windows(2).all(|window| window[0] <= window[1]),
-            "{view_scores:?}"
-        );
-
-        // Stage 1: offbeat onsets read against the still-present on-beat
-        // pulse, with no rest or displacement content yet.
-        let stage = |index: usize| -> Vec<&PathStep> {
-            steps
-                .iter()
-                .filter(|step| step.stage_index == index)
-                .collect()
-        };
-        let offbeats = stage(0);
-        assert!(!offbeats.is_empty());
-        for step in &offbeats {
-            let features = features(step);
-            assert!(
-                features.offbeat_onset_share >= 0.5 && features.offbeat_onset_share <= 0.8,
-                "{} must mix on-beat and offbeat onsets, got {}",
-                step.exercise_id,
-                features.offbeat_onset_share
-            );
-            assert_eq!(features.omitted_downbeat_share, 0.0, "{}", step.exercise_id);
-            assert_eq!(features.displaced_accent_share, 0.0, "{}", step.exercise_id);
-            assert!(features.subdivision_depth <= 4, "{}", step.exercise_id);
-            assert!(features.limb_count <= 2, "{}", step.exercise_id);
-        }
-
-        // Stage 2: the rest/omitted-downbeat content the non-PAS pool lacks,
-        // supplied by pinned PAS rudiments.
-        let rests = stage(1);
-        assert!(!rests.is_empty(), "the rests stage must not be empty");
-        for step in &rests {
-            let features = features(step);
-            assert!(
-                features.omitted_downbeat_share >= 0.5,
-                "{} is in the rests stage without omitted downbeats",
-                step.exercise_id
-            );
-            assert_eq!(features.displaced_accent_share, 0.0, "{}", step.exercise_id);
-            assert!(features.limb_count <= 2, "{}", step.exercise_id);
-        }
-        let rest_ids: Vec<&str> = rests.iter().map(|step| step.exercise_id).collect();
-        assert!(rest_ids.contains(&"pas32_single_drag_tap"), "{rest_ids:?}");
-        assert!(rest_ids.contains(&"pas34_lesson_25"), "{rest_ids:?}");
-
-        // Stage 3: accent displacement fundamentals on two hands.
-        let displacement = stage(2);
-        assert!(!displacement.is_empty());
-        for step in &displacement {
-            let features = features(step);
-            assert!(
-                features.displaced_accent_share >= 0.5,
-                "{} is in the displacement stage without displaced accents",
-                step.exercise_id
-            );
-            assert_eq!(features.omitted_downbeat_share, 0.0, "{}", step.exercise_id);
-        }
-        let displacement_ids: Vec<&str> =
-            displacement.iter().map(|step| step.exercise_id).collect();
-        assert!(
-            displacement_ids.contains(&"f11_accent_displacement_eighths"),
-            "{displacement_ids:?}"
-        );
-        assert!(
-            displacement_ids.contains(&"f12_accent_displacement_sixteenths"),
-            "{displacement_ids:?}"
-        );
-
-        // Stage 4: sixteenth-note placements on two hands.
-        let sixteenths = stage(3);
-        assert!(!sixteenths.is_empty());
-        for step in &sixteenths {
-            let features = features(step);
-            assert!(
-                features.subdivision_depth >= 6,
-                "{} is in the sixteenth stage below sixteenth depth",
-                step.exercise_id
-            );
-            assert!(features.limb_count <= 2, "{}", step.exercise_id);
-        }
-
-        // Stage 5: mixed phrases combining rests with displaced accents.
-        let mixed = stage(4);
-        assert!(!mixed.is_empty());
-        for step in &mixed {
-            let features = features(step);
-            assert!(
-                features.omitted_downbeat_share >= 0.5,
-                "{} is in the mixed stage without omitted downbeats",
-                step.exercise_id
-            );
-            assert!(features.limb_count <= 2, "{}", step.exercise_id);
-        }
-
-        // Stage 6: transfer to kit voices, which adds limbs and reuses the
-        // groove fundamentals rather than duplicating them under new IDs.
-        let kit = stage(5);
-        assert!(!kit.is_empty());
-        for step in &kit {
-            assert!(
-                features(step).limb_count >= 3,
-                "{} is in the kit stage without a third limb",
-                step.exercise_id
-            );
-        }
-        let kit_ids: Vec<&str> = kit.iter().map(|step| step.exercise_id).collect();
-        for reused in [
-            "f14_basic_groove_quarters",
-            "f15_basic_groove_eighths",
-            "f16_basic_groove_moving_kick",
-            "f17_groove_and_fill",
-        ] {
-            assert!(kit_ids.contains(&reused), "{reused}: {kit_ids:?}");
-        }
-    }
-
-    #[test]
-    fn syncopation_stages_four_to_six_exceed_the_earlier_stages() {
-        let definition = path(SYNCOPATION_ID).expect("syncopation pathway exists");
-        let steps = steps_of(definition);
-        let stage_mean = |index: usize| -> f64 {
-            let scores: Vec<f64> = steps
-                .iter()
-                .filter(|step| step.stage_index == index)
-                .filter_map(|step| {
-                    let profile = catalogue_entry(step.exercise_id)?
-                        .metadata
-                        .difficulty
-                        .as_ref()?;
-                    Some(f64::from(profile.composite(SkillTag::Syncopation).score))
-                })
-                .collect();
-            assert!(!scores.is_empty(), "stage {index} has no scored steps");
-            scores.iter().sum::<f64>() / scores.len() as f64
-        };
-        let early_max = (0..3).map(stage_mean).fold(0.0, f64::max);
-        for index in 3..6 {
-            let stage = &definition.stages[index];
-            let mean = stage_mean(index);
-            assert!(
-                mean > early_max || stage.focus_exception.is_some(),
-                "{} composite {mean} does not exceed the earlier stages' {early_max}",
-                stage.id
-            );
-            if let Some(reason) = stage.focus_exception {
-                assert!(!reason.trim().is_empty(), "{} exception is empty", stage.id);
-            }
-        }
-        // Even with the documented kit-transfer dip, the second half is
-        // harder overall than the first.
-        let half = |range: std::ops::Range<usize>| -> f64 {
-            let values: Vec<f64> = range.map(stage_mean).collect();
-            values.iter().sum::<f64>() / values.len() as f64
-        };
-        assert!(
-            half(3..6) > half(0..3),
-            "stages 4-6 must exceed stages 1-3 overall"
-        );
-    }
+    include!("learning_paths/checks/syncopation.rs");
 
     #[test]
     fn feature_stage_selector_claims_by_content_and_leaves_the_rest() {
@@ -2121,27 +1287,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn syncopation_display_order_defers_to_prerequisite_gating() {
-        let definition = path(SYNCOPATION_ID).expect("syncopation pathway exists");
-        // f13 is displayed in the offbeat stage but requires f12, which is
-        // grouped later under displacement. The recommendation must not offer
-        // f13 until its prerequisite is mastered.
-        let history = vec![record("done", "single-paradiddle", 99.0)];
-        let next = next_recommended_step_of(definition, &history, &ALL_EQUIPMENT)
-            .expect("an incomplete step remains");
-        assert_ne!(next.exercise_id, "f13_accent_ghost_control");
-        assert_eq!(next.exercise_id, "pas16_single_paradiddle");
-
-        let history = vec![
-            record("done", "single-paradiddle", 99.0),
-            record("prereq", "f12_accent_displacement_sixteenths", 99.0),
-        ];
-        let next = next_recommended_step_of(definition, &history, &ALL_EQUIPMENT)
-            .expect("an incomplete step remains");
-        assert_eq!(next.exercise_id, "f13_accent_ghost_control");
-    }
-
     /// The exact pre-migration Foundations sequence, copied from the previous
     /// hand-maintained definition. Duplicated on purpose: the golden test must
     /// not compare the new view with its own production constant.
@@ -2178,219 +1323,9 @@ mod tests {
         "w12_advanced_warmup",
     ];
 
-    #[test]
-    fn foundations_view_preserves_the_legacy_stage_membership_and_order() {
-        let steps = path_steps(FOUNDATIONS_ID).expect("steps resolve");
-        let resolved: Vec<&str> = steps.iter().map(|step| step.exercise_id).collect();
-        assert_eq!(resolved, LEGACY_FOUNDATIONS_ORDER);
-        // Golden stage boundaries: 14, 13, 3.
-        let indices: Vec<usize> = steps.iter().map(|step| step.stage_index).collect();
-        assert!(indices.windows(2).all(|window| window[0] <= window[1]));
-        assert_eq!(indices.iter().filter(|index| **index == 0).count(), 14);
-        assert_eq!(indices.iter().filter(|index| **index == 1).count(), 13);
-        assert_eq!(indices.iter().filter(|index| **index == 2).count(), 3);
-    }
+    include!("learning_paths/checks/foundations.rs");
 
-    #[test]
-    fn pas_view_preserves_the_legacy_stage_membership_and_order() {
-        let steps = path_steps(PAS_ID).expect("steps resolve");
-        let resolved: Vec<&str> = steps.iter().map(|step| step.exercise_id).collect();
-        assert_eq!(resolved, legacy_pas_order());
-        let indices: Vec<usize> = steps.iter().map(|step| step.stage_index).collect();
-        assert!(indices.windows(2).all(|window| window[0] <= window[1]));
-        for step in &steps {
-            let band = catalogue_entry(step.exercise_id).unwrap().difficulty;
-            let expected = match band {
-                Difficulty::Beginner => 0,
-                Difficulty::Intermediate => 1,
-                Difficulty::Advanced => 2,
-            };
-            assert_eq!(step.stage_index, expected);
-        }
-    }
-
-    #[test]
-    fn foundations_path_is_a_curated_beginner_to_advanced_sequence() {
-        let definition = path(FOUNDATIONS_ID).expect("foundations path exists");
-        assert_eq!(definition.title, "Foundations → Advanced");
-        assert_eq!(definition.stages.len(), 3);
-        assert_eq!(definition.stages[0].title, "Foundations");
-        assert_eq!(definition.stages[1].title, "Developing");
-        assert_eq!(definition.stages[2].title, "Advanced");
-
-        let steps = path_steps(FOUNDATIONS_ID).expect("steps resolve");
-        assert_eq!(
-            steps.len(),
-            30,
-            "all 17 fundamentals + startup paradiddle + 12 routines"
-        );
-        assert_eq!(steps[0].exercise_id, "f01_singles_quarters");
-        assert_eq!(steps.last().unwrap().exercise_id, "w12_advanced_warmup");
-        assert_eq!(steps.last().unwrap().stage_id, "foundations-advanced");
-        assert!(steps.iter().all(|step| step.pas_number.is_none()));
-        // Every non-PAS catalogue exercise appears exactly once, in one of the
-        // three stages.
-        let expected_non_pas: Vec<&str> = builtin_catalogue()
-            .iter()
-            .filter(|entry| entry.pas_number.is_none())
-            .map(|entry| entry.id.as_str())
-            .collect();
-        let resolved: Vec<&str> = steps.iter().map(|step| step.exercise_id).collect();
-        let mut sorted_expected = expected_non_pas.clone();
-        sorted_expected.sort_unstable();
-        let mut sorted_resolved = resolved.clone();
-        sorted_resolved.sort_unstable();
-        assert_eq!(sorted_expected, sorted_resolved);
-        // The advanced stage contains only Advanced-labelled capstones.
-        for step in steps.iter().filter(|step| step.stage_index == 2) {
-            assert_eq!(
-                catalogue_entry(step.exercise_id).unwrap().difficulty,
-                Difficulty::Advanced
-            );
-        }
-    }
-
-    #[test]
-    fn foundations_practises_sixteenth_doubles_before_the_singles_to_doubles_transition() {
-        let steps = path_steps(FOUNDATIONS_ID).unwrap();
-        let position = |exercise_id: &str| {
-            steps
-                .iter()
-                .position(|step| step.exercise_id == exercise_id)
-                .unwrap_or_else(|| panic!("{exercise_id} missing from Foundations"))
-        };
-        // One new dimension at a time: singles across subdivisions, then
-        // doubles from eighths to sixteenths, then the combined transition.
-        let eighth_singles = position("f02_singles_eighths");
-        let sixteenth_singles = position("f04_singles_sixteenths");
-        let eighth_doubles = position("f05_doubles_eighths");
-        let sixteenth_doubles = position("f06_doubles_sixteenths");
-        let transition = position("w09_singles_to_doubles");
-        assert!(eighth_singles < sixteenth_singles);
-        assert!(sixteenth_singles < eighth_doubles);
-        assert_eq!(sixteenth_doubles, eighth_doubles + 1);
-        assert_eq!(transition, sixteenth_doubles + 1);
-        assert_eq!(steps[sixteenth_doubles].stage_id, "foundations-beginner");
-
-        // Moving a step between stages never changes exercise identity, so a
-        // saved achievement still counts at the bridge's new position.
-        let bridge_completed = vec![record("saved", "f06_doubles_sixteenths", 99.0)];
-        assert_eq!(
-            step_status(&steps[sixteenth_doubles], &bridge_completed),
-            StepStatus::Completed
-        );
-
-        // An incomplete bridge is recommended in order, and completing it
-        // advances to the singles→doubles transition.
-        let mut history: Vec<SessionRecord> = steps[..sixteenth_doubles]
-            .iter()
-            .enumerate()
-            .map(|(index, step)| record(&format!("r{index}"), step.exercise_id, 99.0))
-            .collect();
-        assert_eq!(
-            next_recommended_step(FOUNDATIONS_ID, &history)
-                .unwrap()
-                .exercise_id,
-            "f06_doubles_sixteenths"
-        );
-        history.push(record("bridge", "f06_doubles_sixteenths", 99.0));
-        assert_eq!(
-            next_recommended_step(FOUNDATIONS_ID, &history)
-                .unwrap()
-                .exercise_id,
-            "w09_singles_to_doubles"
-        );
-    }
-
-    #[test]
-    fn foundations_introduces_skills_before_the_exercises_that_combine_them() {
-        let steps = path_steps(FOUNDATIONS_ID).unwrap();
-        let position = |exercise_id: &str| {
-            steps
-                .iter()
-                .position(|step| step.exercise_id == exercise_id)
-                .unwrap_or_else(|| panic!("{exercise_id} missing from Foundations"))
-        };
-
-        // `single-paradiddle` is the first exercise whose MIDI is accented
-        // (110 on the first note of each group against 80 taps), so accent
-        // control is introduced with `f11` *before* the accented paradiddle
-        // rather than only being visited afterwards.
-        assert!(
-            position("f11_accent_displacement_eighths") < position("single-paradiddle"),
-            "accent control precedes the first accented exercise"
-        );
-
-        // The beginner subdivision pyramid only contains quarter, eighth and
-        // sixteenth bars. It recaps the subdivisions already learned in the
-        // beginner stage before `f03` introduces triplets, and long before the
-        // full pyramid combines triplets with everything else.
-        let beginner_subdivision = position("w03_beginner_subdivision_pyramid");
-        assert!(beginner_subdivision < position("f03_singles_triplets"));
-        assert!(beginner_subdivision < position("w04_full_subdivision_pyramid"));
-    }
-
-    #[test]
-    fn pas_path_contains_exactly_40_rudiments_in_the_manifest_learning_order() {
-        let definition = path(PAS_ID).expect("PAS path exists");
-        assert_eq!(definition.title, "PAS 40");
-        let steps = path_steps(PAS_ID).expect("steps resolve");
-        assert_eq!(steps.len(), 40, "exactly 40 PAS rudiments");
-        assert!(steps.iter().all(|step| step.pas_number.is_some()));
-
-        // Direct comparison against the manifest learning order.
-        let mut manifest: Vec<(u32, u32)> = builtin_catalogue()
-            .iter()
-            .filter_map(|entry| {
-                entry
-                    .pas_number
-                    .zip(entry.pas_learning_order)
-                    .map(|(pas_number, learning_order)| (learning_order, pas_number))
-            })
-            .collect();
-        manifest.sort_unstable();
-        let manifest_numbers: Vec<u32> = manifest
-            .into_iter()
-            .map(|(_, pas_number)| pas_number)
-            .collect();
-        assert_eq!(
-            steps
-                .iter()
-                .map(|step| step.pas_number.unwrap())
-                .collect::<Vec<_>>(),
-            manifest_numbers,
-            "path follows pas_learning_order, not PAS numeric order"
-        );
-        // Official numbering is preserved: every PAS number 1..=40 appears.
-        let numbers: std::collections::HashSet<u32> =
-            steps.iter().filter_map(|step| step.pas_number).collect();
-        assert_eq!(numbers.len(), 40);
-        for pas_number in 1..=40u32 {
-            assert!(numbers.contains(&pas_number), "missing PAS {pas_number}");
-        }
-        // Stages group beginner, intermediate and advanced entries.
-        assert_eq!(definition.stages.len(), 3);
-        for (stage_index, difficulty) in [
-            Difficulty::Beginner,
-            Difficulty::Intermediate,
-            Difficulty::Advanced,
-        ]
-        .iter()
-        .enumerate()
-        {
-            let stage_steps: Vec<&PathStep> = steps
-                .iter()
-                .filter(|step| step.stage_index == stage_index)
-                .collect();
-            assert!(!stage_steps.is_empty());
-            for step in stage_steps {
-                assert_eq!(
-                    catalogue_entry(step.exercise_id).unwrap().difficulty,
-                    *difficulty
-                );
-            }
-        }
-    }
+    include!("learning_paths/checks/pas.rs");
 
     #[test]
     fn unknown_path_ids_and_unknown_exercise_ids_fall_back_deterministically() {
@@ -2607,60 +1542,6 @@ mod tests {
     }
 
     #[test]
-    fn syncopation_reuses_foundations_exercises_with_shared_mastery() {
-        // Commit-time reuse, not a fixture: the syncopation view shares
-        // exercises with Foundations, so one saved result completes them in
-        // both pathways.
-        let reused: Vec<&str> = path_steps(SYNCOPATION_ID)
-            .expect("syncopation steps")
-            .iter()
-            .map(|step| step.exercise_id)
-            .filter(|exercise_id| {
-                path_steps(FOUNDATIONS_ID)
-                    .expect("foundations steps")
-                    .iter()
-                    .any(|foundation| foundation.exercise_id == *exercise_id)
-            })
-            .collect();
-        assert!(!reused.is_empty(), "expected at least one reused exercise");
-        let exercise = reused[0];
-        // Prerequisites of the reused exercise are satisfied by its own
-        // prerequisites, or none are required.
-        let history = vec![record("done", exercise, 99.0)];
-        for path_id in [FOUNDATIONS_ID, SYNCOPATION_ID] {
-            let step = path_steps(path_id)
-                .expect("steps")
-                .into_iter()
-                .find(|step| step.exercise_id == exercise)
-                .expect("exercise is a step in both paths");
-            assert_eq!(step_status(&step, &history), StepStatus::Completed);
-        }
-
-        // Pinned syncopation entries are reused from PAS 40, so the same
-        // shared-mastery rule must hold there too.
-        let pas_reused: Option<&str> = path_steps(SYNCOPATION_ID)
-            .expect("syncopation steps")
-            .iter()
-            .map(|step| step.exercise_id)
-            .find(|exercise_id| {
-                path_steps(PAS_ID)
-                    .expect("pas steps")
-                    .iter()
-                    .any(|pas| pas.exercise_id == *exercise_id)
-            });
-        let pas_exercise = pas_reused.expect("expected at least one PAS-reused exercise");
-        let history = vec![record("pas-done", pas_exercise, 99.0)];
-        for path_id in [PAS_ID, SYNCOPATION_ID] {
-            let step = path_steps(path_id)
-                .expect("steps")
-                .into_iter()
-                .find(|step| step.exercise_id == pas_exercise)
-                .expect("exercise is a step in both paths");
-            assert_eq!(step_status(&step, &history), StepStatus::Completed);
-        }
-    }
-
-    #[test]
     fn per_tag_mastery_aggregates_shared_exercise_mastery() {
         // `w08_advanced_coordination_pyramid` trains several skills; one
         // completion must count towards each of them, once.
@@ -2834,7 +1715,7 @@ mod tests {
             ordering: OrderingRule::Composite(SkillTag::LimbIndependence),
             pins: Vec::new(),
             excludes: Vec::new(),
-            curated_order: FOUNDATIONS_ORDER.to_vec(),
+            curated_order: foundations::FOUNDATIONS_ORDER.to_vec(),
         };
         let entries = view_entries(&view);
         assert_eq!(entries.len(), 30);
@@ -3124,26 +2005,6 @@ mod tests {
     }
 
     #[test]
-    fn pas_history_counts_from_the_existing_launch_flows() {
-        // A saved PAS performance recorded through any launch flow keys to the
-        // manifest's stable ID.
-        let history = vec![
-            record("r1", "pas01_single_stroke_roll", 99.0),
-            record("r2", "pas04_multiple_bounce_roll", 99.0),
-            record("r3", "pas06_double_stroke_open_roll", 99.0),
-        ];
-        let pas_progress = path_progress(PAS_ID, &history).unwrap();
-        assert_eq!(pas_progress.completed_steps, 3);
-        assert_eq!(pas_progress.total_steps, 40);
-        assert_eq!(pas_progress.percent, 7.5);
-        assert_eq!(
-            next_recommended_step(PAS_ID, &history).unwrap().exercise_id,
-            "pas16_single_paradiddle",
-            "the first not-yet-3-star step in learning order is recommended"
-        );
-    }
-
-    #[test]
     fn each_path_tracks_progress_independently() {
         let foundations_steps = path_steps(FOUNDATIONS_ID).unwrap();
         let pas_steps = path_steps(PAS_ID).unwrap();
@@ -3170,595 +2031,176 @@ mod tests {
         );
     }
 
-    #[test]
-    fn limb_independence_view_is_tagged_pool_content_with_six_content_stages() {
-        let definition = path(LIMB_INDEPENDENCE_ID).expect("limb-independence path exists");
-        validate_pathway(definition).expect("committed limb-independence view is valid");
-        assert_eq!(definition.stages.len(), 6);
-        let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("steps resolve");
-        assert!(!steps.is_empty());
+    include!("learning_paths/checks/limb_independence.rs");
 
-        // Pool membership, not a private list: every step carries the primary
-        // tag and the canonical metadata/difficulty vector the pathway reads.
-        for step in &steps {
-            let entry = catalogue_entry(step.exercise_id).expect("catalogued");
-            rudiment_core::metadata::validate_exercise(&entry.metadata)
-                .expect("delivered exercise metadata is valid");
-            assert!(
-                entry
-                    .metadata
-                    .skill_weight(SkillTag::LimbIndependence)
-                    .is_some_and(|weight| weight >= 20),
-                "{} is not limb-independence tagged",
-                step.exercise_id
-            );
-            assert!(!entry.metadata.skill_tags.is_empty());
-            assert!(entry.metadata.difficulty.is_some());
-            let tempo = entry.metadata.tempo_benchmarks;
-            assert!(tempo.foundation > 0);
-            assert!(tempo.foundation <= tempo.gig_ready);
-            assert!(tempo.gig_ready <= tempo.stretch);
-            assert!(entry.pas_number.is_none());
-        }
+    include!("learning_paths/checks/groove.rs");
 
-        // Stage one is the on-beat, simultaneous ostinato anchor; stage two is
-        // the same setup with a moving reading line.
-        let by_stage = |index: usize| -> Vec<&PathStep> {
-            steps
-                .iter()
-                .filter(|step| step.stage_index == index)
-                .collect()
-        };
-        let ostinato = by_stage(0);
-        let reading = by_stage(1);
-        assert!(!ostinato.is_empty());
-        assert!(!reading.is_empty());
-        for step in &ostinato {
-            let features = &catalogue_entry(step.exercise_id)
-                .unwrap()
-                .metadata
-                .difficulty
-                .as_ref()
-                .unwrap()
-                .features;
-            assert!(features.offbeat_onset_share <= 0.4, "{}", step.exercise_id);
-            assert!(
-                features.simultaneous_hit_share >= 0.5,
-                "{}",
-                step.exercise_id
-            );
-            assert!(features.limb_count <= 3, "{}", step.exercise_id);
-        }
-        for step in &reading {
-            let features = &catalogue_entry(step.exercise_id)
-                .unwrap()
-                .metadata
-                .difficulty
-                .as_ref()
-                .unwrap()
-                .features;
-            assert!(features.offbeat_onset_share >= 0.5, "{}", step.exercise_id);
-            assert!(
-                features.simultaneous_hit_share >= 0.3,
-                "{}",
-                step.exercise_id
-            );
-            assert!(features.limb_count <= 3, "{}", step.exercise_id);
-        }
-
-        // Stage three spreads the offbeat line over three alternating limbs.
-        let third = by_stage(2);
-        assert!(!third.is_empty());
-        for step in &third {
-            let features = &catalogue_entry(step.exercise_id)
-                .unwrap()
-                .metadata
-                .difficulty
-                .as_ref()
-                .unwrap()
-                .features;
-            assert!(features.offbeat_onset_share >= 0.4, "{}", step.exercise_id);
-            assert!(
-                features.simultaneous_hit_share <= 0.3,
-                "{}",
-                step.exercise_id
-            );
-            assert_eq!(features.limb_count, 3, "{}", step.exercise_id);
-        }
-
-        // Stage four is the sustained three-limb coordination pyramids: deeper
-        // subdivision and a stronger ostinato anchor than the warm-ups, still
-        // without a fourth limb.
-        let pyramid = by_stage(3);
-        assert!(!pyramid.is_empty());
-        for step in &pyramid {
-            let features = &catalogue_entry(step.exercise_id)
-                .unwrap()
-                .metadata
-                .difficulty
-                .as_ref()
-                .unwrap()
-                .features;
-            assert!(features.subdivision_depth >= 4, "{}", step.exercise_id);
-            assert_eq!(features.limb_count, 3, "{}", step.exercise_id);
-            assert!(features.ostinato_load >= 0.9, "{}", step.exercise_id);
-        }
-
-        // Stages five and six add the pedal fourth limb. Stage five still
-        // strikes together often; stage six is the displaced advanced ostinato.
-        let pedal = by_stage(4);
-        let advanced = by_stage(5);
-        assert!(!pedal.is_empty());
-        assert!(!advanced.is_empty());
-        for step in &pedal {
-            let entry = catalogue_entry(step.exercise_id).unwrap();
-            let features = &entry.metadata.difficulty.as_ref().unwrap().features;
-            assert!(features.limb_count >= 4, "{}", step.exercise_id);
-            assert!(features.independent_patterns >= 4, "{}", step.exercise_id);
-            assert!(
-                features.simultaneous_hit_share >= 0.5,
-                "{}",
-                step.exercise_id
-            );
-            assert!(
-                entry
-                    .metadata
-                    .equipment
-                    .required
-                    .contains(&Equipment::HiHatPedal),
-                "{} must gate on pool equipment metadata",
-                step.exercise_id
-            );
-        }
-        for step in &advanced {
-            let entry = catalogue_entry(step.exercise_id).unwrap();
-            let features = &entry.metadata.difficulty.as_ref().unwrap().features;
-            assert!(features.limb_count >= 4, "{}", step.exercise_id);
-            assert!(features.independent_patterns >= 4, "{}", step.exercise_id);
-            assert!(features.ostinato_load >= 0.9, "{}", step.exercise_id);
-            assert!(
-                features.displaced_accent_share >= 0.5,
-                "{}",
-                step.exercise_id
-            );
-            assert!(
-                entry
-                    .metadata
-                    .equipment
-                    .required
-                    .contains(&Equipment::HiHatPedal),
-                "{} must gate on pool equipment metadata",
-                step.exercise_id
-            );
-        }
-
-        // Independent-pattern count rises from the alternating three-limb stage
-        // to the pedal four-limb stages, and the two pedal stages deliberately
-        // contrast a simultaneous-heavy coordination drill with an
-        // alternating-heavy displaced ostinato.
-        let independent = |stage: &[&PathStep]| -> Vec<u8> {
-            stage
-                .iter()
-                .map(|step| {
-                    catalogue_entry(step.exercise_id)
-                        .unwrap()
-                        .metadata
-                        .difficulty
-                        .as_ref()
-                        .unwrap()
-                        .features
-                        .independent_patterns
-                })
-                .collect()
-        };
-        let third_patterns = independent(&third);
-        let pedal_patterns = independent(&pedal);
-        assert!(
-            pedal_patterns.iter().min() > third_patterns.iter().max(),
-            "independent-pattern count must increase from stage 3 to 5: \
-             {third_patterns:?} -> {pedal_patterns:?}"
-        );
-        let simultaneous = |stage: &[&PathStep]| -> Vec<f64> {
-            stage
-                .iter()
-                .map(|step| {
-                    catalogue_entry(step.exercise_id)
-                        .unwrap()
-                        .metadata
-                        .difficulty
-                        .as_ref()
-                        .unwrap()
-                        .features
-                        .simultaneous_hit_share
-                })
-                .collect()
-        };
-        assert!(simultaneous(&pedal).iter().any(|share| *share >= 0.5));
-        assert!(simultaneous(&advanced).iter().any(|share| *share <= 0.3));
-
-        // Ostinato and reading-line structure are recorded separately instead
-        // of collapsing into one coordination value.
-        let anchor = catalogue_entry(ostinato[0].exercise_id)
-            .unwrap()
-            .metadata
-            .difficulty
-            .as_ref()
-            .unwrap()
-            .features
-            .clone();
-        assert!(anchor.ostinato_load > 0.0);
-        assert!(
-            reading.iter().any(|step| {
-                catalogue_entry(step.exercise_id)
-                    .unwrap()
-                    .metadata
-                    .difficulty
-                    .as_ref()
-                    .unwrap()
-                    .features
-                    .reading_line_load
-                    > 0.0
-            }),
-            "the reading stage must carry reading-line load"
-        );
-    }
+    /// Ordered `(path ID, step exercise ID, stage index)` sequences for all
+    /// five committed pathways, recorded from `path_steps` before the pathway
+    /// families were split into modules. Never regenerate this from the code
+    /// under test: it is the characterisation baseline for the extraction.
+    const PATHWAY_STEP_SEQUENCES: &[(&str, &[(&str, usize)])] = &[
+        (
+            "foundations",
+            &[
+                ("f01_singles_quarters", 0),
+                ("f02_singles_eighths", 0),
+                ("f04_singles_sixteenths", 0),
+                ("f05_doubles_eighths", 0),
+                ("f06_doubles_sixteenths", 0),
+                ("w09_singles_to_doubles", 0),
+                ("f11_accent_displacement_eighths", 0),
+                ("single-paradiddle", 0),
+                ("w01_eight_on_a_hand", 0),
+                ("f07_singles_kick_quarters", 0),
+                ("f08_singles_kick_eighths", 0),
+                ("f14_basic_groove_quarters", 0),
+                ("f15_basic_groove_eighths", 0),
+                ("w10_beginner_warmup", 0),
+                ("w03_beginner_subdivision_pyramid", 1),
+                ("f03_singles_triplets", 1),
+                ("f09_singles_kick_triplets", 1),
+                ("f10_singles_kick_sixteenths", 1),
+                ("f12_accent_displacement_sixteenths", 1),
+                ("f13_accent_ghost_control", 1),
+                ("f16_basic_groove_moving_kick", 1),
+                ("f17_groove_and_fill", 1),
+                ("w02_hand_count_pyramid", 1),
+                ("w06_beginner_coordination_pyramid", 1),
+                ("w04_full_subdivision_pyramid", 1),
+                ("w07_full_coordination_pyramid", 1),
+                ("w11_intermediate_warmup", 1),
+                ("w05_advanced_subdivision_pyramid", 2),
+                ("w08_advanced_coordination_pyramid", 2),
+                ("w12_advanced_warmup", 2),
+            ],
+        ),
+        (
+            "pas-40",
+            &[
+                ("pas01_single_stroke_roll", 0),
+                ("pas04_multiple_bounce_roll", 0),
+                ("pas06_double_stroke_open_roll", 0),
+                ("pas16_single_paradiddle", 0),
+                ("pas20_flam", 0),
+                ("pas31_drag", 0),
+                ("pas02_single_stroke_four", 1),
+                ("pas03_single_stroke_seven", 1),
+                ("pas17_double_paradiddle", 1),
+                ("pas18_triple_paradiddle", 1),
+                ("pas19_single_paradiddle_diddle", 1),
+                ("pas07_five_stroke_roll", 1),
+                ("pas10_nine_stroke_roll", 1),
+                ("pas09_seven_stroke_roll", 1),
+                ("pas22_flam_tap", 1),
+                ("pas21_flam_accent", 1),
+                ("pas34_lesson_25", 1),
+                ("pas32_single_drag_tap", 1),
+                ("pas13_thirteen_stroke_roll", 2),
+                ("pas14_fifteen_stroke_roll", 2),
+                ("pas15_seventeen_stroke_roll", 2),
+                ("pas08_six_stroke_roll", 2),
+                ("pas11_ten_stroke_roll", 2),
+                ("pas12_eleven_stroke_roll", 2),
+                ("pas35_single_dragadiddle", 2),
+                ("pas36_drag_paradiddle_1", 2),
+                ("pas37_drag_paradiddle_2", 2),
+                ("pas25_single_flammed_mill", 2),
+                ("pas28_swiss_army_triplet", 2),
+                ("pas23_flamacue", 2),
+                ("pas05_triple_stroke_roll", 2),
+                ("pas24_flam_paradiddle", 2),
+                ("pas27_pataflafla", 2),
+                ("pas33_double_drag_tap", 2),
+                ("pas26_flam_paradiddle_diddle", 2),
+                ("pas38_single_ratamacue", 2),
+                ("pas39_double_ratamacue", 2),
+                ("pas40_triple_ratamacue", 2),
+                ("pas29_inverted_flam_tap", 2),
+                ("pas30_flam_drag", 2),
+            ],
+        ),
+        (
+            "syncopation",
+            &[
+                ("single-paradiddle", 0),
+                ("f13_accent_ghost_control", 0),
+                ("pas16_single_paradiddle", 0),
+                ("pas32_single_drag_tap", 1),
+                ("pas34_lesson_25", 1),
+                ("f11_accent_displacement_eighths", 2),
+                ("f12_accent_displacement_sixteenths", 2),
+                ("pas07_five_stroke_roll", 2),
+                ("pas12_eleven_stroke_roll", 2),
+                ("pas09_seven_stroke_roll", 2),
+                ("pas13_thirteen_stroke_roll", 2),
+                ("pas14_fifteen_stroke_roll", 2),
+                ("pas35_single_dragadiddle", 3),
+                ("pas38_single_ratamacue", 3),
+                ("pas39_double_ratamacue", 3),
+                ("pas28_swiss_army_triplet", 3),
+                ("pas22_flam_tap", 4),
+                ("pas26_flam_paradiddle_diddle", 4),
+                ("pas29_inverted_flam_tap", 4),
+                ("pas25_single_flammed_mill", 4),
+                ("pas24_flam_paradiddle", 4),
+                ("pas27_pataflafla", 4),
+                ("pas23_flamacue", 4),
+                ("f14_basic_groove_quarters", 5),
+                ("f15_basic_groove_eighths", 5),
+                ("f17_groove_and_fill", 5),
+                ("f16_basic_groove_moving_kick", 5),
+                ("w11_intermediate_warmup", 5),
+                ("w12_advanced_warmup", 5),
+            ],
+        ),
+        (
+            "limb-independence",
+            &[
+                ("f08_singles_kick_eighths", 0),
+                ("f07_singles_kick_quarters", 0),
+                ("f10_singles_kick_sixteenths", 1),
+                ("f09_singles_kick_triplets", 1),
+                ("w11_intermediate_warmup", 2),
+                ("w10_beginner_warmup", 2),
+                ("w07_full_coordination_pyramid", 3),
+                ("w06_beginner_coordination_pyramid", 3),
+                ("w08_advanced_coordination_pyramid", 4),
+                ("w12_advanced_warmup", 5),
+            ],
+        ),
+        (
+            "groove",
+            &[
+                ("f14_basic_groove_quarters", 0),
+                ("f15_basic_groove_eighths", 1),
+                ("f17_groove_and_fill", 2),
+                ("f16_basic_groove_moving_kick", 2),
+                ("w12_advanced_warmup", 3),
+                ("f13_accent_ghost_control", 3),
+            ],
+        ),
+    ];
 
     #[test]
-    fn limb_independence_later_stages_are_ordered_or_pinned() {
-        let definition = path(LIMB_INDEPENDENCE_ID).expect("limb-independence path exists");
-        let steps = steps_of(definition);
-        let stage_mean = |index: usize| -> f64 {
-            let scores: Vec<f64> = steps
-                .iter()
-                .filter(|step| step.stage_index == index)
-                .filter_map(|step| {
-                    let profile = catalogue_entry(step.exercise_id)?
-                        .metadata
-                        .difficulty
-                        .as_ref()?;
-                    Some(f64::from(
-                        profile.composite(SkillTag::LimbIndependence).score,
-                    ))
-                })
-                .collect();
-            assert!(!scores.is_empty(), "stage {index} has no scored steps");
-            scores.iter().sum::<f64>() / scores.len() as f64
-        };
-        let mut earlier_max = stage_mean(0);
-        for index in 1..definition.stages.len() {
-            let stage = &definition.stages[index];
-            let mean = stage_mean(index);
-            assert!(
-                mean > earlier_max || stage.focus_exception.is_some(),
-                "{} composite {mean} does not exceed the earlier stages' {earlier_max}",
-                stage.id
-            );
-            earlier_max = earlier_max.max(mean);
-        }
-        assert!(
-            stage_mean(4) > stage_mean(3),
-            "the pedal coordination stage must outrank the three-limb pyramid"
-        );
-        assert!(
-            stage_mean(5) > stage_mean(3),
-            "the advanced ostinato must outrank the three-limb pyramid"
-        );
-    }
-
-    #[test]
-    fn limb_independence_pedal_stages_gate_on_pool_metadata_with_non_pedal_fallback() {
-        let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("limb-independence steps");
-        let pedal_steps: Vec<&PathStep> =
-            steps.iter().filter(|step| step.stage_index >= 4).collect();
-        assert!(!pedal_steps.is_empty());
-
-        for step in &pedal_steps {
-            let entry = catalogue_entry(step.exercise_id).expect("catalogued");
-            let profile = &entry.metadata.equipment;
-            // The pedal requirement is canonical pool metadata, not a
-            // pathway-local flag.
-            assert!(
-                profile.required.contains(&Equipment::HiHatPedal),
-                "{} does not require a hi-hat pedal",
-                step.exercise_id
-            );
-            // A learner without a pedal can still be offered the exercise
-            // through its documented practice-pad fallback...
-            assert!(equipment_satisfied(profile, &[Equipment::PracticePad]));
-            let fallback = equipment_fallback(profile, &[Equipment::PracticePad])
-                .expect("practice-pad fallback is available");
-            assert!(fallback.equipment.contains(&Equipment::PracticePad));
-            // ...but not with no equipment at all, and no fallback is reported
-            // when the real setup is present.
-            assert!(!equipment_satisfied(profile, &[]));
-            assert!(equipment_fallback(profile, &[]).is_none());
-            let full_setup: Vec<Equipment> = profile
-                .required
-                .iter()
-                .copied()
-                .chain([Equipment::PracticePad])
-                .collect();
-            assert!(equipment_satisfied(profile, &full_setup));
-            assert!(equipment_fallback(profile, &full_setup).is_none());
-        }
-
-        // The fallback is applied through the pathway's view resolution: with
-        // only a practice pad the pedal stages remain selected, and with no
-        // equipment the path resolves to nothing.
-        let with_pad = path_steps_with_equipment(LIMB_INDEPENDENCE_ID, &[Equipment::PracticePad])
-            .expect("equipped steps");
-        for step in &pedal_steps {
-            assert!(
-                with_pad
-                    .iter()
-                    .any(|candidate| candidate.exercise_id == step.exercise_id),
-                "{} dropped despite its non-pedal fallback",
-                step.exercise_id
-            );
-        }
-        assert!(
-            path_steps_with_equipment(LIMB_INDEPENDENCE_ID, &[])
-                .expect("equipped steps")
-                .is_empty(),
-            "no exercise is playable with no equipment"
-        );
-    }
-
-    #[test]
-    fn limb_independence_reuses_foundations_exercises_with_shared_mastery() {
-        // One plain ostinato drill and the pedal four-limb capstone: mastery is
-        // stored once per exercise, so it counts in every pathway that reuses it.
-        for exercise in [
-            "f07_singles_kick_quarters",
-            "w08_advanced_coordination_pyramid",
-        ] {
-            assert!(
-                path_steps(FOUNDATIONS_ID)
-                    .expect("foundations steps")
-                    .iter()
-                    .any(|foundation| foundation.exercise_id == exercise),
-                "{exercise} is not reused from Foundations"
-            );
-            let history = vec![record("done", exercise, 99.0)];
-            for path_id in [FOUNDATIONS_ID, LIMB_INDEPENDENCE_ID] {
-                let step = path_steps(path_id)
-                    .expect("steps")
-                    .into_iter()
-                    .find(|step| step.exercise_id == exercise)
-                    .expect("exercise is a step in both paths");
-                assert_eq!(step_status(&step, &history), StepStatus::Completed);
-            }
-        }
-    }
-
-    #[test]
-    fn groove_view_is_tagged_pool_content_with_four_content_stages() {
-        let definition = path(GROOVE_ID).expect("groove path exists");
-        validate_pathway(definition).expect("committed groove view is valid");
-        assert_eq!(definition.stages.len(), 4);
-        let steps = path_steps(GROOVE_ID).expect("steps resolve");
-        assert!(!steps.is_empty());
-
-        // Pool membership, not a private list: every step carries the primary
-        // tag and the canonical metadata/difficulty vector the pathway reads.
-        for step in &steps {
-            let entry = catalogue_entry(step.exercise_id).expect("catalogued");
-            assert!(
-                entry
-                    .metadata
-                    .skill_weight(SkillTag::Groove)
-                    .is_some_and(|weight| weight >= 20),
-                "{} is not groove tagged",
-                step.exercise_id
-            );
-            assert!(!entry.metadata.skill_tags.is_empty());
-            assert!(entry.metadata.difficulty.is_some());
-            assert!(!entry.metadata.prerequisites.is_empty());
-            let tempo = entry.metadata.tempo_benchmarks;
-            assert!(tempo.foundation > 0);
-            assert!(tempo.foundation <= tempo.gig_ready);
-            assert!(tempo.gig_ready <= tempo.stretch);
-            assert!(entry.pas_number.is_none());
-        }
-
-        fn features(step: &PathStep) -> &'static rudiment_core::difficulty::DifficultyFeatures {
-            &catalogue_entry(step.exercise_id)
-                .expect("catalogued")
-                .metadata
-                .difficulty
-                .as_ref()
-                .expect("profiled")
-                .features
-        }
-
-        // Stages are grouped by content: quarter-note backbeat, steady eighth
-        // hat with the kick on the beat, kick placement variation, then snare
-        // dynamics.
-        let by_stage = |index: usize| -> Vec<&PathStep> {
-            steps
-                .iter()
-                .filter(|step| step.stage_index == index)
-                .collect()
-        };
-        let backbeat = by_stage(0);
-        let steady_hat = by_stage(1);
-        let kick_variation = by_stage(2);
-        let dynamics = by_stage(3);
-        for stage in [&backbeat, &steady_hat, &kick_variation, &dynamics] {
-            assert!(!stage.is_empty(), "every groove stage has content");
-        }
-        for step in &backbeat {
-            assert!(
-                features(step).subdivision_depth <= 1,
-                "{}",
-                step.exercise_id
-            );
-            assert!(
-                features(step).simultaneous_hit_share >= 0.5,
-                "{}",
-                step.exercise_id
-            );
-        }
-        for step in &steady_hat {
-            assert!(
-                features(step).subdivision_depth >= 2,
-                "{}",
-                step.exercise_id
-            );
-            assert!(
-                features(step).offbeat_onset_share <= 0.35,
-                "{}",
-                step.exercise_id
-            );
-            assert!(features(step).limb_count <= 3, "{}", step.exercise_id);
-        }
-        for step in &kick_variation {
-            assert!(
-                features(step).offbeat_onset_share >= 0.35,
-                "{}",
-                step.exercise_id
-            );
-            // Placement varies before dynamics: no accent/ghost contrast yet.
-            assert!(
-                features(step).accent_ghost_contrast <= 0.1,
-                "{}",
-                step.exercise_id
-            );
-            assert!(features(step).limb_count >= 3, "{}", step.exercise_id);
-        }
-        for step in &dynamics {
-            assert!(
-                features(step).accent_ghost_contrast >= 0.2,
-                "{}",
-                step.exercise_id
-            );
-        }
-
-        // One principal dimension at a time: kick placement raises the offbeat
-        // share over the steady-hat stage, and dynamics raise accent/ghost
-        // contrast over the placement stage.
-        let mean = |stage: &[&PathStep], feature: DifficultyFeature| -> f64 {
-            stage
-                .iter()
-                .map(|step| features(step).value(feature))
-                .sum::<f64>()
-                / stage.len() as f64
-        };
-        assert!(
-            mean(&kick_variation, DifficultyFeature::OffbeatOnsetShare)
-                > mean(&steady_hat, DifficultyFeature::OffbeatOnsetShare)
-        );
-        assert!(
-            mean(&dynamics, DifficultyFeature::AccentGhostContrast)
-                > mean(&kick_variation, DifficultyFeature::AccentGhostContrast)
-        );
-
-        // Stage ordering follows the groove composite; no stage needs a pinned
-        // exception because each mean exceeds the previous one.
-        let stage_mean = |stage: &[&PathStep]| -> f64 {
-            stage
-                .iter()
-                .map(|step| {
-                    f64::from(
-                        catalogue_entry(step.exercise_id)
-                            .unwrap()
-                            .metadata
-                            .difficulty
-                            .as_ref()
-                            .unwrap()
-                            .composite(SkillTag::Groove)
-                            .score,
-                    )
-                })
-                .sum::<f64>()
-                / stage.len() as f64
-        };
-        let means = [
-            stage_mean(&backbeat),
-            stage_mean(&steady_hat),
-            stage_mean(&kick_variation),
-            stage_mean(&dynamics),
-        ];
-        assert!(
-            means.windows(2).all(|pair| pair[0] < pair[1]),
-            "groove stage composites must rise: {means:?}"
-        );
-        assert!(
-            definition
-                .stages
-                .iter()
-                .all(|stage| stage.focus_exception.is_none()),
-            "no groove stage currently departs from its composite order"
-        );
-    }
-
-    #[test]
-    fn groove_dynamics_stage_records_velocity_assessment_in_metadata() {
-        let steps = path_steps(GROOVE_ID).expect("steps resolve");
-        let dynamics: Vec<&PathStep> = steps.iter().filter(|step| step.stage_index == 3).collect();
-        assert!(!dynamics.is_empty());
-        let mut techniques = std::collections::BTreeSet::new();
-        for step in &dynamics {
-            let entry = catalogue_entry(step.exercise_id).expect("catalogued");
-            let profile = entry
-                .metadata
-                .difficulty
-                .as_ref()
-                .expect("canonical difficulty vector");
-            // Velocity assessment lives in the canonical difficulty vector,
-            // not only in prose: both dynamic features are present and
-            // non-zero, and they contribute to the groove composite.
-            assert!(
-                profile.features.velocity_spread > 0.0,
-                "{}",
-                step.exercise_id
-            );
-            assert!(
-                profile.features.accent_ghost_contrast > 0.0,
-                "{}",
-                step.exercise_id
-            );
-            let contributions = profile.composite(SkillTag::Groove).contributions;
-            for feature in [
-                DifficultyFeature::VelocitySpread,
-                DifficultyFeature::AccentGhostContrast,
-            ] {
-                let contribution = contributions
-                    .iter()
-                    .find(|item| item.feature == feature)
-                    .unwrap_or_else(|| panic!("{} lacks {feature:?}", step.exercise_id));
-                assert!(contribution.weight > 0.0);
-                assert!(contribution.normalized_value > 0.0);
-            }
-            techniques.extend(entry.metadata.technique_tags.iter().map(String::as_str));
-        }
-        // Both halves of the dynamic dimension are represented: accent
-        // placement and ghost-note control.
-        assert!(techniques.contains("accents"), "{techniques:?}");
-        assert!(techniques.contains("ghost notes"), "{techniques:?}");
-    }
-
-    #[test]
-    fn groove_reuses_foundations_exercises_with_shared_mastery() {
-        let exercise = path_steps(GROOVE_ID)
-            .expect("groove steps")
-            .into_iter()
-            .map(|step| step.exercise_id)
-            .find(|exercise_id| {
-                path_steps(FOUNDATIONS_ID)
-                    .expect("foundations steps")
-                    .iter()
-                    .any(|foundation| foundation.exercise_id == *exercise_id)
+    fn pathway_step_sequences_survive_the_family_split() {
+        let actual: Vec<(&str, Vec<(&str, usize)>)> = learning_paths()
+            .iter()
+            .map(|definition| {
+                (
+                    definition.id,
+                    path_steps(definition.id)
+                        .expect("committed pathway resolves")
+                        .into_iter()
+                        .map(|step| (step.exercise_id, step.stage_index))
+                        .collect(),
+                )
             })
-            .expect("expected at least one reused exercise");
-        let history = vec![record("done", exercise, 99.0)];
-        for path_id in [FOUNDATIONS_ID, SYNCOPATION_ID, GROOVE_ID] {
-            let step = path_steps(path_id)
-                .expect("steps")
-                .into_iter()
-                .find(|step| step.exercise_id == exercise)
-                .expect("exercise is a step in every reusing path");
-            assert_eq!(step_status(&step, &history), StepStatus::Completed);
-        }
+            .collect();
+        let expected: Vec<(&str, Vec<(&str, usize)>)> = PATHWAY_STEP_SEQUENCES
+            .iter()
+            .map(|(path_id, steps)| (*path_id, steps.to_vec()))
+            .collect();
+        assert_eq!(actual, expected);
     }
 }
