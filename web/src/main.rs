@@ -1,18 +1,18 @@
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
-    ChartGantt, ChartNoAxesCombined, FastForward, ListMusic, Pause, Pencil, Play, Plus, Rewind,
-    RotateCcw, Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
+    ChartGantt, ChartNoAxesCombined, ListMusic, Pause, Pencil, Play, Plus, RotateCcw,
+    Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
 };
 #[cfg(test)]
 use rudiment_core::learning::{
-    BarRange, MetronomeRequest, TrialAcceptanceCriteria, TrialEvent, TrialRestoration,
-    baseline_accuracy_pct,
+    BarRange, MetronomeRequest, ReassessmentVerdict, TrialAcceptanceCriteria, TrialEvent,
+    TrialRestoration, baseline_accuracy_pct,
 };
 use rudiment_core::learning::{
     CanonicalWindows, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig,
     DiagnosisPreference, DiagnosisRecommendation, ExplanationCode, LearningState, MetronomeSupport,
-    PracticeConditions, PracticeMode, ReassessmentVerdict, TrialSession, TrialStage, bar_patterns,
+    PracticeConditions, PracticeMode, TrialSession, TrialStage, bar_patterns,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
@@ -53,11 +53,13 @@ mod catalogue;
 mod coach_advance;
 mod coach_observation;
 mod coach_preview;
+mod coach_prompts;
 mod coach_run;
 mod coach_session;
 mod coach_status;
 mod coach_trend;
 mod coach_trial;
+mod coach_ui;
 mod diagnostics;
 mod execution;
 /// Learning Paths domain/data layer (issue 165): pure path definitions and
@@ -98,11 +100,13 @@ use catalogue::{
 use coach_advance::{AdaptiveAdvanceInputs, build_adaptive_advance};
 use coach_observation::{
     ContinuousRepetitionDiagnosis, DiagnosisPromptSignals, RepetitionDiagnosisContext,
-    diagnosis_metronome_support, diagnosis_observation, diagnosis_prompt_key,
-    diagnosis_prompt_suppressed, diagnosis_recommendation_identity, record_repetition_summaries,
+    diagnosis_metronome_support, diagnosis_observation, diagnosis_prompt_suppressed,
+    record_repetition_summaries,
 };
 #[cfg(test)]
 use coach_observation::{attempt_metronome_support, diagnosis_bar_observations};
+#[cfg(test)]
+use coach_observation::{diagnosis_prompt_key, diagnosis_recommendation_identity};
 use coach_preview::{coach_preview_code, coach_preview_status};
 use coach_run::{
     TrialAdvanceInputs, TrialBeginInputs, TrialObserverInputs, build_trial_advance,
@@ -117,7 +121,7 @@ use coach_trend::{TimingTrendBoundary, TimingTrendHandle};
 use coach_trial::{TrialBoundaryAction, trial_boundary_action};
 use coach_trial::{
     TrialPrompt, discard_trial_for_exercise_reset, resolve_practice_tolerance,
-    restore_metronome_support, restore_trial_settings, trial_continues_after_attempt,
+    restore_trial_settings, trial_continues_after_attempt,
 };
 #[cfg(test)]
 use diagnostics::format_stamp_audit_line;
@@ -5874,35 +5878,12 @@ fn App() -> impl IntoView {
                 </div>
               </div>
               <div id="notation" class="notation" role="region" aria-label="Musical notation" aria-live="off" tabindex="0"></div>
-              // Coach drift cue (issue 533): the visual is pre-rendered while
-              // Coach is on and only its data-cue attribute changes on a
-              // transition, so CSS animates opacity/transform alone. It never
-              // takes pointer events and the polite live region carries the
-              // plain-language equivalent without announcing per hit.
-              {move || adaptive_mode.get().then(|| view!{
-                <div class="coach-cue" data-cue=move || coach_cue.get().as_str() aria-hidden="true">
-                  <span class="coach-cue-icon coach-cue-rushing"><Rewind size=96/></span>
-                  <span class="coach-cue-icon coach-cue-dragging"><FastForward size=96/></span>
-                  <span class="coach-cue-label coach-cue-rushing">"Rushing"</span>
-                  <span class="coach-cue-label coach-cue-dragging">"Dragging"</span>
-                </div>
-              })}
-              <p class="coach-cue-live sr-only" aria-live="polite" aria-atomic="true">{move || if adaptive_mode.get() { coach_cue.get().announcement() } else { "" }}</p>
+              {coach_ui::coach_cue_view(coach_ui::CoachCueInputs { adaptive_mode, coach_cue })}
               <div id="highway" class=move || if highway.get() && !diagnostic_highway_disabled.get(){"highway-view"}else{"highway-view hidden"} role="region" aria-label="Drum highway">
                 <div id="highway-timeline" class="highway-timeline"></div>
                 <p id="highway-error" class="highway-error hidden" role="status"></p>
               </div>
-              // The brief centrally positioned phase announcement (issue 208):
-              // shown only during the count-in before the upcoming attempt,
-              // non-interactive and cleared when the transport runs. It never
-              // blocks input or playback; the existing status line keeps the
-              // current phase visible throughout.
-              {move || adaptive_splash.get().or_else(|| coach_preview_splash.clone()).map(|splash| view!{
-                <aside class="adaptive-splash" role="status">
-                  <strong class="adaptive-splash-heading">{splash.heading}</strong>
-                  <span class="adaptive-splash-detail">{splash.detail}</span>
-                </aside>
-              })}
+              {coach_ui::coach_splash_view(coach_ui::CoachSplashInputs { adaptive_splash, coach_preview_splash })}
               // Issue 284: the pathway success announcement outlives the
               // results modal during the automatic transition and stays
               // visible while the next exercise loads, in the same
@@ -5914,164 +5895,31 @@ fn App() -> impl IntoView {
               // attempt boundary. It never changes tempo, metronome or
               // precision, never offers an automated cycle (that is part 2),
               // and routes practice through the existing manual bar selection.
-              {move || diagnosis_prompt.get().map(|recommendation| {
-                let range = recommendation.range;
-                let explanation = recommendation.explanation.clone();
-                let start_trial = {
-                  let recommendation = recommendation.clone();
-                  let begin_view = trial_begin_view;
-                  let pending_view = pending_trial_view;
-                  move |_| {
-                    let begin = begin_view.get_value().borrow().as_ref().cloned();
-                    let Some(begin) = begin else { return; };
-                    if matches!(
-                      phase.get_untracked().as_str(),
-                      "running" | "count_in" | "starting"
-                    ) {
-                      // Never mutate the live attempt: the next musical
-                      // boundary starts the focused cycle.
-                      *pending_view.get_value().borrow_mut() =
-                        Some(recommendation.clone());
-                    } else {
-                      begin(recommendation.clone());
-                    }
-                  }
-                };
-                let dismiss = {
-                  let recommendation = recommendation.clone();
-                  let policy = diagnosis_policy_view.get_value();
-                  let save = save_diagnosis_view.get_value();
-                  let pending_view = pending_trial_view;
-                  move |_| {
-                    pending_view.get_value().borrow_mut().take();
-                    policy.borrow_mut().choose(DiagnosisChoice::Dismiss, &recommendation);
-                    diagnosis_dismissed_key.set(Some(diagnosis_prompt_key(&recommendation)));
-                    diagnosis_run_dismissed
-                        .set(Some(diagnosis_recommendation_identity(&recommendation)));
-                    diagnosis_prompt.set(None);
-                    save();
-                  }
-                };
-                let disable = {
-                  let policy = diagnosis_policy_view.get_value();
-                  let save = save_diagnosis_view.get_value();
-                  let pending_view = pending_trial_view;
-                  move |_| {
-                    pending_view.get_value().borrow_mut().take();
-                    policy.borrow_mut().disable();
-                    diagnosis_prompt.set(None);
-                    save();
-                  }
-                };
-                view!{
-                  <aside class="diagnosis-prompt" role="region" aria-label="Practice suggestion">
-                    <strong class="diagnosis-heading">"A section keeps tripping you up"</strong>
-                    <span class="diagnosis-explanation">{explanation}</span>
-                    <div class="diagnosis-actions">
-                      <button class="primary" on:click=start_trial>{format!("Start focused practice: bars {}-{}", range.start + 1, range.end + 1)}</button>
-                      <button on:click=dismiss>"Dismiss"</button>
-                      <button on:click=disable>"Don't show again"</button>
-                    </div>
-                  </aside>
-                }
+              {coach_prompts::diagnosis_view(coach_prompts::DiagnosisInputs {
+                diagnosis_prompt,
+                trial_begin_view,
+                pending_trial_view,
+                phase,
+                diagnosis_policy_view,
+                save_diagnosis_view,
+                diagnosis_dismissed_key,
+                diagnosis_run_dismissed,
               })}
-              // #362: the focused trial. It reports familiarisation, the
-              // comparable clean streak, competence, and the honest
-              // reassessment verdict; the learner always decides whether to
-              // retry or exit, so the cycle never loops automatically.
-              {move || trial_prompt.get().map(|prompt| {
-                let range = prompt.range();
-                let (heading, note) = match &prompt {
-                  TrialPrompt::Practising { note, .. } => ("Focused practice", note.clone()),
-                  TrialPrompt::NotComparable { note, .. } => ("Conditions changed", note.clone()),
-                  TrialPrompt::Competent { note, .. } => ("Section competent", note.clone()),
-                  TrialPrompt::Reassessed { verdict, note, .. } => (
-                    match verdict {
-                      ReassessmentVerdict::Improved => "Reassessment: improved",
-                      ReassessmentVerdict::Comparable => "Reassessment: similar",
-                      ReassessmentVerdict::StillDifficult => "Reassessment: still difficult",
-                    },
-                    note.clone(),
-                  ),
-                };
-                let reassess = {
-                  let save = save_diagnosis_view.get_value();
-                  move |_| { trial_prompt.set(None); save(); }
-                };
-                let retry = {
-                  let session = trial_session_view.get_value();
-                  let save = save_diagnosis_view.get_value();
-                  move |_| {
-                    if let Some(session) = session.borrow_mut().as_mut() {
-                      let range = session.retry_focus();
-                      let held = session.hold().requested_ms();
-                      let required = session.acceptance().required_clean_attempts;
-                      let current_exercise = exercise.get_untracked();
-                      let cap = context_cap_ms(
-                        &current_exercise.hits,
-                        bpm.get_untracked(),
-                        &current_exercise.tempo_map,
-                      );
-                      selected_bars.set(range.bars().collect());
-                      // A retry is another single-pass focused run; the
-                      // original loop/repeat settings stay in the session for
-                      // restoration when the trial really ends.
-                      loops.set(session.single_pass_loops());
-                      repeat_bar_until_good.set(false);
-                      trial_precision_hold.set(Some(held));
-                      precision_tolerance.set(
-                        resolve_practice_tolerance(Some(held), None, cap).unwrap_or(held),
-                      );
-                      if phase.get_untracked() == "paused" {
-                        selection_changed.set(true);
-                      }
-                      trial_prompt.set(Some(TrialPrompt::Practising {
-                        range,
-                        clean_streak: 0,
-                        required,
-                        note: "Another focused round; metronome and tolerance support may change one step at a time on sustained evidence, with the reason shown, and tempo rises only on sustained success.".into(),
-                      }));
-                      save();
-                    }
-                  }
-                };
-                let exit = {
-                  let session = trial_session_view.get_value();
-                  let save = save_diagnosis_view.get_value();
-                  move |_| {
-                    if let Some(mut session) = session.borrow_mut().take() {
-                      let restored = session.cancel();
-                      selected_bars.set(restored.selection);
-                      loops.set(restored.loops);
-                      repeat_bar_until_good.set(restored.repeat_until_good);
-                      precision_tolerance.set(restored.tolerance_ms);
-                      bpm.set(restored.bpm);
-                      restore_metronome_support(
-                        restored.metronome,
-                        restored.subdivision,
-                        metronome,
-                        subdivision,
-                      );
-                      if phase.get_untracked() == "paused" {
-                        selection_changed.set(true);
-                      }
-                    }
-                    trial_precision_hold.set(None);
-                    trial_prompt.set(None);
-                    save();
-                  }
-                };
-                view!{
-                  <aside class="diagnosis-prompt" role="region" aria-label="Focused practice trial">
-                    <strong class="diagnosis-heading">{heading}</strong>
-                    <span class="diagnosis-explanation">{note}</span>
-                    <div class="diagnosis-actions">
-                      <button class="primary" on:click=retry>{format!("Practise bars {}-{} again", range.start + 1, range.end + 1)}</button>
-                      <button on:click=reassess>"Reassess full exercise"</button>
-                      <button on:click=exit>"Exit trial"</button>
-                    </div>
-                  </aside>
-                }
+              {coach_prompts::trial_view(coach_prompts::TrialInputs {
+                trial_prompt,
+                trial_session_view,
+                save_diagnosis_view,
+                exercise,
+                bpm,
+                selected_bars,
+                loops,
+                repeat_bar_until_good,
+                trial_precision_hold,
+                precision_tolerance,
+                phase,
+                selection_changed,
+                metronome,
+                subdivision,
               })}
               <div class=move || if import_error.get().is_some()||settings_error.get().is_some(){"error-row"}else{"error-row hidden"}>{move || import_error.get().or_else(||settings_error.get()).unwrap_or_default()}</div>
               <div class="position-row">
@@ -6176,22 +6024,12 @@ fn App() -> impl IntoView {
                 <button id="restart-button" class=move || { if restart_shows_defaults_hint() {"restart-button exercise-modified"} else {"restart-button"} } type="button" aria-label=move || if restart_shows_defaults_hint() {"Restart practice. Double-tap for defaults"} else {"Restart practice"} aria-describedby="restart-defaults-hint" title="Restart practice. Double-tap, or press Shift+R, to restore exercise defaults" on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap for defaults"</small><span id="restart-defaults-hint" class="sr-only">"Double-tap to restore exercise defaults, or press Shift+R."</span></button>
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start Start performance")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Coach" title="Coach" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Coach"</span></span></button>
-              // The adaptive status replaces the timing key while an adaptive
-              // session owns the run, and the key returns when the session
-              // ends. Both occupy the fourth transport column beside the
-              // compact Adaptive toggle, which now sits immediately to the
-              // right of the Start button (issue 168).
-              {move || if adaptive_session_active.get() || coach_preview_active {adaptive_status.get().map(|status|view!{<p class="adaptive-status" role="status">{status.reason()}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
-              {coach_preview_active.then(|| view!{<span class="sr-only" data-coach-preview-codes=coach_preview_codes.clone()>{coach_preview_codes.clone()}</span>})}
-              {move || if adaptive_session_active.get(){().into_any()}else{view!{
-                <aside class="timing-key" aria-label="Timing feedback key">
-                  <span class="perfect"><i aria-hidden="true"></i>"Perfect"</span>
-                  <span class="good"><i aria-hidden="true"></i>"Good"</span>
-                  <span class="early"><i aria-hidden="true"></i>"Early"</span>
-                  <span class="late"><i aria-hidden="true"></i>"Late"</span>
-                  <span class="unmatched"><i aria-hidden="true"></i>"Unmatched"</span>
-                </aside>
-              }.into_any()}}
+              {coach_ui::coach_status_view(coach_ui::CoachStatusInputs {
+                adaptive_session_active,
+                coach_preview_active,
+                adaptive_status,
+                coach_preview_codes,
+              })}
               </div>
             </section>
           </section>
