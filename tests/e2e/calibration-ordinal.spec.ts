@@ -74,12 +74,16 @@ test('all ten measured cues count 1/10 through 10/10 in order on onboarding', as
         }),
       { at },
     );
+  // The extra strike is scheduled first and awaited last: strikeAt now
+  // resolves when its hit fires, so awaiting it in place would schedule it
+  // after the measured phase instead of between cues 4 and 5.
+  const extraStrike = strikeAt(cues[4] + 400);
   await strikeAt(cues[0] + 100);
   await strikeAt(cues[1] + 100);
   for (const index of [2, 3, 5, 6, 7, 8, 9, 10, 11]) {
     await strikeAt(cues[index] + 100);
   }
-  await strikeAt(cues[4] + 400);
+  await extraStrike;
 
   await expect(page.locator('.onboarding-calibration .cal-suggested')).toHaveText(/\+[1-9]\d+ ms/, {
     timeout: 20_000,
