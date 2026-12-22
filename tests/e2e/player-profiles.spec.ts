@@ -126,6 +126,70 @@ const registry = (names: [string, string][]) => ({
   profiles: names.map(([id, name]) => ({ id, name })),
 });
 
+// Issue #630: after migration the base database holds only shared MIDI
+// configuration, in either of two legitimate shapes. Migration commits the
+// sparse global record carved out of the single-user settings, while a
+// settings save issued after the handover may write the populated record of
+// normalised global defaults. The contract is therefore checked key by key
+// against this independent allowlist instead of by an exact object
+// comparison, which rejected the populated shape under load.
+const GLOBAL_SETTING_KEYS = [
+  'latencyMs',
+  'onTimeMs',
+  'excellentMs',
+  'snareNote',
+  'snareChannel',
+  'midiBindings',
+];
+
+function expectSharedSettingsRecord(value: Record<string, unknown> | undefined, latencyMs: unknown) {
+  expect(value, 'the shared settings record must exist').toBeTruthy();
+  const unexpected = Object.keys(value!).filter((key) => !GLOBAL_SETTING_KEYS.includes(key));
+  // A whole-object diff would bury the offending keys; name them instead.
+  expect(unexpected, 'personal or unknown keys leaked into the shared settings record').toEqual([]);
+  expect(value!.latencyMs, 'the shared latency calibration must survive migration').toBe(latencyMs);
+}
+
+// The positive and negative controls for expectSharedSettingsRecord. The
+// populated fixture is the record captured from the flaky run in #630, which
+// the previous exact comparison `toEqual({ latencyMs: 6 })` rejected even
+// though every key in it is a shared setting.
+test('the shared-settings check accepts only global records', () => {
+  const sparse = { latencyMs: 6 };
+  const populated = {
+    latencyMs: 6,
+    excellentMs: 20,
+    onTimeMs: 60,
+    snareChannel: 10,
+    snareNote: 38,
+    midiBindings: [
+      { instrument: 'kick', note: 36, channel: 10, articulation: 'center' },
+      { instrument: 'snare', note: 38, channel: 10, articulation: 'center' },
+      { instrument: 'closed_hat', note: 42, channel: 10, articulation: 'closed' },
+      { instrument: 'open_hat', note: 46, channel: 10, articulation: 'open' },
+    ],
+  };
+  for (const shared of [sparse, populated]) {
+    expect(() => expectSharedSettingsRecord(shared, 6), JSON.stringify(shared)).not.toThrow();
+  }
+  // The original assertion demonstrably fails on the captured record.
+  expect(() => expect(populated).toEqual({ latencyMs: 6 })).toThrow();
+  // A missing record, a missing or changed latency, either personal key (a
+  // falsy metronome must not slip through a truthiness check) and an unknown
+  // key are all rejected.
+  const rejections: [string, Record<string, unknown> | undefined][] = [
+    ['a missing record', undefined],
+    ['a missing latency', { onTimeMs: 60 }],
+    ['a changed latency', { latencyMs: 5 }],
+    ['a personal tempo', { latencyMs: 6, bpm: 123 }],
+    ['a personal metronome', { latencyMs: 6, metronome: false }],
+    ['an unknown key', { latencyMs: 6, mystery: true }],
+  ];
+  for (const [name, record] of rejections) {
+    expect(() => expectSharedSettingsRecord(record, 6), `${name} must be rejected`).toThrow();
+  }
+});
+
 test('players is the first settings section in single-user and multi-user setups', async ({ page }) => {
   // Single-user: the section that can enable multi-user still leads the menu.
   await page.goto('/');
@@ -564,6 +628,18 @@ test('enabling multi-user settles pending writes and concurrent attempts create 
   await mockReadyMidi(page);
   await page.goto('/');
 
+  // Startup snapshots the normalised in-memory settings through the real
+  // save path on a 300 ms debounce while the page is still single-user
+  // (#630). That write is not the race under test, but if it lands while the
+  // race below is in flight it replaces the pending personal values with the
+  // in-memory defaults and the migration hands those over instead. Wait for
+  // its observable result - a settled settings record carrying startup keys
+  // beyond the seeded one - before issuing the pending write, so only the
+  // intentional race can write from here on.
+  await expect
+    .poll(async () => Object.keys((await readSettings(page, 'rudiment'))?.value ?? {}))
+    .toContain('bpm');
+
   await page.evaluate(async () => {
     const rudiment = (window as unknown as { rudiment: Record<string, (...args: unknown[]) => Promise<unknown>> })
       .rudiment;
@@ -580,15 +656,18 @@ test('enabling multi-user settles pending writes and concurrent attempts create 
     { value?: { profiles: { id: string; name: string }[] } } | undefined;
   expect(saved?.value?.profiles).toHaveLength(1);
   expect(saved?.value?.profiles[0].name).toBe('Rowan');
-  const profileDb = (await page.evaluate(() => indexedDB.databases())).find((database) =>
-    database.name?.startsWith('rudiment-profile-'),
-  )?.name;
-  expect(profileDb).toBeTruthy();
-  expect((await readSettings(page, profileDb!))?.value).toMatchObject({ bpm: 123, metronome: false });
-  // Intermittently retains a full settings object under load (#630); the
-  // assertion is kept as written because the base database is documented to
-  // hold global settings only after migration.
-  expect((await readSettings(page, 'rudiment'))?.value).toEqual({ latencyMs: 6 });
+  // Read the profile database through the registry entry's id so the checks
+  // cover the database the registry actually references.
+  const rowanId = saved?.value?.profiles[0].id;
+  expect(rowanId).toBeTruthy();
+  const profileDb = `rudiment-profile-${rowanId}`;
+  expect((await readSettings(page, profileDb))?.value).toMatchObject({ bpm: 123, metronome: false });
+  // The base database keeps only shared MIDI settings: the migration commits
+  // the sparse global record, and a save issued after the handover may write
+  // the populated one. Either way every key must be global and the shared
+  // latency must survive, so a personal or unknown key is reported instead of
+  // hiding behind an exact object comparison (#630).
+  expectSharedSettingsRecord((await readSettings(page, 'rudiment'))?.value, 6);
 });
 
 test('a blocked deletion keeps the player until the request can finish', async ({ page }) => {
