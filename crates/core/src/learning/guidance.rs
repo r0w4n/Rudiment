@@ -16,11 +16,11 @@ use super::policy::{
 };
 use super::state::LearningState;
 
-/// Late hits concentrated in one source bar.
+/// Hits of one timing direction concentrated in one source bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BarLateCount {
+pub struct BarHitCount {
     pub bar: usize,
-    pub late: usize,
+    pub hits: usize,
 }
 
 /// Canonical counts of the completed attempt, in the same terms the scorer
@@ -176,7 +176,8 @@ pub struct DecisionGuidance {
     /// False for an aborted or invalid run, which never fabricates a result.
     pub settled: bool,
     pub counts: ObservedCounts,
-    pub late_bars: Vec<BarLateCount>,
+    pub late_bars: Vec<BarHitCount>,
+    pub early_bars: Vec<BarHitCount>,
     pub missing: Option<MissingPrerequisite>,
     pub action: GuidanceAction,
     pub next: NextConditions,
@@ -210,9 +211,18 @@ impl DecisionGuidance {
             .bars
             .iter()
             .filter(|bar| bar.late > 0)
-            .map(|bar| BarLateCount {
+            .map(|bar| BarHitCount {
                 bar: bar.bar,
-                late: bar.late,
+                hits: bar.late,
+            })
+            .collect::<Vec<_>>();
+        let early_bars = observation
+            .bars
+            .iter()
+            .filter(|bar| bar.early > 0)
+            .map(|bar| BarHitCount {
+                bar: bar.bar,
+                hits: bar.early,
             })
             .collect::<Vec<_>>();
         let settled = observation.outcome == AttemptOutcome::Completed;
@@ -265,6 +275,7 @@ impl DecisionGuidance {
             settled,
             counts,
             late_bars,
+            early_bars,
             missing,
             action,
             next,
@@ -310,9 +321,15 @@ impl DecisionGuidance {
         );
         if !self.late_bars.is_empty() {
             text.push(' ');
-            text.push_str(&late_bar_sentence(&self.late_bars));
+            text.push_str(&hit_bar_sentence(&self.late_bars, "late"));
         } else if self.counts.late > 0 {
             text.push_str(&format!(" {} late.", count_word(self.counts.late)));
+        }
+        if !self.early_bars.is_empty() {
+            text.push(' ');
+            text.push_str(&hit_bar_sentence(&self.early_bars, "early"));
+        } else if self.counts.early > 0 {
+            text.push_str(&format!(" {} early.", count_word(self.counts.early)));
         }
         if self.counts.missed > 0 {
             text.push_str(&format!(" {} missed.", count_word(self.counts.missed)));
@@ -571,10 +588,16 @@ fn click_phrase(metronome: MetronomeSupport) -> &'static str {
     }
 }
 
-fn late_bar_sentence(bars: &[BarLateCount]) -> String {
+fn hit_bar_sentence(bars: &[BarHitCount], direction: &str) -> String {
     let parts = bars
         .iter()
-        .map(|entry| format!("{} late in bar {}", count_word(entry.late), entry.bar + 1))
+        .map(|entry| {
+            format!(
+                "{} {direction} in bar {}",
+                count_word(entry.hits),
+                entry.bar + 1
+            )
+        })
         .collect::<Vec<_>>();
     let mut sentence = parts.join(" and ");
     if let Some(first) = sentence.get_mut(0..1) {

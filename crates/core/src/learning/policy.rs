@@ -569,6 +569,25 @@ impl LearningPolicy for AdaptiveLearningPolicy {
             );
         }
 
+        // An aborted or invalid pass is feedback history, not comparable
+        // performance. Even when earlier attempts already showed sustained
+        // success or difficulty, an incomplete run must not move tempo,
+        // support or precision: hold everything and retest the same material.
+        if !observation.outcome.is_settled() {
+            return decision(
+                state,
+                observation,
+                config,
+                PracticeIntent::Hold,
+                PracticeScope::FullSelection,
+                TempoRequest::Hold,
+                MetronomeRequest::Hold,
+                PrecisionRequest::Hold,
+                ExplanationCode::PolicyHold,
+                "Incomplete pass: holding every condition and retesting the same material.".into(),
+            );
+        }
+
         // A settled attempt with no attributable performance cannot justify any
         // difficulty movement. Recover first: hold tempo, support and
         // precision, and never claim success from an unusable attempt.
@@ -578,11 +597,7 @@ impl LearningPolicy for AdaptiveLearningPolicy {
         // not recovered: without audible support there is no established pulse
         // to adapt, so the run stays held and the recovery action remains the
         // single instruction. Missing input never adds metronome support.
-        let missing = observation
-            .outcome
-            .is_settled()
-            .then(|| missing_prerequisite(&ObservedCounts::from_canonical(observation.canonical)))
-            .flatten()
+        let missing = missing_prerequisite(&ObservedCounts::from_canonical(observation.canonical))
             .filter(|missing| missing.blocks_progression());
         if let Some(missing) = missing {
             let previous_attempt_unusable =
@@ -982,7 +997,7 @@ impl From<PrecisionError> for DecisionError {
 mod tests {
     use super::*;
     use crate::learning::guidance::{
-        BarLateCount, ConditionChange, GuidanceAction, GuidanceOutcome, MissingPrerequisite,
+        BarHitCount, ConditionChange, GuidanceAction, GuidanceOutcome, MissingPrerequisite,
     };
     use crate::learning::mechanisms::{PrecisionMechanism, PrecisionOwnership};
     use crate::learning::observation::{
@@ -1374,7 +1389,8 @@ mod tests {
 
         assert_eq!(guidance.counts.on_time, 14);
         assert_eq!(guidance.counts.late, 2);
-        assert_eq!(guidance.late_bars, vec![BarLateCount { bar: 2, late: 2 }]);
+        assert_eq!(guidance.late_bars, vec![BarHitCount { bar: 2, hits: 2 }]);
+        assert!(guidance.early_bars.is_empty());
         assert_eq!(
             guidance.observation_text(),
             "14 of 16 on time. Two late in bar 3."
@@ -1550,6 +1566,93 @@ mod tests {
         assert_eq!(
             guidance.success_text(),
             "No progress is recorded for an incomplete pass."
+        );
+    }
+
+    #[test]
+    fn an_aborted_pass_holds_every_condition_after_sustained_difficulty() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let mut state = LearningState::new(config.evidence_capacity);
+        // Seed sustained difficulty: without the settled guard the aborted
+        // attempt below would add click support (or lower tempo).
+        for attempt in 1..=3 {
+            state.record(
+                &observation(attempt, 60.0, MetronomeSupport::Off, 2, 4),
+                config.familiarisation_attempts,
+            );
+        }
+        let mut aborted = observation(4, 60.0, MetronomeSupport::Off, 0, 4);
+        aborted.outcome = AttemptOutcome::Aborted;
+        state.record(&aborted, config.familiarisation_attempts);
+
+        let decision = decide_with(&state, &aborted, &config);
+        assert_eq!(decision.intent, PracticeIntent::Hold);
+        assert_eq!(decision.tempo, TempoRequest::Hold);
+        assert_eq!(decision.metronome, MetronomeRequest::Hold);
+        assert_eq!(decision.precision, PrecisionRequest::Hold);
+        assert!(decision.changed_dimensions(aborted.conditions).is_empty());
+        let guidance = &decision.guidance;
+        assert_eq!(guidance.outcome, GuidanceOutcome::Retest);
+        assert_eq!(guidance.next.bpm, 60.0);
+        assert_eq!(guidance.next.metronome, MetronomeSupport::Off);
+        assert!(
+            guidance.changed.is_empty(),
+            "an incomplete pass never announces a difficulty change: {:?}",
+            guidance.changed
+        );
+        assert_eq!(
+            guidance.conditions_text(),
+            "Next attempt: the full selection at 60 BPM without the click."
+        );
+    }
+
+    #[test]
+    fn early_hits_are_reported_with_their_bar() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let conditions = conditions(60.0, MetronomeSupport::Click, 60.0);
+        let mut observation = AttemptObservation::new(1, "exercise", vec![0, 1, 2], conditions);
+        observation.canonical = CanonicalAttemptResult {
+            expected: 16,
+            perfect: 14,
+            early: 2,
+            ..CanonicalAttemptResult::default()
+        };
+        observation.bars = vec![BarObservation {
+            bar: 2,
+            expected: 4,
+            perfect: 2,
+            early: 2,
+            matched_errors_ms: vec![-24.0, -26.0],
+            ..BarObservation {
+                bar: 2,
+                expected: 0,
+                perfect: 0,
+                good: 0,
+                early: 0,
+                late: 0,
+                missed: 0,
+                extra: 0,
+                wrong_instrument: 0,
+                matched_errors_ms: Vec::new(),
+            }
+        }];
+        let mut state = LearningState::new(config.evidence_capacity);
+        state.record(&observation, config.familiarisation_attempts);
+        let decision = decide_with(&state, &observation, &config);
+        let guidance = &decision.guidance;
+
+        assert_eq!(guidance.counts.early, 2);
+        assert_eq!(guidance.early_bars, vec![BarHitCount { bar: 2, hits: 2 }]);
+        assert!(guidance.late_bars.is_empty());
+        assert_eq!(
+            guidance.observation_text(),
+            "14 of 16 on time. Two early in bar 3."
         );
     }
 

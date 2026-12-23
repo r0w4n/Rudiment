@@ -41,7 +41,7 @@ pub use diagnosis::{
     PracticeMode,
 };
 pub use guidance::{
-    BarLateCount, ConditionChange, DecisionGuidance, GuidanceAction, GuidanceOutcome,
+    BarHitCount, ConditionChange, DecisionGuidance, GuidanceAction, GuidanceOutcome,
     MissingPrerequisite, NextConditions, ObservedCounts, SuccessMeasure,
 };
 pub use mechanisms::{
