@@ -1,5 +1,5 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
-import { expandLibraryFilters, test, expect } from './fixtures';
+import { BUILTIN_EXERCISE_COUNT, expandLibraryFilters, test, expect } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 
 test('built-in and personal MIDI import paths remain distinct and broken files explain failure', async ({ page }) => {
@@ -58,7 +58,7 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await expandLibraryFilters(page);await libraryDialog.getByLabel('Exercise source').selectOption('Your imports');
   await expect(libraryDialog.locator('.personal-library-card .library-load')).toContainText('quarter-note-reference.mid');
   await expandLibraryFilters(page);await libraryDialog.getByLabel('Exercise source').selectOption('All');
-  await expect(libraryDialog.locator('.bundled-entry .library-load')).toHaveCount(72);
+  await expect(libraryDialog.locator('.bundled-entry .library-load')).toHaveCount(BUILTIN_EXERCISE_COUNT);
   await expect(libraryDialog.locator('.personal-library-card .library-load')).toHaveCount(1);
   await page.locator('.library-backdrop').click({position:{x:5,y:5}});
   await expect(libraryDialog).toHaveCount(0);
@@ -103,7 +103,7 @@ test('built-in and personal MIDI import paths remain distinct and broken files e
   await deleteDialog.getByRole('button',{name:'Delete file'}).click();
   await expandLibraryFilters(page);await libraryDialog.getByLabel('Exercise source').selectOption('Your imports');
   await expect(libraryDialog.getByText('No personal imports yet')).toBeVisible();
-  await expect(libraryTrigger).toContainText('72');
+  await expect(libraryTrigger).toContainText(String(BUILTIN_EXERCISE_COUNT));
   await libraryDialog.getByRole('button', { name: 'Close MIDI library' }).click();
 
   const chooserPromise = page.waitForEvent('filechooser');
