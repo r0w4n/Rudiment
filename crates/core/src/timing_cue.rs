@@ -31,8 +31,14 @@ pub const TIMING_CUE_MIN_POSITIONS: usize = 6;
 /// cannot qualify.
 pub const TIMING_CUE_MIN_POSITION_SPAN_BEATS: f64 = 2.0;
 
-/// Consecutive qualifying updates needed before entering a cue.
+/// Consecutive qualifying updates needed before entering a placement cue.
 pub const TIMING_CUE_ENTER_HITS: usize = 3;
+
+/// Consecutive qualifying updates needed before entering a speed cue. A short
+/// run of hits can make the early slope estimate swing above its threshold even
+/// for a flat offset, so a speed instruction waits for the drift to persist
+/// beyond the placement entry streak.
+pub const TIMING_CUE_SPEED_ENTER_HITS: usize = 5;
 
 /// Hits an active cue stays put before it may clear or flip.
 pub const TIMING_CUE_MIN_DWELL_HITS: usize = 4;
@@ -170,7 +176,12 @@ impl TimingCueState {
                 self.candidate = direction;
                 self.candidate_hits = 1;
             }
-            if self.candidate_hits >= TIMING_CUE_ENTER_HITS {
+            let required = if direction.is_speed() {
+                TIMING_CUE_SPEED_ENTER_HITS
+            } else {
+                TIMING_CUE_ENTER_HITS
+            };
+            if self.candidate_hits >= required {
                 self.active = direction;
                 self.active_hits = 0;
                 self.candidate = TimingCue::Neutral;
@@ -294,8 +305,10 @@ mod tests {
     fn sustained_late_bias_with_agreeing_slope_enters_dragging() {
         let mut state = TimingCueState::new();
         let drifting_late = snapshot(15.0, 1.5, 8.0, 10);
-        assert_eq!(state.observe(drifting_late), TimingCue::Neutral);
-        assert_eq!(state.observe(drifting_late), TimingCue::Neutral);
+        assert_eq!(
+            observe_repeated(&mut state, drifting_late, TIMING_CUE_SPEED_ENTER_HITS - 1),
+            TimingCue::Neutral
+        );
         assert_eq!(state.observe(drifting_late), TimingCue::Dragging);
     }
 
@@ -304,7 +317,7 @@ mod tests {
         let mut state = TimingCueState::new();
         let drifting_early = snapshot(-15.0, -1.5, 8.0, 10);
         assert_eq!(
-            observe_repeated(&mut state, drifting_early, 3),
+            observe_repeated(&mut state, drifting_early, TIMING_CUE_SPEED_ENTER_HITS),
             TimingCue::Rushing
         );
     }
@@ -422,6 +435,28 @@ mod tests {
     }
 
     #[test]
+    fn jittery_flat_offset_never_earns_a_speed_cue() {
+        // A stable late offset with a few milliseconds of hit jitter makes the
+        // early slope estimate swing above its drift threshold. That noise must
+        // not become a speed instruction: the offset is still a placement
+        // problem.
+        let mut estimator = crate::timing_trend::TimingTrendEstimator::new();
+        let mut state = TimingCueState::new();
+        let mut cue = TimingCue::Neutral;
+        for (index, error) in [
+            33.5, 33.2, 34.4, 34.0, 33.8, 34.8, 37.2, 36.5, 36.0, 35.6, 35.4, 35.1, 34.8, 34.6,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            estimator.observe(error, index as f64);
+            cue = state.observe(estimator.snapshot());
+            assert!(!cue.is_speed(), "hit {} produced {cue:?}", index + 1);
+        }
+        assert_eq!(cue, TimingCue::Placement);
+    }
+
+    #[test]
     fn high_variance_zero_bias_produces_no_cue() {
         let mut state = TimingCueState::new();
         let noisy = snapshot(2.0, 0.0, 80.0, 40);
@@ -441,7 +476,11 @@ mod tests {
     #[test]
     fn hysteresis_keeps_cue_between_exit_and_enter() {
         let mut state = TimingCueState::new();
-        observe_repeated(&mut state, snapshot(30.0, 2.0, 5.0, 10), 3);
+        observe_repeated(
+            &mut state,
+            snapshot(30.0, 2.0, 5.0, 10),
+            TIMING_CUE_SPEED_ENTER_HITS,
+        );
         assert_eq!(state.cue(), TimingCue::Dragging);
         // Above the exit band but below the enter threshold: stay put.
         assert_eq!(
@@ -453,7 +492,11 @@ mod tests {
     #[test]
     fn cue_clears_below_exit_threshold_after_minimum_dwell() {
         let mut state = TimingCueState::new();
-        observe_repeated(&mut state, snapshot(30.0, 2.0, 5.0, 10), 3);
+        observe_repeated(
+            &mut state,
+            snapshot(30.0, 2.0, 5.0, 10),
+            TIMING_CUE_SPEED_ENTER_HITS,
+        );
         let recovered = snapshot(3.0, 0.0, 5.0, 15);
         assert_eq!(
             observe_repeated(&mut state, recovered, TIMING_CUE_MIN_DWELL_HITS - 1),
@@ -465,7 +508,11 @@ mod tests {
     #[test]
     fn opposite_direction_requires_dwell_then_reenters() {
         let mut state = TimingCueState::new();
-        observe_repeated(&mut state, snapshot(30.0, 2.0, 5.0, 10), 3);
+        observe_repeated(
+            &mut state,
+            snapshot(30.0, 2.0, 5.0, 10),
+            TIMING_CUE_SPEED_ENTER_HITS,
+        );
         assert_eq!(state.cue(), TimingCue::Dragging);
         let rushing = snapshot(-30.0, -2.0, 5.0, 14);
         for _ in 0..TIMING_CUE_MIN_DWELL_HITS - 1 {
@@ -473,13 +520,20 @@ mod tests {
         }
         assert_eq!(state.cue(), TimingCue::Dragging, "dwell holds the old cue");
         assert_eq!(state.observe(rushing), TimingCue::Neutral);
-        assert_eq!(observe_repeated(&mut state, rushing, 3), TimingCue::Rushing);
+        assert_eq!(
+            observe_repeated(&mut state, rushing, TIMING_CUE_SPEED_ENTER_HITS),
+            TimingCue::Rushing
+        );
     }
 
     #[test]
     fn reset_clears_the_cue_and_its_pending_candidate() {
         let mut state = TimingCueState::new();
-        observe_repeated(&mut state, snapshot(30.0, 2.0, 5.0, 10), 3);
+        observe_repeated(
+            &mut state,
+            snapshot(30.0, 2.0, 5.0, 10),
+            TIMING_CUE_SPEED_ENTER_HITS,
+        );
         assert_eq!(state.cue(), TimingCue::Dragging);
         assert_eq!(state.reset(), TimingCue::Neutral);
         assert_eq!(state.cue(), TimingCue::Neutral);
@@ -488,6 +542,10 @@ mod tests {
         assert_eq!(observe_repeated(&mut state, rushing, 2), TimingCue::Neutral);
         state.reset();
         assert_eq!(observe_repeated(&mut state, rushing, 2), TimingCue::Neutral);
+        assert_eq!(
+            observe_repeated(&mut state, rushing, TIMING_CUE_SPEED_ENTER_HITS - 3),
+            TimingCue::Neutral
+        );
         assert_eq!(state.observe(rushing), TimingCue::Rushing);
     }
 
