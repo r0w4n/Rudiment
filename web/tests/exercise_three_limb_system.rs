@@ -14,7 +14,8 @@
 use rudiment_core::authoring::{AuthoringCatalogue, ExerciseAuthoringProfile, LearningRole, Limb};
 use rudiment_core::authoring_validation::{
     Criterion, MusicalEvidence, MusicalExpectation, MusicalProfileError, OnsetKey, QuarterPosition,
-    check_chester_like, ordered_reading_fingerprint, reconcile_with_midi, shortest_bar_period,
+    check_c9_separate_changes, check_c10_independent_fingerprints, check_chester_like,
+    ordered_reading_fingerprint, reconcile_with_midi, shortest_bar_period,
 };
 use rudiment_core::difficulty::{DifficultyProfile, compute_default};
 use rudiment_core::metadata::SkillTag;
@@ -412,6 +413,86 @@ fn b_changes_only_the_reading_line_relative_to_a() {
         .collect(),
         "B adds exactly the two isolated offbeats"
     );
+}
+
+#[test]
+fn each_step_changes_exactly_one_of_the_system_and_the_reading_line() {
+    let keys = |id: &str| MusicalEvidence::from_exercise(&parsed(id)).key_set();
+    let reading = |set: &BTreeSet<OnsetKey>| -> Vec<OnsetKey> {
+        set.iter()
+            .copied()
+            .filter(|key| key.note == SNARE)
+            .collect()
+    };
+    let system = |set: &BTreeSet<OnsetKey>| -> Vec<OnsetKey> {
+        set.iter()
+            .copied()
+            .filter(|key| key.note != SNARE)
+            .collect()
+    };
+
+    // A keeps L01 A's reader and adds only the hat to the system.
+    let parent_a = keys(SOURCE_A);
+    let a = keys(ENTRY_A);
+    assert_eq!(
+        check_c9_separate_changes(
+            &reading(&a),
+            &system(&a),
+            &reading(&parent_a),
+            &system(&parent_a)
+        ),
+        Vec::new(),
+        "A keeps the reading line and changes only the system"
+    );
+
+    // B keeps A's system and changes only the reading line.
+    let b = keys(ENTRY_B);
+    assert_eq!(
+        check_c9_separate_changes(&reading(&b), &system(&b), &reading(&a), &system(&a)),
+        Vec::new(),
+        "B keeps the system and changes only the reading line"
+    );
+
+    for (id, brief) in [(ENTRY_A, BRIEF_A), (ENTRY_B, BRIEF_B)] {
+        let profile = profile(id);
+        let evidence = MusicalEvidence::from_exercise(&parsed(id));
+        let reading: BTreeSet<OnsetKey> = evidence
+            .key_set()
+            .into_iter()
+            .filter(|key| key.note == SNARE)
+            .collect();
+        let system: BTreeSet<OnsetKey> = evidence
+            .key_set()
+            .into_iter()
+            .filter(|key| key.note != SNARE)
+            .collect();
+        let silences = brief_expectation(&profile, brief).silences;
+        let limbs: BTreeMap<OnsetKey, Limb> = profile
+            .limb_assignments
+            .iter()
+            .map(|assignment| {
+                (
+                    OnsetKey {
+                        bar: assignment.event.bar,
+                        offset: QuarterPosition::from_beat_offset(
+                            assignment.event.offset,
+                            profile.meter,
+                        ),
+                        note: assignment.event.note,
+                        channel: 9,
+                    },
+                    assignment.limb,
+                )
+            })
+            .collect();
+        let fingerprints =
+            evidence.fingerprints_with_context(&reading, &system, &silences, Some(1), Some(&limbs));
+        assert_eq!(
+            check_c10_independent_fingerprints(&fingerprints),
+            Vec::new(),
+            "{id} has independent reading and system fingerprints"
+        );
+    }
 }
 
 /// Published instrument-independent fingerprints for the reader:

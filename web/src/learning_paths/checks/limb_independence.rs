@@ -503,9 +503,8 @@ fn both_three_limb_system_entries_resolve_once_in_order_before_the_pyramids() {
     // Both are preparatory three-limb systems: they join the on-beat ostinato
     // stage, not a Groove entry. Stage membership is decided by each entry's
     // own features, so it stays valid whether the L02 transfer is present or
-    // absent. The composite orders the offbeat variant first because its
-    // simultaneous-hit share is lower, the documented limitation of this
-    // heuristic; the pair is still a single A-then-B family in the catalogue.
+    // absent. The authored family order keeps A before the offbeat variant even
+    // though the composite scores the variant lower.
     for step in &family {
         assert_eq!(step.stage_id, "limb-independence-ostinato");
     }
@@ -520,8 +519,8 @@ fn both_three_limb_system_entries_resolve_once_in_order_before_the_pyramids() {
         "the three-limb system follows its two-limb source"
     );
     assert!(
-        position("l03_three_limb_system_offbeat") < position("l03_three_limb_system"),
-        "the composite places the offbeat variant before A"
+        position("l03_three_limb_system") < position("l03_three_limb_system_offbeat"),
+        "the teaching family keeps its authored A-then-B order"
     );
     assert!(
         family

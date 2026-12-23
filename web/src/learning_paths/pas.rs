@@ -16,6 +16,7 @@ pub(super) fn pas_definition() -> LearningPathDefinition {
             excludes: Vec::new(),
             // Empty: the pool's library order already follows the manifest's
             // `pas_learning_order`, so no ID list is duplicated here.
+            family_order: Vec::new(),
             curated_order: Vec::new(),
         },
         stages: vec![

@@ -113,6 +113,12 @@ pub struct PoolView {
     /// final ranking input for composite ordering. It orders the view; it does
     /// not decide membership.
     pub curated_order: Vec<&'static str>,
+    /// Authored relative order for one teaching family. Under composite
+    /// ordering the listed entries sort as a block at the first entry's
+    /// difficulty position, in this order, so an extended variant cannot
+    /// overtake the entry it extends when the composite scores them backwards.
+    /// It orders the view; it does not decide membership.
+    pub family_order: Vec<&'static str>,
 }
 
 /// Restriction of the pool to a subset of its metadata.
@@ -415,6 +421,18 @@ pub enum PathwayError {
         path_id: &'static str,
         exercise_id: &'static str,
     },
+    UnknownFamilyExercise {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    DuplicateFamilyExercise {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    FamilyExerciseNotSelected {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
     ConflictingOverride {
         path_id: &'static str,
         exercise_id: &'static str,
@@ -558,11 +576,34 @@ fn view_entries_in(
             .any(|excluded| excluded.exercise_id == entry.id)
     });
 
+    // The authored family keeps its head entry's position and internal order,
+    // so an extended variant never overtakes the entry it extends. Every entry
+    // maps to one fixed key, which keeps the comparison a total order.
+    let family_anchor = match view.ordering {
+        OrderingRule::Composite(skill) => view
+            .family_order
+            .first()
+            .and_then(|id| catalogue_entry_in(catalogue, id))
+            .map(|entry| composite_key(entry, skill)),
+        OrderingRule::Curated => None,
+    };
+    let family_rank = |id: &str| {
+        view.family_order
+            .iter()
+            .position(|candidate| *candidate == id)
+    };
     entries.sort_by(|left, right| {
         let primary = match view.ordering {
             OrderingRule::Curated => std::cmp::Ordering::Equal,
             OrderingRule::Composite(skill) => {
-                composite_key(left, skill).cmp(&composite_key(right, skill))
+                let key = |entry: &BuiltinRudiment| match family_rank(&entry.id) {
+                    Some(rank) => (
+                        family_anchor.unwrap_or_else(|| composite_key(entry, skill)),
+                        rank,
+                    ),
+                    None => (composite_key(entry, skill), usize::MAX),
+                };
+                key(left).cmp(&key(right))
             }
         };
         primary
@@ -1041,6 +1082,29 @@ fn validate_pathway_in(
             }
         }
 
+        let mut family = std::collections::HashSet::new();
+        for exercise_id in &view.family_order {
+            if !family.insert(*exercise_id) {
+                errors.push(PathwayError::DuplicateFamilyExercise {
+                    path_id,
+                    exercise_id,
+                });
+            }
+            match catalogue_entry_in(catalogue, exercise_id) {
+                None => errors.push(PathwayError::UnknownFamilyExercise {
+                    path_id,
+                    exercise_id,
+                }),
+                Some(_) if !members.contains(*exercise_id) => {
+                    errors.push(PathwayError::FamilyExerciseNotSelected {
+                        path_id,
+                        exercise_id,
+                    });
+                }
+                Some(_) => {}
+            }
+        }
+
         let mut pins = std::collections::HashSet::new();
         for pin in &view.pins {
             if !pins.insert(pin.exercise_id) {
@@ -1180,6 +1244,7 @@ mod tests {
                     })
                     .collect(),
                 excludes: Vec::new(),
+                family_order: Vec::new(),
                 curated_order: exercise_ids.to_vec(),
             },
             stages: vec![LearningStageDefinition {
@@ -1203,6 +1268,7 @@ mod tests {
                 ordering: OrderingRule::Curated,
                 pins: Vec::new(),
                 excludes: Vec::new(),
+                family_order: Vec::new(),
                 curated_order: exercise_ids.to_vec(),
             },
             stages: vec![LearningStageDefinition {
@@ -1444,6 +1510,7 @@ mod tests {
             ordering: OrderingRule::Curated,
             pins: Vec::new(),
             excludes: Vec::new(),
+            family_order: Vec::new(),
             curated_order: Vec::new(),
         };
         let entries = view_entries(&view);
@@ -1539,6 +1606,7 @@ mod tests {
                 ordering: OrderingRule::Curated,
                 pins: Vec::new(),
                 excludes: Vec::new(),
+                family_order: Vec::new(),
                 curated_order: Vec::new(),
             },
             stages: vec![
@@ -1989,6 +2057,7 @@ mod tests {
             ordering: OrderingRule::Composite(SkillTag::LimbIndependence),
             pins: Vec::new(),
             excludes: Vec::new(),
+            family_order: Vec::new(),
             curated_order: foundations::FOUNDATIONS_ORDER.to_vec(),
         };
         let entries = view_entries(&view);
@@ -2103,6 +2172,7 @@ mod tests {
                 exercise_id: "f01_singles_quarters",
                 reason: "duplicate of another entry",
             }],
+            family_order: Vec::new(),
             curated_order: Vec::new(),
         };
         let entries = view_entries(&view);
@@ -2125,6 +2195,7 @@ mod tests {
                 reason: "startup identity",
             }],
             excludes: Vec::new(),
+            family_order: Vec::new(),
             curated_order: Vec::new(),
         };
         let entries = view_entries(&pinned_only);
@@ -2170,6 +2241,11 @@ mod tests {
                         reason: "conflicts with a pin",
                     },
                 ],
+                family_order: vec![
+                    "not-in-the-pool",
+                    "f01_singles_quarters",
+                    "f01_singles_quarters",
+                ],
                 curated_order: vec![
                     "not-in-the-pool",
                     "f01_singles_quarters",
@@ -2204,6 +2280,18 @@ mod tests {
                 path_id: "fixture-invalid",
                 exercise_id: "not-in-the-pool",
             },
+            PathwayError::UnknownFamilyExercise {
+                path_id: "fixture-invalid",
+                exercise_id: "not-in-the-pool",
+            },
+            PathwayError::DuplicateFamilyExercise {
+                path_id: "fixture-invalid",
+                exercise_id: "f01_singles_quarters",
+            },
+            PathwayError::FamilyExerciseNotSelected {
+                path_id: "fixture-invalid",
+                exercise_id: "f01_singles_quarters",
+            },
         ] {
             assert!(
                 errors.contains(&expected),
@@ -2225,6 +2313,7 @@ mod tests {
                 ordering: OrderingRule::Curated,
                 pins: Vec::new(),
                 excludes: Vec::new(),
+                family_order: Vec::new(),
                 curated_order: Vec::new(),
             },
             stages: vec![LearningStageDefinition {
@@ -2463,12 +2552,9 @@ mod tests {
                 ("l02_two_limb_foot_reading_offbeat", 1),
                 ("f08_singles_kick_eighths", 1),
                 // The two L03 three-limb systems join the on-beat ostinato
-                // stage. The composite orders the offbeat variant first
-                // because its lower simultaneous-hit share scores as more
-                // difficult; the pair is still one A-then-B family in the
-                // catalogue.
-                ("l03_three_limb_system_offbeat", 1),
+                // stage in their authored A-then-B order.
                 ("l03_three_limb_system", 1),
+                ("l03_three_limb_system_offbeat", 1),
                 ("f07_singles_kick_quarters", 1),
                 ("f10_singles_kick_sixteenths", 2),
                 ("f09_singles_kick_triplets", 2),

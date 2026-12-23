@@ -28,7 +28,7 @@ Five committed paths, defined declaratively with stable IDs. A pathway is a
 
 ```text
 LearningPathDefinition { id, title, description, view, stages }
-PoolView { selection, ordering, pins, excludes, curated_order }
+PoolView { selection, ordering, pins, excludes, curated_order, family_order }
 SelectionRule { source, skill_tags: [WeightedSkillTag], difficulty: Option<CompositeRange> }
 OrderingRule { Curated | Composite(SkillTag) }
 PoolPin/PoolExclude { exercise_id, reason }
@@ -46,7 +46,11 @@ always win, including over a pin. Stage selectors then group the ordered view
 inclusive bound). A `FeatureBound` names one computed feature and an optional
 inclusive `min`/`max`; bounds lists must be non-empty, finite and non-inverted,
 and entries without a stored difficulty profile never match. The curated order
-ranks view members; it does not decide membership.
+ranks view members; it does not decide membership. A `family_order` lists one
+teaching family in authored order: under composite ordering its entries sort as
+a block at the first entry's difficulty position, so an extended variant cannot
+overtake the entry it extends when the composite scores it lower. It too only
+orders the view, and its members must already be selected.
 
 Prerequisites are pool-wide metadata, not path-local ordering: a displayed step
 whose prerequisite sits later in the same path (or in another pathway) is still
@@ -228,7 +232,9 @@ second half to beat the first overall.
 
 The pathway shell is a metadata view over the shared pool: selection is every
 non-PAS entry weighted at least 20 for the `limb-independence` skill tag,
-ordering is that skill's composite, and stages are grouped by content.
+ordering is that skill's composite, and stages are grouped by content. The L03
+three-limb family is listed in `family_order` so the base entry precedes its
+offbeat variant even though the composite scores the variant lower.
 
 | Stage ID | Title | Content |
 | --- | --- | --- |
