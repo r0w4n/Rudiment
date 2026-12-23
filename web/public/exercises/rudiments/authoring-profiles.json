@@ -10970,6 +10970,5254 @@
           "reason": "Not assessment material"
         }
       ]
+    },
+    {
+      "schema_version": 1,
+      "exercise_id": "g01_kick_variation_bridge",
+      "family_id": "kick-variation-bridge",
+      "pedagogical_method": "groove",
+      "learning_objective": "Add a kick on the 2& eighth to the steady eighth-note groove while every hat and backbeat stays unchanged.",
+      "role": "teaching",
+      "progression_parent": "f15_basic_groove_eighths",
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "density",
+      "fixed_dimensions": {
+        "duration": "8 bars",
+        "subdivision": "eighths (the hat grid); the added kick sits on the 2& eighth",
+        "offbeat": "one added kick offbeat per bar; the hat offbeats are unchanged",
+        "displacement": "none: the kicks on 1 and 3 keep their positions",
+        "sticking": "RH closed hat, LH snare backbeat, RF kick",
+        "dynamics": "uniform velocities (kick 90, snare and hat 80)",
+        "limb-count": "three limbs",
+        "reading-variation": "one-bar repeating kick pattern",
+        "musical-application": "repeated groove",
+        "tempo": "60 BPM"
+      },
+      "reading_line_id": "kick-reading",
+      "system_id": "hat-and-backbeat-system",
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 2
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        }
+      ],
+      "expected_silences": [],
+      "reading_event_selector": {
+        "description": "Every right-foot kick attack; the kick line is the one that changes between entries",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 5,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 5,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 6,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 6,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 7,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 7,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 8,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 8,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          }
+        ]
+      },
+      "system_cycle": {
+        "length_bars": 1,
+        "repeats": 8,
+        "description": "One 4/4 bar of closed-hat eighths plus the snare backbeat on 2 and 4, repeated eight times; the kick varies independently."
+      },
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        }
+      ],
+      "fixed_limbs": [
+        "LH",
+        "RH"
+      ],
+      "reading_limb": "RF",
+      "declared_patterns": [
+        {
+          "id": "kick-addition-cycle",
+          "limb": "RF",
+          "bars": 1,
+          "repeats": 8,
+          "description": "Measured one-bar kick pattern for #577: [1, 2&, 3] (eighth positions 0, 3, 4). The pattern repeats unchanged for eight bars: 24 kicks total."
+        },
+        {
+          "id": "closed-hat-eighths",
+          "limb": "RH",
+          "bars": 1,
+          "repeats": 8,
+          "description": "Eight closed hat eighths per bar, GM 42 at velocity 80, unchanged across all eight bars."
+        },
+        {
+          "id": "snare-backbeat",
+          "limb": "LH",
+          "bars": 1,
+          "repeats": 8,
+          "description": "Snare backbeat on beats 2 and 4, GM 38 at velocity 80, unchanged across all eight bars."
+        }
+      ],
+      "notation_intent": {
+        "rest_or_tie": "No reading rest in A. In B the kick has an explicit rest on beat 3 of every bar while the closed hat continues there; no stroke is tied and no hat is lost.",
+        "sticking": "Every stroke is marked: R for the closed hat, L for the snare backbeat and F for the kick; the profile resolves F to RF.",
+        "articulation": "No accents, ghosts or ornaments: closed hat and snare 80, kick 90.",
+        "rendering_verification": "Compare the engraved kick line, its beat-3 rest in B and the coincident closed hat with the declared attacks and silences; verify the three voices on one stave and that no stroke crosses a barline."
+      },
+      "expected_parent_edit": {
+        "summary": "From f15, keep every closed hat eighth, every snare backbeat and the kicks on 1 and 3, and add one kick on 2& in every bar.",
+        "invariants": [
+          "All 64 closed hat eighths and 16 snare backbeats keep their exact positions, GM notes and velocities.",
+          "The kicks on beats 1 and 3 are unchanged in position and velocity.",
+          "Meter, tempo, duration and the three-limb instrumentation are unchanged.",
+          "The added kick is exactly one per bar, on 2&, repeating unchanged for eight bars."
+        ]
+      },
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Issue #576, original practice arrangement",
+        "originality": "Original"
+      },
+      "inapplicable_fields": [
+        {
+          "field": "learner-prerequisite",
+          "reason": "The progression parent already records the learner prerequisite"
+        },
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "exercise_id": "g01_kick_variation_bridge_displaced",
+      "family_id": "kick-variation-bridge",
+      "pedagogical_method": "groove",
+      "learning_objective": "Move the beat-3 kick to 3& in every bar without adding or losing a stroke, keeping the coincident closed hat.",
+      "role": "teaching",
+      "progression_parent": "g01_kick_variation_bridge",
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "displacement",
+      "fixed_dimensions": {
+        "duration": "8 bars",
+        "subdivision": "eighths (the hat grid); the moved kick sits on the 3& eighth",
+        "offbeat": "the kick offbeat count is unchanged; one offbeat moves from beat 3 to 3& as the displacement consequence",
+        "density": "three kicks per bar, unchanged from A",
+        "sticking": "RH closed hat, LH snare backbeat, RF kick",
+        "dynamics": "uniform velocities (kick 90, snare and hat 80)",
+        "limb-count": "three limbs",
+        "reading-variation": "one-bar repeating kick pattern",
+        "musical-application": "repeated groove",
+        "tempo": "60 BPM"
+      },
+      "reading_line_id": "kick-reading",
+      "system_id": "hat-and-backbeat-system",
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 2
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        }
+      ],
+      "expected_silences": [
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 2,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Beat 3 is silent on the kick: the stroke moved to 3&, while the closed hat continues on beat 3."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 2,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Beat 3 is silent on the kick: the stroke moved to 3&, while the closed hat continues on beat 3."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 2,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Beat 3 is silent on the kick: the stroke moved to 3&, while the closed hat continues on beat 3."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 2,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Beat 3 is silent on the kick: the stroke moved to 3&, while the closed hat continues on beat 3."
+        },
+        {
+          "bar": 5,
+          "offset": {
+            "numerator": 2,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Beat 3 is silent on the kick: the stroke moved to 3&, while the closed hat continues on beat 3."
+        },
+        {
+          "bar": 6,
+          "offset": {
+            "numerator": 2,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Beat 3 is silent on the kick: the stroke moved to 3&, while the closed hat continues on beat 3."
+        },
+        {
+          "bar": 7,
+          "offset": {
+            "numerator": 2,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Beat 3 is silent on the kick: the stroke moved to 3&, while the closed hat continues on beat 3."
+        },
+        {
+          "bar": 8,
+          "offset": {
+            "numerator": 2,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Beat 3 is silent on the kick: the stroke moved to 3&, while the closed hat continues on beat 3."
+        }
+      ],
+      "reading_event_selector": {
+        "description": "Every right-foot kick attack; the kick line is the one that changes between entries",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 5,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 5,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 6,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 6,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 7,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 7,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 8,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 8,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          }
+        ]
+      },
+      "system_cycle": {
+        "length_bars": 1,
+        "repeats": 8,
+        "description": "One 4/4 bar of closed-hat eighths plus the snare backbeat on 2 and 4, repeated eight times; the kick varies independently."
+      },
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 5,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 6,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 7,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 8,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        }
+      ],
+      "fixed_limbs": [
+        "LH",
+        "RH"
+      ],
+      "reading_limb": "RF",
+      "declared_patterns": [
+        {
+          "id": "kick-displacement-cycle",
+          "limb": "RF",
+          "bars": 1,
+          "repeats": 8,
+          "description": "Measured one-bar kick pattern for #577: [1, 2&, 3&] (eighth positions 0, 3, 5). The pattern repeats unchanged for eight bars: 24 kicks total, with beat 3 silent on kick."
+        },
+        {
+          "id": "closed-hat-eighths",
+          "limb": "RH",
+          "bars": 1,
+          "repeats": 8,
+          "description": "Eight closed hat eighths per bar, GM 42 at velocity 80, unchanged across all eight bars."
+        },
+        {
+          "id": "snare-backbeat",
+          "limb": "LH",
+          "bars": 1,
+          "repeats": 8,
+          "description": "Snare backbeat on beats 2 and 4, GM 38 at velocity 80, unchanged across all eight bars."
+        }
+      ],
+      "notation_intent": {
+        "rest_or_tie": "No reading rest in A. In B the kick has an explicit rest on beat 3 of every bar while the closed hat continues there; no stroke is tied and no hat is lost.",
+        "sticking": "Every stroke is marked: R for the closed hat, L for the snare backbeat and F for the kick; the profile resolves F to RF.",
+        "articulation": "No accents, ghosts or ornaments: closed hat and snare 80, kick 90.",
+        "rendering_verification": "Compare the engraved kick line, its beat-3 rest in B and the coincident closed hat with the declared attacks and silences; verify the three voices on one stave and that no stroke crosses a barline."
+      },
+      "expected_parent_edit": {
+        "summary": "From A, keep every closed hat eighth, every snare backbeat and the kicks on 1 and 2&, and move the beat-3 kick to 3& in every bar.",
+        "invariants": [
+          "The total kick count stays 24, one bar's three kicks repeating unchanged for eight bars.",
+          "Beat 3 is silent on the kick in every bar, while its closed hat remains.",
+          "The closed hat on 3& is preserved and sounds together with the moved kick.",
+          "All 64 hats and 16 backbeats keep their exact positions, GM notes and velocities.",
+          "Meter, tempo, duration and the three-limb instrumentation are unchanged."
+        ]
+      },
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Issue #576, original practice arrangement",
+        "originality": "Original"
+      },
+      "inapplicable_fields": [
+        {
+          "field": "learner-prerequisite",
+          "reason": "The progression parent already records the learner prerequisite"
+        },
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        }
+      ]
     }
   ]
 }

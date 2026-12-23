@@ -2061,8 +2061,9 @@ mod tests {
             curated_order: foundations::FOUNDATIONS_ORDER.to_vec(),
         };
         let entries = view_entries(&view);
-        // 43 two-limb entries plus the two L03 three-limb systems (#575).
-        assert_eq!(entries.len(), 45);
+        // 43 two-limb entries, the two L03 three-limb systems (#575) and the
+        // two G01 kick-variation bridge entries (#576).
+        assert_eq!(entries.len(), 47);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2537,8 +2538,10 @@ mod tests {
                 ("pas23_flamacue", 7),
                 ("f14_basic_groove_quarters", 8),
                 ("f15_basic_groove_eighths", 8),
+                ("g01_kick_variation_bridge", 8),
                 ("f17_groove_and_fill", 8),
                 ("f16_basic_groove_moving_kick", 8),
+                ("g01_kick_variation_bridge_displaced", 8),
                 ("w11_intermediate_warmup", 8),
                 ("w12_advanced_warmup", 8),
             ],
@@ -2572,6 +2575,8 @@ mod tests {
                 ("f14_basic_groove_quarters", 0),
                 ("f15_basic_groove_eighths", 1),
                 ("f17_groove_and_fill", 2),
+                ("g01_kick_variation_bridge", 2),
+                ("g01_kick_variation_bridge_displaced", 2),
                 ("f16_basic_groove_moving_kick", 2),
                 ("w12_advanced_warmup", 3),
                 ("f13_accent_ghost_control", 3),

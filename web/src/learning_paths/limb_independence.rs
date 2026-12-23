@@ -145,6 +145,14 @@ pub(super) fn limb_independence_definition() -> LearningPathDefinition {
                     exercise_id: "f17_groove_and_fill",
                     reason: "Groove application, not a preparatory limb-independence drill.",
                 },
+                PoolExclude {
+                    exercise_id: "g01_kick_variation_bridge",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "g01_kick_variation_bridge_displaced",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
             ],
             // The offbeat variant lowers the simultaneous-hit share, so the
             // composite alone would show it before the entry it extends. Keep
