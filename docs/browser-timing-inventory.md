@@ -37,7 +37,7 @@ the strike time.
 | Spec | Disposition |
 | --- | --- |
 | `adaptive-continuity.spec.ts` | Dispatch timestamp is required; the hit driver passes `entry.performanceTime` from the metronome/reference schedule. |
-| `adaptive-handoff-dense.spec.ts` | Dispatch timestamp is required; attempted notes pass their scheduled onset. Deliberate late hits pass `onset + 45` ms. Wait loops compare `performance.now()` with scheduled targets, and status/camera samples are observation only. |
+| `adaptive-handoff-dense.spec.ts` | Dispatch timestamp is required; attempted notes pass their scheduled onset. Deliberate late hits pass `onset + 45` ms. Wait loops compare `performance.now()` with scheduled targets, and status/camera samples are observation only. The dense driver is armed before the Start click so it always anchors the run's first scheduled downbeat (the ~100 ms scheduling lookahead is shorter than a load-delayed post-Start dispatch, #634); its judgement recorder freezes a coherent snapshot and disconnects when the advance is announced, so the unplayed successor cannot pollute the record. The dispatch log, offender trace and origin samples are failure-only diagnostics. |
 | `adaptive-remediation-feedback-reset.spec.ts` | Dispatch timestamp is required; hits are scheduled with `setTimeout` at the reference onset plus the configured late offset. The 45 s guard and event log are observation. |
 | `adaptive-wrong-instrument.spec.ts` | Dispatch timestamp is required; due schedule entries are dispatched at `entry.performanceTime` (snare and wrong instrument at the same onset). |
 | `learning-path-announcement.spec.ts` | Dispatch timestamp is required; due entries are dispatched at `entry.performanceTime`. |
