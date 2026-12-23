@@ -311,9 +311,13 @@ by content.
 | `groove-dynamics` | Snare accents and ghost notes | Accent and ghost-note material (accent/ghost contrast ≥ 0.2), the stage where MIDI velocity is assessed. |
 
 Each stage adds one principal dimension: backbeat, then hat independence, then
-kick placement, then snare dynamics. The kick-variation bridge is listed in
-`family_order` so its addition entry stays adjacent to and ahead of its
-displacement entry even if the two composite scores tie. The accent/ghost control exercise keeps
+kick placement, then snare dynamics. The kick family is listed in
+`family_order` so its entries keep the authored order even if the composite
+scores tie or run backwards: the addition entry stays ahead of its displacement
+entry, and the two phrase studies follow with the two-bar ABAB period before
+the four-bar AABB period. The phrase studies reuse only the two G01 kick bars,
+so the second one doubles the measured kick period without adding a new
+position. The accent/ghost control exercise keeps
 its rudiment/syncopation ownership and gains a weighted `groove` tag instead of
 being duplicated under a new ID; the fill exercise and the advanced warm-up are
 reused rather than excluded, so fill vocabulary and four-limb accents join the
