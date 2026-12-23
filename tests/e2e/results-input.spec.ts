@@ -2,6 +2,7 @@
 import { BUILTIN_EXERCISE_COUNT, test, expect, setCountIn } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 test('startup pages 1,000 mixed sessions and bounds legacy inline detail',async({page})=>{
   const legacy=500,compact=500,hitsPerLegacy=40;
@@ -223,15 +224,77 @@ test('a run with no drum input never shows hit circles',async({page})=>{
 // fully-parallel CI load it was killed at the last entry (PR #135). Split the
 // manifest across sibling chunk tests so each keeps a wide timing margin while
 // every entry still receives the identical per-entry assertions.
-const manifest = JSON.parse(readFileSync('web/public/exercises/rudiments/manifest.json', 'utf8')) as {schema_version:number;exercises:Array<{
+const MANIFEST_PATH = 'web/public/exercises/rudiments/manifest.json';
+const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as {schema_version:number;exercises:Array<{
     id:string;
     title:string;
     meter:string;
     bars:number;
     starting_bpm:number;
     note_count:number;
+    asset_path:string;
   }>};
 const ENGRAVE_CHUNK_SIZE = 10;
+
+function readVariableLengthQuantity(bytes: Buffer, start: number): [number, number] {
+  let value = 0;
+  let offset = start;
+  let byte: number;
+  do {
+    byte = bytes[offset++];
+    value = (value << 7) | (byte & 0x7f);
+  } while (byte & 0x80);
+  return [value, offset];
+}
+
+// Hand sticking is authored as MIDI lyric meta events (FF 05) containing R or
+// L. Derive the expected letters from each entry's own MIDI instead of assuming
+// every exercise uses both hands: a single-hand reader over a foot ostinato is
+// legitimate and engraves only its hand letter(s).
+function midiStickingLetters(assetPath: string): Set<string> {
+  const bytes = readFileSync(path.join(path.dirname(MANIFEST_PATH), path.basename(assetPath)));
+  const letters = new Set<string>();
+  let offset = 8 + bytes.readUInt32BE(4);
+  while (offset + 8 <= bytes.length) {
+    const chunkId = bytes.toString('ascii', offset, offset + 4);
+    const chunkLength = bytes.readUInt32BE(offset + 4);
+    const chunkEnd = offset + 8 + chunkLength;
+    if (chunkId === 'MTrk') {
+      let cursor = offset + 8;
+      let runningStatus = 0;
+      while (cursor < chunkEnd) {
+        const [, afterDelta] = readVariableLengthQuantity(bytes, cursor);
+        cursor = afterDelta;
+        let status = bytes[cursor];
+        if (status < 0x80) {
+          status = runningStatus;
+        } else {
+          cursor += 1;
+        }
+        if (status === 0xff) {
+          const type = bytes[cursor++];
+          const [length, afterLength] = readVariableLengthQuantity(bytes, cursor);
+          cursor = afterLength;
+          if (type === 0x05) {
+            const text = bytes.toString('ascii', cursor, cursor + length).trim();
+            if (text === 'R' || text === 'L') letters.add(text);
+          }
+          cursor += length;
+          if (type === 0x2f) break;
+        } else if (status === 0xf0 || status === 0xf7) {
+          const [length, afterLength] = readVariableLengthQuantity(bytes, cursor);
+          cursor = afterLength + length;
+        } else {
+          runningStatus = status;
+          const kind = status & 0xf0;
+          cursor += kind === 0xc0 || kind === 0xd0 ? 1 : 2;
+        }
+      }
+    }
+    offset = chunkEnd;
+  }
+  return letters;
+}
 
 for (let engraveChunkStart = 0; engraveChunkStart < manifest.exercises.length; engraveChunkStart += ENGRAVE_CHUNK_SIZE) {
   const engraveChunk = manifest.exercises.slice(engraveChunkStart, engraveChunkStart + ENGRAVE_CHUNK_SIZE);
@@ -265,8 +328,11 @@ for (let engraveChunkStart = 0; engraveChunkStart < manifest.exercises.length; e
       await expect(page.locator('.score-note .vf-notehead')).toHaveCount(piece.note_count);
       await expect(page.locator('#notation svg')).toHaveAttribute('data-system-count', String(piece.bars));
       await expect(page.locator('#notation svg')).toHaveAttribute('data-bars-per-line', '1');
-      await expect(page.locator('#notation')).toContainText('R');
-      await expect(page.locator('#notation')).toContainText('L');
+      const expectedSticking = midiStickingLetters(piece.asset_path);
+      expect(expectedSticking.size, `"${piece.title}" authors hand sticking`).toBeGreaterThan(0);
+      for (const hand of expectedSticking) {
+        await expect(page.locator('#notation'), `"${piece.title}" engraves ${hand} sticking`).toContainText(hand);
+      }
       await expect(page.locator('.warning-row')).toHaveCount(0);
     }
   });
