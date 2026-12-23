@@ -207,9 +207,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .visual-metronome-beats i.current::before{opacity:1}
 /* Responsive tiers change the reserved geometry by viewport only - never by
    subdivision - so anchors stay put while resizing or changing clicks. */
-/* Below tablet-landscape width the centred header leaves the metronome less
-   room, so that tier reserves the sixteenth grid (four) instead of sextuplets.
-   The anchor layout is still subdivision-independent at every viewport. */
+/* At 760px and below (the header's existing narrow breakpoint) the centred
+   header leaves the metronome less room, so that tier reserves the sixteenth
+   grid (four) instead of sextuplets. The anchor layout is still
+   subdivision-independent at every viewport. */
 @media(max-width:760px){.visual-metronome-beats{--metronome-reserved-steps:4}}
 @media(max-width:430px){.visual-metronome-beats{--metronome-main:7px;--metronome-gap:.25px}}
 @media(max-width:383px){.visual-metronome-beats{--metronome-main:6px;--metronome-sub:2px;--metronome-gap:.2px;--metronome-reserved-steps:3}}

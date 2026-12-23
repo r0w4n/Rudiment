@@ -565,13 +565,20 @@ test('exactly one indicator is current and it advances one step at a time', asyn
       // A batch that ends with two lit dots is a failure, not a step.
       if (current.length !== 1) { observer.disconnect(); resolve([-current.length]); return; }
       seen.push(current[0]!);
-      if (seen.length >= 16) { observer.disconnect(); resolve(seen); }
+      // Long enough to cross the bar wrap, not just the first bar.
+      if (seen.length >= 20) { observer.disconnect(); resolve(seen); }
     });
     observer.observe(root, { subtree: true, attributes: true, attributeFilter: ['class'] });
   }));
-  expect(sequence, `current-light sequence: ${sequence.join(',')}`).toHaveLength(16);
-  for (let index = 1; index < sequence.length; index++) {
-    expect(sequence[index], `step ${index} advances one indicator`).toBe((sequence[index - 1]! + 1) % 16);
+  expect(sequence, `current-light sequence: ${sequence.join(',')}`).toHaveLength(20);
+  // Startup can re-light the same downbeat (the launch pre-arm followed by the
+  // real first click), so the strict one-step check begins at the first
+  // observed change. Every later observation must advance by exactly one,
+  // including the 15 -> 0 wrap.
+  const firstChange = sequence.findIndex((value, index) => index > 0 && value !== sequence[index - 1]);
+  expect(firstChange, `current-light sequence: ${sequence.join(',')}`).toBeGreaterThan(0);
+  for (let index = firstChange; index < sequence.length; index++) {
+    expect(sequence[index], `step ${index} advances one indicator (sequence ${sequence.join(',')})`).toBe((sequence[index - 1]! + 1) % 16);
   }
   // Pause freezes exactly the one lit indicator, and resume must release it
   // before adopting the next one - the defensive clearing path in armLights.

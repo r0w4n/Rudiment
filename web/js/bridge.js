@@ -361,6 +361,10 @@ const visualMetronome = {
     // One animation per dot, re-used by seeking: a future startTime discards
     // any in-flight iteration and starts the keyframes exactly at the beat's
     // output time on the animation timeline.
+    // The dot itself now never animates: `will-change:opacity` keeps its
+    // compositing layer, and no transform effect is added or dropped at beat
+    // boundaries - the situation the old WebKit repaint workaround guarded
+    // against. Only the permanently mounted glow child's opacity runs.
     const glow=dot.firstElementChild;
     if(!glow)return;
     if(!glow.glowAnimation){
@@ -377,6 +381,8 @@ const visualMetronome = {
       if(this.dots)this.dots.forEach(dot=>{
         dot.classList.remove('current');
         dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
+        const glow=dot.firstElementChild;
+        glow?.glowAnimation?.cancel();if(glow)glow.glowAnimation=null;
       });
       this.dots=[...root.querySelectorAll('.visual-metronome-beats i')];
       this.dotsKey=key;
