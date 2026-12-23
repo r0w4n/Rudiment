@@ -6,7 +6,7 @@ need the [exercise library](../README.md#5-choose-an-exercise-and-start-practisi
 
 ## Composition
 
-The canonical MIDI library is the versioned catalogue of 83 tracked exercises:
+The canonical MIDI library is the versioned catalogue of 85 tracked exercises:
 
 - 40 PAS rudiments, presented in the supplied Vic Firth/John Wooton learning
   sequence (`pas_learning_order` in the manifest) with official PAS numbering
@@ -37,7 +37,7 @@ The canonical MIDI library is the versioned catalogue of 83 tracked exercises:
   library entry so history, high scores and favourites apply to the same
   exercise.
 
-Difficulty distribution: 34 beginner, 24 intermediate, 25 advanced. Every
+Difficulty distribution: 36 beginner, 24 intermediate, 25 advanced. Every
 exercise is a 60 BPM 4/4 arrangement. Every stroke carries explicit `R`/`L`
 sticking lyrics, and foot strokes use `F`; the parser keeps hand-labelled and
 foot-labelled notes distinct even on simultaneous kick/snare onsets.
@@ -122,7 +122,7 @@ because it only depends on parsed note data.
 Deterministic Rust tests assert every manifest entry resolves to its tracked
 asset, parses, and matches the manifest's tempo, meter, note count, velocities,
 sticking and SHA-256 hash, including simultaneous kick/snare onsets. Browser
-tests engrave all 83 entries and verify noteheads, systems, sticking and accent
+tests engrave all 85 entries and verify noteheads, systems, sticking and accent
 rendering against the manifest. Matching PNG/SVG reference engravings and
 provenance material live under `tests/fixtures/rudiment-reference`; those
 test-only references are not linked from the app or included in the deployed
