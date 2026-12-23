@@ -318,7 +318,9 @@ const visualMetronome = {
     if(!(diagnostics.metronomeVisual||diagnostics.metronomePulses))return;
     const subdivisionSteps=Math.max(1,Math.round(subdivision));
     const step=Math.round(beat*subdivisionSteps);
-    const event={performanceTime,beat,meter:Math.max(1,Math.round(meter)),step,subdivision:subdivisionSteps};
+    // Keep the exact bar length: a 3/8 bar is 1.5 quarter notes and rounding it
+    // would desynchronise the light wrap from the audible bar accent.
+    const event={performanceTime,beat,meter:Number.isFinite(meter)&&meter>0?meter:1,step,subdivision:subdivisionSteps};
     // Visual arming is independent of the optional timestamp observation queue.
     if(diagnostics.metronomePulses&&performanceProfile.enabled)this.pending.push(event);
     if(step!==this.lastArmedStep){
@@ -373,7 +375,7 @@ const visualMetronome = {
     glow.glowAnimation.startTime=event.performanceTime;
   },
   beatDots(root,meter,subdivision){
-    const key=`${Math.max(1,Math.round(meter))}:${Math.max(1,Math.round(subdivision))}`;
+    const key=`${(Number.isFinite(meter)?meter:1).toFixed(3)}:${Math.max(1,Math.round(subdivision))}`;
     if(!this.dots?.[0]?.isConnected||this.dotsKey!==key){
       // The reactive markup replaces the group when the metre or subdivision
       // changes; release the previous dots' highlight before adopting the new

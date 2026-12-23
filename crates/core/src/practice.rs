@@ -908,7 +908,9 @@ impl Subdivision {
         }
     }
 
-    /// Tone.js interval string for this grid.
+    /// Tone.js name for this grid. The bridge derives the equivalent
+    /// interval from the step count (`4 x steps` as a whole-note fraction),
+    /// so `8t` and `12n` describe the same click spacing.
     pub fn tone_interval(self) -> &'static str {
         match self {
             Self::Quarter => "4n",

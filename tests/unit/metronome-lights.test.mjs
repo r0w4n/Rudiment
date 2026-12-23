@@ -18,6 +18,10 @@ test('supported subdivisions produce one indicator per click in the bar', () => 
   assert.equal(metronomeSteps(3, 2), 6);
   assert.equal(metronomeSteps(6, 4), 24);
   assert.equal(metronomeSteps(3, 6), 18);
+  // Fractional bar lengths keep the wrap exact: 3/8 is 1.5 quarter notes.
+  assert.equal(metronomeSteps(1.5, 4), 6);
+  assert.equal(metronomeSteps(2.5, 4), 10);
+  assert.equal(metronomeSteps(1.5, 3), 5);
 });
 
 test('indicator indexes wrap at the bar and through the count-in', () => {
@@ -29,6 +33,9 @@ test('indicator indexes wrap at the bar and through the count-in', () => {
   assert.equal(metronomeStepIndex(-1, 4, 2), 7);
   assert.equal(metronomeStepIndex(-8, 4, 2), 0);
   assert.equal(metronomeStepIndex(-9, 4, 2), 7);
+  // A 3/8 bar wraps after six sixteenth clicks, not eight.
+  assert.equal(metronomeStepIndex(6, 1.5, 4), 0);
+  assert.equal(metronomeStepIndex(-1, 1.5, 4), 5);
 });
 
 test('main beats are the first step of every group', () => {

@@ -87,15 +87,22 @@ test('sextuplet clicks advance one click at a time through the count-in seam', a
   await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
   await startPractice(page, { bpm: '120', subdivision: '6', countIn: '1' });
   const steps = await page.evaluate(() => new Promise<number[]>(resolve => {
-    const root = document.querySelector('#visual-metronome') as HTMLElement;
     const seen: number[] = [];
-    const observer = new MutationObserver(() => {
-      const step = Number(root.getAttribute('data-pulse'));
-      if (!Number.isFinite(step)) return;
-      if (seen[seen.length - 1] !== step) seen.push(step);
+    const observer = new MutationObserver(records => {
+      // One frame can drain several pending clicks; each write still has its
+      // own MutationRecord, so replay the old values instead of reading only
+      // the final attribute (which silently lost intermediate steps). Observe
+      // the document so a re-rendered trigger cannot silently detach us.
+      for (const record of records) {
+        if (!(record.target instanceof Element) || record.target.id !== 'visual-metronome' || record.oldValue === null) continue;
+        const step = Number(record.oldValue);
+        if (Number.isFinite(step) && seen[seen.length - 1] !== step) seen.push(step);
+      }
+      const current = Number(document.querySelector('#visual-metronome')?.getAttribute('data-pulse'));
+      if (Number.isFinite(current) && seen[seen.length - 1] !== current) seen.push(current);
       if (seen.length >= 30) { observer.disconnect(); resolve(seen); }
     });
-    observer.observe(root, { attributes: true, attributeFilter: ['data-pulse'] });
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-pulse'], attributeOldValue: true });
   }));
   expect(steps.length).toBeGreaterThanOrEqual(30);
   // Count-in steps are negative, then the exercise starts at zero; every
@@ -106,6 +113,54 @@ test('sextuplet clicks advance one click at a time through the count-in seam', a
   for (let index = 1; index < steps.length; index++) {
     expect(steps[index], `step ${index} of ${steps.join(',')}`).toBe(steps[index - 1]! + 1);
   }
+});
+
+test('sextuplet clicks stay continuous across a loop boundary', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
+  await page.goto('/');
+  await page.locator('#loop-control-trigger').click();
+  await page.getByRole('button', { name: '2 LOOPS' }).click();
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Subdivision').selectOption('6');
+  await page.getByLabel('Close metronome settings').click();
+  await page.evaluate(() => {
+    const log: number[] = [];
+    (window as any).__stepLog = log;
+    new MutationObserver(records => {
+      for (const record of records) {
+        if (!(record.target instanceof Element) || record.target.id !== 'visual-metronome' || record.oldValue === null) continue;
+        const step = Number(record.oldValue);
+        if (Number.isFinite(step) && log[log.length - 1] !== step) log.push(step);
+      }
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-pulse'], attributeOldValue: true });
+  });
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  // The default exercise is four bars: 96 sextuplet clicks per loop, so 110
+  // observations cross the first loop's boundary.
+  await page.waitForFunction(() => ((window as any).__stepLog as number[]).length >= 110, undefined, { timeout: 20000 });
+  const steps = await page.evaluate(() => {
+    const log = [...((window as any).__stepLog as number[])];
+    const current = Number(document.querySelector('#visual-metronome')!.getAttribute('data-pulse'));
+    if (Number.isFinite(current) && log[log.length - 1] !== current) log.push(current);
+    return log.filter((step, index) => index === 0 || step !== log[index - 1]);
+  });
+  expect(steps.length).toBeGreaterThanOrEqual(110);
+  // The transport can intentionally restart (a fresh count-in), so split at
+  // discontinuities. Within a run every observation advances exactly one
+  // sextuplet click, and the first run must span more than a bar - proving a
+  // bar/loop wrap was crossed with no duplicate or skipped click.
+  // Raw +1 continues through negative count-in steps; the bar wrap is the
+  // only place the index returns to zero.
+  const continues = (previous: number, step: number) =>
+    step === previous + 1 || (((previous % 24) + 24) % 24 === 23 && step === 0);
+  const segments: number[][] = [];
+  for (const step of steps) {
+    const segment = segments[segments.length - 1];
+    if (segment && continues(segment[segment.length - 1]!, step)) segment.push(step);
+    else segments.push([step]);
+  }
+  expect(segments[0]!.length, `segments of ${steps.join(',')}`).toBeGreaterThan(24);
+  expect(segments.length, `segments of ${steps.join(',')}`).toBeLessThanOrEqual(2);
 });
 
 test('current-dot highlight is pre-armed at the scheduled beat', async ({ page }) => {
@@ -426,8 +481,10 @@ test('main-beat anchors keep their position and size across subdivisions', async
   // layouts reserve four and three steps with their own light sizes.
   for (const viewport of [
     { width: 1280, height: 900, name: 'desktop', main: 8, sub: 3, gap: 0.5, reserved: 6 },
+    { width: 600, height: 900, name: 'tablet', main: 8, sub: 2.5, gap: 0.2, reserved: 6 },
     { width: 390, height: 844, name: 'compact', main: 8, sub: 1.8, gap: 0.2, reserved: 6 },
     { width: 360, height: 800, name: 'small', main: 6, sub: 1, gap: 0.05, reserved: 6 },
+    { width: 320, height: 800, name: 'tiny', main: 5, sub: 1, gap: 0.05, reserved: 6 },
   ]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto('/');
@@ -473,14 +530,15 @@ test('main-beat anchors keep their position and size across subdivisions', async
       // consecutive subdivision lights match, and the margins against the
       // main light and the next cell edge are symmetric.
       if (subs.length > 1) {
-        const perGroup = geometry.groups.map(group => {
+        // Each slot is (cell - main) / steps wide, for every grid (not only
+        // the ones with more than one delta to compare with themselves).
+        const expected = (cell - mains[0]!.width) / Number(value);
+        for (const [index, group] of geometry.groups.entries()) {
           const centres = group.subs.map(sub => (sub.left + sub.right) / 2);
-          return centres.slice(1).map((centre, index) => centre - centres[index]!);
-        });
-        for (const [index, deltas] of perGroup.entries()) {
-          for (const delta of deltas) {
-            expect(delta, `${viewport.name} ${value}: group ${index} subdivision spacing`)
-              .toBeCloseTo(deltas[0]!, 1);
+          for (let light = 1; light < centres.length; light++) {
+            expect(centres[light]! - centres[light - 1]!,
+              `${viewport.name} ${value}: group ${index} subdivision spacing`)
+              .toBeCloseTo(expected, 1);
           }
         }
       }
@@ -492,8 +550,10 @@ test('main-beat anchors keep their position and size across subdivisions', async
           .toBeCloseTo(geometry.groups[index + 1]!.main.left - last.right, 1);
       }
       // The strip width and BPM row do not churn, and the BPM stays centred.
-      expect(geometry.beats.width, `${viewport.name} ${value}: strip width stable`)
-        .toBeCloseTo(baseline?.beats.width ?? geometry.beats.width, 2);
+      if (baseline) {
+        expect(geometry.beats.width, `${viewport.name} ${value}: strip width stable`)
+          .toBeCloseTo(baseline.beats.width, 2);
+      }
       expect(geometry.label.cx, `${viewport.name} ${value}: BPM centred`).toBeCloseTo(geometry.beats.cx, 1);
       expect(geometry.label.top, `${viewport.name} ${value}: BPM row stable`)
         .toBeCloseTo(baseline?.label.top ?? geometry.label.top, 1);
@@ -510,10 +570,10 @@ test('main-beat anchors keep their position and size across subdivisions', async
   }
 });
 
-// A minimal 3/4 SMF at 120 BPM, one snare quarter per beat for three bars.
+// A minimal metered SMF at 120 BPM, one snare quarter per beat for four bars.
 // The built-in catalogue is all 4/4, so an imported exercise is the supported
 // way to exercise a different metre end to end.
-function threeFourMidi(): Buffer {
+function meteredMidi(numerator: number, denominator: number): Buffer {
   const ppq = 480;
   const header = Buffer.alloc(14);
   header.write('MThd', 0);
@@ -530,15 +590,17 @@ function threeFourMidi(): Buffer {
   };
   const track: number[] = [];
   track.push(0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20); // 120 BPM
-  track.push(0x00, 0xff, 0x58, 0x04, 0x03, 0x02, 0x18, 0x08); // 3/4
+  track.push(0x00, 0xff, 0x58, 0x04, numerator, Math.log2(denominator), 0x18, 0x08);
+  const barBeats = numerator * 4 / denominator;
+  const beats = Math.ceil(barBeats * 4);
   let position = 0;
-  for (let beat = 0; beat < 9; beat += 1) {
+  for (let beat = 0; beat < beats; beat += 1) {
     const tick = beat * ppq;
     track.push(...varLen(tick - position), 0x99, 38, 100);
     track.push(...varLen(120), 0x89, 38, 0);
     position = tick + 120;
   }
-  track.push(...varLen(9 * ppq - position), 0xff, 0x2f, 0x00);
+  track.push(...varLen(beats * ppq - position), 0xff, 0x2f, 0x00);
   const trackData = Buffer.from(track);
   const trackHeader = Buffer.alloc(8);
   trackHeader.write('MTrk', 0);
@@ -546,14 +608,18 @@ function threeFourMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-test('a 3/4 imported exercise keeps three invariant beat anchors', async ({ page }) => {
-  await page.goto('/');
+async function importMidi(page: any, buffer: Buffer, name: string) {
   await page.locator('#midi-library-trigger').click();
   const library = page.getByRole('dialog', { name: 'MIDI library' });
   const chooser = page.waitForEvent('filechooser');
   await library.getByRole('button', { name: 'Import MIDI' }).click();
-  await (await chooser).setFiles({ name: 'three-four.mid', mimeType: 'audio/midi', buffer: threeFourMidi() });
+  await (await chooser).setFiles({ name, mimeType: 'audio/midi', buffer });
   await expect(library).toHaveCount(0);
+}
+
+test('a 3/4 imported exercise keeps three invariant beat anchors', async ({ page }) => {
+  await page.goto('/');
+  await importMidi(page, meteredMidi(3, 4), 'three-four.mid');
   await expect(page.locator('.visual-metronome-beats')).toHaveAttribute('data-beats', '3');
   await page.locator('#visual-metronome').click();
   const popover = page.locator('#metronome-popover');
@@ -595,6 +661,21 @@ test('a 3/4 imported exercise keeps three invariant beat anchors', async ({ page
     }
     baseline ??= geometry;
   }
+});
+
+test('a fractional 3/8 bar shows six sixteenth lights with a partial last group', async ({ page }) => {
+  await page.goto('/');
+  await importMidi(page, meteredMidi(3, 8), 'three-eight.mid');
+  // 3/8 is 1.5 quarter notes: two groups (one whole beat and one partial), not
+  // a rounded-up two-beat bar that would desynchronise the accent.
+  await expect(page.locator('.visual-metronome-beats')).toHaveAttribute('data-beats', '2');
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Subdivision').selectOption('4');
+  const groups = page.locator('.visual-metronome-beats .visual-metronome-beat-group');
+  await expect(groups).toHaveCount(2);
+  await expect(groups.first().locator('i')).toHaveCount(4);
+  await expect(groups.last().locator('i')).toHaveCount(2);
+  await expect(page.locator('.visual-metronome-beats i')).toHaveCount(6);
 });
 
 test('exactly one indicator is current and it advances one step at a time', async ({ page }) => {
