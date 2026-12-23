@@ -200,6 +200,15 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    visible until the next click takes over (the 180ms glow decays on top of
    it). Both layers change opacity only - never geometry. */
 .visual-metronome-beats i.current .visual-metronome-highlight{opacity:1}
+/* D4: the beat pattern is legible without changing any geometry - an accented
+   beat takes the amber accent, a muted one becomes a hollow, dimmed ring and
+   its glow is removed, so a lit pulse never implies an audible click. */
+.visual-metronome-beat-group.accented .visual-metronome-beat .visual-metronome-highlight{background:#d89442;box-shadow:0 0 8px #d8944288}
+.visual-metronome-beat-group.accented .visual-metronome-beat .visual-metronome-glow{box-shadow:0 0 9px #e7ad66}
+.visual-metronome-beat-group.muted .visual-metronome-beat::before{opacity:.5;border:1px dashed #98a39d99;background:transparent}
+.visual-metronome-beat-group.muted .visual-metronome-beat .visual-metronome-highlight{background:transparent;border:1px solid #98a39d;box-shadow:none}
+.visual-metronome-beat-group.muted .visual-metronome-beat .visual-metronome-glow{display:none}
+.visual-metronome-beat-group.muted .visual-metronome-subdivision{opacity:.35}
 .visual-metronome-beats i.current::before{opacity:1}
 /* Responsive tiers change the reserved geometry by viewport only - never by
    subdivision - so anchors stay put while resizing or changing clicks. */
@@ -445,7 +454,19 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-mix-grid input[type=range]{grid-column:1/-1}
 .metronome-mix-grid output{font-variant-numeric:tabular-nums;color:var(--ink-raised)}
 .metronome-mix-grid input[type=range]{width:100%;accent-color:var(--accent-raised)}
-.metronome-mix small{display:block;margin-top:3px;font-size:9px;line-height:1.3;color:var(--muted-raised)}
+.metronome-mix small{display:block;margin-top:3px;font-size:9px;line-height:1.3;color:var(--muted-raised)}.metronome-pattern{grid-column:1/-1;border-top:1px solid var(--border-raised-soft);padding-top:5px;display:grid;gap:4px}
+.metronome-pattern-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.metronome-pattern-head strong{font:700 9px var(--font-ui);color:var(--muted-raised)}
+.metronome-pattern-head button{min-height:20px;padding:0 8px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:transparent;color:var(--accent-raised);font:700 9px var(--font-ui)}
+.metronome-pattern-beats{display:flex;flex-wrap:wrap;gap:4px}
+.metronome-pattern .beat-option{display:grid;place-items:center;gap:0;min-width:36px;min-height:32px;padding:2px 4px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:var(--surface-raised-input);color:var(--ink-raised);font:800 11px var(--font-ui)}
+.metronome-pattern .beat-option small{font-size:7px;font-weight:700;color:var(--muted-raised)}
+.metronome-pattern .beat-option.accented{border-color:#d89442;color:#e7ad66}
+.metronome-pattern .beat-option.muted{border-style:dashed;color:var(--muted-raised);opacity:.7}
+.metronome-pattern-presets{display:flex;flex-wrap:wrap;gap:4px}
+.metronome-pattern-presets button{min-height:22px;padding:0 7px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:transparent;color:var(--ink-raised);font:700 8px var(--font-ui)}
+.metronome-pattern-presets button:disabled{opacity:.4}
+.metronome-pattern>small{font-size:9px;line-height:1.3;color:var(--muted-raised)}
 /* #54: the metronome pop-up gives tempo a dedicated full-width section.
    Issue 295 approves tempo-first ordering: the section is lifted to the top
    of the grid with `order:-1` (markup unchanged) and the divider moves to
@@ -492,9 +513,9 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-popover.metronome-compact{
   padding:2px 8px 34px;gap:1px}
 .metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:1px}
-/* Short landscape popovers cannot fit the advanced mix; the Settings drawer
-   keeps the same controls available and scrollable there. */
-.metronome-compact .metronome-mix{display:none}
+/* Short landscape popovers cannot fit the advanced mix or beat pattern; the
+   Settings drawer keeps the same controls available and scrollable there. */
+.metronome-compact .metronome-mix,.metronome-compact .metronome-pattern{display:none}
 .metronome-compact select{height:26px}
 .metronome-compact .metronome-enabled{min-height:26px}
 .metronome-compact .bar-selection-close{min-height:22px}

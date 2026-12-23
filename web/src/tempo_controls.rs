@@ -4,13 +4,14 @@
 use leptos::prelude::*;
 use rudiment_core::Exercise;
 use rudiment_core::practice::{
-    ClickMix, CountIn, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, Tempo,
+    BeatPattern, BeatPreset, BeatState, ClickMix, CountIn, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX,
+    TEMPO_MIN_BPM as TEMPO_MIN, Tempo,
 };
 use std::cell::Cell;
 use std::rc::Rc;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
-use super::{apply_click_mix, preview_click, set_volumes};
+use super::{apply_click_mix, preview_click, set_beat_pattern, set_volumes};
 
 // Usable metronome tempo range (#54) is defined once by the practice
 // execution controls (`TEMPO_MIN_BPM`/`TEMPO_MAX_BPM`, aliased above): every
@@ -265,6 +266,8 @@ fn MetronomeSharedFields(
     error: RwSignal<Option<String>>,
     click_volume: RwSignal<f64>,
     click_mix: RwSignal<ClickMix>,
+    beat_pattern: RwSignal<BeatPattern>,
+    beat_cells: Memo<usize>,
     snare_volume: RwSignal<f64>,
     snare_muted: RwSignal<bool>,
     save: Rc<dyn Fn()>,
@@ -276,6 +279,7 @@ fn MetronomeSharedFields(
     // must be Send; the save callback is a local Rc, so reach it through a
     // local stored value.
     let save_mix_positions = StoredValue::new_local(save.clone());
+    let save_pattern = StoredValue::new_local(save.clone());
     view! {
       <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_stored(event_target_value(&event).parse().unwrap_or(1)).stored());save_count();}><option value="0">"Off"</option><option value="3">"Half bar"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
       <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(Subdivision::from_stored(event_target_value(&event).parse().unwrap_or(1)).steps());save_subdivision();}>{Subdivision::ALL.into_iter().map(|grid| view!{<option value=grid.steps().to_string()>{grid.label()}</option>}).collect_view()}</select></label>
@@ -307,6 +311,37 @@ fn MetronomeSharedFields(
         </div>
         <small>"Each level scales the metronome volume for that click; zero mutes it."</small>
       </details>
+      <section class="metronome-pattern">
+        <div class="metronome-pattern-head"><strong>"Beat pattern"</strong><button type="button" on:click=move |_|{beat_pattern.set(BeatPattern::default());set_beat_pattern("");save_pattern.get_value()();}>"Standard"</button></div>
+        <div class="metronome-pattern-beats" role="group" aria-label="Beat pattern">
+          {move || (0..beat_cells.get()).map(|beat| {
+            let state=beat_pattern.get().state(beat);
+            let class=match state{BeatState::Accent=>"beat-option accented",BeatState::Muted=>"beat-option muted",BeatState::Normal=>"beat-option"};
+            view!{
+              <button type="button" class=class title=format!("Beat {}: {}. Activate to change.",beat+1,state.label()) on:click=move |_|{
+                beat_pattern.update(|pattern| pattern.cycle(beat));
+                set_beat_pattern(&beat_pattern.get_untracked().codes());
+                save_pattern.get_value()();
+              }>
+                <span>{beat+1}</span><small>{state.label()}</small>
+              </button>
+            }
+          }).collect_view()}
+        </div>
+        <div class="metronome-pattern-presets" role="group" aria-label="Beat pattern presets">
+          {move || {
+            let beats=beat_cells.get();
+            BeatPreset::ALL.into_iter().map(|preset| view!{
+              <button type="button" disabled=!preset.available(beats) on:click=move |_|{
+                beat_pattern.set(preset.pattern(beat_cells.get_untracked()));
+                set_beat_pattern(&beat_pattern.get_untracked().codes());
+                save_pattern.get_value()();
+              }>{preset.label()}</button>
+            }).collect_view()
+          }}
+        </div>
+        <small>"Muted beats stay on the click grid but sound nothing, including their subdivisions."</small>
+      </section>
     }
 }
 
@@ -319,6 +354,8 @@ pub(super) fn MetronomeSettings(
     metronome: RwSignal<bool>,
     click_volume: RwSignal<f64>,
     click_mix: RwSignal<ClickMix>,
+    beat_pattern: RwSignal<BeatPattern>,
+    beat_cells: Memo<usize>,
     snare_volume: RwSignal<f64>,
     snare_muted: RwSignal<bool>,
     error: RwSignal<Option<String>>,
@@ -334,7 +371,7 @@ pub(super) fn MetronomeSettings(
     if popup {
         view! {
           <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
-          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
+          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=beat_cells snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
           <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
           <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() default_bpm=default_bpm popup=true/>
         }
@@ -343,7 +380,7 @@ pub(super) fn MetronomeSettings(
         view! {
           <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
           <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() default_bpm=default_bpm popup=false/>
-          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
+          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=beat_cells snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
           <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
         }
         .into_any()

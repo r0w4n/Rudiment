@@ -812,6 +812,48 @@ test('click mix scales each metronome role live and persists', async ({ page }) 
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().clickMix.main)).toBe(0.5);
 });
 
+test('beat pattern mutes and accents clicks and persists', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  // Backbeat accents 2 and 4; then cycle beat 4 to muted (accent -> normal -> muted).
+  await popover.getByRole('button', { name: 'Backbeat', exact: true }).click();
+  await expect(popover.getByRole('button', { name: /2\s*Accent/ })).toBeVisible();
+  const beat4 = popover.locator('.beat-option').nth(3);
+  await beat4.click();
+  await beat4.click();
+  await expect(popover.getByRole('button', { name: /4\s*Muted/ })).toBeVisible();
+  // The visual pulse distinguishes the muted beat without changing geometry.
+  await expect(page.locator('.visual-metronome-beat-group').nth(3)).toHaveClass(/muted/);
+  await expect(page.locator('.visual-metronome-beat-group').nth(1)).toHaveClass(/accented/);
+  await popover.getByLabel('Tempo in BPM').fill('120');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect.poll(() => page.evaluate(() =>
+    (window as any).rudiment.audioDiagnostics().metronomeClickSchedule.filter((entry: any) => entry.level !== undefined).length,
+  ), { timeout: 8000 }).toBeGreaterThan(8);
+  const entries = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().metronomeClickSchedule);
+  for (const entry of entries) {
+    const step = Math.round(entry.beat * 4);
+    const inBar = ((step % 16) + 16) % 16;
+    const beat = Math.floor(inBar / 4);
+    // A muted main beat silences its subdivisions too.
+    if (beat === 3) expect(entry.level, `beat ${entry.beat} muted`).toBe(0);
+    else expect(entry.level, `beat ${entry.beat} audible`).toBeGreaterThan(0);
+    // Accent sample only on the bar downbeat or an accented main beat.
+    expect(entry.accented, `beat ${entry.beat} accent`).toBe(inBar === 0 || (inBar % 4 === 0 && beat === 1));
+  }
+  expect(entries.some((entry: any) => entry.accented && entry.beat > 0)).toBe(true);
+  expect(entries.some((entry: any) => entry.level === 0)).toBe(true);
+  // Persisted pattern survives a reload and is re-applied.
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().beatPattern)).toBe('NANM');
+});
+
 test('subdivision lights advance one click at a time and a reset restarts them', async ({ page }) => {
   await startPractice(page, { bpm: '120', subdivision: '2' });
   const readSequence = () => page.evaluate(() => new Promise<number[]>(resolve => {
