@@ -1992,7 +1992,8 @@ mod tests {
             curated_order: foundations::FOUNDATIONS_ORDER.to_vec(),
         };
         let entries = view_entries(&view);
-        assert_eq!(entries.len(), 43);
+        // 43 two-limb entries plus the two L03 three-limb systems (#575).
+        assert_eq!(entries.len(), 45);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2461,6 +2462,13 @@ mod tests {
                 ("l01_two_limb_reading_offbeat", 1),
                 ("l02_two_limb_foot_reading_offbeat", 1),
                 ("f08_singles_kick_eighths", 1),
+                // The two L03 three-limb systems join the on-beat ostinato
+                // stage. The composite orders the offbeat variant first
+                // because its lower simultaneous-hit share scores as more
+                // difficult; the pair is still one A-then-B family in the
+                // catalogue.
+                ("l03_three_limb_system_offbeat", 1),
+                ("l03_three_limb_system", 1),
                 ("f07_singles_kick_quarters", 1),
                 ("f10_singles_kick_sixteenths", 2),
                 ("f09_singles_kick_triplets", 2),
