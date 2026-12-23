@@ -875,17 +875,15 @@ test('separated stylesheets keep dialog, cue and reduced-motion presentation', a
   const readCue = () => page.evaluate(() => {
     const cue = document.createElement('div');
     cue.className = 'coach-cue';
-    const icon = document.createElement('span');
-    icon.className = 'coach-cue-icon';
     const label = document.createElement('span');
     label.className = 'coach-cue-label';
-    cue.append(icon, label);
+    cue.append(label);
     document.body.append(cue);
-    const iconStyle = getComputedStyle(icon);
+    const labelStyle = getComputedStyle(label);
     const value = {
       pointerEvents: getComputedStyle(cue).pointerEvents,
-      transitionProperty: iconStyle.transitionProperty,
-      transitionDuration: iconStyle.transitionDuration,
+      transitionProperty: labelStyle.transitionProperty,
+      transitionDuration: labelStyle.transitionDuration,
     };
     cue.remove();
     return value;

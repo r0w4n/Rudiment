@@ -323,3 +323,53 @@ test('keyboard focus remains visible at narrow and zoomed layouts', async ({ pag
   // size is enforced by the unzoomed desktop and narrow scans above.
   await expectNoWcagViolations(page, 'Desktop 200% zoom layout', ['target-size']);
 });
+
+test('coach timing cue text meets contrast in both notation themes', async ({ page }) => {
+  await openApp(page);
+  // Mount the exact cue markup inside the real score surface so both supported
+  // themes are measured with their rendered colours.
+  await page.evaluate(() => {
+    const cue = document.createElement('div');
+    cue.className = 'coach-cue';
+    cue.dataset.cue = 'rushing';
+    cue.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.className = 'coach-cue-label';
+    label.textContent = 'Ease back · Rushing';
+    cue.append(label);
+    document.querySelector('#score-card')!.append(cue);
+  });
+  const measure = () =>
+    page.evaluate(() => {
+      const cue = document.querySelector('.coach-cue') as HTMLElement;
+      const label = cue.querySelector('.coach-cue-label') as HTMLElement;
+      const card = document.querySelector('#score-card') as HTMLElement;
+      return {
+        foreground: getComputedStyle(label).color,
+        background: getComputedStyle(card).backgroundColor,
+        pointerEvents: getComputedStyle(cue).pointerEvents,
+        ariaHidden: cue.getAttribute('aria-hidden'),
+        glyphs: cue.querySelectorAll('svg').length,
+      };
+    });
+
+  const light = await measure();
+  expect(light.pointerEvents).toBe('none');
+  expect(light.ariaHidden).toBe('true');
+  expect(light.glyphs).toBe(0);
+  expect(
+    contrastRatio(light.foreground, light.background),
+    `light cue ${light.foreground} on ${light.background}`,
+  ).toBeGreaterThanOrEqual(4.5);
+
+  await page.evaluate(() => document.querySelector('#score-card')!.classList.add('notation-dark'));
+  const dark = await measure();
+  expect(
+    contrastRatio(dark.foreground, dark.background),
+    `dark cue ${dark.foreground} on ${dark.background}`,
+  ).toBeGreaterThanOrEqual(4.5);
+  // The dark theme stays at least as legible as the light one.
+  expect(contrastRatio(dark.foreground, dark.background)).toBeGreaterThanOrEqual(
+    contrastRatio(light.foreground, light.background),
+  );
+});

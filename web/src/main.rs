@@ -7593,13 +7593,22 @@ mod timing_trend_lifecycle_tests {
     ];
 
     fn feedback(judgement: Judgement, error_ms: Option<f64>, confirmed: bool) -> ScoringFeedback {
+        feedback_at(judgement, error_ms, confirmed, 4.0)
+    }
+
+    fn feedback_at(
+        judgement: Judgement,
+        error_ms: Option<f64>,
+        confirmed: bool,
+        beat: f64,
+    ) -> ScoringFeedback {
         ScoringFeedback {
             result: HitResult {
                 expected_id: Some("note-1".into()),
-                expected_beat: Some(4.0),
-                expected_timestamp_ms: Some(4000.0),
-                observed_ms: Some(4000.0 + error_ms.unwrap_or(0.0)),
-                actual_timestamp_ms: Some(4000.0 + error_ms.unwrap_or(0.0)),
+                expected_beat: Some(beat),
+                expected_timestamp_ms: Some(beat * 1000.0),
+                observed_ms: Some(beat * 1000.0 + error_ms.unwrap_or(0.0)),
+                actual_timestamp_ms: Some(beat * 1000.0 + error_ms.unwrap_or(0.0)),
                 error_ms,
                 window_ms: 100.0,
                 instrument: Instrument::Snare,
@@ -7645,14 +7654,32 @@ mod timing_trend_lifecycle_tests {
     fn the_live_handle_publishes_a_cue_only_after_sustained_evidence_and_resets_it() {
         let trend = TimingTrendHandle::new();
         assert_eq!(trend.cue(), TimingCue::Neutral);
-        // Strong late hits: the cue waits for enough samples and sustained
-        // evidence before entering, and late results routed from an outgoing
-        // attempt never advance it.
-        for _ in 0..7 {
-            trend.observe_update(&[feedback(Judgement::Late, Some(30.0), true)], false);
+        // Five distinct onset positions are not yet enough, however strong the
+        // hits. Late results routed from an outgoing attempt never advance it.
+        for index in 0..5 {
+            trend.observe_update(
+                &[feedback_at(
+                    Judgement::Late,
+                    Some(10.0 + index as f64 * 4.0),
+                    true,
+                    index as f64,
+                )],
+                false,
+            );
         }
         assert_eq!(trend.cue(), TimingCue::Neutral);
-        trend.observe_update(&[feedback(Judgement::Late, Some(30.0), true)], false);
+        // Truly drifting hits then earn the speed cue.
+        for index in 5..12 {
+            trend.observe_update(
+                &[feedback_at(
+                    Judgement::Late,
+                    Some(10.0 + index as f64 * 4.0),
+                    true,
+                    index as f64,
+                )],
+                false,
+            );
+        }
         assert_eq!(trend.cue(), TimingCue::Dragging);
         trend.observe_update(&[feedback(Judgement::Early, Some(-60.0), true)], true);
         assert_eq!(trend.cue(), TimingCue::Dragging);
@@ -7662,11 +7689,31 @@ mod timing_trend_lifecycle_tests {
     }
 
     #[test]
+    fn a_flat_offset_asks_for_placement_instead_of_speed() {
+        let trend = TimingTrendHandle::new();
+        for index in 0..12 {
+            trend.observe_update(
+                &[feedback_at(Judgement::Late, Some(30.0), true, index as f64)],
+                false,
+            );
+        }
+        assert_eq!(trend.cue(), TimingCue::Placement);
+    }
+
+    #[test]
     fn every_attempt_lifecycle_boundary_discards_the_prior_trend() {
         for boundary in ALL_BOUNDARIES {
             let trend = TimingTrendHandle::new();
-            for _ in 0..8 {
-                trend.observe_update(&[feedback(Judgement::Late, Some(30.0), true)], false);
+            for index in 0..12 {
+                trend.observe_update(
+                    &[feedback_at(
+                        Judgement::Late,
+                        Some(10.0 + index as f64 * 4.0),
+                        true,
+                        index as f64,
+                    )],
+                    false,
+                );
             }
             assert!(!trend.snapshot().is_empty(), "{boundary:?} needs history");
             assert_eq!(trend.cue(), TimingCue::Dragging, "{boundary:?} needs a cue");

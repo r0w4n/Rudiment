@@ -16,25 +16,29 @@ use crate::timing_trend::TimingTrendSnapshot;
 /// Signed bias (milliseconds) needed to consider showing a cue.
 pub const TIMING_CUE_ENTER_BIAS_MS: f64 = 12.0;
 
-/// A larger signed bias that is enough on its own, without slope agreement.
-pub const TIMING_CUE_STRONG_BIAS_MS: f64 = 24.0;
-
 /// Signed bias at or below which an active cue clears. Keeping this below the
 /// enter threshold is the hysteresis band.
 pub const TIMING_CUE_EXIT_BIAS_MS: f64 = 6.0;
 
-/// Slope magnitude (milliseconds per beat) that counts as agreeing with the
-/// bias direction.
-pub const TIMING_CUE_SLOPE_AGREE_MS_PER_BEAT: f64 = 0.5;
+/// Slope magnitude (milliseconds per beat) that counts as real drift. Speed
+/// language is reserved for drift: a stable offset gets a placement cue.
+pub const TIMING_CUE_DRIFT_SLOPE_MS_PER_BEAT: f64 = 0.5;
 
-/// Confirmed matched hits needed before any cue can appear.
-pub const TIMING_CUE_MIN_SAMPLES: usize = 6;
+/// Independent musical positions needed before any cue can appear.
+pub const TIMING_CUE_MIN_POSITIONS: usize = 6;
 
-/// Consecutive qualifying hits needed before entering a cue.
+/// Positions must span at least this many beats, so a burst inside one beat
+/// cannot qualify.
+pub const TIMING_CUE_MIN_POSITION_SPAN_BEATS: f64 = 2.0;
+
+/// Consecutive qualifying updates needed before entering a cue.
 pub const TIMING_CUE_ENTER_HITS: usize = 3;
 
 /// Hits an active cue stays put before it may clear or flip.
 pub const TIMING_CUE_MIN_DWELL_HITS: usize = 4;
+
+/// Above this spread the evidence is too unstable for a speed instruction.
+pub const TIMING_CUE_MAX_VARIABILITY_MS: f64 = 30.0;
 
 /// The coaching direction shown to the player.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -45,25 +49,50 @@ pub enum TimingCue {
     Rushing,
     /// Hits trend late: the player is behind the beat.
     Dragging,
+    /// A stable offset with no demonstrated drift: correct placement, not speed.
+    Placement,
 }
 
 impl TimingCue {
-    /// Plain-language label. No statistics jargon and no millisecond readout.
+    /// Action-first instruction, the part the player should act on.
+    pub fn action(self) -> &'static str {
+        match self {
+            Self::Neutral => "",
+            Self::Rushing => "Ease back",
+            Self::Dragging => "Pick up",
+            Self::Placement => "Match the pulse",
+        }
+    }
+
+    /// The observed direction behind a speed instruction.
+    pub fn cause(self) -> &'static str {
+        match self {
+            Self::Rushing => "Rushing",
+            Self::Dragging => "Dragging",
+            Self::Neutral | Self::Placement => "",
+        }
+    }
+
+    /// Plain-language visible label. No statistics jargon and no millisecond
+    /// readout.
     pub fn label(self) -> &'static str {
         match self {
             Self::Neutral => "",
-            Self::Rushing => "Rushing",
-            Self::Dragging => "Dragging",
+            Self::Rushing => "Ease back · Rushing",
+            Self::Dragging => "Pick up · Dragging",
+            Self::Placement => "Match the pulse",
         }
     }
 
     /// Polite live-region announcement, empty while neutral so entering a mode
-    /// or clearing a cue never announces stale text.
+    /// or clearing a cue never announces stale text. It carries the same
+    /// instruction as the visible label.
     pub fn announcement(self) -> &'static str {
         match self {
             Self::Neutral => "",
-            Self::Rushing => "Rushing. Ease back.",
-            Self::Dragging => "Dragging. Push on.",
+            Self::Rushing => "Ease back. Rushing.",
+            Self::Dragging => "Pick up. Dragging.",
+            Self::Placement => "Match the pulse.",
         }
     }
 
@@ -73,11 +102,17 @@ impl TimingCue {
             Self::Neutral => "neutral",
             Self::Rushing => "rushing",
             Self::Dragging => "dragging",
+            Self::Placement => "placement",
         }
     }
 
     pub fn is_active(self) -> bool {
         self != Self::Neutral
+    }
+
+    /// Whether this cue asks the player to change speed rather than placement.
+    pub fn is_speed(self) -> bool {
+        matches!(self, Self::Rushing | Self::Dragging)
     }
 }
 
@@ -109,17 +144,20 @@ impl TimingCueState {
 
     /// Feed one trend snapshot and return the (possibly unchanged) cue.
     ///
-    /// Entering needs sustained evidence: a bias beyond the enter threshold
-    /// with an agreeing slope, or a bias beyond the stronger threshold alone.
-    /// Leaving needs either a bias inside the exit band or a sustained
-    /// opposite direction, and an active cue always dwells first.
+    /// Entering needs sustained, qualified evidence: independent positions
+    /// spanning at least two beats, and three consecutive updates agreeing on
+    /// the same instruction. Leaving needs either a bias inside the exit band
+    /// or a sustained different direction, and an active cue always dwells
+    /// first.
     pub fn observe(&mut self, snapshot: TimingTrendSnapshot) -> TimingCue {
-        if snapshot.samples < TIMING_CUE_MIN_SAMPLES {
+        if snapshot.positions < TIMING_CUE_MIN_POSITIONS
+            || snapshot.position_span_beats < TIMING_CUE_MIN_POSITION_SPAN_BEATS
+        {
             self.candidate = TimingCue::Neutral;
             self.candidate_hits = 0;
             return self.active;
         }
-        let direction = enter_direction(snapshot);
+        let direction = classify(snapshot);
         if self.active == TimingCue::Neutral {
             if direction == TimingCue::Neutral {
                 self.candidate = TimingCue::Neutral;
@@ -157,27 +195,31 @@ impl TimingCueState {
     }
 }
 
-/// Direction a snapshot is strong enough to enter, if any.
-fn enter_direction(snapshot: TimingTrendSnapshot) -> TimingCue {
+/// Instruction a qualified snapshot justifies.
+///
+/// Speed language needs demonstrated drift in the same direction as the
+/// current offset. A stable offset - or one already returning towards zero -
+/// only justifies a placement instruction, and conflicting instrument
+/// directions withhold any whole-player speed command.
+fn classify(snapshot: TimingTrendSnapshot) -> TimingCue {
     let magnitude = snapshot.bias_ms.abs();
     if magnitude < TIMING_CUE_ENTER_BIAS_MS {
         return TimingCue::Neutral;
     }
-    let strong = magnitude >= TIMING_CUE_STRONG_BIAS_MS;
-    let slope_agrees = snapshot.has_reliable_slope()
-        && if snapshot.bias_ms > 0.0 {
-            snapshot.slope_ms_per_beat >= TIMING_CUE_SLOPE_AGREE_MS_PER_BEAT
+    let drifting = !snapshot.conflicting_voices
+        && snapshot.has_reliable_slope()
+        && snapshot.slope_ms_per_beat.abs() >= TIMING_CUE_DRIFT_SLOPE_MS_PER_BEAT
+        && snapshot.slope_ms_per_beat.signum() == snapshot.bias_ms.signum()
+        && snapshot.variability_ms <= TIMING_CUE_MAX_VARIABILITY_MS
+        && snapshot.variability_ms <= magnitude * 2.0;
+    if drifting {
+        return if snapshot.bias_ms > 0.0 {
+            TimingCue::Dragging
         } else {
-            snapshot.slope_ms_per_beat <= -TIMING_CUE_SLOPE_AGREE_MS_PER_BEAT
+            TimingCue::Rushing
         };
-    if !strong && !slope_agrees {
-        return TimingCue::Neutral;
     }
-    if snapshot.bias_ms > 0.0 {
-        TimingCue::Dragging
-    } else {
-        TimingCue::Rushing
-    }
+    TimingCue::Placement
 }
 
 #[cfg(test)]
@@ -190,6 +232,23 @@ mod tests {
             slope_ms_per_beat: slope,
             variability_ms: variability,
             samples,
+            positions: samples,
+            position_span_beats: samples.saturating_sub(1) as f64,
+            conflicting_voices: false,
+        }
+    }
+
+    fn at_positions(
+        bias_ms: f64,
+        slope: f64,
+        variability: f64,
+        positions: usize,
+        span: f64,
+    ) -> TimingTrendSnapshot {
+        TimingTrendSnapshot {
+            positions,
+            position_span_beats: span,
+            ..snapshot(bias_ms, slope, variability, positions)
         }
     }
 
@@ -206,10 +265,26 @@ mod tests {
     }
 
     #[test]
-    fn no_cue_before_minimum_matched_hits() {
+    fn no_cue_before_minimum_positions() {
         let mut state = TimingCueState::new();
-        let sparse = snapshot(60.0, 8.0, 2.0, TIMING_CUE_MIN_SAMPLES - 1);
+        let sparse = snapshot(60.0, 8.0, 2.0, TIMING_CUE_MIN_POSITIONS - 1);
         assert_eq!(observe_repeated(&mut state, sparse, 50), TimingCue::Neutral);
+    }
+
+    #[test]
+    fn positions_must_span_two_beats() {
+        let mut state = TimingCueState::new();
+        // Six positions crammed inside one beat, however strong the bias.
+        let cramped = at_positions(60.0, 8.0, 2.0, TIMING_CUE_MIN_POSITIONS, 1.0);
+        assert_eq!(observe_repeated(&mut state, cramped, 50), TimingCue::Neutral);
+    }
+
+    #[test]
+    fn a_simultaneous_chord_cannot_supply_several_positions() {
+        // Eight note results at one position still leave a single position.
+        let mut state = TimingCueState::new();
+        let chord = at_positions(60.0, 8.0, 2.0, 1, 0.0);
+        assert_eq!(observe_repeated(&mut state, chord, 50), TimingCue::Neutral);
     }
 
     #[test]
@@ -232,22 +307,115 @@ mod tests {
     }
 
     #[test]
-    fn strong_bias_enters_without_slope_agreement() {
+    fn a_stable_late_offset_gets_placement_not_speed() {
         let mut state = TimingCueState::new();
-        // Improving (negative slope) but still far late: the magnitude alone
-        // is actionable.
-        let strongly_late = snapshot(30.0, -5.0, 12.0, 10);
+        // Flat +30 ms: the offset is real but nothing shows the player losing
+        // ground, so "speed up" would be wrong.
+        let flat_late = snapshot(30.0, 0.0, 4.0, 10);
         assert_eq!(
-            observe_repeated(&mut state, strongly_late, 3),
-            TimingCue::Dragging
+            observe_repeated(&mut state, flat_late, 3),
+            TimingCue::Placement
         );
     }
 
     #[test]
-    fn moderate_bias_without_agreeing_slope_stays_neutral() {
+    fn a_stable_early_offset_gets_placement_not_speed() {
         let mut state = TimingCueState::new();
-        let wobble = snapshot(15.0, 0.0, 25.0, 10);
-        assert_eq!(observe_repeated(&mut state, wobble, 30), TimingCue::Neutral);
+        let flat_early = snapshot(-30.0, 0.0, 4.0, 10);
+        assert_eq!(
+            observe_repeated(&mut state, flat_early, 3),
+            TimingCue::Placement
+        );
+    }
+
+    #[test]
+    fn a_bias_returning_towards_zero_never_reissues_the_old_direction() {
+        let mut state = TimingCueState::new();
+        // Late offset but already improving: placement, never "Pick up".
+        let recovering = snapshot(30.0, -5.0, 12.0, 10);
+        for _ in 0..40 {
+            assert!(!state.observe(recovering).is_speed());
+        }
+    }
+
+    #[test]
+    fn conflicting_voices_withhold_a_whole_player_speed_command() {
+        let mut state = TimingCueState::new();
+        let conflicting = TimingTrendSnapshot {
+            conflicting_voices: true,
+            ..snapshot(40.0, 3.0, 8.0, 12)
+        };
+        for _ in 0..40 {
+            assert!(!state.observe(conflicting).is_speed());
+        }
+    }
+
+    #[test]
+    fn unstable_evidence_withholds_speed_language() {
+        let mut state = TimingCueState::new();
+        // A strong mean from one outlier carries too much spread to act on.
+        let noisy = snapshot(18.0, 3.0, 45.0, 12);
+        for _ in 0..40 {
+            assert!(!state.observe(noisy).is_speed());
+        }
+    }
+
+    #[test]
+    fn alternating_errors_produce_no_whole_player_speed_command() {
+        let mut estimator = crate::timing_trend::TimingTrendEstimator::new();
+        let mut state = TimingCueState::new();
+        for index in 0..40 {
+            let error = if index % 2 == 0 { 40.0 } else { -40.0 };
+            estimator.observe(error, index as f64);
+            assert!(!state.observe(estimator.snapshot()).is_speed());
+        }
+    }
+
+    #[test]
+    fn drifting_series_of_sixteen_quarter_notes_enters_rushing_and_dragging() {
+        let cue_for = |step: f64| {
+            let mut estimator = crate::timing_trend::TimingTrendEstimator::new();
+            let mut state = TimingCueState::new();
+            let mut cue = TimingCue::Neutral;
+            for index in 0..16 {
+                estimator.observe(step * index as f64, index as f64);
+                cue = state.observe(estimator.snapshot());
+            }
+            cue
+        };
+        // 0, -3, ... -45 ms: increasingly early.
+        assert_eq!(cue_for(-3.0), TimingCue::Rushing);
+        // Mirrored sign: increasingly late.
+        assert_eq!(cue_for(3.0), TimingCue::Dragging);
+    }
+
+    #[test]
+    fn placement_then_drift_promotes_to_speed() {
+        let mut estimator = crate::timing_trend::TimingTrendEstimator::new();
+        let mut state = TimingCueState::new();
+        for index in 0..14 {
+            estimator.observe(30.0, index as f64);
+            state.observe(estimator.snapshot());
+        }
+        assert_eq!(state.cue(), TimingCue::Placement);
+        let mut cue = TimingCue::Placement;
+        for index in 0..24 {
+            estimator.observe(index as f64 * 3.0, (14 + index) as f64);
+            cue = state.observe(estimator.snapshot());
+        }
+        assert_eq!(cue, TimingCue::Dragging, "{:?}", estimator.snapshot());
+    }
+
+    #[test]
+    fn flat_thirty_millisecond_offset_asks_for_placement() {
+        let mut estimator = crate::timing_trend::TimingTrendEstimator::new();
+        let mut state = TimingCueState::new();
+        let mut cue = TimingCue::Neutral;
+        for index in 0..16 {
+            estimator.observe(30.0, index as f64);
+            cue = state.observe(estimator.snapshot());
+        }
+        assert_eq!(cue, TimingCue::Placement);
     }
 
     #[test]
@@ -321,12 +489,18 @@ mod tests {
     }
 
     #[test]
-    fn labels_are_plain_and_neutral_is_silent() {
+    fn labels_are_action_first_plain_and_neutral_is_silent() {
         assert_eq!(TimingCue::Neutral.label(), "");
         assert_eq!(TimingCue::Neutral.announcement(), "");
-        assert_eq!(TimingCue::Rushing.label(), "Rushing");
-        assert_eq!(TimingCue::Dragging.label(), "Dragging");
+        assert_eq!(TimingCue::Rushing.label(), "Ease back · Rushing");
+        assert_eq!(TimingCue::Dragging.label(), "Pick up · Dragging");
+        assert_eq!(TimingCue::Placement.label(), "Match the pulse");
+        // Visible and spoken instructions agree.
+        assert_eq!(TimingCue::Rushing.announcement(), "Ease back. Rushing.");
+        assert_eq!(TimingCue::Dragging.announcement(), "Pick up. Dragging.");
+        assert_eq!(TimingCue::Placement.announcement(), "Match the pulse.");
         assert!(!TimingCue::Rushing.announcement().contains("ms"));
         assert!(!TimingCue::Dragging.announcement().contains("bias"));
+        assert!(!TimingCue::Rushing.is_speed() || TimingCue::Rushing.action() == "Ease back");
     }
 }
