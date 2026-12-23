@@ -218,7 +218,7 @@ test('a run with no drum input never shows hit circles',async({page})=>{
   await expect(page.locator('.missed-note-marker')).toHaveCount(0);
 });
 
-// The 70-entry engraving walk performs real engraving work for the whole
+// The catalogue-wide engraving walk performs real engraving work for the whole
 // catalogue, which fills most of a single test's 30 s budget on its own; under
 // fully-parallel CI load it was killed at the last entry (PR #135). Split the
 // manifest across sibling chunk tests so each keeps a wide timing margin while
@@ -238,11 +238,11 @@ for (let engraveChunkStart = 0; engraveChunkStart < manifest.exercises.length; e
   test(`every built-in catalogue entry matches the versioned manifest when engraved (entries ${engraveChunkStart + 1}-${engraveChunkStart + engraveChunk.length})`, async ({ page }) => {
     await page.goto('/');
     expect(manifest.schema_version).toBe(1);
-    expect(manifest.exercises).toHaveLength(70);
+    expect(manifest.exercises).toHaveLength(72);
     const trigger = page.locator('#midi-library-trigger');
     await trigger.click();
     const dialog = page.getByRole('dialog', { name: 'MIDI library' });
-    await expect(dialog.locator('.bundled-entry')).toHaveCount(70);
+    await expect(dialog.locator('.bundled-entry')).toHaveCount(72);
     await page.keyboard.press('Tab');
     await expect.poll(() => page.evaluate(() => document.querySelector('#midi-library-dialog')?.contains(document.activeElement) ?? false)).toBe(true);
     await dialog.getByRole('button', { name: 'Close MIDI library' }).click();

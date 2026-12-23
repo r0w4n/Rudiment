@@ -9661,6 +9661,222 @@
           "equipment"
         ]
       }
+    },
+    {
+      "id": "s01_on_beat_omission",
+      "title": "On-beat omission",
+      "description": "Quarter-note reading with weak-beat omissions",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s01_on_beat_omission.mid",
+      "provenance": "Issue #569, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "ea7afa309c573ce2610d2f8a53880c08c683a91a36cd38ca4d90261d01debbbe",
+      "note_count": 14,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s01_on_beat_omission",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 80
+          },
+          {
+            "tag": "syncopation",
+            "weight": 40
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "f01_singles_quarters"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 1.75,
+            "peak_density": 2.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.0,
+            "repetition_share": 0.5,
+            "phrase_length": 2,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #569, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s01_on_beat_omission_placement",
+      "title": "On-beat omission placement",
+      "description": "Quarter-note reading moving one weak-beat omission",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s01_on_beat_omission_placement.mid",
+      "provenance": "Issue #569, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "4d213020bcd57b8a5d22f6c731ac9084a795ec5d3bdc149475ce9ae2da28d8b5",
+      "note_count": 14,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s01_on_beat_omission_placement",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 85
+          },
+          {
+            "tag": "syncopation",
+            "weight": 45
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s01_on_beat_omission"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 1.75,
+            "peak_density": 2.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.25,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #569, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
     }
   ]
 }
