@@ -148,6 +148,10 @@ pub struct MusicalOnset {
     pub velocity: u8,
     pub instrument: Instrument,
     pub hand: Hand,
+    /// The notated articulation (rim, open hat, wires off, ...). It is not part
+    /// of the onset identity, but a changed articulation is a real musical
+    /// change that a dynamics view must still show.
+    pub articulation: crate::Articulation,
 }
 
 impl MusicalOnset {
@@ -190,6 +194,10 @@ impl fmt::Display for OnsetKey {
 #[derive(Debug, Clone)]
 pub struct MusicalEvidence {
     pub meter: Meter,
+    /// Tempo when the evidence came from a parsed exercise. Tempo is not part
+    /// of the onset identity, but it is a musical property of the material, so
+    /// the structure view records it.
+    pub tempo_bpm: Option<f64>,
     pub onsets: Vec<MusicalOnset>,
 }
 
@@ -200,14 +208,16 @@ impl MusicalEvidence {
     /// tick order. We re-place each hit by exact bar arithmetic; the parser's
     /// floating-point beat is never used for comparison.
     pub fn from_exercise(exercise: &Exercise) -> Self {
-        Self::from_hits(
+        let mut evidence = Self::from_hits(
             Meter {
                 numerator: exercise.meter_numerator,
                 denominator: exercise.meter_denominator,
             },
             exercise.ticks_per_beat,
             &exercise.hits,
-        )
+        );
+        evidence.tempo_bpm = Some(exercise.tempo_bpm);
+        evidence
     }
 
     pub fn from_hits(meter: Meter, ticks_per_beat: u16, hits: &[crate::ExpectedHit]) -> Self {
@@ -224,10 +234,15 @@ impl MusicalEvidence {
                 velocity: hit.velocity,
                 instrument: hit.instrument,
                 hand: hit.hand,
+                articulation: hit.articulation,
             });
         }
         onsets.sort();
-        Self { meter, onsets }
+        Self {
+            meter,
+            tempo_bpm: None,
+            onsets,
+        }
     }
 
     pub fn keys(&self) -> Vec<OnsetKey> {
@@ -349,11 +364,14 @@ impl FingerprintSet {
                 .unwrap_or_else(|| format!("{:?}", onset.hand));
             set.limb.push(format!("{position}:{limb}"));
             // Velocity is bucketed into authored dynamic layers rather than
-            // kept raw: a uniform offset is not a new dynamic objective.
+            // kept raw: a uniform offset is not a new dynamic objective. The
+            // articulation is included because a rim instead of a centre is a
+            // real change even at the same velocity.
             set.dynamics.push(format!(
-                "{position}:{}:{}",
+                "{position}:{}:{}:{:?}",
                 onset.note,
-                dynamic_layer(onset.velocity)
+                dynamic_layer(onset.velocity),
+                onset.articulation
             ));
         }
         let bars: Vec<String> = evidence
@@ -374,6 +392,9 @@ impl FingerprintSet {
             .into_iter()
             .collect();
         set.structure = bars;
+        if let Some(tempo) = evidence.tempo_bpm {
+            set.structure.push(format!("tempo:{tempo:.3}"));
+        }
         set.silence = silences
             .iter()
             .map(|(bar, offset)| format!("{bar}@{offset}"))
@@ -1232,6 +1253,18 @@ pub fn check_chester_like(
             "a reading bar has no same-bar groove/system context".into(),
         ));
     }
+    // A ghost or ornament must sit inside a bar that carries groove or reading
+    // context. Onsets in a padding bar are not part of the exercise, however
+    // quietly they are played.
+    let onset_bars: BTreeSet<u32> = actual.iter().map(|key| key.bar).collect();
+    let context_bars: BTreeSet<u32> = system_bars.union(&reading_bars).copied().collect();
+    let outside: Vec<u32> = onset_bars.difference(&context_bars).copied().collect();
+    if !outside.is_empty() {
+        failures.push((
+            Criterion::C7,
+            format!("onsets outside groove bars: {outside:?}"),
+        ));
+    }
     // C8: no limb is assigned incompatible simultaneous strokes.
     let mut simultaneous: BTreeMap<(u32, QuarterPosition), Vec<Limb>> = BTreeMap::new();
     for key in &actual {
@@ -1410,10 +1443,11 @@ fn bar_patterns(keys: &[OnsetKey]) -> BTreeMap<u32, Vec<QuarterPosition>> {
 mod tests {
     use super::*;
     use crate::authoring::{
-        Authorship, EventRef, EventSelector, ExpectedSilence, InapplicableField, LimbAssignment,
-        NotationIntent, PedagogicalMethod, ProfileField,
+        Authorship, EventRef, EventSelector, ExpectedSilence, InapplicableField,
+        LEGACY_PROFILE_EXEMPT_IDS, LearningRole, LimbAssignment, NotationIntent, PedagogicalMethod,
+        ProfileField, SequenceKind, validate_sequence,
     };
-    use crate::{ExpectedHit, Instrument};
+    use crate::{Articulation, ExpectedHit, Instrument, TempoChange};
 
     fn meter() -> Meter {
         Meter {
@@ -1759,6 +1793,7 @@ mod tests {
             velocity: 40,
             instrument: Instrument::Snare,
             hand: Hand::R,
+            articulation: Articulation::Center,
         });
         evidence.onsets.sort();
         let failures = check_reed_like(&expectation(), &evidence);
@@ -1776,10 +1811,13 @@ mod tests {
         let mut expected = expectation();
         expected.silences.push((1, QuarterPosition::new(0, 1)));
         let failures = check_reed_like(&expected, &evidence);
-        assert!(
+        assert_eq!(
             failures
                 .iter()
-                .any(|(criterion, _)| *criterion == Criterion::R4)
+                .map(|(criterion, _)| *criterion)
+                .collect::<Vec<_>>(),
+            vec![Criterion::R4],
+            "{failures:?}"
         );
 
         let mut profile = profile(&expectation().reading);
@@ -1810,11 +1848,17 @@ mod tests {
                 .iter()
                 .any(|error| matches!(error, MusicalProfileError::DuplicateExpectedOnset { .. }))
         );
-        assert!(errors.iter().any(|error| matches!(
-            error,
-            MusicalProfileError::ExpectedEventMissing { .. }
-                | MusicalProfileError::UnexpectedOnset { .. }
-        )));
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error, MusicalProfileError::UnexpectedOnset { .. }))
+        );
+        assert!(
+            !errors
+                .iter()
+                .any(|error| matches!(error, MusicalProfileError::ExpectedEventMissing { .. })),
+            "the duplicated position still exists in the MIDI: {errors:?}"
+        );
     }
 
     #[test]
@@ -2347,5 +2391,371 @@ mod tests {
         )
         .fingerprints(&reading, &BTreeSet::new());
         assert_ne!(with_ghost.dynamics, without_ghost.dynamics);
+    }
+
+    fn exercise_fixture(
+        id: &str,
+        title: &str,
+        ticks_per_beat: u16,
+        tempo_bpm: f64,
+        track_name: &str,
+        hits: Vec<ExpectedHit>,
+    ) -> Exercise {
+        let end_tick = hits
+            .iter()
+            .map(|hit| hit.tick + hit.raw_duration_ticks.unwrap_or(0))
+            .max()
+            .unwrap_or(0);
+        Exercise {
+            id: id.into(),
+            title: title.into(),
+            content_hash: format!("incidental-{id}"),
+            schema_version: 1,
+            ticks_per_beat,
+            tempo_bpm,
+            tempo_map: vec![TempoChange {
+                tick: 0,
+                beat: 0.0,
+                bpm: tempo_bpm,
+            }],
+            end_tick,
+            meter_numerator: 4,
+            meter_denominator: 4,
+            hits,
+            track_names: vec![track_name.into()],
+            playable_tracks: Vec::new(),
+            selected_track: 0,
+            warnings: Vec::new(),
+        }
+    }
+
+    fn reencode(source: &ExpectedHit, ticks_per_beat: u16) -> ExpectedHit {
+        let factor = u64::from(ticks_per_beat / 480);
+        ExpectedHit {
+            tick: source.tick * factor,
+            beat: source.tick as f64 * factor as f64 / f64::from(ticks_per_beat),
+            notation_beat: source.tick as f64 * factor as f64 / f64::from(ticks_per_beat),
+            raw_duration_ticks: source.raw_duration_ticks.map(|duration| duration * factor),
+            ..source.clone()
+        }
+    }
+
+    fn hash_keys(keys: &[OnsetKey]) -> String {
+        digest(&keys.iter().map(ToString::to_string).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_renamed_reencoded_clone_is_still_a_duplicate() {
+        // Two real exercise fixtures: different ID, title, track name and PPQ
+        // resolution, identical music.
+        let original_hits = vec![
+            hit(0, 38, 96, Hand::R),
+            hit(480, 38, 96, Hand::L),
+            hit(960, 42, 80, Hand::R),
+        ];
+        let original = exercise_fixture(
+            "original",
+            "Original",
+            480,
+            100.0,
+            "Snare",
+            original_hits.clone(),
+        );
+        let renamed = exercise_fixture(
+            "renamed-copy",
+            "A completely different title",
+            960,
+            100.0,
+            "Drum Kit Track 7",
+            original_hits.iter().map(|hit| reencode(hit, 960)).collect(),
+        );
+        let left = MusicalEvidence::from_exercise(&original);
+        let right = MusicalEvidence::from_exercise(&renamed);
+        assert_eq!(
+            compare(&left.keys(), &right.keys()),
+            MusicalDifference::Duplicate
+        );
+        let empty = BTreeSet::new();
+        assert_eq!(
+            left.fingerprints(&left.key_set(), &empty),
+            right.fingerprints(&right.key_set(), &empty),
+            "metadata and encoding do not change any fingerprint"
+        );
+    }
+
+    #[test]
+    fn an_extra_tempo_or_articulation_change_is_not_a_duplicate() {
+        let hits = vec![hit(0, 38, 96, Hand::R), hit(480, 38, 96, Hand::R)];
+        let slow = MusicalEvidence::from_exercise(&exercise_fixture(
+            "slow",
+            "Slow",
+            480,
+            80.0,
+            "Snare",
+            hits.clone(),
+        ));
+        let fast = MusicalEvidence::from_exercise(&exercise_fixture(
+            "fast", "Fast", 480, 120.0, "Snare", hits,
+        ));
+        // Tempo does not change the onset identity...
+        assert_eq!(
+            compare(&slow.keys(), &fast.keys()),
+            MusicalDifference::Duplicate
+        );
+        // ...but the structure view records it.
+        let empty = BTreeSet::new();
+        assert_ne!(
+            slow.fingerprints(&slow.key_set(), &empty).structure,
+            fast.fingerprints(&fast.key_set(), &empty).structure
+        );
+
+        let center = MusicalEvidence::from_hits(meter(), 480, &[hit(0, 38, 96, Hand::R)]);
+        let rim = MusicalEvidence::from_hits(
+            meter(),
+            480,
+            &[ExpectedHit {
+                articulation: Articulation::Rim,
+                ..hit(0, 38, 96, Hand::R)
+            }],
+        );
+        assert_eq!(
+            compare(&center.keys(), &rim.keys()),
+            MusicalDifference::Duplicate
+        );
+        assert_ne!(
+            center.fingerprints(&center.key_set(), &empty).dynamics,
+            rim.fingerprints(&rim.key_set(), &empty).dynamics,
+            "a rim instead of a centre is a real articulation change"
+        );
+    }
+
+    #[test]
+    fn repeated_padding_is_reported_as_an_addition() {
+        let base = snare_evidence();
+        let mut padded = base.clone();
+        let padding: Vec<MusicalOnset> = base
+            .onsets
+            .iter()
+            .filter(|onset| onset.bar == 1)
+            .map(|onset| MusicalOnset {
+                bar: 5,
+                ..onset.clone()
+            })
+            .collect();
+        padded.onsets.extend(padding.iter().cloned());
+        padded.onsets.sort();
+        let mut added: Vec<OnsetKey> = padding.iter().map(MusicalOnset::key).collect();
+        added.sort();
+        assert_eq!(
+            compare(&base.keys(), &padded.keys()),
+            MusicalDifference::Added(added),
+            "a repeated padding bar is new material, not a duplicate"
+        );
+    }
+
+    #[test]
+    fn a_paradiddle_reading_brief_fails_r3() {
+        // A paradiddle (RLRR LRLL) repeated every bar is one bar-onset
+        // pattern, so it does not exercise reading across changing bars.
+        let hands = [
+            Hand::R,
+            Hand::L,
+            Hand::R,
+            Hand::R,
+            Hand::L,
+            Hand::R,
+            Hand::L,
+            Hand::L,
+        ];
+        let hits: Vec<ExpectedHit> = (0..2)
+            .flat_map(|bar| {
+                hands
+                    .iter()
+                    .enumerate()
+                    .map(move |(index, hand)| hit(bar * 1920 + index as u64 * 240, 38, 96, *hand))
+            })
+            .collect();
+        let evidence = MusicalEvidence::from_hits(meter(), 480, &hits);
+        let mut expected = expectation();
+        expected.reading = evidence.keys();
+        expected.limbs = expected
+            .reading
+            .iter()
+            .map(|key| (*key, Limb::Rh))
+            .collect();
+        expected.silences.clear();
+        let failures = check_reed_like(&expected, &evidence);
+        assert_eq!(
+            failures
+                .iter()
+                .map(|(criterion, _)| *criterion)
+                .collect::<Vec<_>>(),
+            vec![Criterion::R3],
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn a_changed_anchor_breaks_the_fixed_cycle() {
+        let evidence = chester_evidence();
+        let mut expected = chester_expectation();
+        let anchor = expected.fixed_cycles[&Limb::Rf][0];
+        expected.fixed_cycles.get_mut(&Limb::Rf).unwrap()[0] = OnsetKey {
+            offset: QuarterPosition::new(1, 2),
+            ..anchor
+        };
+        let failures = check_chester_like(&expected, &evidence);
+        assert_eq!(
+            failures
+                .iter()
+                .map(|(criterion, _)| *criterion)
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([Criterion::C4]),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn a_ghost_outside_groove_bars_fails_c7() {
+        let mut evidence = chester_evidence();
+        evidence.onsets.push(MusicalOnset {
+            bar: 3,
+            offset: QuarterPosition::ZERO,
+            note: 38,
+            channel: 9,
+            velocity: 30,
+            instrument: Instrument::Snare,
+            hand: Hand::R,
+            articulation: Articulation::Center,
+        });
+        evidence.onsets.sort();
+        let mut expected = chester_expectation();
+        // Resolve the ghost's limb so C1 passes: the failure must be about its
+        // bar, not about a missing assignment.
+        expected.limbs.insert(key(3, 0, 1, 38), Limb::Lh);
+        let failures = check_chester_like(&expected, &evidence);
+        assert!(
+            failures
+                .iter()
+                .any(|(criterion, message)| *criterion == Criterion::C7
+                    && message.contains("outside groove")),
+            "{failures:?}"
+        );
+        assert!(
+            !failures
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::C1),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn assessment_material_cannot_leak_into_a_teaching_sequence() {
+        let reading = expectation().reading;
+        let teaching = profile(&reading);
+        let mut assessment = profile(&reading);
+        assessment.exercise_id = "assessment-example".into();
+        assessment.role = LearningRole::Assessment;
+        assessment.assessment_reference = Some(teaching.exercise_id.clone());
+        assessment
+            .inapplicable_fields
+            .retain(|field| field.field != ProfileField::AssessmentReference);
+        let profiles = vec![assessment, teaching];
+        let errors = validate_sequence(&profiles, &["assessment-example"], SequenceKind::Teaching)
+            .expect_err("assessment material leaked into a teaching sequence");
+        assert!(
+            errors.iter().any(|error| matches!(
+                error,
+                crate::authoring::AuthoringError::AssessmentMaterialInSequence { .. }
+            )),
+            "{errors:?}"
+        );
+        validate_sequence(&profiles, &["assessment-example"], SequenceKind::Assessment)
+            .expect("an assessment sequence may use assessment material");
+    }
+
+    #[test]
+    fn tranche_fixtures_reconcile_subsets_and_the_complete_set() {
+        let base: BTreeSet<String> = LEGACY_PROFILE_EXEMPT_IDS
+            .iter()
+            .map(|id| id.to_string())
+            .collect();
+        assert_eq!(base.len(), 70);
+        // #569-#578: 20 teaching/consolidation files plus one matched
+        // assessment in #572. Synthetic IDs stand in for the future assets so
+        // the reconciliation can be demonstrated before they land.
+        let teaching: BTreeSet<String> = (1..=20)
+            .map(|index| format!("tranche-569-578-teaching-{index:02}"))
+            .collect();
+        let assessment: BTreeSet<String> = ["tranche-572-assessment".to_string()].into();
+        let complete_additions: BTreeSet<String> = teaching.union(&assessment).cloned().collect();
+        assert_eq!(complete_additions.len(), 21);
+        assert!(
+            teaching.is_disjoint(&assessment),
+            "the matched assessment is isolated from the teaching subset"
+        );
+
+        // Subsets reconcile before every ticket lands.
+        for subset in [
+            teaching.iter().take(3).cloned().collect::<BTreeSet<_>>(),
+            teaching.clone(),
+        ] {
+            let current: BTreeSet<String> = base.union(&subset).cloned().collect();
+            let delta = reconcile_inventory(&base, &current, &subset).expect("subset reconciles");
+            assert_eq!(delta.added, subset);
+            assert_eq!(delta.unchanged, base);
+        }
+
+        // The complete fixture set reconciles: 70 baseline + 21 additions.
+        let complete: BTreeSet<String> = base.union(&complete_additions).cloned().collect();
+        assert_eq!(complete.len(), 91);
+        let delta = reconcile_inventory(&base, &complete, &complete_additions)
+            .expect("complete tranche reconciles");
+        assert_eq!(delta.added, complete_additions);
+
+        // Same count, different ID: a replacement cannot offset an addition.
+        let replaced: BTreeSet<String> = base
+            .union(&teaching)
+            .cloned()
+            .chain(["tranche-undeclared".to_string()])
+            .collect();
+        let errors = reconcile_inventory(&base, &replaced, &teaching)
+            .expect_err("an undeclared addition is reported");
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error, InventoryError::UnexpectedAddition(_)))
+        );
+
+        // A declared addition that did not land is reported, not skipped.
+        let incomplete: BTreeSet<String> = base
+            .union(&teaching.iter().skip(1).cloned().collect())
+            .cloned()
+            .collect();
+        let errors = reconcile_inventory(&base, &incomplete, &teaching)
+            .expect_err("a missing addition is reported");
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error, InventoryError::MissingAddition(_)))
+        );
+    }
+
+    #[test]
+    fn a_musical_mutation_regenerates_its_hash_and_still_fails() {
+        let original = vec![key(1, 0, 1, 38), key(1, 1, 1, 38)];
+        let original_hash = hash_keys(&original);
+        let mut mutated = original.clone();
+        mutated[1] = key(1, 1, 1, 42);
+        let mutated_hash = hash_keys(&mutated);
+        // The incidental content hash is regenerated for the mutation...
+        assert_ne!(original_hash, mutated_hash);
+        // ...so a hash comparison is not what rejects it; the musical
+        // predicate is, and it names the actual difference.
+        assert_eq!(compare(&original, &mutated), MusicalDifference::Different);
+        // Re-hashing an unchanged fixture stays a duplicate: the fixture is
+        // not trivially different because of the hash.
+        assert_eq!(hash_keys(&original), original_hash);
+        assert_eq!(compare(&original, &original), MusicalDifference::Duplicate);
     }
 }

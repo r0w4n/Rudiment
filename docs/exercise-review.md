@@ -47,6 +47,16 @@ change, so a deletion or replacement can never offset an addition. A subset of
 the tranche can be reconciled before every ticket lands; the complete
 inventory is reconciled once they do.
 
+`tranche_fixtures_reconcile_subsets_and_the_complete_set` demonstrates this
+without waiting for the future assets: it uses the 70 frozen legacy IDs as the
+merge base and synthetic IDs for the #569-#578 tranche (20 teaching/
+consolidation files plus the matched assessment from #572). It reconciles a
+three-ID subset, the 20 teaching files, and the complete 21-addition set
+(70 + 21 = 91), and it rejects both a same-count replacement and a missing
+declared addition. The matched assessment ID is kept disjoint from the teaching
+subset; `assessment_material_cannot_leak_into_a_teaching_sequence` rejects it
+if it is routed through a teaching sequence.
+
 The combined pathway check is the `learning_paths` test command above. It
 exercises all branches, stage order, assessment exclusion, equipment fallback
 and shared history/mastery. The assessment-isolation rule at the profile layer
@@ -54,8 +64,11 @@ is also covered by
 `cargo test -p rudiment-core --locked assessment_material_cannot_enter_teaching_prerequisite_or_recommendation_sequences`.
 
 A musical mutation must regenerate any incidental hash in the fixture so that
-a hash mismatch cannot mask a weak predicate. When a check fails, fix the
-material or the predicate - never the assertion.
+a hash mismatch cannot mask a weak predicate.
+`a_musical_mutation_regenerates_its_hash_and_still_fails` recomputes the
+content hash after changing a note and shows that the musical predicate, not
+the hash, reports the difference. When a check fails, fix the material or the
+predicate - never the assertion.
 
 ## Review record
 

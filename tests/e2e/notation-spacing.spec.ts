@@ -168,6 +168,30 @@ test('first and last bar keep chords, sticking, accents and rests in both layout
   await page.setViewportSize({ width: 420, height: 800 });
   await expect.poll(() => page.locator('#notation svg').getAttribute('data-bars-per-line')).toBe('1');
   expect(await page.locator('#notation').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+  // Tablet layout keeps the same first/last-bar material visible.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect(page.locator('#notation svg')).toBeVisible();
+  await expect(page.locator('.score-note[data-score-bar="0"]').first()).toBeVisible();
+  await expect(page.locator('.score-note[data-score-bar="3"]').last()).toBeVisible();
+  await expect(page.locator('[data-score-rest]').first()).toBeVisible();
+  expect(await page.locator('#notation').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+  // Loop boundary: selecting the first and last bar marks exactly those bars,
+  // so a loop over the whole exercise has an explicit, inspectable boundary.
+  await page.evaluate(() =>
+    (window as unknown as { rudiment: { setSelectedBars(bars: number[]): void } })
+      .rudiment.setSelectedBars([0, 3]),
+  );
+  await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(2);
+  await expect(page.locator('.score-bar-highlight.selected[data-score-bar="0"]')).toHaveCount(1);
+  await expect(page.locator('.score-bar-highlight.selected[data-score-bar="3"]')).toHaveCount(1);
+  await expect(page.locator('.score-bar-highlight[aria-pressed="true"]')).toHaveCount(2);
+  await page.evaluate(() =>
+    (window as unknown as { rudiment: { setSelectedBars(bars: number[]): void } })
+      .rudiment.setSelectedBars([]),
+  );
+  await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(0);
 });
 
 test('mixed subdivisions and rests stay on the same beat-relative grid', async ({ page }) => {
