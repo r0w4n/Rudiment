@@ -2061,10 +2061,11 @@ mod tests {
             curated_order: foundations::FOUNDATIONS_ORDER.to_vec(),
         };
         let entries = view_entries(&view);
-        // 43 two-limb entries, the two L03 three-limb systems (#575) and the
-        // two G01 kick-variation bridge entries plus the two G02 kick-phrase
-        // studies (#576, #577).
-        assert_eq!(entries.len(), 49);
+        // 43 two-limb entries, the two L03 three-limb systems (#575), the
+        // two G01 kick-variation bridge entries, the two G02 kick-phrase
+        // studies (#576, #577) and the two G03 ghost-note groove studies
+        // (#578).
+        assert_eq!(entries.len(), 51);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2540,8 +2541,10 @@ mod tests {
                 ("f14_basic_groove_quarters", 8),
                 ("f15_basic_groove_eighths", 8),
                 ("g01_kick_variation_bridge", 8),
+                ("g03_ghost_groove_1and", 8),
                 ("f17_groove_and_fill", 8),
                 ("f16_basic_groove_moving_kick", 8),
+                ("g03_ghost_groove_1and_3and", 8),
                 ("g01_kick_variation_bridge_displaced", 8),
                 ("g02_kick_phrase_alternating", 8),
                 ("g02_kick_phrase_pairing", 8),
@@ -2583,6 +2586,8 @@ mod tests {
                 ("g02_kick_phrase_alternating", 2),
                 ("g02_kick_phrase_pairing", 2),
                 ("f16_basic_groove_moving_kick", 2),
+                ("g03_ghost_groove_1and", 3),
+                ("g03_ghost_groove_1and_3and", 3),
                 ("w12_advanced_warmup", 3),
                 ("f13_accent_ghost_control", 3),
             ],

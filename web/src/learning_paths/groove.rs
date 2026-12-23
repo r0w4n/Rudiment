@@ -81,6 +81,8 @@ pub(super) fn groove_definition() -> LearningPathDefinition {
                 "g01_kick_variation_bridge_displaced",
                 "g02_kick_phrase_alternating",
                 "g02_kick_phrase_pairing",
+                "g03_ghost_groove_1and",
+                "g03_ghost_groove_1and_3and",
             ],
             curated_order: Vec::new(),
         },
@@ -114,5 +116,53 @@ pub(super) fn groove_definition() -> LearningPathDefinition {
                 focus_exception: None,
             },
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::learning_paths::steps_of;
+
+    const GHOST_STUDIES: [&str; 2] = ["g03_ghost_groove_1and", "g03_ghost_groove_1and_3and"];
+
+    fn ghost_stage_ids(stages: Vec<LearningStageDefinition>) -> Vec<(&'static str, String)> {
+        let definition = LearningPathDefinition {
+            stages,
+            ..groove_definition()
+        };
+        let steps = steps_of(&definition);
+        GHOST_STUDIES
+            .into_iter()
+            .map(|id| {
+                let step = steps
+                    .iter()
+                    .find(|step| step.exercise_id == id)
+                    .unwrap_or_else(|| panic!("{id} resolves"));
+                (id, step.stage_id.to_string())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ghost_studies_land_in_dynamics_with_and_without_the_kick_branch() {
+        let expected: Vec<(&str, String)> = GHOST_STUDIES
+            .into_iter()
+            .map(|id| (id, "groove-dynamics".to_string()))
+            .collect();
+
+        // The real pathway: the kick-placement stage is present but cannot
+        // claim the ghosts because their dynamic contrast exceeds its 0.1
+        // ceiling.
+        assert_eq!(ghost_stage_ids(groove_definition().stages), expected);
+
+        // Without the kick branch entirely, the dynamics bound still claims
+        // both studies, so their placement does not depend on that branch.
+        let without_kick: Vec<LearningStageDefinition> = groove_definition()
+            .stages
+            .into_iter()
+            .filter(|stage| stage.id != "groove-kick-variation")
+            .collect();
+        assert_eq!(ghost_stage_ids(without_kick), expected);
     }
 }

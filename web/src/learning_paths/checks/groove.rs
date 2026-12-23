@@ -305,6 +305,62 @@ fn groove_dynamics_stage_records_velocity_assessment_in_metadata() {
 }
 
 #[test]
+fn ghost_groove_studies_resolve_to_the_dynamics_stage() {
+    let steps = path_steps(GROOVE_ID).expect("steps resolve");
+    let index = |id: &str| {
+        steps
+            .iter()
+            .position(|step| step.exercise_id == id)
+            .unwrap_or_else(|| panic!("{id} is a Groove step"))
+    };
+    let single = index("g03_ghost_groove_1and");
+    let double = index("g03_ghost_groove_1and_3and");
+
+    for id in ["g03_ghost_groove_1and", "g03_ghost_groove_1and_3and"] {
+        assert_eq!(
+            steps.iter().filter(|step| step.exercise_id == id).count(),
+            1,
+            "{id} resolves once"
+        );
+    }
+    assert!(single < double, "the 8-ghost study comes before the 16-ghost one");
+    assert_eq!(steps[single].stage_index, 3);
+    assert_eq!(steps[double].stage_index, 3);
+
+    // The offbeat share alone would let the kick-placement selector claim
+    // these: the ghost exercises keep the steady kick but add offbeat snare
+    // strokes. Their velocity contrast is what moves them to dynamics.
+    // Assert both sides of the boundary: above the placement stage's 0.1
+    // ceiling (so the kick branch cannot take them) and at or above the
+    // dynamics stage's 0.2 floor (so they land there even without that
+    // branch).
+    for id in ["g03_ghost_groove_1and", "g03_ghost_groove_1and_3and"] {
+        let features = &catalogue_entry(id)
+            .expect("catalogued")
+            .metadata
+            .difficulty
+            .as_ref()
+            .expect("profiled")
+            .features;
+        assert!(
+            features.offbeat_onset_share >= 0.35,
+            "{id} offbeat share {:?}",
+            features.offbeat_onset_share
+        );
+        assert!(
+            features.accent_ghost_contrast > 0.1,
+            "{id} contrast {:?}",
+            features.accent_ghost_contrast
+        );
+        assert!(
+            features.accent_ghost_contrast >= 0.2,
+            "{id} contrast {:?}",
+            features.accent_ghost_contrast
+        );
+    }
+}
+
+#[test]
 fn groove_reuses_foundations_exercises_with_shared_mastery() {
     let exercise = path_steps(GROOVE_ID)
         .expect("groove steps")
