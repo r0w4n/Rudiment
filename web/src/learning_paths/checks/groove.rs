@@ -216,6 +216,49 @@ fn kick_variation_bridge_orders_addition_then_displacement_before_moving_kick() 
 }
 
 #[test]
+fn kick_phrase_studies_follow_the_bridge_with_the_shorter_period_first() {
+    let steps = path_steps(GROOVE_ID).expect("steps resolve");
+    let index = |id: &str| {
+        steps
+            .iter()
+            .position(|step| step.exercise_id == id)
+            .unwrap_or_else(|| panic!("{id} is a Groove step"))
+    };
+    let displacement = index("g01_kick_variation_bridge_displaced");
+    let alternating = index("g02_kick_phrase_alternating");
+    let pairing = index("g02_kick_phrase_pairing");
+
+    for id in ["g02_kick_phrase_alternating", "g02_kick_phrase_pairing"] {
+        assert_eq!(
+            steps.iter().filter(|step| step.exercise_id == id).count(),
+            1,
+            "{id} resolves once"
+        );
+    }
+    assert!(
+        displacement < alternating && alternating < pairing,
+        "phrase order: bridge B={displacement} ABAB={alternating} AABB={pairing}"
+    );
+    assert_eq!(steps[alternating].stage_index, 2);
+    assert_eq!(steps[pairing].stage_index, 2);
+
+    // The measured phrase length doubles; the groove composite does not see
+    // phrase length, so `family_order` is what keeps the shorter period first.
+    let feature = |id: &str| {
+        catalogue_entry(id)
+            .expect("catalogued")
+            .metadata
+            .difficulty
+            .as_ref()
+            .expect("profiled")
+            .features
+            .phrase_length
+    };
+    assert_eq!(feature("g02_kick_phrase_alternating"), 2);
+    assert_eq!(feature("g02_kick_phrase_pairing"), 4);
+}
+
+#[test]
 fn groove_dynamics_stage_records_velocity_assessment_in_metadata() {
     let steps = path_steps(GROOVE_ID).expect("steps resolve");
     let dynamics: Vec<&PathStep> = steps.iter().filter(|step| step.stage_index == 3).collect();

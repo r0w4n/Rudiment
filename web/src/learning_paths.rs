@@ -2062,8 +2062,9 @@ mod tests {
         };
         let entries = view_entries(&view);
         // 43 two-limb entries, the two L03 three-limb systems (#575) and the
-        // two G01 kick-variation bridge entries (#576).
-        assert_eq!(entries.len(), 47);
+        // two G01 kick-variation bridge entries plus the two G02 kick-phrase
+        // studies (#576, #577).
+        assert_eq!(entries.len(), 49);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2542,6 +2543,8 @@ mod tests {
                 ("f17_groove_and_fill", 8),
                 ("f16_basic_groove_moving_kick", 8),
                 ("g01_kick_variation_bridge_displaced", 8),
+                ("g02_kick_phrase_alternating", 8),
+                ("g02_kick_phrase_pairing", 8),
                 ("w11_intermediate_warmup", 8),
                 ("w12_advanced_warmup", 8),
             ],
@@ -2577,6 +2580,8 @@ mod tests {
                 ("f17_groove_and_fill", 2),
                 ("g01_kick_variation_bridge", 2),
                 ("g01_kick_variation_bridge_displaced", 2),
+                ("g02_kick_phrase_alternating", 2),
+                ("g02_kick_phrase_pairing", 2),
                 ("f16_basic_groove_moving_kick", 2),
                 ("w12_advanced_warmup", 3),
                 ("f13_accent_ghost_control", 3),
