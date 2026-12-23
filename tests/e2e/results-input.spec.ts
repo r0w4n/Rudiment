@@ -1,5 +1,5 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
-import { test, expect, setCountIn } from './fixtures';
+import { BUILTIN_EXERCISE_COUNT, test, expect, setCountIn } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 import { readFileSync } from 'node:fs';
 
@@ -238,11 +238,11 @@ for (let engraveChunkStart = 0; engraveChunkStart < manifest.exercises.length; e
   test(`every built-in catalogue entry matches the versioned manifest when engraved (entries ${engraveChunkStart + 1}-${engraveChunkStart + engraveChunk.length})`, async ({ page }) => {
     await page.goto('/');
     expect(manifest.schema_version).toBe(1);
-    expect(manifest.exercises).toHaveLength(72);
+    expect(manifest.exercises).toHaveLength(BUILTIN_EXERCISE_COUNT);
     const trigger = page.locator('#midi-library-trigger');
     await trigger.click();
     const dialog = page.getByRole('dialog', { name: 'MIDI library' });
-    await expect(dialog.locator('.bundled-entry')).toHaveCount(72);
+    await expect(dialog.locator('.bundled-entry')).toHaveCount(BUILTIN_EXERCISE_COUNT);
     await page.keyboard.press('Tab');
     await expect.poll(() => page.evaluate(() => document.querySelector('#midi-library-dialog')?.contains(document.activeElement) ?? false)).toBe(true);
     await dialog.getByRole('button', { name: 'Close MIDI library' }).click();

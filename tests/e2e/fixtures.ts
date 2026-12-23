@@ -1,4 +1,43 @@
+import { readFileSync } from 'node:fs';
 import { expect as baseExpect, test as baseTest, type Page } from '@playwright/test';
+
+export interface ManifestExercise {
+  id: string;
+  title: string;
+  difficulty: string;
+  exercise_type: string;
+  meter: string;
+  bars: number;
+  starting_bpm: number;
+  note_count: number;
+  pas_number?: number;
+  pas_learning_order?: number;
+}
+
+// The built-in catalogue is data, not a test constant: read the same embedded
+// manifest the app serves so adding an exercise cannot leave stale counts
+// behind across the browser specs.
+export const BUILTIN_MANIFEST = JSON.parse(
+  readFileSync('web/public/exercises/rudiments/manifest.json', 'utf8'),
+) as { schema_version: number; exercises: ManifestExercise[] };
+
+export const BUILTIN_EXERCISES = BUILTIN_MANIFEST.exercises;
+
+export const BUILTIN_EXERCISE_COUNT = BUILTIN_EXERCISES.length;
+
+export function builtinExerciseCount(filter: { difficulty?: string; exerciseType?: string } = {}) {
+  return BUILTIN_EXERCISES.filter(
+    (entry) =>
+      (filter.difficulty === undefined || entry.difficulty === filter.difficulty) &&
+      (filter.exerciseType === undefined || entry.exercise_type === filter.exerciseType),
+  ).length;
+}
+
+// The library's result-count label: "N of TOTAL exercises". Pass a total only
+// when the list also contains personal imports.
+export function libraryResultCount(matching: number, total = BUILTIN_EXERCISE_COUNT) {
+  return `${matching} of ${total} exercises`;
+}
 
 // Booting the WASM application is not the behaviour under test, but it is
 // the slowest first paint in the suite: on a loaded runner it has exceeded

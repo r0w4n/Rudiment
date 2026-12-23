@@ -33,6 +33,22 @@ static SYNCOPATION_ON_BEAT_OMISSION_BOUNDS: [FeatureBound; 5] = [
     FeatureBound::at_least(DifficultyFeature::PatternEntropy, 1.0),
 ];
 
+/// Content bounds for the first strong-beat omission: quarter-grid material on
+/// two hands with no offbeat and no displaced accent, where exactly one bar
+/// downbeat is silent. The lower bound is above zero (a downbeat is really
+/// missing) and the upper bound stays below half the bars, so the PAS
+/// rest-bearing material in the later rests stage is not claimed here. It does
+/// not require PAS technique or a majority of omitted downbeats.
+static SYNCOPATION_STRONG_BEAT_OMISSION_BOUNDS: [FeatureBound; 7] = [
+    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.0),
+    FeatureBound::at_least(DifficultyFeature::OmittedDownbeatShare, 0.000001),
+    FeatureBound::at_most(DifficultyFeature::OmittedDownbeatShare, 0.499),
+    FeatureBound::at_most(DifficultyFeature::Density, 1.999),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
+    FeatureBound::at_least(DifficultyFeature::PatternEntropy, 1.0),
+    FeatureBound::at_most(DifficultyFeature::DisplacedAccentShare, 0.0),
+];
+
 /// The ordered families of on-beat reading content.
 ///
 /// The order is the intended teaching order and is deliberately extensible:
@@ -88,9 +104,10 @@ pub fn classify_on_beat_reading(features: &DifficultyFeatures) -> Option<OnBeatR
 /// It is a metadata view, not a private exercise list: membership comes from
 /// the shared pool's weighted `syncopation` tag, order from that skill's
 /// composite difficulty, and only the pedagogical exceptions are explicit.
-/// Stages are grouped by content (offbeat onsets, omitted downbeats, displaced
-/// accents, sixteenth placements, mixed/displaced phrases, kit transfer)
-/// rather than by position, so each stage's title matches what it teaches.
+/// Stages are grouped by content (weak-beat omissions, a single strong-beat
+/// omission, offbeat onsets, omitted downbeats, displaced accents, sixteenth
+/// placements, mixed/displaced phrases, kit transfer) rather than by position,
+/// so each stage's title matches what it teaches.
 ///
 /// The entry stage keeps the issue's on-beat entry point as the pulse anchor:
 /// it requires a mixed onset share (at least half offbeat, never all), because
@@ -100,9 +117,12 @@ pub fn classify_on_beat_reading(features: &DifficultyFeatures) -> Option<OnBeatR
 /// pinned for the rests stage; one exercise may serve several pathways and
 /// mastery stays shared with PAS 40 and Foundations.
 ///
-/// The on-beat omission stage now precedes it with two authored reading
-/// entries: a quarter pulse with a weak beat missing, then the same silence
-/// moved to another weak beat. [`OnBeatReadingClass`] records the ordered
+/// The on-beat omission stage now precedes it with authored reading entries:
+/// a quarter pulse with a weak beat missing, the same silence moved to another
+/// weak beat, and a silence moved onto strong beat 3. The strong-beat stage
+/// follows with a single silent bar downbeat and a re-entry on beat 2; it is
+/// bounded below half the bars so it does not duplicate the later rests stage
+/// and needs no PAS rudiment. [`OnBeatReadingClass`] records the ordered
 /// families (weak omission, strong omission, sparse offbeat) so later stages
 /// can extend the sequence without changing the current membership.
 ///
@@ -250,6 +270,17 @@ pub(super) fn syncopation_definition() -> LearningPathDefinition {
                 // Quarter-note reading where a weak beat is silent: the pulse
                 // stays on the beat, but the player must count through the gap.
                 selector: StageSelector::Features(&SYNCOPATION_ON_BEAT_OMISSION_BOUNDS),
+                focus_skill: Some(SkillTag::Syncopation),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "syncopation-strong-beat-omissions",
+                title: "Strong-beat omissions",
+                // One bar downbeat is silent while the pulse continues. A
+                // single omission in four bars is intentional: this stage does
+                // not require the majority-downbeat rests of the later stage,
+                // nor a PAS rudiment.
+                selector: StageSelector::Features(&SYNCOPATION_STRONG_BEAT_OMISSION_BOUNDS),
                 focus_skill: Some(SkillTag::Syncopation),
                 focus_exception: None,
             },

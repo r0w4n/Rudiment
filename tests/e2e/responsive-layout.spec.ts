@@ -1,5 +1,5 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
-import { test, expect, setCountIn } from './fixtures';
+import { BUILTIN_EXERCISE_COUNT, test, expect, setCountIn } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 import type { Page } from '@playwright/test';
 
@@ -48,7 +48,7 @@ test('score header actions fit and preserve control order at mobile and desktop 
     expect(layout.bpmLabelVisible,`${width}px hides the BPM label`).toBe(true);
     expect(layout.bpmLabelWithinMetronome,`${width}px misplaces the BPM label`).toBe(true);
     expect(layout.bpmLabelText,`${width}px loses the BPM value`).toMatch(/^\d+ BPM$/);
-    expect(layout.sourceOrder).toEqual(['Switch to Highway','Learning Paths','MIDI library · 72 exercises','Stats','Open settings']);
+    expect(layout.sourceOrder).toEqual(['Switch to Highway','Learning Paths',`MIDI library · ${BUILTIN_EXERCISE_COUNT} exercises`,'Stats','Open settings']);
     expect(layout.order,`${width}px changes score header control order`).toEqual([...layout.order].sort((a,b)=>a-b));
     expect(Math.max(...layout.centerYs)-Math.min(...layout.centerYs),`${width}px unnecessarily wraps score header controls`).toBeLessThanOrEqual(1);
     expect(layout.sizes,`${width}px resizes score header controls`).toEqual([[44,44],[44,44],[44,44],[44,44],[44,44]]);

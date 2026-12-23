@@ -1,5 +1,8 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
-import { expandLibraryFilters, FILTERS_TOGGLE_NAME, test, onboardingTest, expect, setCountIn, openLatencyCalibration } from './fixtures';
+import { builtinExerciseCount, expandLibraryFilters, FILTERS_TOGGLE_NAME, test, onboardingTest, expect, setCountIn, openLatencyCalibration } from './fixtures';
+
+const BEGINNER_COUNT = builtinExerciseCount({ difficulty: 'Beginner' });
+const ADVANCED_COUNT = builtinExerciseCount({ difficulty: 'Advanced' });
 import { selectLoops, setTempo } from './rudiment-helpers';
 
 test('built-in difficulty filter finds playable beginner, intermediate and advanced exercises', async ({page}) => {
@@ -10,12 +13,12 @@ test('built-in difficulty filter finds playable beginner, intermediate and advan
   const difficulty=library.getByLabel('Exercise difficulty');
   await difficulty.selectOption('Beginner');
   // No pagination: every filtered exercise renders in one scrolling list.
-  await expect(library.locator('.bundled-entry')).toHaveCount(23);
+  await expect(library.locator('.bundled-entry')).toHaveCount(BEGINNER_COUNT);
   await expect(library.locator('.bundled-entry')).toContainText(['Singles - quarters','Single Paradiddle']);
   await difficulty.selectOption('Intermediate');
   await expect(library.locator('.bundled-entry').first()).toContainText('Intermediate');
   await difficulty.selectOption('Advanced');
-  await expect(library.locator('.bundled-entry')).toHaveCount(25);
+  await expect(library.locator('.bundled-entry')).toHaveCount(ADVANCED_COUNT);
   await expect(library.locator('.bundled-entry').first()).toContainText('Advanced');
   await difficulty.selectOption('Beginner');
   await library.locator('.bundled-entry .library-load').filter({hasText:'Singles - quarters'}).click();
@@ -37,7 +40,7 @@ test('library difficulty filter persists across reload', async ({page}) => {
   await page.getByRole('button',{name:/MIDI library/}).click();
   // The reopened library starts collapsed and already filtered.
   await expect(page.getByRole('button',{name:FILTERS_TOGGLE_NAME})).toHaveText('Filters (1)');
-  await expect(page.locator('.bundled-entry')).toHaveCount(23);
+  await expect(page.locator('.bundled-entry')).toHaveCount(BEGINNER_COUNT);
   await expandLibraryFilters(page);
   await expect(page.getByRole('dialog',{name:'MIDI library'}).getByLabel('Exercise difficulty')).toHaveValue('Beginner');
 });
