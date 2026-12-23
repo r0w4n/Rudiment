@@ -10,9 +10,10 @@ use rudiment_core::learning::{
     TrialRestoration, baseline_accuracy_pct,
 };
 use rudiment_core::learning::{
-    CanonicalWindows, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig,
-    DiagnosisPreference, DiagnosisRecommendation, ExplanationCode, LearningState, MetronomeSupport,
-    PracticeConditions, PracticeMode, TrialSession, TrialStage, bar_patterns,
+    CanonicalWindows, DecisionGuidance, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy,
+    DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, ExplanationCode,
+    LearningState, MetronomeSupport, PracticeConditions, PracticeMode, TrialSession, TrialStage,
+    bar_patterns,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
@@ -559,6 +560,8 @@ struct AdaptiveDecision {
     bpm: f64,
     bars: Vec<usize>,
     explanation: String,
+    /// Structured facts and the single next action from the learning policy.
+    guidance: Option<DecisionGuidance>,
     /// Accuracy of the just-completed whole-selection attempt, if any.
     attempt_accuracy: Option<f64>,
     /// Tempo the just-completed attempt was performed at.

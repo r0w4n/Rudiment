@@ -1,4 +1,5 @@
 use crate::{AdaptiveDecision, AdaptivePhase, AdaptiveSplash};
+use rudiment_core::learning::DecisionGuidance;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct AdaptiveStatus {
@@ -6,6 +7,9 @@ pub(super) struct AdaptiveStatus {
     pub(super) bpm: f64,
     pub(super) bars: Vec<usize>,
     pub(super) explanation: String,
+    /// Structured facts, the one next action and the success measure. `None`
+    /// only when the learning policy rejected its own decision.
+    pub(super) guidance: Option<DecisionGuidance>,
     /// Accuracy of the just-completed attempt, reported only for
     /// whole-selection attempts so bar and full-piece figures stay apart.
     pub(super) attempt_accuracy: Option<f64>,
@@ -27,6 +31,7 @@ impl AdaptiveStatus {
             bpm: decision.bpm,
             bars: decision.bars.clone(),
             explanation: decision.explanation.clone(),
+            guidance: decision.guidance.clone(),
             attempt_accuracy: decision.attempt_accuracy,
             attempt_bpm: decision.attempt_bpm,
             improvement_points: decision.improvement_points,
@@ -47,6 +52,20 @@ impl AdaptiveStatus {
             reason.push_str(&format!(" \u{00b7} {} BPM", splash_bpm(self.bpm)));
         }
         reason
+    }
+
+    /// The typed player-facing line: what happened and the single next action.
+    /// It is rendered from structured fields, never by parsing [`Self::reason`].
+    pub(super) fn guidance_text(&self) -> Option<String> {
+        self.guidance.as_ref().map(DecisionGuidance::summary_text)
+    }
+
+    /// The quieter success measure: what will be re-checked, without
+    /// promising that another pass will be promoted.
+    pub(super) fn guidance_success(&self) -> Option<String> {
+        self.guidance
+            .as_ref()
+            .map(|guidance| format!("{} {}", guidance.conditions_text(), guidance.success_text()))
     }
 }
 

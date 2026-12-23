@@ -312,6 +312,7 @@
             bpm: 30.0,
             bars: vec![2],
             explanation: String::new(),
+            guidance: None,
             attempt_accuracy: None,
             attempt_bpm: 30.0,
             improvement_points: None,
@@ -354,6 +355,7 @@
             bpm: 60.0,
             bars: vec![2],
             explanation: String::new(),
+            guidance: None,
             attempt_accuracy: None,
             attempt_bpm: 60.0,
             improvement_points: None,
@@ -388,6 +390,7 @@
             bpm: 72.0,
             bars: vec![2],
             explanation: reason.into(),
+            guidance: None,
             attempt_accuracy: Some(65.0),
             attempt_bpm: 80.0,
             improvement_points: Some(4.0),
@@ -435,6 +438,7 @@
             bpm: 72.0,
             bars: vec![0],
             explanation: reason.into(),
+            guidance: None,
             attempt_accuracy: Some(65.0),
             attempt_bpm: 80.0,
             improvement_points: Some(4.0),
@@ -530,6 +534,7 @@
                 bpm: 90.0,
                 bars: vec![0],
                 explanation: "The policy's own reason.".into(),
+                guidance: None,
                 attempt_accuracy: None,
                 attempt_bpm: 90.0,
                 improvement_points: None,
@@ -569,6 +574,7 @@
             bpm: 100.0,
             bars: vec![0, 1, 2, 3],
             explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
+            guidance: None,
             attempt_accuracy: Some(99.0),
             attempt_bpm: 70.0,
             improvement_points: None,
@@ -606,6 +612,7 @@
             attempt_bpm: 100.0,
             improvement_points: Some(18.0),
             baseline_accuracy: Some(12.0),
+            guidance: None,
         };
         assert_eq!(
             AdaptiveSplash::from_status(&status).heading,
@@ -652,6 +659,7 @@
             bpm: 100.0,
             bars: vec![0, 1, 2, 3],
             explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
+            guidance: None,
             attempt_accuracy: Some(99.0),
             attempt_bpm: 70.0,
             improvement_points: None,
@@ -676,5 +684,74 @@
         assert_eq!(
             adaptive_count_in_bars(&resumed, AdaptivePhase::Diagnostic, 2),
             2
+        );
+    }
+
+    /// Coach C04: every preview decision carries the typed guidance the status
+    /// renderer shows, and its stated successor conditions agree with the
+    /// decision itself instead of being reconstructed from prose.
+    #[test]
+    fn coach_preview_carries_typed_guidance_for_every_code() {
+        for code in ExplanationCode::ALL {
+            let decision = coach_preview_decision(*code)
+                .unwrap_or_else(|| panic!("no preview decision for {code:?}"));
+            let status = coach_preview_status(*code)
+                .unwrap_or_else(|| panic!("no preview status for {code:?}"));
+            let guidance = status.guidance.as_ref().expect("typed guidance");
+            assert_eq!(
+                guidance.next.scope, decision.scope,
+                "guidance scope drifted for {code:?}"
+            );
+            assert_eq!(
+                status.guidance.as_ref(),
+                Some(&decision.guidance),
+                "the status must carry the decision's guidance unchanged for {code:?}"
+            );
+            assert!(
+                guidance.next.bpm > 0.0,
+                "the successor tempo must be concrete for {code:?}"
+            );
+            let text = status.guidance_text().expect("rendered guidance");
+            assert!(!text.is_empty(), "empty guidance for {code:?}");
+            assert!(
+                !text.contains("guarantee"),
+                "a pass never promises promotion: {text}"
+            );
+            assert!(
+                !status.guidance_success().unwrap_or_default().is_empty(),
+                "missing success measure for {code:?}"
+            );
+        }
+    }
+
+    /// A short clean pass reports its real count, and a selection with no
+    /// required notes offers a playable selection instead of a result.
+    #[test]
+    fn coach_guidance_reports_counts_and_recovers_from_missing_input() {
+        let status = coach_preview_status(ExplanationCode::EvidenceInsufficient).unwrap();
+        assert_eq!(
+            status.guidance_text().as_deref(),
+            Some("4 of 4 on time. Try the same run.")
+        );
+
+        let conditions = PracticeConditions::new(60.0, MetronomeSupport::Off, 60.0, 100.0);
+        let observation =
+            rudiment_core::learning::AttemptObservation::new(1, "empty", vec![0], conditions);
+        let guidance = DecisionGuidance::from_attempt(
+            &LearningState::new(8),
+            &observation,
+            &rudiment_core::learning::LearningPolicyConfig::default(),
+            rudiment_core::learning::PracticeIntent::Repeat,
+            rudiment_core::learning::PracticeScope::FullSelection,
+            rudiment_core::learning::TempoRequest::Hold,
+            rudiment_core::learning::MetronomeRequest::Hold,
+            rudiment_core::learning::PrecisionRequest::Hold,
+        );
+        assert_eq!(guidance.counts.expected, 0);
+        assert!(guidance.observation_text().contains("No required notes"));
+        assert!(guidance.next_text().contains("Choose a bar with notes"));
+        assert_eq!(
+            guidance.outcome,
+            rudiment_core::learning::GuidanceOutcome::Recover
         );
     }

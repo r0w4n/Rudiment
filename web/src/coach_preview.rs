@@ -204,6 +204,7 @@ pub(super) fn coach_preview_status(code: ExplanationCode) -> Option<AdaptiveStat
         bpm,
         bars,
         explanation: decision.explanation.summary.clone(),
+        guidance: Some(decision.guidance.clone()),
         attempt_accuracy: None,
         attempt_bpm: 60.0,
         improvement_points: None,

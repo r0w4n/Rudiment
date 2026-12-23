@@ -13,6 +13,7 @@
 
 use std::fmt;
 
+use super::guidance::DecisionGuidance;
 use super::mechanisms::{
     Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PracticeArea,
     PrecisionAuthority, PrecisionError, Sustained, conditions_changed,
@@ -399,6 +400,9 @@ pub struct LearningDecision {
     pub precision: PrecisionRequest,
     pub explanation: DecisionExplanation,
     pub evidence: DecisionEvidence,
+    /// Structured facts for the player: observed counts, missing input, the
+    /// single next action, the successor's conditions and the success measure.
+    pub guidance: DecisionGuidance,
 }
 
 impl LearningDecision {
@@ -875,6 +879,16 @@ fn decision(
         precision,
         explanation: DecisionExplanation { code, summary },
         evidence: DecisionEvidence::gather(state, observation, config),
+        guidance: DecisionGuidance::from_attempt(
+            state,
+            observation,
+            config,
+            intent,
+            scope,
+            tempo,
+            metronome,
+            precision,
+        ),
     }
 }
 
@@ -903,8 +917,13 @@ impl From<PrecisionError> for DecisionError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::learning::guidance::{
+        BarLateCount, GuidanceAction, GuidanceOutcome, MissingPrerequisite,
+    };
     use crate::learning::mechanisms::{PrecisionMechanism, PrecisionOwnership};
-    use crate::learning::observation::{BarObservation, CanonicalAttemptResult, ObservationReplay};
+    use crate::learning::observation::{
+        AttemptOutcome, BarObservation, CanonicalAttemptResult, ObservationReplay,
+    };
     use crate::learning::state::LearningState;
 
     fn config() -> LearningPolicyConfig {
@@ -946,6 +965,20 @@ mod tests {
             matched_errors_ms: vec![10.0; perfect],
         }];
         observation
+    }
+
+    fn test_guidance(conditions: PracticeConditions) -> DecisionGuidance {
+        let observation = observation(1, conditions.bpm, conditions.metronome, 4, 4);
+        DecisionGuidance::from_attempt(
+            &LearningState::new(8),
+            &observation,
+            &LearningPolicyConfig::default(),
+            PracticeIntent::Repeat,
+            PracticeScope::FullSelection,
+            TempoRequest::Hold,
+            MetronomeRequest::Hold,
+            PrecisionRequest::Hold,
+        )
     }
 
     fn successful_replay() -> ObservationReplay {
@@ -1165,6 +1198,7 @@ mod tests {
                 familiarisation_remaining: 0,
                 mastery_under_conditions: false,
             },
+            guidance: test_guidance(current),
         };
         assert_eq!(
             decision.validate(&config, current, PrecisionAuthority::PolicyOwned),
@@ -1201,6 +1235,7 @@ mod tests {
                 familiarisation_remaining: 0,
                 mastery_under_conditions: false,
             },
+            guidance: test_guidance(current),
         };
         assert_eq!(
             decision.validate(&config, current, PrecisionAuthority::LegacyAutonomous),
@@ -1224,6 +1259,273 @@ mod tests {
         assert_eq!(
             command.movement,
             crate::learning::mechanisms::PrecisionMovementKind::Tightened
+        );
+    }
+
+    fn decide_with(
+        state: &LearningState,
+        observation: &AttemptObservation,
+        config: &LearningPolicyConfig,
+    ) -> LearningDecision {
+        AdaptiveLearningPolicy.decide(state, observation, config, PrecisionAuthority::PolicyOwned)
+    }
+
+    #[test]
+    fn guidance_reports_real_counts_and_the_late_bar_instead_of_generic_evidence() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let conditions = conditions(60.0, MetronomeSupport::Click, 60.0);
+        let mut observation = AttemptObservation::new(1, "exercise", vec![0, 1, 2], conditions);
+        observation.canonical = CanonicalAttemptResult {
+            expected: 16,
+            perfect: 14,
+            late: 2,
+            ..CanonicalAttemptResult::default()
+        };
+        observation.bars = vec![BarObservation {
+            bar: 2,
+            expected: 4,
+            perfect: 2,
+            late: 2,
+            matched_errors_ms: vec![24.0, 26.0],
+            ..BarObservation {
+                bar: 2,
+                expected: 0,
+                perfect: 0,
+                good: 0,
+                early: 0,
+                late: 0,
+                missed: 0,
+                extra: 0,
+                wrong_instrument: 0,
+                matched_errors_ms: Vec::new(),
+            }
+        }];
+        let mut state = LearningState::new(config.evidence_capacity);
+        state.record(&observation, config.familiarisation_attempts);
+        let decision = decide_with(&state, &observation, &config);
+        let guidance = &decision.guidance;
+
+        assert_eq!(guidance.counts.on_time, 14);
+        assert_eq!(guidance.counts.late, 2);
+        assert_eq!(guidance.late_bars, vec![BarLateCount { bar: 2, late: 2 }]);
+        assert_eq!(
+            guidance.observation_text(),
+            "14 of 16 on time. Two late in bar 3."
+        );
+        assert_eq!(
+            guidance.next_text(),
+            "Try the same run and place them with the click."
+        );
+        assert_eq!(guidance.outcome, GuidanceOutcome::Continue);
+        assert_eq!(guidance.next.metronome, MetronomeSupport::Click);
+        assert_eq!(
+            guidance.conditions_text(),
+            "Next attempt: the full selection at 60 BPM with the click."
+        );
+        assert!(
+            guidance.success_text().contains("or better is the target"),
+            "the success measure stays explicit: {}",
+            guidance.success_text()
+        );
+        assert!(
+            !guidance.next_text().contains("guarantee"),
+            "no pass promises a promotion"
+        );
+    }
+
+    #[test]
+    fn guidance_keeps_reporting_facts_beyond_the_evidence_window() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let conditions = conditions(60.0, MetronomeSupport::Click, 60.0);
+        let mut state = LearningState::new(config.evidence_capacity);
+        let mut last = None;
+        for attempt in 1..=12 {
+            let mut observation =
+                AttemptObservation::new(attempt, "exercise", vec![0, 1, 2, 3], conditions);
+            observation.canonical = CanonicalAttemptResult {
+                expected: 16,
+                perfect: 14,
+                late: 2,
+                ..CanonicalAttemptResult::default()
+            };
+            observation.bars = vec![BarObservation {
+                bar: 2,
+                expected: 4,
+                perfect: 2,
+                late: 2,
+                matched_errors_ms: vec![24.0, 26.0],
+                ..BarObservation {
+                    bar: 2,
+                    expected: 0,
+                    perfect: 0,
+                    good: 0,
+                    early: 0,
+                    late: 0,
+                    missed: 0,
+                    extra: 0,
+                    wrong_instrument: 0,
+                    matched_errors_ms: Vec::new(),
+                }
+            }];
+            state.record(&observation, config.familiarisation_attempts);
+            last = Some(decide_with(&state, &observation, &config));
+        }
+        let decision = last.unwrap();
+        assert_eq!(
+            decision.guidance.observation_text(),
+            "14 of 16 on time. Two late in bar 3."
+        );
+        assert_eq!(decision.guidance.success.remaining_attempts, 0);
+        assert_eq!(decision.guidance.success.next_checkpoint_attempt, None);
+        assert!(decision.guidance.success_text().contains("Enough"));
+    }
+
+    #[test]
+    fn guidance_distinguishes_missing_input_from_a_timing_problem() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let conditions = conditions(60.0, MetronomeSupport::Click, 60.0);
+
+        let guidance_for = |canonical: CanonicalAttemptResult| {
+            let mut observation = AttemptObservation::new(1, "exercise", vec![0, 1], conditions);
+            observation.canonical = canonical;
+            decide_with(&LearningState::new(8), &observation, &config).guidance
+        };
+
+        let no_notes = guidance_for(CanonicalAttemptResult::default());
+        assert_eq!(no_notes.missing, Some(MissingPrerequisite::NoRequiredNotes));
+        assert_eq!(no_notes.action, GuidanceAction::ChoosePlayableSelection);
+        assert_eq!(no_notes.outcome, GuidanceOutcome::Recover);
+
+        let no_hits = guidance_for(CanonicalAttemptResult {
+            expected: 4,
+            missed: 4,
+            ..CanonicalAttemptResult::default()
+        });
+        assert_eq!(no_hits.missing, Some(MissingPrerequisite::NoHits));
+        assert_eq!(no_hits.action, GuidanceAction::RetryAfterInputCheck);
+        assert_eq!(no_hits.next_text(), "Check the kit, then retry.");
+
+        let unmatched = guidance_for(CanonicalAttemptResult {
+            expected: 4,
+            extra: 2,
+            ..CanonicalAttemptResult::default()
+        });
+        assert_eq!(
+            unmatched.missing,
+            Some(MissingPrerequisite::NoAttributableMatches)
+        );
+        assert_eq!(unmatched.action, GuidanceAction::CheckInstrumentMapping);
+
+        let too_few = guidance_for(CanonicalAttemptResult {
+            expected: 4,
+            perfect: 1,
+            ..CanonicalAttemptResult::default()
+        });
+        assert_eq!(
+            too_few.missing,
+            Some(MissingPrerequisite::TooFewMatchedNotes { matched: 1 })
+        );
+        assert_eq!(too_few.action, GuidanceAction::CheckNoteCount);
+    }
+
+    #[test]
+    fn a_short_clean_pass_gets_a_count_without_a_trend() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let observation = observation(1, 60.0, MetronomeSupport::Off, 4, 4);
+        let decision = decide_with(&LearningState::new(8), &observation, &config);
+        assert_eq!(decision.guidance.observation_text(), "4 of 4 on time.");
+        assert!(decision.guidance.missing.is_none());
+        assert!(
+            decision.guidance.success_text().contains("comparable pass"),
+            "a trend is not claimed from one pass: {}",
+            decision.guidance.success_text()
+        );
+        assert_eq!(decision.guidance.action, GuidanceAction::RepeatSame);
+        assert_eq!(decision.guidance.next.bpm, 60.0);
+    }
+
+    #[test]
+    fn an_aborted_pass_reports_no_fabricated_result() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let mut observation = observation(1, 60.0, MetronomeSupport::Off, 4, 4);
+        observation.outcome = AttemptOutcome::Aborted;
+        let decision = decide_with(&LearningState::new(8), &observation, &config);
+        let guidance = &decision.guidance;
+        assert!(!guidance.settled);
+        assert_eq!(guidance.outcome, GuidanceOutcome::Retest);
+        assert_eq!(
+            guidance.observation_text(),
+            "This pass was not completed. The last result is unchanged."
+        );
+        assert_eq!(
+            guidance.success_text(),
+            "No progress is recorded for an incomplete pass."
+        );
+    }
+
+    #[test]
+    fn guidance_next_conditions_match_the_decided_scope_tempo_and_support() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let conditions = conditions(60.0, MetronomeSupport::Off, 60.0);
+        let mut observation = AttemptObservation::new(1, "exercise", vec![0, 1], conditions);
+        observation.canonical = CanonicalAttemptResult {
+            expected: 4,
+            perfect: 2,
+            ..CanonicalAttemptResult::default()
+        };
+        observation.bars = vec![BarObservation {
+            bar: 1,
+            expected: 2,
+            perfect: 0,
+            missed: 2,
+            ..BarObservation {
+                bar: 1,
+                expected: 0,
+                perfect: 0,
+                good: 0,
+                early: 0,
+                late: 0,
+                missed: 0,
+                extra: 0,
+                wrong_instrument: 0,
+                matched_errors_ms: Vec::new(),
+            }
+        }];
+        let mut state = LearningState::new(config.evidence_capacity);
+        for attempt in 1..=4 {
+            let mut repeated = observation.clone();
+            repeated.attempt = attempt;
+            state.record(&repeated, config.familiarisation_attempts);
+        }
+        let decision = decide_with(&state, &observation, &config);
+        let guidance = &decision.guidance;
+        assert_eq!(guidance.next.scope, decision.scope);
+        assert_eq!(guidance.next.metronome, MetronomeSupport::Click);
+        assert_eq!(guidance.next.tolerance_ms, conditions.practice_tolerance_ms);
+        assert_eq!(guidance.next.bpm, conditions.bpm);
+        assert_eq!(guidance.action, GuidanceAction::AddClick);
+        assert_eq!(
+            guidance.return_scope,
+            PracticeScope::FullSelection,
+            "a focused section always states where it returns"
         );
     }
 

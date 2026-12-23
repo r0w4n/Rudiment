@@ -1,0 +1,515 @@
+//! Typed Coach guidance for one completed attempt.
+//!
+//! The policy already explains *why* it decided something. This module adds the
+//! facts a player needs *next*: what the attempt actually contained, what was
+//! missing, the single action that follows, the conditions the successor will
+//! run under and the measure that will be re-checked.
+//!
+//! Everything here is structured. The presentation layer renders these fields;
+//! it never parses the policy's English summary, and no field promises that a
+//! further pass will be accepted.
+
+use super::observation::{AttemptObservation, AttemptOutcome, MetronomeSupport};
+use super::policy::{
+    LearningPolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope, PrecisionRequest,
+    TempoRequest,
+};
+use super::state::LearningState;
+
+/// Late hits concentrated in one source bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarLateCount {
+    pub bar: usize,
+    pub late: usize,
+}
+
+/// Canonical counts of the completed attempt, in the same terms the scorer
+/// reports them. `on_time` is Perfect plus Good, never Early or Late.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ObservedCounts {
+    pub expected: usize,
+    pub on_time: usize,
+    pub early: usize,
+    pub late: usize,
+    pub missed: usize,
+    pub extra: usize,
+    pub wrong_instrument: usize,
+}
+
+impl ObservedCounts {
+    pub fn from_canonical(canonical: super::observation::CanonicalAttemptResult) -> Self {
+        Self {
+            expected: canonical.expected,
+            on_time: canonical.perfect + canonical.good,
+            early: canonical.early,
+            late: canonical.late,
+            missed: canonical.missed,
+            extra: canonical.extra,
+            wrong_instrument: canonical.wrong_instrument,
+        }
+    }
+
+    /// Required notes that produced any canonical hit result.
+    pub fn matched(&self) -> usize {
+        self.on_time + self.early + self.late
+    }
+
+    /// Hits the scorer received that were not usable matches.
+    pub fn unaddressed_hits(&self) -> usize {
+        self.extra + self.wrong_instrument
+    }
+}
+
+/// Why an attempt cannot support a musical conclusion yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingPrerequisite {
+    /// The selection (or performed bars) contains no required notes.
+    NoRequiredNotes,
+    /// Required notes exist but no input arrived.
+    NoHits,
+    /// Input arrived but none of it matched a required note.
+    NoAttributableMatches,
+    /// Some notes matched, but not enough to describe a trend.
+    TooFewMatchedNotes { matched: usize },
+}
+
+/// Whether the player continues, retests, finishes or must recover first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuidanceOutcome {
+    Continue,
+    Retest,
+    Finish,
+    Recover,
+}
+
+/// The single action that follows this attempt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GuidanceAction {
+    RepeatSame,
+    RetryAfterInputCheck,
+    ChoosePlayableSelection,
+    CheckInstrumentMapping,
+    CheckNoteCount,
+    AddClick,
+    RemoveClick,
+    RaiseTempo { bpm: f64 },
+    LowerTempo { bpm: f64 },
+    HoldConditions,
+    Finish,
+}
+
+/// Conditions the queued successor will run under.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NextConditions {
+    pub bpm: f64,
+    pub metronome: MetronomeSupport,
+    pub scope: PracticeScope,
+    pub tolerance_ms: f64,
+}
+
+/// What will be re-checked, and how much evidence is still outstanding.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SuccessMeasure {
+    pub min_accuracy_pct: f64,
+    pub min_consistent_attempts: u32,
+    pub remaining_attempts: u32,
+    /// Attempt id at which the next decision is due; `None` when no further
+    /// comparable pass is needed for a decision.
+    pub next_checkpoint_attempt: Option<u64>,
+}
+
+/// A difficulty dimension that changed at this boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConditionChange {
+    Tempo,
+    Metronome,
+    Tolerance,
+    MaterialCap,
+}
+
+/// The complete, typed guidance for one attempt boundary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecisionGuidance {
+    pub outcome: GuidanceOutcome,
+    /// False for an aborted or invalid run, which never fabricates a result.
+    pub settled: bool,
+    pub counts: ObservedCounts,
+    pub late_bars: Vec<BarLateCount>,
+    pub missing: Option<MissingPrerequisite>,
+    pub action: GuidanceAction,
+    pub next: NextConditions,
+    pub success: SuccessMeasure,
+    /// Scope to return to after a focused section.
+    pub return_scope: PracticeScope,
+    pub changed: Vec<ConditionChange>,
+}
+
+impl DecisionGuidance {
+    /// Assemble the typed guidance from one observation and the decision the
+    /// policy made for it. Safety bounds have already been applied to the
+    /// requested conditions.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_attempt(
+        state: &LearningState,
+        observation: &AttemptObservation,
+        config: &LearningPolicyConfig,
+        intent: PracticeIntent,
+        scope: PracticeScope,
+        tempo: TempoRequest,
+        metronome: MetronomeRequest,
+        precision: PrecisionRequest,
+    ) -> Self {
+        let current = observation.conditions;
+        let counts = ObservedCounts::from_canonical(observation.canonical);
+        let late_bars = observation
+            .bars
+            .iter()
+            .filter(|bar| bar.late > 0)
+            .map(|bar| BarLateCount {
+                bar: bar.bar,
+                late: bar.late,
+            })
+            .collect::<Vec<_>>();
+        let settled = observation.outcome == AttemptOutcome::Completed;
+        let missing = if settled {
+            missing_prerequisite(&counts)
+        } else {
+            None
+        };
+
+        let next = NextConditions {
+            bpm: match tempo {
+                TempoRequest::Hold => current.bpm,
+                TempoRequest::Set(bpm) => bpm,
+            },
+            metronome: match metronome {
+                MetronomeRequest::Hold => current.metronome,
+                MetronomeRequest::Set(metronome) => metronome,
+            },
+            scope,
+            tolerance_ms: match precision {
+                PrecisionRequest::Hold => current.practice_tolerance_ms,
+                PrecisionRequest::SetToleranceMs(tolerance) => tolerance,
+            },
+        };
+
+        let mut action = action_for(intent, current.bpm, tempo);
+        let mut outcome = outcome_for(intent);
+        if !settled {
+            action = GuidanceAction::RepeatSame;
+            outcome = GuidanceOutcome::Retest;
+        } else if let Some(missing) = missing {
+            action = action_for_missing(missing);
+            outcome = GuidanceOutcome::Recover;
+        }
+
+        let summary = state.evidence().comparable_summary(current);
+        let remaining_attempts = config
+            .acceptance
+            .min_attempts
+            .saturating_sub(summary.attempts);
+        let next_checkpoint_attempt =
+            (remaining_attempts > 0).then(|| observation.attempt + u64::from(remaining_attempts));
+
+        Self {
+            outcome,
+            settled,
+            counts,
+            late_bars,
+            missing,
+            action,
+            next,
+            success: SuccessMeasure {
+                min_accuracy_pct: config.acceptance.min_accuracy_pct,
+                min_consistent_attempts: config.acceptance.min_consistent_attempts,
+                remaining_attempts,
+                next_checkpoint_attempt,
+            },
+            return_scope: PracticeScope::FullSelection,
+            changed: changed_conditions(state.previous_conditions(), current),
+        }
+    }
+
+    /// What the attempt actually contained: real counts and the bar where a
+    /// timing problem was observed. Never a cause it cannot prove.
+    pub fn observation_text(&self) -> String {
+        if !self.settled {
+            return "This pass was not completed. The last result is unchanged.".into();
+        }
+        if let Some(missing) = self.missing {
+            return match missing {
+                MissingPrerequisite::NoRequiredNotes => {
+                    "No required notes in this selection.".into()
+                }
+                MissingPrerequisite::NoHits => format!(
+                    "No hits received for {} required notes.",
+                    self.counts.expected
+                ),
+                MissingPrerequisite::NoAttributableMatches => {
+                    "Hits received, but none matched the required notes.".into()
+                }
+                MissingPrerequisite::TooFewMatchedNotes { matched } => format!(
+                    "{matched} of {} matched; too few matched notes for a trend.",
+                    self.counts.expected
+                ),
+            };
+        }
+        let mut text = format!(
+            "{} of {} on time.",
+            self.counts.on_time, self.counts.expected
+        );
+        if !self.late_bars.is_empty() {
+            text.push(' ');
+            text.push_str(&late_bar_sentence(&self.late_bars));
+        } else if self.counts.late > 0 {
+            text.push_str(&format!(" {} late.", count_word(self.counts.late)));
+        }
+        if self.counts.missed > 0 {
+            text.push_str(&format!(" {} missed.", count_word(self.counts.missed)));
+        }
+        if self.counts.extra > 0 {
+            text.push_str(&format!(
+                " {} extra hit{}.",
+                count_word(self.counts.extra),
+                plural(self.counts.extra)
+            ));
+        }
+        if self.counts.wrong_instrument > 0 {
+            text.push_str(&format!(
+                " {} on the wrong instrument.",
+                count_word(self.counts.wrong_instrument)
+            ));
+        }
+        if !self.changed.is_empty() {
+            text.push(' ');
+            text.push_str(&changed_sentence(&self.changed, self.next.bpm));
+        }
+        text
+    }
+
+    /// The one action that follows, with the actual scope and tempo. Queued
+    /// successors are labelled "Next" so they are never confused with what is
+    /// playing now.
+    pub fn next_text(&self) -> String {
+        match self.action {
+            GuidanceAction::RepeatSame => {
+                if self.next.metronome == MetronomeSupport::Off {
+                    "Try the same run.".into()
+                } else if self.counts.late > 0 {
+                    "Try the same run and place them with the click.".into()
+                } else {
+                    "Try the same run with the click.".into()
+                }
+            }
+            GuidanceAction::RetryAfterInputCheck => "Check the kit, then retry.".into(),
+            GuidanceAction::ChoosePlayableSelection => {
+                "Choose a bar with notes, or edit the selection.".into()
+            }
+            GuidanceAction::CheckInstrumentMapping => {
+                "Check the detected instrument and mapping, then retry.".into()
+            }
+            GuidanceAction::CheckNoteCount => {
+                "Check the note count for this bar, then retry.".into()
+            }
+            GuidanceAction::AddClick => "Next: play it again with the click.".into(),
+            GuidanceAction::RemoveClick => "Next: play it again without the click.".into(),
+            GuidanceAction::RaiseTempo { bpm } | GuidanceAction::LowerTempo { bpm } => {
+                format!("Next: {} BPM.", tempo_word(bpm))
+            }
+            GuidanceAction::HoldConditions => {
+                format!("Next: play it again at {}.", tempo_word(self.next.bpm))
+            }
+            GuidanceAction::Finish => "This run is finished.".into(),
+        }
+    }
+
+    /// The concrete conditions of the queued successor: scope, tempo and
+    /// whether the click will be audible. It is stated separately from the
+    /// action so "Next" can never be mistaken for what was just played.
+    pub fn conditions_text(&self) -> String {
+        let scope = match self.next.scope {
+            PracticeScope::FullSelection => "the full selection".to_string(),
+            PracticeScope::Section(range) => {
+                if range.start == range.end {
+                    format!("bar {}", range.start + 1)
+                } else {
+                    format!("bars {}\u{2013}{}", range.start + 1, range.end + 1)
+                }
+            }
+        };
+        let click = if self.next.metronome == MetronomeSupport::Off {
+            "without the click"
+        } else {
+            "with the click"
+        };
+        format!(
+            "Next attempt: {scope} at {} {click}.",
+            tempo_word(self.next.bpm)
+        )
+    }
+
+    /// What will be re-checked. It states the measure, never a promise that
+    /// the next pass will be promoted.
+    pub fn success_text(&self) -> String {
+        if !self.settled {
+            return "No progress is recorded for an incomplete pass.".into();
+        }
+        if self.missing.is_some() {
+            return "No progress is recorded until this is resolved.".into();
+        }
+        match self.outcome {
+            GuidanceOutcome::Finish => "Lesson complete.".into(),
+            _ if self.success.remaining_attempts == 0 => {
+                "Enough comparable evidence is gathered; this pass decides the next step.".into()
+            }
+            _ => format!(
+                "{} more comparable pass{} before the next decision; {:.0}% or better is the target.",
+                self.success.remaining_attempts,
+                plural(self.success.remaining_attempts as usize),
+                self.success.min_accuracy_pct
+            ),
+        }
+    }
+
+    /// The compact line the status renderer shows: what happened and what is
+    /// next. The success measure stays a separate, quieter line.
+    pub fn summary_text(&self) -> String {
+        format!("{} {}", self.observation_text(), self.next_text())
+    }
+}
+
+fn missing_prerequisite(counts: &ObservedCounts) -> Option<MissingPrerequisite> {
+    if counts.expected == 0 {
+        return Some(MissingPrerequisite::NoRequiredNotes);
+    }
+    if counts.matched() == 0 {
+        return if counts.unaddressed_hits() > 0 {
+            Some(MissingPrerequisite::NoAttributableMatches)
+        } else {
+            Some(MissingPrerequisite::NoHits)
+        };
+    }
+    // One matched note cannot describe a trend; a short exercise still gets a
+    // meaningful count instead of being asked for eight hits.
+    if counts.matched() < 2 {
+        return Some(MissingPrerequisite::TooFewMatchedNotes {
+            matched: counts.matched(),
+        });
+    }
+    None
+}
+
+fn action_for(intent: PracticeIntent, current_bpm: f64, tempo: TempoRequest) -> GuidanceAction {
+    match intent {
+        PracticeIntent::Familiarise | PracticeIntent::Repeat | PracticeIntent::Hold => {
+            GuidanceAction::RepeatSame
+        }
+        PracticeIntent::Consolidate => GuidanceAction::HoldConditions,
+        PracticeIntent::Advance => match tempo {
+            TempoRequest::Set(bpm) => GuidanceAction::RaiseTempo { bpm },
+            TempoRequest::Hold => GuidanceAction::HoldConditions,
+        },
+        PracticeIntent::AddSupport => GuidanceAction::AddClick,
+        PracticeIntent::RemoveSupport => GuidanceAction::RemoveClick,
+        PracticeIntent::Revisit => match tempo {
+            TempoRequest::Set(bpm) if bpm < current_bpm => GuidanceAction::LowerTempo { bpm },
+            _ => GuidanceAction::HoldConditions,
+        },
+        PracticeIntent::Complete => GuidanceAction::Finish,
+    }
+}
+
+fn outcome_for(intent: PracticeIntent) -> GuidanceOutcome {
+    match intent {
+        PracticeIntent::Complete => GuidanceOutcome::Finish,
+        PracticeIntent::Revisit => GuidanceOutcome::Retest,
+        _ => GuidanceOutcome::Continue,
+    }
+}
+
+fn action_for_missing(missing: MissingPrerequisite) -> GuidanceAction {
+    match missing {
+        MissingPrerequisite::NoRequiredNotes => GuidanceAction::ChoosePlayableSelection,
+        MissingPrerequisite::NoHits => GuidanceAction::RetryAfterInputCheck,
+        MissingPrerequisite::NoAttributableMatches => GuidanceAction::CheckInstrumentMapping,
+        MissingPrerequisite::TooFewMatchedNotes { .. } => GuidanceAction::CheckNoteCount,
+    }
+}
+
+fn changed_conditions(
+    previous: Option<super::observation::PracticeConditions>,
+    current: super::observation::PracticeConditions,
+) -> Vec<ConditionChange> {
+    let Some(previous) = previous else {
+        return Vec::new();
+    };
+    let mut changed = Vec::new();
+    if (previous.bpm - current.bpm).abs() > 1e-6 {
+        changed.push(ConditionChange::Tempo);
+    }
+    if previous.metronome != current.metronome {
+        changed.push(ConditionChange::Metronome);
+    }
+    if (previous.practice_tolerance_ms - current.practice_tolerance_ms).abs() > 1e-9 {
+        changed.push(ConditionChange::Tolerance);
+    }
+    if (previous.context_cap_ms - current.context_cap_ms).abs() > 1e-9 {
+        changed.push(ConditionChange::MaterialCap);
+    }
+    changed
+}
+
+fn changed_sentence(changed: &[ConditionChange], bpm: f64) -> String {
+    let labels = changed
+        .iter()
+        .map(|change| match change {
+            ConditionChange::Tempo => format!("tempo is now {}", tempo_word(bpm)),
+            ConditionChange::Metronome => "the click changed".to_string(),
+            ConditionChange::Tolerance => "the practice window changed".to_string(),
+            ConditionChange::MaterialCap => "the material changed".to_string(),
+        })
+        .collect::<Vec<_>>();
+    format!("Conditions changed: {}.", labels.join(", "))
+}
+
+fn late_bar_sentence(bars: &[BarLateCount]) -> String {
+    let parts = bars
+        .iter()
+        .map(|entry| format!("{} late in bar {}", count_word(entry.late), entry.bar + 1))
+        .collect::<Vec<_>>();
+    let mut sentence = parts.join(" and ");
+    if let Some(first) = sentence.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    sentence.push('.');
+    sentence
+}
+
+pub(crate) fn count_word(count: usize) -> String {
+    match count {
+        0 => "no".into(),
+        1 => "one".into(),
+        2 => "two".into(),
+        3 => "three".into(),
+        4 => "four".into(),
+        5 => "five".into(),
+        6 => "six".into(),
+        7 => "seven".into(),
+        8 => "eight".into(),
+        9 => "nine".into(),
+        10 => "ten".into(),
+        other => other.to_string(),
+    }
+}
+
+fn plural(count: usize) -> &'static str {
+    if count == 1 { "" } else { "s" }
+}
+
+fn tempo_word(bpm: f64) -> String {
+    if (bpm - bpm.round()).abs() < 0.05 {
+        format!("{:.0} BPM", bpm.round())
+    } else {
+        format!("{bpm:.1} BPM")
+    }
+}
