@@ -1992,7 +1992,7 @@ mod tests {
             curated_order: foundations::FOUNDATIONS_ORDER.to_vec(),
         };
         let entries = view_entries(&view);
-        assert_eq!(entries.len(), 39);
+        assert_eq!(entries.len(), 41);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2456,16 +2456,18 @@ mod tests {
         (
             "limb-independence",
             &[
-                ("f08_singles_kick_eighths", 0),
-                ("f07_singles_kick_quarters", 0),
-                ("f10_singles_kick_sixteenths", 1),
-                ("f09_singles_kick_triplets", 1),
-                ("w11_intermediate_warmup", 2),
-                ("w10_beginner_warmup", 2),
-                ("w07_full_coordination_pyramid", 3),
-                ("w06_beginner_coordination_pyramid", 3),
-                ("w08_advanced_coordination_pyramid", 4),
-                ("w12_advanced_warmup", 5),
+                ("l01_two_limb_reading", 0),
+                ("l01_two_limb_reading_offbeat", 1),
+                ("f08_singles_kick_eighths", 1),
+                ("f07_singles_kick_quarters", 1),
+                ("f10_singles_kick_sixteenths", 2),
+                ("f09_singles_kick_triplets", 2),
+                ("w11_intermediate_warmup", 3),
+                ("w10_beginner_warmup", 3),
+                ("w07_full_coordination_pyramid", 4),
+                ("w06_beginner_coordination_pyramid", 4),
+                ("w08_advanced_coordination_pyramid", 5),
+                ("w12_advanced_warmup", 6),
             ],
         ),
         (
@@ -2514,6 +2516,7 @@ mod tests {
         (
             "limb-independence",
             &[
+                "limb-independence-single-reader",
                 "limb-independence-ostinato",
                 "limb-independence-reading",
                 "limb-independence-third-limb",

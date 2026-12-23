@@ -232,6 +232,7 @@ ordering is that skill's composite, and stages are grouped by content.
 
 | Stage ID | Title | Content |
 | --- | --- | --- |
+| `limb-independence-single-reader` | Single-hand reading | One hand reads a changing quarter line over a fixed quarter-note foot pulse: no offbeat, simultaneous hits ≥ 0.9, at most two limbs and no subdivision deeper than quarters. |
 | `limb-independence-ostinato` | On-beat ostinato | Foot ostinato under a hand line, on-beat dominant (offbeat share ≤ 0.4) with simultaneous hits (≥ 0.5) on at most three limbs at a shallow subdivision (≤ 2). |
 | `limb-independence-reading` | Independent reading line | The same three-limb setup with the reading line moving off the beat (offbeat share ≥ 0.5) while a simultaneous anchor remains (≥ 0.3), so the hands stop tracking the foot without becoming fully alternating. |
 | `limb-independence-third-limb` | Third alternating limb | The offbeat line spread across three limbs with little simultaneous striking (≤ 0.3), so the second and third limbs alternate independently. |
@@ -240,9 +241,20 @@ ordering is that skill's composite, and stages are grouped by content.
 | `limb-independence-advanced-ostinato` | Advanced ostinato | Four independent limbs over a strong repeating anchor (ostinato load ≥ 0.9) with displaced accents (≥ 0.5), so the ostinato survives while the reading line moves against it. |
 
 Groove fundamentals are excluded: groove is musical application, not a
-preparatory drill. Each stage adds one principal dimension: reading
-independence, then a third alternating limb, then a sustained pyramid, then a
-pedal fourth limb, then displacement over the advanced ostinato.
+preparatory drill. Each stage adds one principal dimension: a single reader
+against a quarter anchor, then isolated offbeats and reading independence, then
+a third alternating limb, then a sustained pyramid, then a pedal fourth limb,
+then displacement over the advanced ostinato.
+
+The first stage is deliberately narrow so the two-limb reading family resolves
+in teaching order. `l01_two_limb_reading` plays the complete ordered reading
+line of `s01_on_beat_omission_placement` on one hand over all sixteen kick
+quarters; `l01_two_limb_reading_offbeat` adds only the two isolated offbeats of
+`s03_isolated_offbeat` on the same hand. The composite ranks the second lower
+because simultaneous hits fall when the offbeats appear, so the single-reader
+stage claims the first entry and the ostinato stage begins with the second:
+the real selectors resolve A then B without a private list or a weakened
+threshold.
 
 Core exercises carry their equipment requirements and non-pedal fallbacks in
 canonical pool metadata (`EquipmentProfile`), not in pathway-local flags.
@@ -256,7 +268,7 @@ Each exercise's canonical difficulty profile records `ostinato-load` and
 `reading-line-load` separately (the most repetitive limb's bar-pattern
 consistency versus the least repetitive limb's variation), so a fixed anchor
 and a moving reading line are distinguishable instead of collapsing into one
-coordination value. The second and third stages declare focus exceptions
+coordination value. The third and fourth stages declare focus exceptions
 because simultaneous hits fall as the reading line becomes independent, and the
 advanced-ostinato stage declares one because displacement lowers the composite
 even though it is harder; the composite weights simultaneous hits as

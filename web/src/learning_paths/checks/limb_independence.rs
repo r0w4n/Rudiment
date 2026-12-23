@@ -2,7 +2,7 @@
 fn limb_independence_view_is_tagged_pool_content_with_six_content_stages() {
     let definition = path(LIMB_INDEPENDENCE_ID).expect("limb-independence path exists");
     validate_pathway(definition).expect("committed limb-independence view is valid");
-    assert_eq!(definition.stages.len(), 6);
+    assert_eq!(definition.stages.len(), 7);
     let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("steps resolve");
     assert!(!steps.is_empty());
 
@@ -29,16 +29,16 @@ fn limb_independence_view_is_tagged_pool_content_with_six_content_stages() {
         assert!(entry.pas_number.is_none());
     }
 
-    // Stage one is the on-beat, simultaneous ostinato anchor; stage two is
-    // the same setup with a moving reading line.
+    // Stage one is the single-hand reader over a quarter anchor; stage two is
+    // the on-beat, simultaneous ostinato; stage three moves the reading line.
     let by_stage = |index: usize| -> Vec<&PathStep> {
         steps
             .iter()
             .filter(|step| step.stage_index == index)
             .collect()
     };
-    let ostinato = by_stage(0);
-    let reading = by_stage(1);
+    let ostinato = by_stage(1);
+    let reading = by_stage(2);
     assert!(!ostinato.is_empty());
     assert!(!reading.is_empty());
     for step in &ostinato {
@@ -74,8 +74,8 @@ fn limb_independence_view_is_tagged_pool_content_with_six_content_stages() {
         assert!(features.limb_count <= 3, "{}", step.exercise_id);
     }
 
-    // Stage three spreads the offbeat line over three alternating limbs.
-    let third = by_stage(2);
+    // Stage four spreads the offbeat line over three alternating limbs.
+    let third = by_stage(3);
     assert!(!third.is_empty());
     for step in &third {
         let features = &catalogue_entry(step.exercise_id)
@@ -94,10 +94,10 @@ fn limb_independence_view_is_tagged_pool_content_with_six_content_stages() {
         assert_eq!(features.limb_count, 3, "{}", step.exercise_id);
     }
 
-    // Stage four is the sustained three-limb coordination pyramids: deeper
+    // Stage five is the sustained three-limb coordination pyramids: deeper
     // subdivision and a stronger ostinato anchor than the warm-ups, still
     // without a fourth limb.
-    let pyramid = by_stage(3);
+    let pyramid = by_stage(4);
     assert!(!pyramid.is_empty());
     for step in &pyramid {
         let features = &catalogue_entry(step.exercise_id)
@@ -112,10 +112,10 @@ fn limb_independence_view_is_tagged_pool_content_with_six_content_stages() {
         assert!(features.ostinato_load >= 0.9, "{}", step.exercise_id);
     }
 
-    // Stages five and six add the pedal fourth limb. Stage five still
-    // strikes together often; stage six is the displaced advanced ostinato.
-    let pedal = by_stage(4);
-    let advanced = by_stage(5);
+    // Stages six and seven add the pedal fourth limb. Stage six still
+    // strikes together often; stage seven is the displaced advanced ostinato.
+    let pedal = by_stage(5);
+    let advanced = by_stage(6);
     assert!(!pedal.is_empty());
     assert!(!advanced.is_empty());
     for step in &pedal {
@@ -232,6 +232,44 @@ fn limb_independence_view_is_tagged_pool_content_with_six_content_stages() {
 }
 
 #[test]
+fn both_two_limb_reading_entries_resolve_once_in_order_before_the_pyramids() {
+    let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("limb-independence steps");
+    let family: Vec<&PathStep> = steps
+        .iter()
+        .filter(|step| step.exercise_id.starts_with("l01_two_limb_reading"))
+        .collect();
+    assert_eq!(
+        family
+            .iter()
+            .map(|step| step.exercise_id)
+            .collect::<Vec<_>>(),
+        ["l01_two_limb_reading", "l01_two_limb_reading_offbeat"],
+        "the two teaching entries resolve once each, A then B"
+    );
+    // A is the single-reader entry; B joins the ostinato stage with isolated
+    // offbeats. Both precede the coordination-pyramid stage.
+    assert_eq!(family[0].stage_index, 0);
+    assert_eq!(family[1].stage_index, 1);
+    let pyramid = steps
+        .iter()
+        .position(|step| step.stage_id == "limb-independence-pyramid")
+        .expect("the pyramid stage has steps");
+    assert!(family[1].position < pyramid);
+    // The real selector really selects them, rather than a private list.
+    let definition = path(LIMB_INDEPENDENCE_ID).expect("definition");
+    let mut selected: Vec<&str> = view_entries(&definition.view)
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .filter(|id| id.starts_with("l01_two_limb_reading"))
+        .collect();
+    selected.sort();
+    assert_eq!(
+        selected,
+        ["l01_two_limb_reading", "l01_two_limb_reading_offbeat"]
+    );
+}
+
+#[test]
 fn limb_independence_later_stages_are_ordered_or_pinned() {
     let definition = path(LIMB_INDEPENDENCE_ID).expect("limb-independence path exists");
     let steps = steps_of(definition);
@@ -264,11 +302,11 @@ fn limb_independence_later_stages_are_ordered_or_pinned() {
         earlier_max = earlier_max.max(mean);
     }
     assert!(
-        stage_mean(4) > stage_mean(3),
+        stage_mean(5) > stage_mean(4),
         "the pedal coordination stage must outrank the three-limb pyramid"
     );
     assert!(
-        stage_mean(5) > stage_mean(3),
+        stage_mean(6) > stage_mean(4),
         "the advanced ostinato must outrank the three-limb pyramid"
     );
 }
@@ -276,7 +314,7 @@ fn limb_independence_later_stages_are_ordered_or_pinned() {
 #[test]
 fn limb_independence_pedal_stages_gate_on_pool_metadata_with_non_pedal_fallback() {
     let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("limb-independence steps");
-    let pedal_steps: Vec<&PathStep> = steps.iter().filter(|step| step.stage_index >= 4).collect();
+    let pedal_steps: Vec<&PathStep> = steps.iter().filter(|step| step.stage_index >= 5).collect();
     assert!(!pedal_steps.is_empty());
 
     for step in &pedal_steps {
