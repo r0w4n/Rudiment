@@ -63,6 +63,7 @@
 //! ordering, repeated bar feedback and seamless loop boundaries.
 
 use crate::{Articulation, Exercise, ExpectedHit, Instrument, TempoChange};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::sync::Arc;
 
@@ -858,24 +859,36 @@ impl Tempo {
 /// Metronome subdivision.
 ///
 /// `steps()` is the number of clicks per quarter-note beat; the bridge turns it
-/// into a Tone.js interval (`4n`, `8n`, `16n`).
+/// into a Tone.js interval (`4n`, `8n`, `8t`, `16n`, `16t`). Triplet grids are
+/// metronome capability only - they do not imply the exercise contains
+/// triplets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Subdivision {
     #[default]
     Quarter,
     Eighth,
+    EighthTriplet,
     Sixteenth,
+    SixteenthTriplet,
 }
 
 impl Subdivision {
-    pub const ALL: [Self; 3] = [Self::Quarter, Self::Eighth, Self::Sixteenth];
+    pub const ALL: [Self; 5] = [
+        Self::Quarter,
+        Self::Eighth,
+        Self::EighthTriplet,
+        Self::Sixteenth,
+        Self::SixteenthTriplet,
+    ];
 
     /// Strict constructor for a stored/requested step count.
     pub fn new(steps: u8) -> Option<Self> {
         match steps {
             1 => Some(Self::Quarter),
             2 => Some(Self::Eighth),
+            3 => Some(Self::EighthTriplet),
             4 => Some(Self::Sixteenth),
+            6 => Some(Self::SixteenthTriplet),
             _ => None,
         }
     }
@@ -890,16 +903,22 @@ impl Subdivision {
         match self {
             Self::Quarter => 1,
             Self::Eighth => 2,
+            Self::EighthTriplet => 3,
             Self::Sixteenth => 4,
+            Self::SixteenthTriplet => 6,
         }
     }
 
-    /// Tone.js interval string used by the browser bridge.
+    /// Tone.js name for this grid. The bridge derives the equivalent
+    /// interval from the step count (`4 x steps` as a whole-note fraction),
+    /// so `8t` and `12n` describe the same click spacing.
     pub fn tone_interval(self) -> &'static str {
         match self {
             Self::Quarter => "4n",
             Self::Eighth => "8n",
+            Self::EighthTriplet => "8t",
             Self::Sixteenth => "16n",
+            Self::SixteenthTriplet => "16t",
         }
     }
 
@@ -907,7 +926,116 @@ impl Subdivision {
         match self {
             Self::Quarter => "Quarter notes",
             Self::Eighth => "Eighth notes",
+            Self::EighthTriplet => "Eighth-note triplets",
             Self::Sixteenth => "Sixteenth notes",
+            Self::SixteenthTriplet => "Sixteenth-note triplets",
+        }
+    }
+
+    /// Short label for the click at `position` within a quarter beat (1-based,
+    /// position 0 is the main beat). The selected grid defines which positions
+    /// exist, so a straight sixteenth grid names the offbeat eighth separately
+    /// from the intervening sixteenths.
+    pub fn position_label(self, position: u8) -> &'static str {
+        match (self, position) {
+            (Self::Quarter, _) | (_, 0) => "Main beat",
+            (Self::Eighth, 1) => "Offbeat eighth",
+            (Self::EighthTriplet, 1) => "Triplet 2",
+            (Self::EighthTriplet, 2) => "Triplet 3",
+            (Self::Sixteenth, 1) => "Sixteenth 2",
+            (Self::Sixteenth, 2) => "Offbeat eighth",
+            (Self::Sixteenth, 3) => "Sixteenth 4",
+            (Self::SixteenthTriplet, 1) => "Sextuplet 2",
+            (Self::SixteenthTriplet, 2) => "Sextuplet 3",
+            (Self::SixteenthTriplet, 3) => "Sextuplet 4",
+            (Self::SixteenthTriplet, 4) => "Sextuplet 5",
+            (Self::SixteenthTriplet, 5) => "Sextuplet 6",
+            _ => "Subdivision",
+        }
+    }
+}
+
+/// The most clicks per quarter beat any supported grid produces.
+pub const MAX_SUBDIVISION_STEPS: u8 = 6;
+
+/// Relative levels for the metronome's click roles.
+///
+/// Every level is a multiplier in `0..=1` applied on top of the master
+/// metronome volume: the bar downbeat uses `accent`, the other main beats use
+/// `main`, and the intervening clicks use `subdivisions[position - 1]`.
+/// Exactly one level applies to each scheduled click, so a position shared by
+/// two grids can never produce a doubled click.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ClickMix {
+    pub accent: f64,
+    pub main: f64,
+    /// Index 0 is the first intervening click after a main beat. Stored
+    /// arrays that are shorter or longer than today's grid are padded or
+    /// truncated, so adding a position later cannot discard an old mix.
+    #[serde(deserialize_with = "deserialize_subdivision_levels")]
+    pub subdivisions: [f64; MAX_SUBDIVISION_STEPS as usize - 1],
+}
+
+fn deserialize_subdivision_levels<'de, D>(
+    deserializer: D,
+) -> Result<[f64; MAX_SUBDIVISION_STEPS as usize - 1], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let stored = Vec::<f64>::deserialize(deserializer)?;
+    let mut levels = [1.0; MAX_SUBDIVISION_STEPS as usize - 1];
+    for (level, value) in levels.iter_mut().zip(stored) {
+        *level = value;
+    }
+    Ok(levels)
+}
+
+impl Default for ClickMix {
+    fn default() -> Self {
+        Self {
+            accent: 1.0,
+            main: 1.0,
+            subdivisions: [1.0; MAX_SUBDIVISION_STEPS as usize - 1],
+        }
+    }
+}
+
+impl ClickMix {
+    /// Finite levels clamped to the audible range. A stored mix is untrusted
+    /// input; an out-of-range or NaN level must not silence or overload a run.
+    pub fn clamped(self) -> Self {
+        let level = |value: f64| {
+            if value.is_finite() {
+                value.clamp(0.0, 1.0)
+            } else {
+                1.0
+            }
+        };
+        Self {
+            accent: level(self.accent),
+            main: level(self.main),
+            subdivisions: self.subdivisions.map(level),
+        }
+    }
+
+    /// The single level that applies to a click at `position` within its beat.
+    /// A bar downbeat is an accent regardless of position. This is the
+    /// specification `web/js/click-mix.mjs` mirrors in the browser; both
+    /// normalise non-finite values to the full level.
+    pub fn level(self, position: u8, bar_accent: bool) -> f64 {
+        let level = if bar_accent {
+            self.accent
+        } else if position == 0 {
+            self.main
+        } else {
+            let index = (position.min(MAX_SUBDIVISION_STEPS - 1) - 1) as usize;
+            self.subdivisions[index]
+        };
+        if level.is_finite() {
+            level.clamp(0.0, 1.0)
+        } else {
+            1.0
         }
     }
 }
@@ -1162,6 +1290,7 @@ mod tests {
             ticks_per_beat: 480,
             tempo_bpm: 60.0,
             tempo_map: Vec::new(),
+            end_tick: 0,
             meter_numerator: 4,
             meter_denominator: 4,
             hits,
@@ -1420,13 +1549,70 @@ mod tests {
 
     #[test]
     fn subdivision_supports_only_the_scheduler_values() {
-        assert_eq!(Subdivision::ALL.map(Subdivision::steps), [1, 2, 4]);
+        assert_eq!(Subdivision::ALL.map(Subdivision::steps), [1, 2, 3, 4, 6]);
         assert_eq!(Subdivision::new(0), None);
-        assert_eq!(Subdivision::new(3), None);
+        assert_eq!(Subdivision::new(5), None);
+        assert_eq!(Subdivision::new(3), Some(Subdivision::EighthTriplet));
+        assert_eq!(Subdivision::new(6), Some(Subdivision::SixteenthTriplet));
         assert_eq!(Subdivision::new(4), Some(Subdivision::Sixteenth));
-        assert_eq!(Subdivision::from_stored(3), Subdivision::Quarter);
+        assert_eq!(Subdivision::from_stored(5), Subdivision::Quarter);
         assert_eq!(Subdivision::from_stored(2).tone_interval(), "8n");
+        assert_eq!(Subdivision::from_stored(3).tone_interval(), "8t");
+        assert_eq!(Subdivision::from_stored(6).tone_interval(), "16t");
         assert_eq!(Subdivision::Sixteenth.label(), "Sixteenth notes");
+        assert_eq!(Subdivision::EighthTriplet.steps(), 3);
+        assert_eq!(Subdivision::SixteenthTriplet.steps(), 6);
+    }
+
+    #[test]
+    fn click_mix_maps_one_role_per_click_and_clamps_stored_levels() {
+        let default = ClickMix::default();
+        assert_eq!(default.level(0, false), 1.0);
+        assert_eq!(default.level(0, true), 1.0);
+        assert_eq!(default.level(3, false), 1.0);
+        let mix = ClickMix {
+            accent: 1.0,
+            main: 0.8,
+            subdivisions: [0.15, 0.4, 0.15, 0.2, 0.1],
+        };
+        // The bar downbeat always wins over the position level.
+        assert_eq!(mix.level(0, true), 1.0);
+        assert_eq!(mix.level(0, false), 0.8);
+        assert_eq!(mix.level(1, false), 0.15);
+        // Shared positions resolve through the same single lookup.
+        assert_eq!(mix.level(2, false), 0.4);
+        assert_eq!(mix.level(5, false), 0.1);
+        let clamped = ClickMix {
+            accent: f64::NAN,
+            main: 4.0,
+            subdivisions: [-1.0, 0.5, f64::INFINITY, 2.0, 0.0],
+        }
+        .clamped();
+        assert_eq!(clamped.accent, 1.0);
+        assert_eq!(clamped.main, 1.0);
+        assert_eq!(clamped.subdivisions, [0.0, 0.5, 1.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn click_mix_persists_with_defaults_for_missing_fields() {
+        let full = ClickMix {
+            accent: 1.0,
+            main: 0.5,
+            subdivisions: [0.25, 0.5, 0.25, 0.0, 0.0],
+        };
+        let json = serde_json::to_string(&full).unwrap();
+        assert_eq!(serde_json::from_str::<ClickMix>(&json).unwrap(), full);
+        // Older records without the field keep the current sound.
+        let partial: ClickMix = serde_json::from_str(r#"{"main":0.5}"#).unwrap();
+        assert_eq!(partial.accent, 1.0);
+        assert_eq!(partial.main, 0.5);
+        assert_eq!(partial.subdivisions, [1.0; 5]);
+        // Shorter or longer stored arrays are padded/truncated, not rejected.
+        let short: ClickMix = serde_json::from_str(r#"{"subdivisions":[0.5]}"#).unwrap();
+        assert_eq!(short.subdivisions, [0.5, 1.0, 1.0, 1.0, 1.0]);
+        let long: ClickMix =
+            serde_json::from_str(r#"{"subdivisions":[0.1,0.2,0.3,0.4,0.5,0.6,0.7]}"#).unwrap();
+        assert_eq!(long.subdivisions, [0.1, 0.2, 0.3, 0.4, 0.5]);
     }
 
     #[test]

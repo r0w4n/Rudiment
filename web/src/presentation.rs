@@ -42,6 +42,21 @@ pub(super) fn presentation_exercise(exercise: &Exercise) -> PresentationExercise
 /// Indicators per beat group in the visual metronome: the main-beat light
 /// followed by one light per remaining click subdivision. Grouping follows the
 /// exercise's metre, so the display is never hard-coded to four beats.
-pub(super) fn metronome_indicator_groups(beats: usize, subdivision: u8) -> Vec<usize> {
-    vec![usize::from(subdivision.max(1)); beats.max(1)]
+pub(super) fn metronome_indicator_groups(bar_beats: f64, subdivision: u8) -> Vec<usize> {
+    let steps = usize::from(subdivision.max(1));
+    let bar_beats = if bar_beats.is_finite() {
+        bar_beats.max(0.0)
+    } else {
+        0.0
+    };
+    // The strip must show exactly as many lights as the click wrap period
+    // (`round(bar_beats * steps)`), so a bar that is not a whole number of
+    // quarter notes (3/8, 5/8, 7/8) ends with a partial group instead of
+    // rounding the bar to a whole beat and desynchronising the accent.
+    let total = (bar_beats * steps as f64).round().max(1.0) as usize;
+    let mut groups = vec![steps; total / steps];
+    if !total.is_multiple_of(steps) {
+        groups.push(total % steps);
+    }
+    groups
 }

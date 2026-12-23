@@ -32,7 +32,7 @@ The audit was made from the MIDI content, not from titles or tags:
 - These measurements were cross-checked against `manifest.json` metadata and
   the curriculum review already recorded in `docs/learning-paths.md`.
 
-All 70 catalogue assets are 60 BPM 4/4 arrangements. Tempo ranges in the path
+All 91 catalogue assets are 60 BPM 4/4 arrangements. Tempo ranges in the path
 specifications below are *practice* targets applied by the existing transport;
 the MIDI assets stay at the catalogue convention of 60 BPM.
 

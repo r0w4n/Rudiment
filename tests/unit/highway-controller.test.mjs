@@ -239,6 +239,45 @@ test('forwards viewport changes and disposes exactly once', () => {
   assert.throws(() => controller.setPosition(1), /disposed/);
 });
 
+test('projects the same authored bars, onsets, sticking, rests, accents and simultaneous hits as the score', () => {
+  const { controller, latest } = setup();
+  // One expected-event fixture, hand-authored from the brief. The notation
+  // path engraves these same hits; this asserts the highway and its playback
+  // timeline project them without adding, dropping or reordering events.
+  const source = {
+    meter_numerator: 4, meter_denominator: 4, ticks_per_beat: 480,
+    hits: [
+      { id: 'bar1-accent', beat: 0, source_bar: 0, instrument: 'snare', hand: 'R', accent: true, raw_duration_ticks: 120 },
+      { id: 'bar1-ghost', beat: 0.5, source_bar: 0, instrument: 'snare', hand: 'L', accent: false, raw_duration_ticks: 60 },
+      { id: 'bar1-kick', beat: 0, source_bar: 0, instrument: 'kick', hand: 'F', accent: false, raw_duration_ticks: 120 },
+      { id: 'bar2-hat', beat: 5, source_bar: 1, instrument: 'closed_hat', hand: 'R', accent: true, raw_duration_ticks: 120 },
+    ],
+  };
+  controller.setExercise(source);
+  controller.setTimeline([0, 1], 8);
+  controller.setPosition(0);
+  const notes = latest().notes;
+  const byId = Object.fromEntries(notes.map(note => [note.id, note]));
+
+  // Onsets and sticking survive unchanged.
+  assert.deepEqual(notes.map(note => [note.id, note.beat, note.hand, note.accent]).sort(),
+    source.hits.map(hit => [hit.id, hit.beat, hit.hand, hit.accent]).sort());
+  // Simultaneous strokes stay distinct notes on distinct lanes.
+  assert.equal(byId['bar1-accent'].position, byId['bar1-kick'].position);
+  assert.notEqual(byId['bar1-accent'].lane, byId['bar1-kick'].lane);
+  assert.equal(byId['bar1-accent'].duration, 0.25);
+  // The second bar is a rest until its single hit: no invented events.
+  assert.equal(notes.filter(note => note.sourceBar === 1).length, 1);
+  assert.ok(latest().boundaries.some(boundary => boundary.kind === 'bar' && boundary.bar === 2));
+  // Playback projection follows the selected bars: bar 2's hit moves into the
+  // second selected bar's slot, and nothing is projected beyond the timeline.
+  controller.setPosition(5);
+  const played = latest().notes.find(note => note.id === 'bar2-hat');
+  assert.equal(played.position, 5);
+  controller.setPosition(8);
+  assert.equal(latest().timeline.iteration, 1);
+});
+
 test('grid beats follow the meter denominator', () => {
   const { controller, latest } = setup();
   const source = exercise();

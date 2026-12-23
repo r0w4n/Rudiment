@@ -16,7 +16,7 @@ use rudiment_core::learning::{
     bar_patterns,
 };
 use rudiment_core::practice::{
-    BarSelection, BarSequence, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
+    BarSelection, BarSequence, ClickMix, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
     ScoringHit, Subdivision, Tempo, beats_per_bar, exercise_beats, expanded_sequence_scoring_hits,
     expanded_sequence_tempo_map, expected_notes_per_bar, legacy_selected_bars, repeat_bar_segment,
     retime_tempo_map, scaled_sequence_tempo_map, scaled_tempo_map, scoring_hits_in_bar, total_bars,
@@ -304,6 +304,9 @@ extern "C" {
     fn play_drum(instrument: &str, articulation: &str, velocity: u8) -> bool;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setVolumes)]
     fn set_volumes(snare: f64, click: f64);
+    /// Apply the per-role click levels to the running scheduler (D3).
+    #[wasm_bindgen(js_namespace = rudiment, js_name = setClickMix)]
+    fn set_click_mix(accent: f64, main: f64, s1: f64, s2: f64, s3: f64, s4: f64, s5: f64);
     #[wasm_bindgen(js_namespace = rudiment, js_name = startAudio)]
     fn start_audio(
         options: JsValue,
@@ -807,6 +810,19 @@ fn dismiss_result(
     }
 }
 
+/// Push a click mix to the browser scheduler: one level per click role.
+fn apply_click_mix(mix: ClickMix) {
+    set_click_mix(
+        mix.accent,
+        mix.main,
+        mix.subdivisions[0],
+        mix.subdivisions[1],
+        mix.subdivisions[2],
+        mix.subdivisions[3],
+        mix.subdivisions[4],
+    );
+}
+
 #[component]
 fn App() -> impl IntoView {
     let exercise = RwSignal::new(paradiddle());
@@ -822,9 +838,21 @@ fn App() -> impl IntoView {
     let default_bpm = Memo::new(move |_| default_tempo_of(&exercise.get()));
     let count_in = RwSignal::new(1u8);
     let subdivision = RwSignal::new(1u8);
+    // The beat-light strip's groups are read by its width variable, its data
+    // attribute and its rendered lights; derive them once so they cannot drift.
+    let metronome_groups = Memo::new(move |_| {
+        metronome_indicator_groups(beats_per_bar(&exercise.get()), subdivision.get())
+    });
+    // The strip reserves a cell per whole quarter beat regardless of the
+    // selected grid, so a fractional bar (3/8, 5/16) cannot move its anchors
+    // when the subdivision changes and leaves an empty trailing cell instead.
+    let metronome_cells =
+        Memo::new(move |_| beats_per_bar(&exercise.get()).ceil().max(1.0) as usize);
     let timbre = RwSignal::new("woodblock".to_string());
     let metronome = RwSignal::new(true);
     let click_volume = RwSignal::new(0.72);
+    // D3: per-role click levels. Defaults keep the existing full-level sound.
+    let click_mix = RwSignal::new(ClickMix::default());
     let snare_volume = RwSignal::new(0.72);
     let snare_muted = RwSignal::new(false);
     let snare_reference_mode = RwSignal::new("hits".to_string());
@@ -1610,6 +1638,7 @@ fn App() -> impl IntoView {
         timbre: Some(timbre.get()),
         metronome: Some(metronome.get()),
         click_volume: Some(click_volume.get()),
+        click_mix: Some(click_mix.get()),
         snare_volume: Some(snare_volume.get()),
         snare_muted: Some(snare_muted.get()),
         snare_reference_mode: Some(snare_reference_mode.get()),
@@ -2227,7 +2256,7 @@ fn App() -> impl IntoView {
             };
             let continuous_diagnosis_for_frame = continuous_diagnosis.clone();
             let continuous_diagnosis_for_done = continuous_diagnosis.clone();
-            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
+            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"clickMix":serde_json::to_value(click_mix.get_untracked()).unwrap_or(serde_json::Value::Null),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
             let initial_visible_loop = sequence.repetition_at(offset);
@@ -5180,6 +5209,11 @@ fn App() -> impl IntoView {
                 if let Some(v) = saved.click_volume {
                     click_volume.set(v);
                 }
+                if let Some(v) = saved.click_mix {
+                    let mix = v.clamped();
+                    click_mix.set(mix);
+                    apply_click_mix(mix);
+                }
                 if let Some(v) = saved.snare_volume {
                     snare_volume.set(v);
                 }
@@ -5922,14 +5956,22 @@ fn App() -> impl IntoView {
                 <div class="metronome-context">
                   <div class="metronome-anchor">
                     <button id="visual-metronome" class="visual-metronome" type="button" aria-label=move || format!("Metronome settings, {:.0} BPM", bpm.get()) aria-haspopup="dialog" aria-controls="metronome-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Metronome)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Metronome){None}else{Some(ContextPopup::Metronome)})>
-                      <span class=move || if subdivision.get()!=1 {"visual-metronome-beats subdivided"} else {"visual-metronome-beats"} aria-hidden="true">{move || {
-                        let beats=beats_per_bar(&exercise.get()).round().max(1.0) as usize;
-                        metronome_indicator_groups(beats,subdivision.get()).into_iter().map(|steps| view!{
-                          <span class="visual-metronome-beat-group">{(0..steps).map(|step| view!{
-                            <i class={if step==0 {"visual-metronome-beat"} else {"visual-metronome-subdivision"}}>
-                              <span class="visual-metronome-glow"></span>
-                              <span class="visual-metronome-highlight"></span>
-                            </i>
+                      <span class="visual-metronome-beats" style=move || format!("--metronome-beats:{}",metronome_cells.get()) data-beats=move || metronome_cells.get().to_string() aria-hidden="true">{move || {
+                        metronome_groups.get().into_iter().map(|steps| view!{
+                          <span class="visual-metronome-beat-group">{(0..steps).map(|step| {
+                            // k/grid places light k on its equal slot inside the
+                            // interval to the next main beat (see workspace.css).
+                            // The denominator is the SELECTED grid, not this
+                            // group's length: a partial group still represents
+                            // a whole beat, so its lights keep their positions.
+                            let grid=subdivision.get().max(1) as f64;
+                            let offset=if step>0{Some(format!("--metronome-sub-offset:{}",step as f64/grid))}else{None};
+                            view!{
+                              <i class={if step==0 {"visual-metronome-beat"} else {"visual-metronome-subdivision"}} style=offset>
+                                <span class="visual-metronome-glow"></span>
+                                <span class="visual-metronome-highlight"></span>
+                              </i>
+                            }
                           }).collect_view()}</span>
                         }).collect_view()
                       }}</span>
@@ -5937,7 +5979,7 @@ fn App() -> impl IntoView {
                     </button>
                     <div id="metronome-popover" class=move || if context_popup.get()==Some(ContextPopup::Metronome){"bar-selection-popover metronome-popover"}else{"bar-selection-popover metronome-popover hidden"} role="dialog" aria-label="Metronome">
                       <div class="bar-selection-popover-head"><strong>"Metronome"</strong><button class="bar-selection-close" type="button" aria-label="Close metronome settings" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Metronome);}><X size=15/></button></div>
-                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=true/>
+                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume click_mix=click_mix snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=true/>
                     </div>
                   </div>
                 </div>
@@ -6307,7 +6349,7 @@ fn App() -> impl IntoView {
                            pending_reset_settings.set(false);
                            let promise=reset_local_setup();
                            app_mode.set(AppMode::Practice);
-                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();trial_prompt.set(None);trial_precision_hold.set(None);trial_session_view.get_value().borrow_mut().take();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
+                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);click_mix.set(ClickMix::default());apply_click_mix(ClickMix::default());snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();trial_prompt.set(None);trial_precision_hold.set(None);trial_session_view.get_value().borrow_mut().take();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
                            spawn_local(async move{if let Err(error)=JsFuture::from(promise).await{settings_error.set(Some(format!("Local setup could not be reset: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});
                          }>"Reset"</button>
                        </div>
@@ -6425,21 +6467,34 @@ mod metronome_indicator_tests {
 
     #[test]
     fn groups_follow_the_metre_and_supported_subdivision() {
-        assert_eq!(metronome_indicator_groups(4, 1), vec![1, 1, 1, 1]);
-        assert_eq!(metronome_indicator_groups(4, 2), vec![2, 2, 2, 2]);
-        assert_eq!(metronome_indicator_groups(4, 4), vec![4, 4, 4, 4]);
+        assert_eq!(metronome_indicator_groups(4.0, 1), vec![1, 1, 1, 1]);
+        assert_eq!(metronome_indicator_groups(4.0, 2), vec![2, 2, 2, 2]);
+        assert_eq!(metronome_indicator_groups(4.0, 3), vec![3, 3, 3, 3]);
+        assert_eq!(metronome_indicator_groups(4.0, 4), vec![4, 4, 4, 4]);
+        assert_eq!(metronome_indicator_groups(4.0, 6), vec![6, 6, 6, 6]);
     }
 
     #[test]
     fn groups_are_not_hard_coded_to_four_beats() {
-        assert_eq!(metronome_indicator_groups(3, 2), vec![2, 2, 2]);
-        assert_eq!(metronome_indicator_groups(6, 4), vec![4; 6]);
+        assert_eq!(metronome_indicator_groups(3.0, 2), vec![2, 2, 2]);
+        assert_eq!(metronome_indicator_groups(6.0, 4), vec![4; 6]);
+    }
+
+    #[test]
+    fn a_fractional_bar_ends_with_a_partial_group() {
+        // The strip's light count equals the click wrap period
+        // (round(bar_beats * steps)), so 3/8 is not rounded up to a full beat.
+        assert_eq!(metronome_indicator_groups(1.5, 4), vec![4, 2]);
+        assert_eq!(metronome_indicator_groups(1.5, 1), vec![1, 1]);
+        assert_eq!(metronome_indicator_groups(2.5, 4), vec![4, 4, 2]);
+        assert_eq!(metronome_indicator_groups(3.5, 6), vec![6, 6, 6, 3]);
     }
 
     #[test]
     fn groups_clamp_degenerate_inputs() {
-        assert_eq!(metronome_indicator_groups(0, 0), vec![1]);
-        assert_eq!(metronome_indicator_groups(2, 0), vec![1, 1]);
+        assert_eq!(metronome_indicator_groups(0.0, 0), vec![1]);
+        assert_eq!(metronome_indicator_groups(2.0, 0), vec![1, 1]);
+        assert_eq!(metronome_indicator_groups(f64::NAN, 2), vec![1]);
     }
 }
 

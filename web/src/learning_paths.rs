@@ -113,6 +113,12 @@ pub struct PoolView {
     /// final ranking input for composite ordering. It orders the view; it does
     /// not decide membership.
     pub curated_order: Vec<&'static str>,
+    /// Authored relative order for one teaching family. Under composite
+    /// ordering the listed entries sort as a block at the first entry's
+    /// difficulty position, in this order, so an extended variant cannot
+    /// overtake the entry it extends when the composite scores them backwards.
+    /// It orders the view; it does not decide membership.
+    pub family_order: Vec<&'static str>,
 }
 
 /// Restriction of the pool to a subset of its metadata.
@@ -415,6 +421,18 @@ pub enum PathwayError {
         path_id: &'static str,
         exercise_id: &'static str,
     },
+    UnknownFamilyExercise {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    DuplicateFamilyExercise {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
+    FamilyExerciseNotSelected {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
     ConflictingOverride {
         path_id: &'static str,
         exercise_id: &'static str,
@@ -558,11 +576,34 @@ fn view_entries_in(
             .any(|excluded| excluded.exercise_id == entry.id)
     });
 
+    // The authored family keeps its head entry's position and internal order,
+    // so an extended variant never overtakes the entry it extends. Every entry
+    // maps to one fixed key, which keeps the comparison a total order.
+    let family_anchor = match view.ordering {
+        OrderingRule::Composite(skill) => view
+            .family_order
+            .first()
+            .and_then(|id| catalogue_entry_in(catalogue, id))
+            .map(|entry| composite_key(entry, skill)),
+        OrderingRule::Curated => None,
+    };
+    let family_rank = |id: &str| {
+        view.family_order
+            .iter()
+            .position(|candidate| *candidate == id)
+    };
     entries.sort_by(|left, right| {
         let primary = match view.ordering {
             OrderingRule::Curated => std::cmp::Ordering::Equal,
             OrderingRule::Composite(skill) => {
-                composite_key(left, skill).cmp(&composite_key(right, skill))
+                let key = |entry: &BuiltinRudiment| match family_rank(&entry.id) {
+                    Some(rank) => (
+                        family_anchor.unwrap_or_else(|| composite_key(entry, skill)),
+                        rank,
+                    ),
+                    None => (composite_key(entry, skill), usize::MAX),
+                };
+                key(left).cmp(&key(right))
             }
         };
         primary
@@ -1041,6 +1082,29 @@ fn validate_pathway_in(
             }
         }
 
+        let mut family = std::collections::HashSet::new();
+        for exercise_id in &view.family_order {
+            if !family.insert(*exercise_id) {
+                errors.push(PathwayError::DuplicateFamilyExercise {
+                    path_id,
+                    exercise_id,
+                });
+            }
+            match catalogue_entry_in(catalogue, exercise_id) {
+                None => errors.push(PathwayError::UnknownFamilyExercise {
+                    path_id,
+                    exercise_id,
+                }),
+                Some(_) if !members.contains(*exercise_id) => {
+                    errors.push(PathwayError::FamilyExerciseNotSelected {
+                        path_id,
+                        exercise_id,
+                    });
+                }
+                Some(_) => {}
+            }
+        }
+
         let mut pins = std::collections::HashSet::new();
         for pin in &view.pins {
             if !pins.insert(pin.exercise_id) {
@@ -1180,6 +1244,7 @@ mod tests {
                     })
                     .collect(),
                 excludes: Vec::new(),
+                family_order: Vec::new(),
                 curated_order: exercise_ids.to_vec(),
             },
             stages: vec![LearningStageDefinition {
@@ -1203,6 +1268,7 @@ mod tests {
                 ordering: OrderingRule::Curated,
                 pins: Vec::new(),
                 excludes: Vec::new(),
+                family_order: Vec::new(),
                 curated_order: exercise_ids.to_vec(),
             },
             stages: vec![LearningStageDefinition {
@@ -1444,6 +1510,7 @@ mod tests {
             ordering: OrderingRule::Curated,
             pins: Vec::new(),
             excludes: Vec::new(),
+            family_order: Vec::new(),
             curated_order: Vec::new(),
         };
         let entries = view_entries(&view);
@@ -1539,6 +1606,7 @@ mod tests {
                 ordering: OrderingRule::Curated,
                 pins: Vec::new(),
                 excludes: Vec::new(),
+                family_order: Vec::new(),
                 curated_order: Vec::new(),
             },
             stages: vec![
@@ -1989,10 +2057,15 @@ mod tests {
             ordering: OrderingRule::Composite(SkillTag::LimbIndependence),
             pins: Vec::new(),
             excludes: Vec::new(),
+            family_order: Vec::new(),
             curated_order: foundations::FOUNDATIONS_ORDER.to_vec(),
         };
         let entries = view_entries(&view);
-        assert_eq!(entries.len(), 30);
+        // 43 two-limb entries, the two L03 three-limb systems (#575), the
+        // two G01 kick-variation bridge entries, the two G02 kick-phrase
+        // studies (#576, #577) and the two G03 ghost-note groove studies
+        // (#578).
+        assert_eq!(entries.len(), 51);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2102,6 +2175,7 @@ mod tests {
                 exercise_id: "f01_singles_quarters",
                 reason: "duplicate of another entry",
             }],
+            family_order: Vec::new(),
             curated_order: Vec::new(),
         };
         let entries = view_entries(&view);
@@ -2124,6 +2198,7 @@ mod tests {
                 reason: "startup identity",
             }],
             excludes: Vec::new(),
+            family_order: Vec::new(),
             curated_order: Vec::new(),
         };
         let entries = view_entries(&pinned_only);
@@ -2169,6 +2244,11 @@ mod tests {
                         reason: "conflicts with a pin",
                     },
                 ],
+                family_order: vec![
+                    "not-in-the-pool",
+                    "f01_singles_quarters",
+                    "f01_singles_quarters",
+                ],
                 curated_order: vec![
                     "not-in-the-pool",
                     "f01_singles_quarters",
@@ -2203,6 +2283,18 @@ mod tests {
                 path_id: "fixture-invalid",
                 exercise_id: "not-in-the-pool",
             },
+            PathwayError::UnknownFamilyExercise {
+                path_id: "fixture-invalid",
+                exercise_id: "not-in-the-pool",
+            },
+            PathwayError::DuplicateFamilyExercise {
+                path_id: "fixture-invalid",
+                exercise_id: "f01_singles_quarters",
+            },
+            PathwayError::FamilyExerciseNotSelected {
+                path_id: "fixture-invalid",
+                exercise_id: "f01_singles_quarters",
+            },
         ] {
             assert!(
                 errors.contains(&expected),
@@ -2224,6 +2316,7 @@ mod tests {
                 ordering: OrderingRule::Curated,
                 pins: Vec::new(),
                 excludes: Vec::new(),
+                family_order: Vec::new(),
                 curated_order: Vec::new(),
             },
             stages: vec![LearningStageDefinition {
@@ -2414,50 +2507,72 @@ mod tests {
         (
             "syncopation",
             &[
-                ("single-paradiddle", 0),
-                ("f13_accent_ghost_control", 0),
-                ("pas16_single_paradiddle", 0),
-                ("pas32_single_drag_tap", 1),
-                ("pas34_lesson_25", 1),
-                ("f11_accent_displacement_eighths", 2),
-                ("f12_accent_displacement_sixteenths", 2),
-                ("pas07_five_stroke_roll", 2),
-                ("pas12_eleven_stroke_roll", 2),
-                ("pas09_seven_stroke_roll", 2),
-                ("pas13_thirteen_stroke_roll", 2),
-                ("pas14_fifteen_stroke_roll", 2),
-                ("pas35_single_dragadiddle", 3),
-                ("pas38_single_ratamacue", 3),
-                ("pas39_double_ratamacue", 3),
-                ("pas28_swiss_army_triplet", 3),
-                ("pas22_flam_tap", 4),
-                ("pas26_flam_paradiddle_diddle", 4),
-                ("pas29_inverted_flam_tap", 4),
-                ("pas25_single_flammed_mill", 4),
-                ("pas24_flam_paradiddle", 4),
-                ("pas27_pataflafla", 4),
-                ("pas23_flamacue", 4),
-                ("f14_basic_groove_quarters", 5),
-                ("f15_basic_groove_eighths", 5),
-                ("f17_groove_and_fill", 5),
-                ("f16_basic_groove_moving_kick", 5),
-                ("w11_intermediate_warmup", 5),
-                ("w12_advanced_warmup", 5),
+                ("s01_on_beat_omission", 0),
+                ("s01_on_beat_omission_placement", 0),
+                ("s02_strong_beat_omission", 0),
+                ("s02_downbeat_omission", 1),
+                ("s03_isolated_offbeat", 2),
+                ("s03_isolated_offbeat_placement", 2),
+                ("s04_eighth_displacement", 2),
+                ("s04_eighth_displacement_placement", 2),
+                ("single-paradiddle", 3),
+                ("f13_accent_ghost_control", 3),
+                ("pas16_single_paradiddle", 3),
+                ("pas32_single_drag_tap", 4),
+                ("pas34_lesson_25", 4),
+                ("f11_accent_displacement_eighths", 5),
+                ("f12_accent_displacement_sixteenths", 5),
+                ("pas07_five_stroke_roll", 5),
+                ("pas12_eleven_stroke_roll", 5),
+                ("pas09_seven_stroke_roll", 5),
+                ("pas13_thirteen_stroke_roll", 5),
+                ("pas14_fifteen_stroke_roll", 5),
+                ("pas35_single_dragadiddle", 6),
+                ("pas38_single_ratamacue", 6),
+                ("pas39_double_ratamacue", 6),
+                ("pas28_swiss_army_triplet", 6),
+                ("pas22_flam_tap", 7),
+                ("pas26_flam_paradiddle_diddle", 7),
+                ("pas29_inverted_flam_tap", 7),
+                ("pas25_single_flammed_mill", 7),
+                ("pas24_flam_paradiddle", 7),
+                ("pas27_pataflafla", 7),
+                ("pas23_flamacue", 7),
+                ("f14_basic_groove_quarters", 8),
+                ("f15_basic_groove_eighths", 8),
+                ("g01_kick_variation_bridge", 8),
+                ("g03_ghost_groove_1and", 8),
+                ("f17_groove_and_fill", 8),
+                ("f16_basic_groove_moving_kick", 8),
+                ("g03_ghost_groove_1and_3and", 8),
+                ("g01_kick_variation_bridge_displaced", 8),
+                ("g02_kick_phrase_alternating", 8),
+                ("g02_kick_phrase_pairing", 8),
+                ("w11_intermediate_warmup", 8),
+                ("w12_advanced_warmup", 8),
             ],
         ),
         (
             "limb-independence",
             &[
-                ("f08_singles_kick_eighths", 0),
-                ("f07_singles_kick_quarters", 0),
-                ("f10_singles_kick_sixteenths", 1),
-                ("f09_singles_kick_triplets", 1),
-                ("w11_intermediate_warmup", 2),
-                ("w10_beginner_warmup", 2),
-                ("w07_full_coordination_pyramid", 3),
-                ("w06_beginner_coordination_pyramid", 3),
-                ("w08_advanced_coordination_pyramid", 4),
-                ("w12_advanced_warmup", 5),
+                ("l01_two_limb_reading", 0),
+                ("l02_two_limb_foot_reading", 0),
+                ("l01_two_limb_reading_offbeat", 1),
+                ("l02_two_limb_foot_reading_offbeat", 1),
+                ("f08_singles_kick_eighths", 1),
+                // The two L03 three-limb systems join the on-beat ostinato
+                // stage in their authored A-then-B order.
+                ("l03_three_limb_system", 1),
+                ("l03_three_limb_system_offbeat", 1),
+                ("f07_singles_kick_quarters", 1),
+                ("f10_singles_kick_sixteenths", 2),
+                ("f09_singles_kick_triplets", 2),
+                ("w11_intermediate_warmup", 3),
+                ("w10_beginner_warmup", 3),
+                ("w07_full_coordination_pyramid", 4),
+                ("w06_beginner_coordination_pyramid", 4),
+                ("w08_advanced_coordination_pyramid", 5),
+                ("w12_advanced_warmup", 6),
             ],
         ),
         (
@@ -2466,7 +2581,13 @@ mod tests {
                 ("f14_basic_groove_quarters", 0),
                 ("f15_basic_groove_eighths", 1),
                 ("f17_groove_and_fill", 2),
+                ("g01_kick_variation_bridge", 2),
+                ("g01_kick_variation_bridge_displaced", 2),
+                ("g02_kick_phrase_alternating", 2),
+                ("g02_kick_phrase_pairing", 2),
                 ("f16_basic_groove_moving_kick", 2),
+                ("g03_ghost_groove_1and", 3),
+                ("g03_ghost_groove_1and_3and", 3),
                 ("w12_advanced_warmup", 3),
                 ("f13_accent_ghost_control", 3),
             ],
@@ -2492,6 +2613,9 @@ mod tests {
         (
             "syncopation",
             &[
+                "syncopation-on-beat-omissions",
+                "syncopation-strong-beat-omissions",
+                "syncopation-sparse-offbeats",
                 "syncopation-offbeats",
                 "syncopation-rests",
                 "syncopation-displacement",
@@ -2503,6 +2627,7 @@ mod tests {
         (
             "limb-independence",
             &[
+                "limb-independence-single-reader",
                 "limb-independence-ostinato",
                 "limb-independence-reading",
                 "limb-independence-third-limb",

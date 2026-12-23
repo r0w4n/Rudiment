@@ -135,6 +135,94 @@ test('even subdivisions are evenly spaced and playhead-aligned in every bar', as
   }
 });
 
+test('first and last bar keep chords, sticking, accents and rests in both layouts', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    const stroke = (beat: number, duration: number, note: number, instrument: string, hand: string, accent = false) => ({
+      beat, notation_beat: beat, notation_duration_beats: duration, instrument, note, hand, accent,
+    });
+    const hits = [
+      stroke(0, 1, 38, 'snare', 'R'),
+      stroke(1, 1, 38, 'snare', 'L'),
+      // Simultaneous kick, snare and hat: one chord, three instruments.
+      stroke(4, 1, 36, 'kick', 'F'),
+      stroke(4, 1, 38, 'snare', 'R'),
+      stroke(4, 1, 42, 'closed_hat', 'R'),
+      // The final bar's last onset is accented and followed by a rest.
+      stroke(15, 1, 38, 'snare', 'L', true),
+    ];
+    (window as unknown as { rudiment: { renderScore(exercise: unknown): void } })
+      .rudiment.renderScore({ title: 'Boundary semantics', meter_numerator: 4, meter_denominator: 4, hits });
+  });
+
+  const chord = page.locator('.score-note[data-beat="4"]');
+  await expect(chord).toHaveAttribute('data-midi-notes', '36,38,42');
+  expect(await chord.locator('.vf-notehead').evaluateAll(heads => new Set(heads.map(head => (head as SVGGraphicsElement).getBBox().y)).size)).toBeGreaterThan(1);
+  await expect(page.locator('.score-sticking-r').first()).toBeVisible();
+  await expect(page.locator('.score-sticking-l').first()).toBeVisible();
+  await expect(page.locator('.score-accent').first()).toBeVisible();
+  await expect(page.locator('[data-score-rest]').first()).toBeVisible();
+  await expect(page.locator('.score-note[data-score-bar="0"]').first()).toBeVisible();
+  await expect(page.locator('.score-note[data-score-bar="3"]').last()).toBeVisible();
+
+  await page.setViewportSize({ width: 420, height: 800 });
+  await expect.poll(() => page.locator('#notation svg').getAttribute('data-bars-per-line')).toBe('1');
+  expect(await page.locator('#notation').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+  // Tablet layout keeps the same first/last-bar material visible.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect(page.locator('#notation svg')).toBeVisible();
+  await expect(page.locator('.score-note[data-score-bar="0"]').first()).toBeVisible();
+  await expect(page.locator('.score-note[data-score-bar="3"]').last()).toBeVisible();
+  await expect(page.locator('[data-score-rest]').first()).toBeVisible();
+  expect(await page.locator('#notation').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+  // Loop boundary: selecting the first and last bar marks exactly those bars,
+  // so a loop over the whole exercise has an explicit, inspectable boundary.
+  await page.evaluate(() =>
+    (window as unknown as { rudiment: { setSelectedBars(bars: number[]): void } })
+      .rudiment.setSelectedBars([0, 3]),
+  );
+  await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(2);
+  await expect(page.locator('.score-bar-highlight.selected[data-score-bar="0"]')).toHaveCount(1);
+  await expect(page.locator('.score-bar-highlight.selected[data-score-bar="3"]')).toHaveCount(1);
+  await expect(page.locator('.score-bar-highlight[aria-pressed="true"]')).toHaveCount(2);
+  await page.evaluate(() =>
+    (window as unknown as { rudiment: { setSelectedBars(bars: number[]): void } })
+      .rudiment.setSelectedBars([]),
+  );
+  await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(0);
+});
+
+test('a sustained same-pitch gate renders a tie and a released gate does not', async ({ page }) => {
+  await page.goto('/');
+  const render = (firstGate: number) =>
+    page.evaluate(gate => {
+      const stroke = (beat: number, note: number, hand: string, duration: number) => ({
+        id: `n${beat}`, beat, notation_beat: beat, notation_duration_beats: 1, raw_duration_ticks: duration,
+        instrument: 'snare', articulation: 'center', note, hand, accent: false,
+      });
+      (window as unknown as { rudiment: { renderScore(exercise: unknown): void } })
+        .rudiment.renderScore({
+          title: 'Tie semantics', meter_numerator: 4, meter_denominator: 4, ticks_per_beat: 480,
+          // The strokes sit in different bars, so a tie has to cross the system
+          // break. The first gate decides whether it sustains to the second.
+          hits: [stroke(3, 38, 'R', gate), stroke(5, 38, 'L', 120)],
+        });
+    }, firstGate);
+
+  // 1000 ticks at 480 PPQ is 2.08 beats: beat 3 sustains past beat 5, so the
+  // renderer emits the outgoing and incoming partial ties.
+  await render(1000);
+  await expect(page.locator('.vf-score-tie')).toHaveCount(2);
+  await expect(page.locator('.vf-score-tie').first()).toHaveAttribute('data-tie-from', 'n3');
+
+  // 900 ticks ends before the next onset: that is a repeated stroke, not a
+  // tie, so the same fixture must render no tie.
+  await render(900);
+  await expect(page.locator('.vf-score-tie')).toHaveCount(0);
+});
+
 test('mixed subdivisions and rests stay on the same beat-relative grid', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');

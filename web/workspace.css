@@ -143,31 +143,76 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .score-meta>div:first-child:not(.score-actions){min-width:0;overflow:hidden;white-space:nowrap}
 .score-actions{justify-self:end}
 
-/* Issue 268: the pendulum sweep is gone. The beat lights are the metronome's
-   whole pulse display, centred above the BPM label. Issue 522 keeps the
-   original quarter-note look while adding one light per click subdivision,
-   grouped under its beat: main-beat lights stay larger (amber downbeat, green
-   for the rest) and subdivision lights are smaller but still clearly visible
-   when active. Size, not colour alone, distinguishes the two. */
-.visual-metronome-beats{display:flex;align-items:center;justify-content:space-evenly;width:100%}
-.visual-metronome-beat-group{display:flex;flex:1 1 0;min-width:0;align-items:center;justify-content:center}
-.visual-metronome-beats i{position:relative;flex:0 0 auto;border-radius:50%;will-change:transform}
-.visual-metronome-beat{width:8px;height:8px}
-.visual-metronome-subdivision{width:4px;height:4px}
+/* Issue 268 removed the pendulum sweep: the beat lights are the metronome's
+   whole pulse display, centred above the BPM label. Issue 522 added one light
+   per click subdivision grouped under its beat.
+
+   The anchor geometry is reserved, not fitted to the current subdivision:
+   every beat owns the six-step budget of the densest supported grid, so
+   changing quarter -> eighth -> triplet -> sixteenth -> sextuplet only
+   changes how many small lights are drawn after each anchor. Main-beat
+   anchors keep their position and diameter, and the strip's width does not
+   churn, so the BPM label below stays put. Main-beat lights are 8px (accent
+   by amber colour, never size); subdivision lights are a consistent 3px. */
+.visual-metronome-beats{
+  --metronome-main:8px;
+  --metronome-sub:3px;
+  --metronome-gap:.5px;
+  /* D2's triplet/sextuplet grids need five intervening lights per beat. */
+  --metronome-reserved-steps:6;
+  --metronome-beat-space:calc(var(--metronome-main) + var(--metronome-reserved-steps) * (var(--metronome-sub) + var(--metronome-gap)));
+  --metronome-beats:4;
+  /* The last group's trailing lights have no following main beat to sit
+     inside, so the strip reserves their overhang once (the reserved budget is
+     six everywhere). With the six-step grid that overhang is
+     (cell - main)/3 + sub/2; smaller grids stay well inside it. */
+  --metronome-tail:calc((var(--metronome-beat-space) - var(--metronome-main)) / 3 + var(--metronome-sub) / 2);
+  display:grid;
+  grid-template-columns:repeat(var(--metronome-beats),var(--metronome-beat-space));
+  justify-content:center;
+  align-items:center;
+  width:max-content;
+  height:10px;
+  padding-right:var(--metronome-tail);
+}
+.visual-metronome-beat-group{position:relative;display:grid;place-items:center;height:10px}
+.visual-metronome-beats i{border-radius:50%;will-change:opacity}
+.visual-metronome-beat{position:relative;grid-area:1/1;width:var(--metronome-main);height:var(--metronome-main)}
+/* Subdivision lights are distributed EVENLY in the interval between their
+   anchor and the next main beat: the free span (cell - main) is split into
+   `steps` equal slots and each light sits on a slot boundary. Eighth notes
+   land exactly on the midpoint; denser grids stay symmetric without ever
+   crowding the next main light. `--metronome-sub-offset` is k/steps, written
+   by the Rust view.
+   The explicit grid area matters: an auto-placed absolutely positioned grid
+   child is sized against its own implicit area, which shifted every
+   subdivision light right by more than a beat. Sharing the main light's area
+   makes the beat cell the containing block, so `left:50%` is the anchor. */
+.visual-metronome-subdivision{position:absolute;grid-area:1/1;top:50%;width:var(--metronome-sub);height:var(--metronome-sub);margin-top:calc(var(--metronome-sub) / -2);left:calc(50% + var(--metronome-main) / 2 + (var(--metronome-beat-space) - var(--metronome-main)) * var(--metronome-sub-offset,0) - var(--metronome-sub) / 2)}
 .visual-metronome-beats i::before{content:"";position:absolute;inset:0;border-radius:inherit;background:#98a39d55;opacity:.72}
-.visual-metronome-beat-group:first-child .visual-metronome-beat{width:9px;height:9px}
 .visual-metronome-beat-group:first-child .visual-metronome-beat::before{border:1px solid #ba7f3888;background:#d69d5544}
 .visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
-/* Sixteenth notes need 16 lights inside the 76px trigger: a 7px main light
-   plus three 4px subdivision lights per beat is exactly 19px per group. */
-.visual-metronome-beats.subdivided .visual-metronome-beat,
-.visual-metronome-beats.subdivided .visual-metronome-beat-group:first-child .visual-metronome-beat{width:7px;height:7px}
 .visual-metronome-glow{position:absolute;inset:0;border-radius:50%;opacity:0;pointer-events:none;will-change:opacity;box-shadow:0 0 9px #72d1bd}
 .visual-metronome-highlight{position:absolute;inset:0;border-radius:inherit;background:#43ad91;box-shadow:0 0 6px #43ad9177;opacity:0;pointer-events:none;will-change:opacity}
 .visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-highlight{background:#d89442;box-shadow:0 0 8px #d8944288}
 .visual-metronome-subdivision .visual-metronome-highlight{background:#43ad91;box-shadow:0 0 4px #43ad9166}
+/* The current light HOLDS for its click interval: the filled highlight stays
+   visible until the next click takes over (the 180ms glow decays on top of
+   it). Both layers change opacity only - never geometry. */
 .visual-metronome-beats i.current .visual-metronome-highlight{opacity:1}
 .visual-metronome-beats i.current::before{opacity:1}
+/* Responsive tiers change the reserved geometry by viewport only - never by
+   subdivision - so anchors stay put while resizing or changing clicks. */
+/* Below 761px the centred header leaves the metronome less room, so the light
+   sizes shrink while the six-step budget stays reserved: selecting a ternary
+   grid must never move the anchors. */
+@media(max-width:760px){.visual-metronome-beats{--metronome-sub:2.5px;--metronome-gap:.2px}}
+@media(max-width:430px){.visual-metronome-beats{--metronome-sub:1.8px}}
+@media(max-width:383px){.visual-metronome-beats{--metronome-main:6px;--metronome-sub:1px;--metronome-gap:.05px}}
+
+/* The 320px-class header leaves the metronome only ~50px beside five 44px
+   actions, so the narrowest tier keeps the same anchor grid at 1px lights. */
+@media(max-width:330px){.visual-metronome-beats{--metronome-main:5px}}
 .visual-metronome-label{grid-column:1;grid-row:2;text-align:center;font-size:11px;line-height:1;font-weight:800;color:#65706a;white-space:nowrap}
 /* The BPM label keeps its active colour for the whole run - count-in AND
    exercise playback - because the metronome stays enabled through both; the
@@ -362,7 +407,9 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 /* Contextual metronome uses the same compact surface as bar selection. */
 .score-meta>div.metronome-context{position:relative;z-index:20;display:flex;align-items:center;gap:6px;justify-content:center;overflow:visible;white-space:normal}
 .metronome-anchor{position:relative}
-.metronome-anchor>.visual-metronome{width:max-content;height:38px;display:grid;grid-template-columns:76px;grid-template-rows:12px auto;row-gap:3px;align-content:center;align-items:center;justify-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#65706a}
+.metronome-anchor>.visual-metronome{width:max-content;min-width:76px;height:38px;display:grid;grid-template-columns:max-content;grid-template-rows:12px auto;row-gap:3px;align-content:center;align-items:center;justify-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#65706a}
+@media(max-width:383px){.metronome-anchor>.visual-metronome{min-width:46px}}
+@media(max-width:330px){.metronome-anchor>.visual-metronome{min-width:44px}}
 .metronome-anchor>.visual-metronome:hover,.metronome-anchor>.visual-metronome[aria-expanded=true]{background:#26352e0d}
 /* The beat dots and BPM label are aria-hidden decorations; the trigger button
    itself owns the click. Keep their boxes from intercepting hits that land on
@@ -391,7 +438,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-popover .inline-select button{position:absolute;bottom:13px;right:13px;height:26px}
 .metronome-popover .metronome-scheduling-help{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .metronome-popover .inline-select button{padding:0 10px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:transparent;color:var(--accent-raised);font:700 10px Manrope}
-.metronome-popover input[type=range]{width:100%;accent-color:var(--accent-raised)}
+.metronome-popover input[type=range]{width:100%;accent-color:var(--accent-raised)}.metronome-mix{grid-column:1/-1;border-top:1px solid var(--border-raised-soft);padding-top:5px}
+.metronome-mix summary{display:flex;align-items:center;min-height:24px;padding:0 2px;cursor:pointer;font:700 9px var(--font-ui);color:var(--muted-raised)}
+.metronome-mix-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;margin-top:5px}
+.metronome-mix-grid label{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:1px;min-width:0;font-size:9px;font-weight:700;color:var(--muted-raised)}
+.metronome-mix-grid input[type=range]{grid-column:1/-1}
+.metronome-mix-grid output{font-variant-numeric:tabular-nums;color:var(--ink-raised)}
+.metronome-mix-grid input[type=range]{width:100%;accent-color:var(--accent-raised)}
+.metronome-mix small{display:block;margin-top:3px;font-size:9px;line-height:1.3;color:var(--muted-raised)}
 /* #54: the metronome pop-up gives tempo a dedicated full-width section.
    Issue 295 approves tempo-first ordering: the section is lifted to the top
    of the grid with `order:-1` (markup unchanged) and the divider moves to
@@ -438,6 +492,9 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-popover.metronome-compact{
   padding:2px 8px 34px;gap:1px}
 .metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:1px}
+/* Short landscape popovers cannot fit the advanced mix; the Settings drawer
+   keeps the same controls available and scrollable there. */
+.metronome-compact .metronome-mix{display:none}
 .metronome-compact select{height:26px}
 .metronome-compact .metronome-enabled{min-height:26px}
 .metronome-compact .bar-selection-close{min-height:22px}

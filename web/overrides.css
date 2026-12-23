@@ -50,10 +50,11 @@
 }
 /* Below 384px, five 44px workspace buttons (view toggle, Learning Paths,
    library, stats, settings; 228px at the ≤340px gap or 256px otherwise) leave
-   the metronome's grid column only (W − 308)px wide, too narrow for the 76px
-   trigger. The trigger therefore collapses to its content width there - the
-   evenly spaced beat lights above the BPM label - so it never overlaps the
-   workspace action group and every workspace touch target stays 44px. */
+   the metronome's grid column very little width. The trigger is therefore
+   content-sized there - the reserved beat-light grid above the BPM label,
+   using the narrow-tier light geometry from workspace.css - so it never
+   overlaps the workspace action group and every workspace touch target stays
+   44px. */
 @media(max-width:383px){
   .metronome-anchor>.visual-metronome{grid-template-columns:1fr}
 }

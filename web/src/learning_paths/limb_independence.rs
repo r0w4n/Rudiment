@@ -4,6 +4,19 @@ use super::{
 };
 use rudiment_core::difficulty::DifficultyFeature;
 
+/// Content bounds for the single-reader entry: one limb reads a changing
+/// quarter line over a fixed quarter-note pulse, so every reading onset is
+/// shared with the anchor and no offbeat or deeper subdivision appears yet.
+/// The reading limb may be a hand (L01) or a foot (L02, the role transfer),
+/// but only one limb reads. The simultaneous floor keeps it distinct from a
+/// bare single-limb reading line.
+static LIMB_INDEPENDENCE_SINGLE_READER_BOUNDS: [FeatureBound; 4] = [
+    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.0),
+    FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.9),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
+    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 1.0),
+];
+
 /// Content bounds for the limb-independence ostinato stage: on-beat-dominant
 /// material where the foot ostinato lands together with the hand line, read on
 /// at most three limbs at a shallow subdivision. The simultaneous-hit bound is
@@ -24,19 +37,23 @@ static LIMB_INDEPENDENCE_OSTINATO_BOUNDS: [FeatureBound; 4] = [
 /// skill's composite, and only pedagogical exceptions are explicit. Stages are
 /// grouped by content:
 ///
-/// 1. an on-beat foot ostinato under a hand line, where the limbs strike
-///    together;
-/// 2. the same setup with the reading line moving off the beat while a
+/// 1. a single limb reading a changing quarter line against a quarter-note
+///    pulse, so every reading onset is shared with the anchor; the hand reads
+///    first and the foot takes the same line as a role transfer;
+/// 2. an on-beat foot ostinato under a hand line, where the limbs strike
+///    together and isolated offbeats may enter the reader;
+/// 3. the same setup with the reading line moving off the beat while a
 ///    simultaneous anchor remains;
-/// 3. the offbeat line spread across three alternating limbs;
-/// 4. the sustained three-limb coordination pyramids, with a stronger ostinato
+/// 4. the offbeat line spread across three alternating limbs;
+/// 5. the sustained three-limb coordination pyramids, with a stronger ostinato
 ///    anchor and a longer reading line;
-/// 5. the fourth limb joining as a pedal hi-hat, still striking together;
-/// 6. four independent limbs over a displaced, advanced ostinato.
+/// 6. the fourth limb joining as a pedal hi-hat, still striking together;
+/// 7. four independent limbs over a displaced, advanced ostinato.
 ///
-/// Each stage adds one principal dimension: reading independence, then a third
-/// alternating limb, then a sustained pyramid, then a pedal fourth limb, then
-/// displacement over the advanced ostinato.
+/// Each stage adds one principal dimension: one reader against the quarter
+/// anchor, then reading independence, then a third alternating limb, then a
+/// sustained pyramid, then a pedal fourth limb, then displacement over the
+/// advanced ostinato.
 ///
 /// Groove fundamentals are excluded because they are musical application, not
 /// preparatory drills.
@@ -128,10 +145,45 @@ pub(super) fn limb_independence_definition() -> LearningPathDefinition {
                     exercise_id: "f17_groove_and_fill",
                     reason: "Groove application, not a preparatory limb-independence drill.",
                 },
+                PoolExclude {
+                    exercise_id: "g01_kick_variation_bridge",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "g01_kick_variation_bridge_displaced",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "g02_kick_phrase_alternating",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "g02_kick_phrase_pairing",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "g03_ghost_groove_1and",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "g03_ghost_groove_1and_3and",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
             ],
+            // The offbeat variant lowers the simultaneous-hit share, so the
+            // composite alone would show it before the entry it extends. Keep
+            // the teaching family in its authored A-then-B order.
+            family_order: vec!["l03_three_limb_system", "l03_three_limb_system_offbeat"],
             curated_order: Vec::new(),
         },
         stages: vec![
+            LearningStageDefinition {
+                id: "limb-independence-single-reader",
+                title: "Single-limb reading",
+                selector: StageSelector::Features(&LIMB_INDEPENDENCE_SINGLE_READER_BOUNDS),
+                focus_skill: Some(SkillTag::LimbIndependence),
+                focus_exception: None,
+            },
             LearningStageDefinition {
                 id: "limb-independence-ostinato",
                 title: "On-beat ostinato",

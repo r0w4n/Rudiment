@@ -1658,6 +1658,502 @@
       }
     },
     {
+      "id": "g01_kick_variation_bridge",
+      "title": "Kick variation - added 2&",
+      "description": "The eighth-note groove with a kick added on 2& in every bar",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g01_kick_variation_bridge.mid",
+      "provenance": "Issue #576, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "d8a005fb46a5c32198112bb961efa54b034e19209ca0fe1c68f59d839c613d32",
+      "note_count": 104,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g01_kick_variation_bridge",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "rock",
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "coordination"
+        ],
+        "prerequisites": [
+          "f15_basic_groove_eighths"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.5,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.384615,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.769231,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.405063,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #576, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "g01_kick_variation_bridge_displaced",
+      "title": "Kick variation - displaced 3&",
+      "description": "The same three kicks per bar with the beat-3 kick moved to 3&",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g01_kick_variation_bridge_displaced.mid",
+      "provenance": "Issue #576, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "2472e4bcfa210a747e73115fa7ccd663546f7ac1b904a15e69b0eec1d2182c1d",
+      "note_count": 104,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g01_kick_variation_bridge_displaced",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "rock",
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "coordination"
+        ],
+        "prerequisites": [
+          "g01_kick_variation_bridge"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.5,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.461538,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.769231,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.405063,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #576, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "g02_kick_phrase_alternating",
+      "title": "Kick phrase - alternating",
+      "description": "The two G01 kick bars alternating ABAB across eight bars",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g02_kick_phrase_alternating.mid",
+      "provenance": "Issue #577, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "875c3fcc18188133cc93532d8ca5544869635c5e69f4383c210f92e71f39201b",
+      "note_count": 104,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g02_kick_phrase_alternating",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "rock",
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "coordination"
+        ],
+        "prerequisites": [
+          "g01_kick_variation_bridge_displaced"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.5,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.423077,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.769231,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.405063,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.0,
+            "repetition_share": 0.75,
+            "phrase_length": 2,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.25
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #577, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "g02_kick_phrase_pairing",
+      "title": "Kick phrase - paired",
+      "description": "The same two kick bars paired AABB twice, doubling the phrase period",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g02_kick_phrase_pairing.mid",
+      "provenance": "Issue #577, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "51698717bb330e44eabfae6000c358ac1862f5583d0a5d2f10bff56a12c7193f",
+      "note_count": 104,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g02_kick_phrase_pairing",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "rock",
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "coordination"
+        ],
+        "prerequisites": [
+          "g02_kick_phrase_alternating"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.5,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.423077,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.769231,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.405063,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.0,
+            "repetition_share": 0.75,
+            "phrase_length": 4,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.25
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #577, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
       "id": "f16_basic_groove_moving_kick",
       "title": "Basic groove - moving kick",
       "description": "Basic groove - moving kick",
@@ -9651,6 +10147,1904 @@
           "kind": "builtin-manifest",
           "owner": "Rudiment",
           "provenance": "Issue #116, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s01_on_beat_omission",
+      "title": "On-beat omission",
+      "description": "Quarter-note reading with weak-beat omissions",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s01_on_beat_omission.mid",
+      "provenance": "Issue #569, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "ea7afa309c573ce2610d2f8a53880c08c683a91a36cd38ca4d90261d01debbbe",
+      "note_count": 14,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s01_on_beat_omission",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 80
+          },
+          {
+            "tag": "syncopation",
+            "weight": 40
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "f01_singles_quarters"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 1.75,
+            "peak_density": 2.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.0,
+            "repetition_share": 0.5,
+            "phrase_length": 2,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #569, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s01_on_beat_omission_placement",
+      "title": "On-beat omission placement",
+      "description": "Quarter-note reading moving one weak-beat omission",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s01_on_beat_omission_placement.mid",
+      "provenance": "Issue #569, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "4d213020bcd57b8a5d22f6c731ac9084a795ec5d3bdc149475ce9ae2da28d8b5",
+      "note_count": 14,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s01_on_beat_omission_placement",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 85
+          },
+          {
+            "tag": "syncopation",
+            "weight": 45
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s01_on_beat_omission"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 1.75,
+            "peak_density": 2.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.25,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #569, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s02_strong_beat_omission",
+      "title": "Strong-beat omission",
+      "description": "Quarter-note reading through a silent strong beat",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s02_strong_beat_omission.mid",
+      "provenance": "Issue #570, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "7ddee772255d7df952d63ca8ac8d735da47771d2f330e0d2fe967ab479664251",
+      "note_count": 14,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s02_strong_beat_omission",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 85
+          },
+          {
+            "tag": "syncopation",
+            "weight": 45
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s01_on_beat_omission_placement"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 1.75,
+            "peak_density": 2.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.25,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #570, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s02_downbeat_omission",
+      "title": "Downbeat omission",
+      "description": "Quarter-note reading re-entering after a silent downbeat",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s02_downbeat_omission.mid",
+      "provenance": "Issue #570, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "dd61300892cecbee1c488b0b904328ecc6030faca7e5eb49e255b42cbe15e434",
+      "note_count": 14,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s02_downbeat_omission",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 90
+          },
+          {
+            "tag": "syncopation",
+            "weight": 50
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s02_strong_beat_omission"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 1.75,
+            "peak_density": 2.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.25,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 3,
+            "ostinato_load": 0.25,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #570, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s03_isolated_offbeat",
+      "title": "Isolated offbeat",
+      "description": "Quarter reading with one isolated eighth offbeat per full bar",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s03_isolated_offbeat.mid",
+      "provenance": "Issue #571, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "fd4d292537b6ad77740407ba3af36db2bc86996e401d0c6b37cdfa4efdc37bf8",
+      "note_count": 16,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s03_isolated_offbeat",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 85
+          },
+          {
+            "tag": "syncopation",
+            "weight": 50
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s01_on_beat_omission_placement"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 3.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.125,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.25,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #571, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s03_isolated_offbeat_placement",
+      "title": "Offbeat placement",
+      "description": "The same isolated offbeat moved from 1& to 2& in one bar",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s03_isolated_offbeat_placement.mid",
+      "provenance": "Issue #571, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "60a987f8e56a973b6c32d18fedcce46ee1ef31b0d0b755e268f0c536f9217a71",
+      "note_count": 16,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s03_isolated_offbeat_placement",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 90
+          },
+          {
+            "tag": "syncopation",
+            "weight": 55
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s03_isolated_offbeat"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 3.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.125,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.0,
+            "repetition_share": 0.0,
+            "phrase_length": 4,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #571, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s04_eighth_displacement",
+      "title": "Eighth displacement",
+      "description": "One sounded quarter delayed to its adjacent eighth offbeat",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s04_eighth_displacement.mid",
+      "provenance": "Issue #572, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "3bfa85ecb3acccce6c77f75b30ecea03d7ef9b2966a2f01441e40e8e7ec1247d",
+      "note_count": 16,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s04_eighth_displacement",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 90
+          },
+          {
+            "tag": "syncopation",
+            "weight": 55
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s03_isolated_offbeat_placement"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 3.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.1875,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.0,
+            "repetition_share": 0.0,
+            "phrase_length": 4,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #572, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s04_eighth_displacement_placement",
+      "title": "Displacement placement",
+      "description": "A second quarter delayed to its adjacent eighth offbeat in a distinct bar",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s04_eighth_displacement_placement.mid",
+      "provenance": "Issue #572, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "c5061ae9937fd49b6563472ac61e1871d27f6fb1035ec24e347c36f397bc7c0d",
+      "note_count": 16,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s04_eighth_displacement_placement",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 90
+          },
+          {
+            "tag": "syncopation",
+            "weight": 60
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s04_eighth_displacement"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 3.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.25,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.0,
+            "repetition_share": 0.0,
+            "phrase_length": 4,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #572, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s04_eighth_displacement_assessment",
+      "title": "Displacement assessment",
+      "description": "Matched assessment: the same two delays applied to the complementary bars",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s04_eighth_displacement_assessment.mid",
+      "provenance": "Issue #572, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "d4395521ab2b997632542b8b9de48b47294c672d5f3e86801788992e26c72aaa",
+      "note_count": 16,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s04_eighth_displacement_assessment",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 90
+          },
+          {
+            "tag": "syncopation",
+            "weight": 60
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 3.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.25,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.0,
+            "repetition_share": 0.0,
+            "phrase_length": 4,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #572, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "l01_two_limb_reading",
+      "title": "Two-limb reading",
+      "description": "A single-hand reading line over a fixed quarter-note kick",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l01_two_limb_reading.mid",
+      "provenance": "Issue #573, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "a3fba6456146c2ba1be59f98b6d231a970d6c54d09292c2584a2a07e9ed05337",
+      "note_count": 30,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l01_two_limb_reading",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "s01_on_beat_omission_placement"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 3.75,
+            "peak_density": 4.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.933333,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 14,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand line on a pad and tap the foot pulse on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #573, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "l01_two_limb_reading_offbeat",
+      "title": "Two-limb reading offbeat",
+      "description": "The same kick ostinato with two isolated hand offbeats added",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l01_two_limb_reading_offbeat.mid",
+      "provenance": "Issue #573, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "5b7dd780d1bf9dd22b89d2fdee5fee702fc4a28222e67ac46114bf7de442f75e",
+      "note_count": 32,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l01_two_limb_reading_offbeat",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "l01_two_limb_reading"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 5.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0625,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.875,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 16,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand line on a pad and tap the foot pulse on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #573, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "l02_two_limb_foot_reading",
+      "title": "Two-limb foot reading",
+      "description": "The single-hand reading line moved to the right foot over a fixed left-hand quarter pulse",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l02_two_limb_foot_reading.mid",
+      "provenance": "Issue #574, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "f61659279b3f06262e3589818257154fd863ce01251d4c4e2df3946dfbc573b1",
+      "note_count": 30,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l02_two_limb_foot_reading",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 60
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "l01_two_limb_reading"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 3.75,
+            "peak_density": 4.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.933333,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 16,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad",
+              "hi-hat-pedal"
+            ],
+            "note": "Play the hand system on a pad, but keep the reading line on the right foot with a foot pedal: a hands-only pad cannot evidence foot reading."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #574, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "l02_two_limb_foot_reading_offbeat",
+      "title": "Two-limb foot reading offbeat",
+      "description": "The same left-hand quarter pulse with the two isolated offbeats added to the foot reader",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l02_two_limb_foot_reading_offbeat.mid",
+      "provenance": "Issue #574, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "d76785115673d22a3c2c983c142784cf455cdc7cda6cdb6218c71c2c248c61f5",
+      "note_count": 32,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l02_two_limb_foot_reading_offbeat",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 60
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "l01_two_limb_reading_offbeat"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 5.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0625,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.875,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 16,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad",
+              "hi-hat-pedal"
+            ],
+            "note": "Play the hand system on a pad, but keep the reading line on the right foot with a foot pedal: a hands-only pad cannot evidence foot reading."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #574, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "l03_three_limb_system",
+      "title": "Three-limb system",
+      "description": "The two-limb reading line with a fixed right-hand closed hi-hat on beats 2 and 4",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l03_three_limb_system.mid",
+      "provenance": "Issue #575, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "00fb5e608472720268d3536ffd6072c7e695a3bcc6272dca86fe20f430ae8276",
+      "note_count": 38,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l03_three_limb_system",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "l01_two_limb_reading"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.75,
+            "peak_density": 5.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 1.0,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.714286,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play both hand lines on a pad and tap the kick with the foot; the closed hi-hat articulation is approximated on the pad."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #575, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "l03_three_limb_system_offbeat",
+      "title": "Three-limb system offbeat",
+      "description": "The same three-limb system with two isolated hand offbeats added",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l03_three_limb_system_offbeat.mid",
+      "provenance": "Issue #575, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "a8150762c3eb09b05bbb1ccde97af9cc049cc70efb73c4c7ca3fbd1fb06ee4e2",
+      "note_count": 40,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l03_three_limb_system_offbeat",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "l03_three_limb_system"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.0,
+            "peak_density": 6.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.05,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.95,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.652174,
+            "longest_same_hand_run": 3,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play both hand lines on a pad and tap the kick with the foot; the closed hi-hat articulation is approximated on the pad."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #575, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "g03_ghost_groove_1and",
+      "title": "Ghost note groove - 1&",
+      "description": "A soft snare ghost on 1& inside the steady eighth-note backbeat",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g03_ghost_groove_1and.mid",
+      "provenance": "Issue #578, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "ed64a4adf793fd7227b076a821255d60e28e6007181909fe27fb05c394756e52",
+      "note_count": 104,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g03_ghost_groove_1and",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "rock",
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "coordination"
+        ],
+        "prerequisites": [
+          "f15_basic_groove_eighths"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.5,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.384615,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.769231,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.367816,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.354331,
+            "accent_ghost_contrast": 0.288714,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #578, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "g03_ghost_groove_1and_3and",
+      "title": "Ghost note groove - 1& and 3&",
+      "description": "A second soft snare ghost on 3& while the backbeat stays unchanged",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g03_ghost_groove_1and_3and.mid",
+      "provenance": "Issue #578, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "6771b1c7e64d7686aef57ccb99d82255a4f94924c0c3ae59a74c8b5695f0cc0f",
+      "note_count": 112,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g03_ghost_groove_1and_3and",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "rock",
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "coordination"
+        ],
+        "prerequisites": [
+          "g03_ghost_groove_1and"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 7.0,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.428571,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.857143,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.336842,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.354331,
+            "accent_ghost_contrast": 0.288714,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #578, original practice arrangement"
         },
         "overrides": [
           "skill-tags",

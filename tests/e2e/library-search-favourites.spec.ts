@@ -1,5 +1,27 @@
 import { readFile } from 'node:fs/promises';
-import { expandLibraryFilters, expect, FILTERS_TOGGLE_NAME, test } from './fixtures';
+import {
+  BUILTIN_EXERCISE_COUNT,
+  builtinExerciseCount,
+  expandLibraryFilters,
+  expect,
+  FILTERS_TOGGLE_NAME,
+  libraryResultCount,
+  test,
+} from './fixtures';
+
+const BEGINNER_TECHNICAL_COUNT = builtinExerciseCount({ difficulty: 'Beginner', exerciseType: 'Technical Exercise' });
+const BEGINNER_TECHNICAL_SNARE_KICK_COUNT = builtinExerciseCount({
+  difficulty: 'Beginner',
+  exerciseType: 'Technical Exercise',
+  instrumentFacet: 'Snare, Kick',
+});
+// L03 adds a closed hi-hat, so those two beginner technical studies sit in the
+// wider kit facet instead of vanishing from the instrument filter.
+const BEGINNER_TECHNICAL_SNARE_HIHAT_KICK_COUNT = builtinExerciseCount({
+  difficulty: 'Beginner',
+  exerciseType: 'Technical Exercise',
+  instrumentFacet: 'Snare, Hi-hat, Kick',
+});
 
 // Issue 117: the library is a single unified vertically scrolling list of
 // built-ins and personal imports with search, combinable filters (collapsible
@@ -60,31 +82,31 @@ async function openLibrary(page: import('@playwright/test').Page) {
 test('search narrows the list, updates counts, shows empty states and resets', async ({ page }) => {
   await page.goto('/');
   const library = await openLibrary(page);
-  // No pagination anywhere: seventy built-ins render in one scrolling list.
+  // No pagination anywhere: the whole built-in catalogue renders in one scrolling list.
   await expect(library.getByText(/Page \d+ of/)).toHaveCount(0);
-  await expect(library.locator('.bundled-entry')).toHaveCount(70);
-  await expect(library.locator('.library-result-count')).toHaveText('70 of 70 exercises');
+  await expect(library.locator('.bundled-entry')).toHaveCount(BUILTIN_EXERCISE_COUNT);
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(BUILTIN_EXERCISE_COUNT));
 
   const search = library.getByLabel('Search exercises');
   await search.fill('paradiddle');
   await expect(library.locator('.bundled-entry')).toHaveCount(13);
-  await expect(library.locator('.library-result-count')).toHaveText('13 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(13));
   // Free typing (including j and r, previously dialog shortcuts) works.
   await search.fill('');
   await page.keyboard.type('roll');
   await expect(library.locator('.bundled-entry')).toHaveCount(15);
-  await expect(library.locator('.library-result-count')).toHaveText('15 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(15));
 
   await search.fill('zzz-no-match');
   await expect(library.locator('.library-empty-state')).toContainText('No matching exercises');
-  await expect(library.locator('.library-result-count')).toHaveText('0 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(0));
 
   // Clear all (inside the collapsible filter panel) restores the full list.
   await expandLibraryFilters(page);
   await library.getByRole('button', { name: 'Clear all library filters' }).click();
   await expect(search).toHaveValue('');
-  await expect(library.locator('.bundled-entry')).toHaveCount(70);
-  await expect(library.locator('.library-result-count')).toHaveText('70 of 70 exercises');
+  await expect(library.locator('.bundled-entry')).toHaveCount(BUILTIN_EXERCISE_COUNT);
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(BUILTIN_EXERCISE_COUNT));
 
   // Keyboard access: a favourite star can be toggled without a pointer.
   const firstStar = library.locator('.bundled-entry').first().locator('.library-favourite');
@@ -128,13 +150,13 @@ test('search accepts r/R while focused and Enter dismisses the keyboard without 
   await page.keyboard.type('triple');
   await expect(search).toHaveValue('triple');
   await expect(library.locator('.bundled-entry').filter({ hasText: 'Triple Stroke Roll' })).toHaveCount(1);
-  await expect(library.locator('.library-result-count')).toContainText('of 70 exercises');
+  await expect(library.locator('.library-result-count')).toContainText(`of ${BUILTIN_EXERCISE_COUNT} exercises`);
 
   // Lowercase r mid-word and uppercase R both insert normally.
   await search.fill('');
   await page.keyboard.type('Roll');
   await expect(search).toHaveValue('Roll');
-  await expect(library.locator('.library-result-count')).toHaveText('15 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(15));
   expect(await page.evaluate(() => (window as unknown as { __consumedSearchKeys: string[] }).__consumedSearchKeys)).toEqual([]);
 
   // Enter (or the keyboard's Search/Go action) retains the query and the
@@ -143,7 +165,7 @@ test('search accepts r/R while focused and Enter dismisses the keyboard without 
   await search.press('Enter');
   await expect(search).not.toBeFocused();
   await expect(search).toHaveValue('Roll');
-  await expect(library.locator('.library-result-count')).toHaveText('15 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(15));
   await expect(library).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __consumedSearchKeys: string[] }).__consumedSearchKeys)).toEqual([]);
 });
@@ -151,20 +173,25 @@ test('search accepts r/R while focused and Enter dismisses the keyboard without 
 test('built-in entries display PAS rudiments in the manifest learning order', async ({ page }) => {
   await page.goto('/');
   const library = await openLibrary(page);
-  await expect(library.locator('.bundled-entry')).toHaveCount(70);
+  await expect(library.locator('.bundled-entry')).toHaveCount(BUILTIN_EXERCISE_COUNT);
   const manifest = JSON.parse(await readFile('web/public/exercises/rudiments/manifest.json', 'utf8')) as {
     exercises: Array<{ id: string; title: string; pas_number?: number; pas_learning_order?: number }>;
   };
   const byTitle = new Map(manifest.exercises.map((entry) => [entry.title, entry]));
   const displayedTitles = await library.locator('.bundled-entry strong').allTextContents();
-  expect(displayedTitles).toHaveLength(70);
+  expect(displayedTitles).toHaveLength(BUILTIN_EXERCISE_COUNT);
   const displayedIds = displayedTitles.map((title) => byTitle.get(title.trim())?.id);
   expect(displayedIds.every(Boolean)).toBe(true);
   // Fundamentals keep the front of the catalogue in their existing order,
   // then the PAS block follows the Vic Firth/John Wooton learning sequence
   // recorded in the manifest, then the startup paradiddle and the routines.
   const expected = [
-    ...manifest.exercises.filter((entry) => entry.id.startsWith('f')),
+    ...manifest.exercises.filter(
+      (entry) =>
+        entry.pas_number === undefined &&
+        entry.id !== 'single-paradiddle' &&
+        !entry.id.startsWith('w'),
+    ),
     ...manifest.exercises
       .filter((entry) => entry.pas_number !== undefined)
       .sort((left, right) => (left.pas_learning_order ?? 0) - (right.pas_learning_order ?? 0)),
@@ -200,10 +227,16 @@ test('difficulty, type and instrument filters combine and facet filters exclude 
   await expandLibraryFilters(page);
   await library.getByLabel('Exercise type').selectOption('Technical Exercise');
   await library.getByLabel('Exercise difficulty').selectOption('Beginner');
-  await expect(library.locator('.library-result-count')).toHaveText('9 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(BEGINNER_TECHNICAL_COUNT));
   await library.getByLabel('Exercise instruments').selectOption('Snare, Kick');
-  await expect(library.locator('.bundled-entry')).toHaveCount(2);
+  await expect(library.locator('.bundled-entry')).toHaveCount(BEGINNER_TECHNICAL_SNARE_KICK_COUNT);
   await expect(library.locator('.bundled-entry').first()).toContainText('Singles with kick');
+
+  // The L03 studies are not missing when this count drops: their closed
+  // hi-hat moves them into the wider kit facet, where both still appear.
+  await library.getByLabel('Exercise instruments').selectOption('Snare, Hi-hat, Kick');
+  await expect(library.locator('.bundled-entry')).toHaveCount(BEGINNER_TECHNICAL_SNARE_HIHAT_KICK_COUNT);
+  await expect(library.locator('.bundled-entry').filter({ hasText: 'Three-limb system' })).toHaveCount(2);
 
   // The compact source filter narrows the unified list, and facet selects are
   // disabled while only personal imports are shown (their difficulty/type are
@@ -218,9 +251,9 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   await seedFavourites(page);
   await page.goto('/');
   const library = await openLibrary(page);
-  // The unified list holds 30 built-ins plus the seeded import.
+  // The unified list holds every built-in plus the seeded import.
   await expect(library.locator('.personal-library-card')).toHaveCount(1);
-  await expect(library.locator('.library-result-count')).toHaveText('71 of 71 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(BUILTIN_EXERCISE_COUNT + 1, BUILTIN_EXERCISE_COUNT + 1));
 
   // Seeded built-in favourites render pre-starred.
   const paradiddle = library.locator('.bundled-entry').filter({ hasText: 'Single Paradiddle - startup' }).first();
@@ -243,12 +276,12 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   await expect(library.locator('.bundled-entry')).toHaveCount(3);
   await expect(library.locator('.personal-library-card')).toHaveCount(1);
   await expect(library.locator('.personal-library-card')).toContainText('Imported Favourite.mid');
-  await expect(library.locator('.library-result-count')).toHaveText('4 of 71 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(4, BUILTIN_EXERCISE_COUNT + 1));
 
   // Unstarring inside the favourites view shrinks the list immediately.
   await library.locator('.bundled-entry').filter({ hasText: 'Singles - quarters' }).locator('.library-favourite').click();
   await expect(library.locator('.bundled-entry')).toHaveCount(2);
-  await expect(library.locator('.library-result-count')).toHaveText('3 of 71 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(3, BUILTIN_EXERCISE_COUNT + 1));
 
   // Favourites persist across reloads through IndexedDB. The save is an
   // async write per toggle, so wait for it to land before reloading.
@@ -284,7 +317,7 @@ test('deleting a starred import removes its favourite reference', async ({ page 
   await expandLibraryFilters(page);
   await library.getByLabel('Favourites only').check();
   await expect(library.locator('.personal-library-card')).toHaveCount(0);
-  await expect(library.locator('.library-result-count')).toHaveText('2 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(2));
   await expect.poll(() => page.evaluate(() => new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
     const request = indexedDB.open('rudiment');
     request.onerror = () => reject(request.error);
@@ -370,7 +403,7 @@ test('filters start collapsed, expose an active count, persist and clear', async
   await expect(toggle).toHaveAttribute('aria-controls', 'library-filter-panel');
   await expect(panel).toBeHidden();
   await expect(library.getByLabel('Search exercises')).toBeVisible();
-  await expect(library.locator('.library-result-count')).toHaveText('70 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(BUILTIN_EXERCISE_COUNT));
 
   // Expanding reveals the existing filter options without changing state and
   // without starting playback or closing the library.
@@ -385,12 +418,12 @@ test('filters start collapsed, expose an active count, persist and clear', async
   // panel collapses again, and collapsing never resets the selections.
   await library.getByLabel('Exercise type').selectOption('Technical Exercise');
   await library.getByLabel('Exercise difficulty').selectOption('Beginner');
-  await expect(library.locator('.library-result-count')).toHaveText('9 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(BEGINNER_TECHNICAL_COUNT));
   await toggle.click();
   await expect(panel).toBeHidden();
   await expect(toggle).toHaveText('Filters (2)');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(library.locator('.library-result-count')).toHaveText('9 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(BEGINNER_TECHNICAL_COUNT));
 
   // The selection persisted in local storage; after a reload the reopened
   // library is collapsed, still shows the active count and is already
@@ -402,7 +435,7 @@ test('filters start collapsed, expose an active count, persist and clear', async
   await expect(reloadedToggle).toHaveText('Filters (2)');
   await expect(reloadedToggle).toHaveAttribute('aria-expanded', 'false');
   await expect(reloaded.locator('#library-filter-panel')).toBeHidden();
-  await expect(reloaded.locator('.library-result-count')).toHaveText('9 of 70 exercises');
+  await expect(reloaded.locator('.library-result-count')).toHaveText(libraryResultCount(BEGINNER_TECHNICAL_COUNT));
   await reloadedToggle.click();
   await expect(reloaded.getByLabel('Exercise type')).toHaveValue('Technical Exercise');
   await expect(reloaded.getByLabel('Exercise difficulty')).toHaveValue('Beginner');
@@ -412,7 +445,7 @@ test('filters start collapsed, expose an active count, persist and clear', async
   await expect(reloadedToggle).toHaveText('Filters');
   await expect(reloaded.getByLabel('Exercise type')).toHaveValue('All');
   await expect(reloaded.getByLabel('Exercise difficulty')).toHaveValue('All');
-  await expect(reloaded.locator('.library-result-count')).toHaveText('70 of 70 exercises');
+  await expect(reloaded.locator('.library-result-count')).toHaveText(libraryResultCount(BUILTIN_EXERCISE_COUNT));
   await expect.poll(() => page.evaluate(() => localStorage.getItem('rudiment-library-filters'))).toBeNull();
 });
 
@@ -448,5 +481,5 @@ test('filtering keeps working while collapsed and the collapsed layout frees lis
   await toggle.click();
   await expect(panel).toBeHidden();
   await expect(toggle).toHaveText('Filters (2)');
-  await expect(library.locator('.library-result-count')).toHaveText('24 of 70 exercises');
+  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(builtinExerciseCount({ difficulty: 'Intermediate' })));
 });

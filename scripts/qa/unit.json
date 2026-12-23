@@ -10,8 +10,12 @@
     "tests/unit/history-import.test.mjs",
     "tests/unit/count-in-origin.test.mjs",
     "tests/unit/metronome-lights.test.mjs",
+    "tests/unit/click-mix.test.mjs",
     "tests/unit/test-coverage-policy.test.mjs",
     "tests/unit/browser-sharding.test.mjs",
-    "tests/unit/browser-evidence.test.mjs"
+    "tests/unit/browser-evidence.test.mjs",
+    "tests/unit/passkey-identity.test.mjs",
+    "tests/unit/nostr-transport.test.mjs",
+    "tests/unit/pre-push-hook.test.mjs"
   ]
 }

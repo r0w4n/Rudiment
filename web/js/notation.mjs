@@ -1,4 +1,4 @@
-import { Renderer, Stave, StaveNote, GraceNote, GraceNoteGroup, Voice, Formatter, Beam, Annotation, AnnotationVerticalJustify, Articulation, BarlineType, Dot, Fraction, Tuplet, Metrics, VexFlow } from 'vexflow';
+import { Renderer, Stave, StaveNote, StaveTie, GraceNote, GraceNoteGroup, Voice, Formatter, Beam, Annotation, AnnotationVerticalJustify, Articulation, BarlineType, Dot, Fraction, Tuplet, Metrics, VexFlow } from 'vexflow';
 
 const STICKING_PLACEMENT = AnnotationVerticalJustify.BOTTOM;
 const SYSTEM_MARK_BASELINE_CLEARANCE = 24;
@@ -264,6 +264,27 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
     }
     rowTickablesByRow.push(rowTickables);
   }
+  // A note whose MIDI gate actually overlaps the next stroke of the same pitch
+  // is one sustained event, so it is engraved as a tie instead of a re-strike.
+  // A gate that merely ends at the next onset is a normal repeated stroke and
+  // deliberately produces no tie.
+  const tiePairs=[];
+  {
+    const ticksPerBeat=Number(exercise.ticks_per_beat);
+    if(Number.isFinite(ticksPerBeat)&&ticksPerBeat>0){
+      const lastByPitch=new Map();
+      const ordered=[...notesMeta].sort((left,right)=>left.beat-right.beat||left.row-right.row);
+      for(const meta of ordered){
+        if(meta.hit.grace)continue;
+        const previous=lastByPitch.get(meta.key);
+        if(previous&&meta.beat>previous.beat+.001&&previous.hit.raw_duration_ticks!=null){
+          const gateEnd=previous.beat+previous.hit.raw_duration_ticks/ticksPerBeat;
+          if(gateEnd>meta.beat+.001)tiePairs.push([previous,meta]);
+        }
+        lastByPitch.set(meta.key,meta);
+      }
+    }
+  }
   // The engraved grid's resolution: the shortest duration any slot (note or
   // rest) is drawn with in this exercise. One subdivision of this resolution
   // is reserved as balanced spacing at each end of every bar's rhythmic area,
@@ -318,6 +339,23 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
     voice.draw(context,staves[row]);
     for(const tickable of rowTickables)if(tickable.isRest?.())tickable.getSVGElement?.()?.setAttribute('data-score-rest','true');
     context.closeGroup();
+  }
+  for(const [first,last] of tiePairs){
+    // A tie inside one system is drawn whole. Across a system break it becomes
+    // two partial ties: the first reaches its stave's end and the second starts
+    // at the next stave's tie start, which is how conventional engraving
+    // carries a sustained note across a barline.
+    const ties=first.row===last.row
+      ?[new StaveTie({firstNote:first.note,lastNote:last.note,firstIndexes:[first.headIndex],lastIndexes:[last.headIndex]})]
+      :[
+        new StaveTie({firstNote:first.note,firstIndexes:[first.headIndex]}),
+        new StaveTie({lastNote:last.note,lastIndexes:[last.headIndex]}),
+      ];
+    for(const tie of ties){
+      context.openGroup('score-tie')?.setAttribute('data-tie-from',first.hit.id??'');
+      tie.setContext(context).draw();
+      context.closeGroup();
+    }
   }
   // Beams and tuplets are drawn after every voice is formatted; each row's
   // beams and tuplets share that row's wrapper group so inter-system clearance
@@ -739,7 +777,6 @@ function setDiagnostic(name,value){
   if(name==='metronomePulses'&&!diagnostics.metronomePulses){
     const root=document.getElementById('visual-metronome');
     root?.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
-      dot.pulseAnimation?.cancel();dot.pulseAnimation=null;
       const glow=dot.firstElementChild;
       glow?.glowAnimation?.cancel();if(glow)glow.glowAnimation=null;
     });

@@ -3,9 +3,12 @@
 // indicator followed by `subdivision - 1` subdivision indicators. Pure so the
 // grouping and sequencing can be tested without a browser or the audio clock.
 
-// Total indicators in one bar.
+// Total indicators in one bar. The meter is the bar length in quarter notes
+// (a 3/8 bar is 1.5), so the strip's light count matches the click wrap
+// period exactly instead of rounding the bar to a whole beat.
 export function metronomeSteps(meter, subdivision) {
-  return Math.max(1, Math.round(meter)) * Math.max(1, Math.round(subdivision));
+  const beats = Number.isFinite(meter) ? Math.max(0, meter) : 0;
+  return Math.max(1, Math.round(beats * Math.max(1, Math.round(subdivision))));
 }
 
 // Flat indicator index for a transport step, wrapped into the current bar.

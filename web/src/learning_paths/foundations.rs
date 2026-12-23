@@ -55,6 +55,7 @@ pub(super) fn foundations_definition() -> LearningPathDefinition {
             ordering: OrderingRule::Curated,
             pins: Vec::new(),
             excludes: Vec::new(),
+            family_order: Vec::new(),
             curated_order: FOUNDATIONS_ORDER.to_vec(),
         },
         stages: vec![
