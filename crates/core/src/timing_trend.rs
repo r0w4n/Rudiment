@@ -21,7 +21,7 @@
 //! This module deliberately owns no UI, audio, transport or scoring behaviour:
 //! it consumes the canonical results and never changes them.
 
-use crate::{Judgement, ScoringFeedback};
+use crate::{Instrument, Judgement, ScoringFeedback};
 
 /// Exponential forgetting factor per confirmed hit. With this weight the
 /// effective history is roughly one and a half dozen hits, so a trend follows
@@ -38,6 +38,17 @@ pub const TIMING_TREND_MIN_SLOPE_SAMPLES: usize = 3;
 /// reported as zero rather than amplifying floating-point noise.
 const MIN_POSITION_VARIANCE: f64 = 1e-9;
 
+/// Two onsets closer than this in musical position are the same position: the
+/// notes of a simultaneous chord must not each count as independent evidence.
+const MIN_POSITION_STEP_BEATS: f64 = 1e-6;
+
+/// Hits a single instrument family needs before it can be compared with another.
+pub const TIMING_TREND_MIN_VOICE_SAMPLES: usize = 3;
+
+/// Opposite signed means (milliseconds) that make two instrument families
+/// disagree about the direction of the whole-kit pulse.
+pub const TIMING_TREND_VOICE_CONFLICT_MS: f64 = 12.0;
+
 /// Read-only view of the current trend for a coaching cue.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TimingTrendSnapshot {
@@ -49,6 +60,14 @@ pub struct TimingTrendSnapshot {
     pub variability_ms: f64,
     /// Number of confirmed matched hits observed since the last reset.
     pub samples: usize,
+    /// Independent musical positions among those hits. A simultaneous chord
+    /// shares one position and therefore contributes once.
+    pub positions: usize,
+    /// Span in beats from the first to the last independent position.
+    pub position_span_beats: f64,
+    /// Whether two instrument families disagree in direction, so no single
+    /// whole-player speed instruction is justified.
+    pub conflicting_voices: bool,
 }
 
 impl TimingTrendSnapshot {
@@ -153,7 +172,16 @@ pub struct TimingTrendEstimator {
     m2_beat: f64,
     m2_error: f64,
     co_error_beat: f64,
-    samples: usize,
+    samples: u32,
+    last_position: Option<f64>,
+    positions: u32,
+    min_position: f64,
+    max_position: f64,
+    // Voice tracking is a coarse conflict test, so single precision keeps the
+    // whole estimator inside its fixed 128-byte budget.
+    voice_weight: [f32; 3],
+    voice_mean: [f32; 3],
+    voice_samples: [u16; 3],
 }
 
 impl Default for TimingTrendEstimator {
@@ -185,6 +213,13 @@ impl TimingTrendEstimator {
             m2_error: 0.0,
             co_error_beat: 0.0,
             samples: 0,
+            last_position: None,
+            positions: 0,
+            min_position: 0.0,
+            max_position: 0.0,
+            voice_weight: [0.0; 3],
+            voice_mean: [0.0; 3],
+            voice_samples: [0; 3],
         }
     }
 
@@ -195,7 +230,7 @@ impl TimingTrendEstimator {
     }
 
     pub fn samples(&self) -> usize {
-        self.samples
+        self.samples as usize
     }
 
     pub fn is_empty(&self) -> bool {
@@ -210,6 +245,22 @@ impl TimingTrendEstimator {
     pub fn observe(&mut self, error_ms: f64, beat: f64) {
         if !error_ms.is_finite() || !beat.is_finite() {
             return;
+        }
+        // Count independent positions, not raw note results: a chord shares
+        // one musical position and must not manufacture several samples.
+        let independent_position = self
+            .last_position
+            .is_none_or(|previous| (beat - previous).abs() > MIN_POSITION_STEP_BEATS);
+        if independent_position {
+            if self.positions == 0 {
+                self.min_position = beat;
+                self.max_position = beat;
+            } else {
+                self.min_position = self.min_position.min(beat);
+                self.max_position = self.max_position.max(beat);
+            }
+            self.positions = self.positions.saturating_add(1);
+            self.last_position = Some(beat);
         }
         let decay = self.decay;
         self.weight = decay * self.weight + 1.0;
@@ -258,7 +309,22 @@ impl TimingTrendEstimator {
             return false;
         }
         self.observe(error_ms, beat);
+        self.observe_voice(error_ms, result.instrument);
         true
+    }
+
+    /// Track one confirmed hit per instrument family so a whole-player speed
+    /// instruction can be withheld when, say, the kick and hi-hat disagree.
+    fn observe_voice(&mut self, error_ms: f64, instrument: Instrument) {
+        let family = match instrument {
+            Instrument::Kick => 0,
+            Instrument::ClosedHat | Instrument::PedalHat | Instrument::OpenHat => 1,
+            _ => 2,
+        };
+        let weight = self.decay as f32 * self.voice_weight[family] + 1.0;
+        self.voice_weight[family] = weight;
+        self.voice_mean[family] += (error_ms as f32 - self.voice_mean[family]) / weight;
+        self.voice_samples[family] = self.voice_samples[family].saturating_add(1);
     }
 
     /// Current read-only trend. Cheap: fixed scalar work, no allocation.
@@ -267,18 +333,35 @@ impl TimingTrendEstimator {
             return TimingTrendSnapshot::default();
         }
         let position_variance = self.m2_beat / self.weight;
-        let slope = if self.samples >= TIMING_TREND_MIN_SLOPE_SAMPLES
+        let slope = if self.samples as usize >= TIMING_TREND_MIN_SLOPE_SAMPLES
             && position_variance > MIN_POSITION_VARIANCE
         {
             (self.co_error_beat / self.weight) / position_variance
         } else {
             0.0
         };
+        let mut early_voice = false;
+        let mut late_voice = false;
+        for family in 0..self.voice_samples.len() {
+            if usize::from(self.voice_samples[family]) < TIMING_TREND_MIN_VOICE_SAMPLES {
+                continue;
+            }
+            let mean = f64::from(self.voice_mean[family]);
+            early_voice |= mean <= -TIMING_TREND_VOICE_CONFLICT_MS;
+            late_voice |= mean >= TIMING_TREND_VOICE_CONFLICT_MS;
+        }
         TimingTrendSnapshot {
             bias_ms: self.mean_error,
             slope_ms_per_beat: slope,
             variability_ms: (self.m2_error / self.weight).max(0.0).sqrt(),
-            samples: self.samples,
+            samples: self.samples as usize,
+            positions: self.positions as usize,
+            position_span_beats: if self.positions > 1 {
+                self.max_position - self.min_position
+            } else {
+                0.0
+            },
+            conflicting_voices: early_voice && late_voice,
         }
     }
 }
@@ -427,6 +510,48 @@ mod tests {
         observe_series(&mut estimator, &[5.0; 10], 10.0, 1.0);
         estimator.reset(); // resume starts a fresh segment
         assert_eq!(estimator.samples(), 0);
+    }
+
+    #[test]
+    fn simultaneous_chord_notes_share_one_position() {
+        let mut estimator = TimingTrendEstimator::new();
+        // Four notes of one chord, then one note a beat later.
+        for _ in 0..4 {
+            estimator.observe(5.0, 2.0);
+        }
+        estimator.observe(5.0, 3.0);
+        let snapshot = estimator.snapshot();
+        assert_eq!(snapshot.samples, 5);
+        assert_eq!(snapshot.positions, 2);
+        assert!((snapshot.position_span_beats - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn opposing_voice_means_are_reported_as_conflicting() {
+        let mut estimator = TimingTrendEstimator::new();
+        for beat in 0..6 {
+            estimator.observe(0.0, beat as f64);
+        }
+        for _ in 0..3 {
+            estimator.observe_voice(30.0, Instrument::Kick);
+        }
+        for _ in 0..3 {
+            estimator.observe_voice(-30.0, Instrument::ClosedHat);
+        }
+        assert!(estimator.snapshot().conflicting_voices);
+    }
+
+    #[test]
+    fn agreeing_voices_are_not_reported_as_conflicting() {
+        let mut estimator = TimingTrendEstimator::new();
+        for beat in 0..6 {
+            estimator.observe(0.0, beat as f64);
+        }
+        for _ in 0..3 {
+            estimator.observe_voice(20.0, Instrument::Kick);
+            estimator.observe_voice(24.0, Instrument::ClosedHat);
+        }
+        assert!(!estimator.snapshot().conflicting_voices);
     }
 
     #[test]

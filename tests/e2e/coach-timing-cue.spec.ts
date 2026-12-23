@@ -1,9 +1,10 @@
 import { test, expect } from './fixtures';
 
-// Issue #533 (Coach drift 2/2): the hysteretic rushing/dragging cue is driven
-// by real confirmed hits through the #532 estimator. This browser proof uses
-// deliberately late keyboard hits (following the transport beat) to enter the
-// Dragging cue in Coach mode, checks the overlay is absent with Coach off,
+// Issues #533 and #638: the hysteretic timing cue is driven by real confirmed
+// hits through the #532 estimator. This browser proof uses deliberately late
+// keyboard hits (following the transport beat) to show that a flat offset asks
+// for placement rather than speed, then uses genuinely drifting hits to enter
+// the Dragging correction. It also checks the overlay is absent with Coach off,
 // clears after early hits, and stays neutral through the count-in.
 
 function longSnareMidi(bars = 16): Buffer {
@@ -65,10 +66,15 @@ async function setCountIn(page: import('@playwright/test').Page, value: string) 
 
 async function driveHits(
   page: import('@playwright/test').Page,
-  { hits, offsetMs, stopAtCue }: { hits: number; offsetMs: number; stopAtCue?: string },
+  {
+    hits,
+    offsetMs,
+    driftMs = 0,
+    stopAtCue,
+  }: { hits: number; offsetMs: number; driftMs?: number; stopAtCue?: string },
 ) {
   return page.evaluate(
-    async ({ hits, offsetMs, stopAtCue }) => {
+    async ({ hits, offsetMs, driftMs, stopAtCue }) => {
       const app = (window as any).rudiment;
       const raf = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const currentCue = () =>
@@ -80,7 +86,7 @@ async function driveHits(
       let beat = Math.ceil(app.currentAudioBeat()) + 1;
       let driven = 0;
       for (let index = 0; index < hits; index += 1) {
-        const target = beat + offsetMs / beatMs;
+        const target = beat + (offsetMs + index * driftMs) / beatMs;
         while (app.currentAudioBeat() < target) await raf();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -97,7 +103,7 @@ async function driveHits(
       }
       return { driven, cue: currentCue() };
     },
-    { hits, offsetMs, stopAtCue },
+    { hits, offsetMs, driftMs, stopAtCue },
   );
 }
 
@@ -129,25 +135,37 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
     })
     .toBeGreaterThan(0.05);
 
-  // Sustained late hits enter Dragging; the overlay stays transparent and
-  // non-interactive, and the polite live region carries the plain wording.
+  // A flat +30 ms offset is a placement problem, not a speed problem: the cue
+  // must ask for the pulse and never tell the player to speed up or slow down.
   await driveHits(page, { hits: 14, offsetMs: 30 });
-  await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'dragging', {
+  await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'placement', {
     timeout: 15_000,
   });
-  await expect(page.locator('.coach-cue-live')).toHaveText('Dragging. Push on.');
-  // Only the active label is visible; the two labels share a grid cell.
-  await expect(page.locator('.coach-cue-label.coach-cue-dragging')).toHaveCSS('opacity', '0.72');
-  await expect(page.locator('.coach-cue-label.coach-cue-rushing')).toHaveCSS('opacity', '0');
+  await expect(page.locator('.coach-cue-live')).toHaveText('Match the pulse.');
+  await expect(page.locator('.coach-cue-label')).toHaveText('Match the pulse');
+  await expect(page.locator('.coach-cue-label')).toHaveCSS('opacity', '1');
   expect(await page.locator('.coach-cue').evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none');
+  // No transport arrow survives: the cue is text only.
+  await expect(page.locator('.coach-cue svg')).toHaveCount(0);
   await expect(page.locator('#notation svg')).toBeVisible();
   await page.locator('#notation').focus();
   expect(await page.locator('#notation').evaluate((element) => document.activeElement === element)).toBe(true);
 
+  // Restart so the drift is judged on its own, then feed truly drifting late
+  // hits (each later than the last) to earn the speed correction, with the
+  // action first and the cause second.
+  await page.getByRole('button', { name: /Restart/ }).click();
+  await driveHits(page, { hits: 16, offsetMs: 0, driftMs: 3, stopAtCue: 'dragging' });
+  await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'dragging', {
+    timeout: 15_000,
+  });
+  await expect(page.locator('.coach-cue-live')).toHaveText('Pick up. Dragging.');
+  await expect(page.locator('.coach-cue-label')).toHaveText('Pick up · Dragging');
+
   // Early hits pull the signed bias back. Stop at the first neutral result so
   // the check proves the cue clears without depending on where a longer
   // overcorrection would leave it.
-  const recovery = await driveHits(page, { hits: 30, offsetMs: -20, stopAtCue: 'neutral' });
+  const recovery = await driveHits(page, { hits: 40, offsetMs: -20, stopAtCue: 'neutral' });
   expect(recovery.cue).toBe('neutral');
   await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
   await expect(page.locator('.coach-cue-live')).toHaveText('');
@@ -156,6 +174,53 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   await page.getByRole('button', { name: /Pause/ }).click();
   await page.getByRole('button', { name: 'Coach' }).click();
   await expect(page.locator('.coach-cue')).toHaveCount(0);
+});
+
+test('Coach cue mounts for a MIDI drum-started run', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    const input = {
+      id: 'coach-midi-kit',
+      name: 'Coach Kit',
+      manufacturer: 'Rudiment',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatch: (data: number[]) =>
+        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+    Object.assign(window, { __coachMidiInput: input });
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => typeof (window as any).__coachMidiInput?.onmidimessage === 'function');
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Coach' }).click();
+  // A physical drum hit, not the Start button or a keyboard shortcut, starts
+  // the run; the cue is mounted for it and stays neutral before evidence.
+  await page.evaluate(() => (window as any).__coachMidiInput.dispatch([0x99, 38, 100]));
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
+  await expect(page.locator('.coach-cue-live')).toHaveText('');
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('Coach cue and live text clear when another exercise loads', async ({ page }) => {
@@ -167,9 +232,10 @@ test('Coach cue and live text clear when another exercise loads', async ({ page 
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
 
-  // Enter the Dragging cue, then navigate to another exercise from the
-  // library while the cue is still presenting live coaching state.
-  await driveHits(page, { hits: 14, offsetMs: 30 });
+  // Enter the Dragging cue with genuinely drifting hits, then navigate to
+  // another exercise from the library while the cue still presents live
+  // coaching state.
+  await driveHits(page, { hits: 16, offsetMs: 0, driftMs: 3, stopAtCue: 'dragging' });
   await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'dragging', {
     timeout: 15_000,
   });

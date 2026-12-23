@@ -323,3 +323,74 @@ test('keyboard focus remains visible at narrow and zoomed layouts', async ({ pag
   // size is enforced by the unzoomed desktop and narrow scans above.
   await expectNoWcagViolations(page, 'Desktop 200% zoom layout', ['target-size']);
 });
+
+test('coach timing cue meets contrast and clears the notes in both themes and widths', async ({ page }) => {
+  await openApp(page);
+  // The app defaults to the dark notation theme, so force the supported light
+  // theme through its real control before measuring it. Measuring the default
+  // and calling it "light" would test dark twice.
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByLabel('Dark notation').uncheck();
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  // Mount the exact cue markup inside the real score surface so both supported
+  // themes are measured with their rendered colours.
+  await page.evaluate(() => {
+    const cue = document.createElement('div');
+    cue.className = 'coach-cue';
+    cue.dataset.cue = 'rushing';
+    cue.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.className = 'coach-cue-label';
+    label.textContent = 'Ease back · Rushing';
+    cue.append(label);
+    document.querySelector('#score-card')!.append(cue);
+  });
+  const measure = () =>
+    page.evaluate(() => {
+      const cue = document.querySelector('.coach-cue') as HTMLElement;
+      const label = cue.querySelector('.coach-cue-label') as HTMLElement;
+      const card = document.querySelector('#score-card') as HTMLElement;
+      const cueRect = cue.getBoundingClientRect();
+      const notes = [...document.querySelectorAll('#notation .score-note')].map((note) => note.getBoundingClientRect());
+      const overlaps = notes.filter(
+        (note) =>
+          note.width > 0 &&
+          note.height > 0 &&
+          note.right > cueRect.left &&
+          note.left < cueRect.right &&
+          note.bottom > cueRect.top &&
+          note.top < cueRect.bottom,
+      ).length;
+      return {
+        foreground: getComputedStyle(label).color,
+        background: getComputedStyle(card).backgroundColor,
+        pointerEvents: getComputedStyle(cue).pointerEvents,
+        ariaHidden: cue.getAttribute('aria-hidden'),
+        glyphs: cue.querySelectorAll('svg').length,
+        notes: notes.filter((note) => note.width > 0 && note.height > 0).length,
+        overlaps,
+      };
+    });
+
+  const assertTheme = async (theme: string) => {
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      const measured = await measure();
+      expect(measured.pointerEvents, `${theme} ${width}px pointer events`).toBe('none');
+      expect(measured.ariaHidden, `${theme} ${width}px aria hidden`).toBe('true');
+      expect(measured.glyphs, `${theme} ${width}px transport glyphs`).toBe(0);
+      expect(measured.notes, `${theme} ${width}px rendered notes`).toBeGreaterThan(0);
+      expect(measured.overlaps, `${theme} ${width}px cue covers notes`).toBe(0);
+      expect(
+        contrastRatio(measured.foreground, measured.background),
+        `${theme} ${width}px cue ${measured.foreground} on ${measured.background}`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  };
+
+  await assertTheme('light');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByLabel('Dark notation').check();
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await assertTheme('dark');
+});

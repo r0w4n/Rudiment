@@ -5,7 +5,6 @@
 //! and reset/stop plumbing stay in [`crate::App`].
 
 use leptos::prelude::*;
-use lucide_leptos::{FastForward, Rewind};
 use rudiment_core::timing_cue::TimingCue;
 
 use crate::{AdaptiveSplash, coach_status::AdaptiveStatus};
@@ -16,10 +15,12 @@ pub(super) struct CoachCueInputs {
     pub(super) coach_cue: RwSignal<TimingCue>,
 }
 
-/// Coach drift cue (issue 533): the visual is pre-rendered while Coach is on
-/// and only its `data-cue` attribute changes on a transition, so CSS animates
-/// opacity/transform alone. It never takes pointer events and the polite live
-/// region carries the plain-language equivalent without announcing per hit.
+/// Coach timing cue (issues 533 and 638): the visual is pre-rendered while
+/// Coach is on and only its `data-cue` attribute and short label change on a
+/// transition. Action-first text replaces transport arrows, and a stable offset
+/// asks for placement instead of a speed correction. It never takes pointer
+/// events and the polite live region carries the equivalent instruction
+/// without announcing per hit.
 pub(super) fn coach_cue_view(inputs: CoachCueInputs) -> impl IntoView {
     let CoachCueInputs {
         adaptive_mode,
@@ -28,10 +29,7 @@ pub(super) fn coach_cue_view(inputs: CoachCueInputs) -> impl IntoView {
     view! {
       {move || adaptive_mode.get().then(|| view!{
         <div class="coach-cue" data-cue=move || coach_cue.get().as_str() aria-hidden="true">
-          <span class="coach-cue-icon coach-cue-rushing"><Rewind size=96/></span>
-          <span class="coach-cue-icon coach-cue-dragging"><FastForward size=96/></span>
-          <span class="coach-cue-label coach-cue-rushing">"Rushing"</span>
-          <span class="coach-cue-label coach-cue-dragging">"Dragging"</span>
+          <span class="coach-cue-label">{move || coach_cue.get().label()}</span>
         </div>
       })}
       <p class="coach-cue-live sr-only" aria-live="polite" aria-atomic="true">{move || if adaptive_mode.get() { coach_cue.get().announcement() } else { "" }}</p>
