@@ -143,8 +143,6 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
 
   // A flat +30 ms offset is a placement problem, not a speed problem: the cue
   // must ask for the pulse and never tell the player to speed up or slow down.
-  // A flat +30 ms offset is a placement problem, not a speed problem: the cue
-  // must ask for the pulse and never tell the player to speed up or slow down.
   // Drive until it settles: a noisy slope can briefly enter Dragging first and
   // the direction then clears to neutral before Placement re-enters, so a
   // fixed hit count asserts a transient instead of the settled cue.
