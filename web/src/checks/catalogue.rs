@@ -175,18 +175,22 @@
     }
 
     #[test]
-    fn the_legacy_profile_exemption_is_exactly_the_frozen_manifest_ids() {
+    fn the_legacy_profile_exemption_is_frozen_and_still_in_the_manifest() {
         // The exemption is the exact 70-ID list frozen at 1f38620, not a
-        // count, an index range or a flag. A manifest addition or removal
-        // must update the frozen list deliberately.
-        let mut manifest: Vec<&str> = builtin_catalogue()
+        // count, an index range or a flag. It is deliberately never extended:
+        // a new manifest ID requires an authoring profile instead.
+        let manifest: HashSet<&str> = builtin_catalogue()
             .iter()
             .map(|entry| entry.id.as_str())
             .collect();
-        let mut legacy = rudiment_core::authoring::LEGACY_PROFILE_EXEMPT_IDS.to_vec();
-        manifest.sort_unstable();
-        legacy.sort_unstable();
-        assert_eq!(manifest, legacy);
+        for id in rudiment_core::authoring::LEGACY_PROFILE_EXEMPT_IDS {
+            assert!(manifest.contains(id), "legacy ID {id} left the manifest");
+        }
+        assert_eq!(rudiment_core::authoring::LEGACY_PROFILE_EXEMPT_IDS.len(), 70);
+        assert!(
+            manifest.len() > rudiment_core::authoring::LEGACY_PROFILE_EXEMPT_IDS.len(),
+            "new catalogue IDs are outside the legacy exemption"
+        );
     }
 
     #[test]
@@ -194,7 +198,7 @@
         // Issue 497: one canonical metadata record per exercise, keyed by the
         // existing stable ID so learner progress identity is unchanged.
         let catalogue = builtin_catalogue();
-        assert_eq!(catalogue.len(), 70);
+        assert_eq!(catalogue.len(), 72);
         let mut ids = HashSet::new();
         for item in catalogue {
             assert!(ids.insert(item.id.as_str()), "duplicate id {}", item.id);
@@ -224,10 +228,10 @@
     #[test]
     fn builtin_library_levels_have_valid_midi_and_simple_beginner_patterns() {
         // Catalogue counts from the versioned issue 116 manifest.
-        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 21);
+        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 23);
         assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 24);
         assert_eq!(builtin_count(Some(Difficulty::Advanced)), 25);
-        assert_eq!(builtin_count(None), 70);
+        assert_eq!(builtin_count(None), 72);
         for item in builtin_catalogue() {
             // The manifest's asset path must resolve inside the deployed
             // rudiments directory with a matching stable id.

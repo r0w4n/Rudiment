@@ -10,7 +10,7 @@ test('built-in difficulty filter finds playable beginner, intermediate and advan
   const difficulty=library.getByLabel('Exercise difficulty');
   await difficulty.selectOption('Beginner');
   // No pagination: every filtered exercise renders in one scrolling list.
-  await expect(library.locator('.bundled-entry')).toHaveCount(21);
+  await expect(library.locator('.bundled-entry')).toHaveCount(23);
   await expect(library.locator('.bundled-entry')).toContainText(['Singles - quarters','Single Paradiddle']);
   await difficulty.selectOption('Intermediate');
   await expect(library.locator('.bundled-entry').first()).toContainText('Intermediate');
@@ -37,7 +37,7 @@ test('library difficulty filter persists across reload', async ({page}) => {
   await page.getByRole('button',{name:/MIDI library/}).click();
   // The reopened library starts collapsed and already filtered.
   await expect(page.getByRole('button',{name:FILTERS_TOGGLE_NAME})).toHaveText('Filters (1)');
-  await expect(page.locator('.bundled-entry')).toHaveCount(21);
+  await expect(page.locator('.bundled-entry')).toHaveCount(23);
   await expandLibraryFilters(page);
   await expect(page.getByRole('dialog',{name:'MIDI library'}).getByLabel('Exercise difficulty')).toHaveValue('Beginner');
 });

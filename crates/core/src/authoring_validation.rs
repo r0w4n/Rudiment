@@ -660,6 +660,32 @@ pub fn near_match(left: &[MusicalOnset], right: &[MusicalOnset]) -> NearMatch {
     }
 }
 
+/// An instrument-independent, ordered reading fingerprint.
+///
+/// It is the reading line's sounding positions as `(bar, offset)` pairs in
+/// time order, deduplicated. Note, channel, velocity, articulation and limb are
+/// deliberately excluded: the same reading line can be transferred to another
+/// sound source or limb while remaining the same reading demand. This is the
+/// fingerprint published for the pathway-transfer work in #571 and #573.
+///
+/// It is strictly more specific than an attack count: a line with the same
+/// number of attacks but a silent position on the wrong beat produces a
+/// different fingerprint.
+pub fn ordered_reading_fingerprint(
+    evidence: &MusicalEvidence,
+    reading: &BTreeSet<OnsetKey>,
+) -> Vec<(u32, QuarterPosition)> {
+    let mut positions: Vec<(u32, QuarterPosition)> = evidence
+        .onsets
+        .iter()
+        .filter(|onset| reading.contains(&onset.key()))
+        .map(|onset| (onset.bar, onset.offset))
+        .collect();
+    positions.sort();
+    positions.dedup();
+    positions
+}
+
 /// The shortest number of bars after which the onset pattern repeats. The
 /// pattern must repeat at least twice, so a single cycle reports nothing.
 pub fn shortest_bar_period(keys: &[OnsetKey]) -> Option<u32> {

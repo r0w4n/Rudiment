@@ -1,3 +1,6 @@
+use super::syncopation::{OnBeatReadingClass, classify_on_beat_reading};
+use rudiment_core::difficulty::DifficultyFeatures;
+
 #[test]
 fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
     let definition = path(SYNCOPATION_ID).expect("syncopation pathway exists");
@@ -5,6 +8,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
     assert_eq!(
         stage_ids,
         [
+            "syncopation-on-beat-omissions",
             "syncopation-offbeats",
             "syncopation-rests",
             "syncopation-displacement",
@@ -15,7 +19,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
     );
     let steps = path_steps(SYNCOPATION_ID).expect("steps resolve");
     assert!(!steps.is_empty());
-    assert!(steps.iter().all(|step| step.stage_index < 6));
+    assert!(steps.iter().all(|step| step.stage_index < 7));
 
     let features = |step: &PathStep| {
         &catalogue_entry(step.exercise_id)
@@ -50,15 +54,41 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         "{view_scores:?}"
     );
 
-    // Stage 1: offbeat onsets read against the still-present on-beat
-    // pulse, with no rest or displacement content yet.
     let stage = |index: usize| -> Vec<&PathStep> {
         steps
             .iter()
             .filter(|step| step.stage_index == index)
             .collect()
     };
-    let offbeats = stage(0);
+    // Stage 0: on-beat quarter reading with weak-beat omissions. Both authored
+    // entries resolve here, in reading order, and neither is a continuous
+    // quarter pulse (f01) or a generic groove.
+    let on_beat = stage(0);
+    assert_eq!(
+        on_beat
+            .iter()
+            .map(|step| step.exercise_id)
+            .collect::<Vec<_>>(),
+        ["s01_on_beat_omission", "s01_on_beat_omission_placement"]
+    );
+    for step in &on_beat {
+        let features = features(step);
+        assert_eq!(features.offbeat_onset_share, 0.0, "{}", step.exercise_id);
+        assert_eq!(features.omitted_downbeat_share, 0.0, "{}", step.exercise_id);
+        assert!(features.density < 2.0, "{}", step.exercise_id);
+        assert!(features.limb_count <= 2, "{}", step.exercise_id);
+        assert!(features.pattern_entropy >= 1.0, "{}", step.exercise_id);
+        assert_eq!(
+            classify_on_beat_reading(features),
+            Some(OnBeatReadingClass::WeakBeatOmission),
+            "{}",
+            step.exercise_id
+        );
+    }
+
+    // Stage 1: offbeat onsets read against the still-present on-beat
+    // pulse, with no rest or displacement content yet.
+    let offbeats = stage(1);
     assert!(!offbeats.is_empty());
     for step in &offbeats {
         let features = features(step);
@@ -76,7 +106,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
 
     // Stage 2: the rest/omitted-downbeat content the non-PAS pool lacks,
     // supplied by pinned PAS rudiments.
-    let rests = stage(1);
+    let rests = stage(2);
     assert!(!rests.is_empty(), "the rests stage must not be empty");
     for step in &rests {
         let features = features(step);
@@ -93,7 +123,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
     assert!(rest_ids.contains(&"pas34_lesson_25"), "{rest_ids:?}");
 
     // Stage 3: accent displacement fundamentals on two hands.
-    let displacement = stage(2);
+    let displacement = stage(3);
     assert!(!displacement.is_empty());
     for step in &displacement {
         let features = features(step);
@@ -115,7 +145,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
     );
 
     // Stage 4: sixteenth-note placements on two hands.
-    let sixteenths = stage(3);
+    let sixteenths = stage(4);
     assert!(!sixteenths.is_empty());
     for step in &sixteenths {
         let features = features(step);
@@ -128,7 +158,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
     }
 
     // Stage 5: mixed phrases combining rests with displaced accents.
-    let mixed = stage(4);
+    let mixed = stage(5);
     assert!(!mixed.is_empty());
     for step in &mixed {
         let features = features(step);
@@ -142,7 +172,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
 
     // Stage 6: transfer to kit voices, which adds limbs and reuses the
     // groove fundamentals rather than duplicating them under new IDs.
-    let kit = stage(5);
+    let kit = stage(6);
     assert!(!kit.is_empty());
     for step in &kit {
         assert!(
@@ -163,7 +193,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
 }
 
 #[test]
-fn syncopation_stages_four_to_six_exceed_the_earlier_stages() {
+fn syncopation_later_stages_exceed_the_earlier_stages() {
     let definition = path(SYNCOPATION_ID).expect("syncopation pathway exists");
     let steps = steps_of(definition);
     let stage_mean = |index: usize| -> f64 {
@@ -181,8 +211,8 @@ fn syncopation_stages_four_to_six_exceed_the_earlier_stages() {
         assert!(!scores.is_empty(), "stage {index} has no scored steps");
         scores.iter().sum::<f64>() / scores.len() as f64
     };
-    let early_max = (0..3).map(stage_mean).fold(0.0, f64::max);
-    for index in 3..6 {
+    let early_max = (0..4).map(stage_mean).fold(0.0, f64::max);
+    for index in 4..7 {
         let stage = &definition.stages[index];
         let mean = stage_mean(index);
         assert!(
@@ -201,8 +231,8 @@ fn syncopation_stages_four_to_six_exceed_the_earlier_stages() {
         values.iter().sum::<f64>() / values.len() as f64
     };
     assert!(
-        half(3..6) > half(0..3),
-        "stages 4-6 must exceed stages 1-3 overall"
+        half(4..7) > half(0..4),
+        "the later stages must exceed the earlier stages overall"
     );
 }
 
@@ -279,4 +309,59 @@ fn syncopation_reuses_foundations_exercises_with_shared_mastery() {
             .expect("exercise is a step in both paths");
         assert_eq!(step_status(&step, &history), StepStatus::Completed);
     }
+}
+
+#[test]
+fn on_beat_reading_classes_are_ordered_and_extensible() {
+    // The declared order is complete and monotonic: adding a class appends it
+    // rather than renumbering the existing ones.
+    let ranks: Vec<usize> = OnBeatReadingClass::ORDERED
+        .iter()
+        .map(|class| class.rank())
+        .collect();
+    assert_eq!(
+        ranks,
+        (0..OnBeatReadingClass::ORDERED.len()).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        OnBeatReadingClass::ORDERED,
+        [
+            OnBeatReadingClass::WeakBeatOmission,
+            OnBeatReadingClass::StrongBeatOmission,
+            OnBeatReadingClass::SparseOffbeat,
+        ]
+    );
+
+    let features = |offbeat: f64, omitted: f64, density: f64, limbs: u8| DifficultyFeatures {
+        offbeat_onset_share: offbeat,
+        omitted_downbeat_share: omitted,
+        density,
+        limb_count: limbs,
+        ..DifficultyFeatures::default()
+    };
+
+    // The current S01 entries are weak omissions, resolved by the first
+    // branch alone: no later class has to exist for them to be classified.
+    assert_eq!(
+        classify_on_beat_reading(&features(0.0, 0.0, 1.75, 2)),
+        Some(OnBeatReadingClass::WeakBeatOmission)
+    );
+    assert!(OnBeatReadingClass::ORDERED
+        .contains(&OnBeatReadingClass::WeakBeatOmission));
+    // A continuous quarter pulse (f01) and a generic groove are not on-beat
+    // omission reading.
+    assert_eq!(classify_on_beat_reading(&features(0.0, 0.0, 2.0, 2)), None);
+    assert_eq!(classify_on_beat_reading(&features(0.0, 0.0, 4.0, 3)), None);
+    // Later classes already have a place in the order without a stage yet.
+    assert_eq!(
+        classify_on_beat_reading(&features(0.0, 0.5, 1.0, 2)),
+        Some(OnBeatReadingClass::StrongBeatOmission)
+    );
+    assert_eq!(
+        classify_on_beat_reading(&features(0.25, 0.0, 1.0, 2)),
+        Some(OnBeatReadingClass::SparseOffbeat)
+    );
+    // Dense offbeat material belongs to the existing offbeat stage, not to the
+    // sparse-offbeat class.
+    assert_eq!(classify_on_beat_reading(&features(0.75, 0.0, 1.0, 2)), None);
 }
