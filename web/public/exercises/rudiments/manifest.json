@@ -10093,6 +10093,222 @@
           "equipment"
         ]
       }
+    },
+    {
+      "id": "s03_isolated_offbeat",
+      "title": "Isolated offbeat",
+      "description": "Quarter reading with one isolated eighth offbeat per full bar",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s03_isolated_offbeat.mid",
+      "provenance": "Issue #571, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "fd4d292537b6ad77740407ba3af36db2bc86996e401d0c6b37cdfa4efdc37bf8",
+      "note_count": 16,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s03_isolated_offbeat",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 85
+          },
+          {
+            "tag": "syncopation",
+            "weight": 50
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s01_on_beat_omission_placement"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 3.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.125,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.25,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #571, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s03_isolated_offbeat_placement",
+      "title": "Offbeat placement",
+      "description": "The same isolated offbeat moved from 1& to 2& in one bar",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s03_isolated_offbeat_placement.mid",
+      "provenance": "Issue #571, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "60a987f8e56a973b6c32d18fedcce46ee1ef31b0d0b755e268f0c536f9217a71",
+      "note_count": 16,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s03_isolated_offbeat_placement",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 90
+          },
+          {
+            "tag": "syncopation",
+            "weight": 55
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s03_isolated_offbeat"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 3.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.125,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.0,
+            "repetition_share": 0.0,
+            "phrase_length": 4,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #571, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
     }
   ]
 }

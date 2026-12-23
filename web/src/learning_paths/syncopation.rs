@@ -49,6 +49,21 @@ static SYNCOPATION_STRONG_BEAT_OMISSION_BOUNDS: [FeatureBound; 7] = [
     FeatureBound::at_most(DifficultyFeature::DisplacedAccentShare, 0.0),
 ];
 
+/// Content bounds for the first isolated offbeats: the quarter pulse stays
+/// audible while a couple of eighth offbeats appear in separate bars. The
+/// offbeat share is above zero but at most half, so this stays below the dense
+/// offbeat stage's existing 0.5 floor, and the shallow subdivision and density
+/// bounds keep continuous eighths and multi-limb groove material out.
+static SYNCOPATION_SPARSE_OFFBEAT_BOUNDS: [FeatureBound; 7] = [
+    FeatureBound::at_least(DifficultyFeature::OffbeatOnsetShare, 0.000001),
+    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.5),
+    FeatureBound::at_most(DifficultyFeature::OmittedDownbeatShare, 0.0),
+    FeatureBound::at_most(DifficultyFeature::DisplacedAccentShare, 0.0),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
+    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 2.0),
+    FeatureBound::at_most(DifficultyFeature::Density, 2.0),
+];
+
 /// The ordered families of on-beat reading content.
 ///
 /// The order is the intended teaching order and is deliberately extensible:
@@ -122,9 +137,11 @@ pub fn classify_on_beat_reading(features: &DifficultyFeatures) -> Option<OnBeatR
 /// weak beat, and a silence moved onto strong beat 3. The strong-beat stage
 /// follows with a single silent bar downbeat and a re-entry on beat 2; it is
 /// bounded below half the bars so it does not duplicate the later rests stage
-/// and needs no PAS rudiment. [`OnBeatReadingClass`] records the ordered
-/// families (weak omission, strong omission, sparse offbeat) so later stages
-/// can extend the sequence without changing the current membership.
+/// and needs no PAS rudiment. The sparse-offbeat stage then adds one or two
+/// isolated eighth offbeats while the quarter anchor stays audible, before the
+/// dense offbeat stage. [`OnBeatReadingClass`] records the ordered families
+/// (weak omission, strong omission, sparse offbeat) so later stages can extend
+/// the sequence without changing the current membership.
 ///
 /// Stages four to six extend the same view instead of introducing a second
 /// content list: sixteenth-note placements, the remaining mixed/displaced
@@ -283,6 +300,18 @@ pub(super) fn syncopation_definition() -> LearningPathDefinition {
                 selector: StageSelector::Features(&SYNCOPATION_STRONG_BEAT_OMISSION_BOUNDS),
                 focus_skill: Some(SkillTag::Syncopation),
                 focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "syncopation-sparse-offbeats",
+                title: "Isolated offbeats",
+                // The quarter anchor stays present while one or two isolated
+                // eighth offbeats appear; bounded below the dense offbeat
+                // stage's 0.5 floor so the pulse is never outnumbered.
+                selector: StageSelector::Features(&SYNCOPATION_SPARSE_OFFBEAT_BOUNDS),
+                focus_skill: Some(SkillTag::Syncopation),
+                focus_exception: Some(
+                    "Isolated offbeats introduce the first eighth subdivision while the quarter anchor stays audible; their syncopation composite is lower than the rest-driven strong-beat stage, but this is the intended next reading skill.",
+                ),
             },
             LearningStageDefinition {
                 id: "syncopation-offbeats",

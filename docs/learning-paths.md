@@ -143,6 +143,7 @@ PAS pins; ordering is the syncopation composite. Stages are grouped by
 | --- | --- | --- |
 | `syncopation-on-beat-omissions` | On-beat omissions | Quarter-grid two-hand reading where a weak beat (2 or 4) is silent, with no offbeat and no omitted downbeat: the pulse stays on the beat while the player counts through the gap. |
 | `syncopation-strong-beat-omissions` | Strong-beat omissions | Quarter-grid two-hand reading with exactly one silent bar downbeat, no offbeat and no displaced accent. A single omitted downbeat in four bars is intentional; the stage does not require a majority of omitted downbeats or a PAS rudiment. |
+| `syncopation-sparse-offbeats` | Isolated offbeats | Quarter-anchored two-hand reading with one or two isolated eighth offbeats (offbeat share above zero and at most 0.5), no omitted downbeat and no displaced accent. |
 | `syncopation-offbeats` | Offbeat onsets | Mixed on-beat/offbeat two-hand reading (offbeat share 0.5–0.8), no rests, no displaced accents, subdivision at most eighths/sixteenths. |
 | `syncopation-rests` | Rests and ties | Omitted downbeats read on two hands without displaced accents; shallow subdivision so deeper material stays in stage four. |
 | `syncopation-displacement` | Accent displacement | Accents moved off the beat on two hands with the downbeat still present. |
@@ -182,6 +183,19 @@ beat 2. Both keep 14 attacks, two isolated one-beat gaps and two full bars.
 A single omitted downbeat in four bars is deliberate: the stage is bounded
 above just below half the bars, so it neither duplicates the later rests stage
 (which requires a majority of omitted downbeats) nor requires a PAS rudiment.
+
+The sparse-offbeat stage adds the first eighth offbeats to that same reading
+line: `s03_isolated_offbeat` copies all 14 quarter onsets and both weak-beat
+omissions from `s01_on_beat_omission_placement`, then adds one isolated offbeat
+at 1& in each previously full bar. `s03_isolated_offbeat_placement` moves only
+the bar-4 offbeat from 1& to 2&; the bar-2 offbeat stays at 1&. Both keep 16
+attacks, two isolated offbeats in separate bars and no other subdivision, so
+the offbeat share is 2/16 (0.125): above zero, below the dense offbeat stage's
+0.5 floor and far below continuous eighths. The stage is placed after the
+strong-beat entries when they are present, but its exercises do not require
+them: the progression parent is the on-beat line, so the strong-omission family
+is a parallel lesson rather than an asset dependency.
+
 The ordered on-beat reading families (weak omission, strong omission, sparse
 offbeat) are declared in `web/src/learning_paths/syncopation.rs`; a new family
 appends to the order, so current stage membership never depends on a future
@@ -189,10 +203,10 @@ branch.
 
 The kit-transfer stage reuses the groove fundamentals and `w11`/`w12` rather
 than inventing new IDs, so the same saved result completes them in Groove,
-Foundations and Syncopation alike. Stages three, five and six carry explicit
+Foundations and Syncopation alike. The later stages carry explicit
 `focus_exception` reasons where the all-skill calibration mean or the
 syncopation composite dips for a pedagogical reason. A dedicated calibration
-test requires every stage from four to six to beat the earlier stages'
+test requires every stage after the first six to beat the earlier stages'
 syncopation composite unless it declares such an exception, and requires the
 second half to beat the first overall.
 
