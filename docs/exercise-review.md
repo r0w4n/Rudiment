@@ -27,22 +27,31 @@ cargo test -p rudiment-web --test difficulty_calibration
 # shared mastery and unaffected paths.
 cargo test -p rudiment-web --locked learning_paths
 
-# Browser engraving coverage (requires a built dist/).
-npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts
+# Browser engraving/highway/playback coverage (requires a built dist/).
+npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts tests/e2e/presentation.spec.ts
 ```
 
 ## Rendering evidence
 
-Engraving is covered by the browser specs above. The highway and its playback
-projection are asserted against the same authored fixture (bars, onsets,
-sticking, rests, accents and simultaneous hits) in
-`tests/unit/highway-controller.test.mjs` ("projects the same authored bars,
-onsets, sticking, rests, accents and simultaneous hits as the score").
+Engraving is covered by the browser specs above. Highway and playback are
+asserted in `tests/e2e/presentation.spec.ts` ("engraving, highway and playback
+agree on one authored fixture"): one independently authored two-bar MIDI
+fixture with simultaneous strokes, sticking lyrics, an accent and rests is
+imported through the real library path, then the engraved onsets/chords,
+highway lanes/onsets/sticking/accents/simultaneous strokes, absent rest
+positions, bar boundaries, tablet layout and transport-derived note positions
+(playing, paused and resumed) are compared against the same expected data.
+The controller-level projection stays covered by
+`tests/unit/highway-controller.test.mjs`.
 
-Tie rendering is an open product gap, not a verified behaviour: no notation or
-highway path currently renders a tie, so a rendered-tie check cannot be
-written. Closing it needs an owner decision; this validation foundation does
-not accept the gap on the owner's behalf.
+Rest and tie semantics are verified from rendered output in
+`tests/e2e/notation-spacing.spec.ts`. Rests are tagged on the engraved SVG. A
+same-pitch gate that actually overlaps a later onset renders a tie
+(`.vf-score-tie`) even across a system break (two partial ties), while a gate
+that ends before the next onset renders none: the second stroke is a
+repetition, not a continuation. The tie is derived from the production MIDI
+gate already carried by `raw_duration_ticks`, not from a test-only
+declaration.
 
 ## Inventory deltas against a merge base
 

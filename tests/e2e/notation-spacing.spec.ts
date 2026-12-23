@@ -194,6 +194,35 @@ test('first and last bar keep chords, sticking, accents and rests in both layout
   await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(0);
 });
 
+test('a sustained same-pitch gate renders a tie and a released gate does not', async ({ page }) => {
+  await page.goto('/');
+  const render = (firstGate: number) =>
+    page.evaluate(gate => {
+      const stroke = (beat: number, note: number, hand: string, duration: number) => ({
+        id: `n${beat}`, beat, notation_beat: beat, notation_duration_beats: 1, raw_duration_ticks: duration,
+        instrument: 'snare', articulation: 'center', note, hand, accent: false,
+      });
+      (window as unknown as { rudiment: { renderScore(exercise: unknown): void } })
+        .rudiment.renderScore({
+          title: 'Tie semantics', meter_numerator: 4, meter_denominator: 4, ticks_per_beat: 480,
+          // The strokes sit in different bars, so a tie has to cross the system
+          // break. The first gate decides whether it sustains to the second.
+          hits: [stroke(3, 38, 'R', gate), stroke(5, 38, 'L', 120)],
+        });
+    }, firstGate);
+
+  // 1000 ticks at 480 PPQ is 2.08 beats: beat 3 sustains past beat 5, so the
+  // renderer emits the outgoing and incoming partial ties.
+  await render(1000);
+  await expect(page.locator('.vf-score-tie')).toHaveCount(2);
+  await expect(page.locator('.vf-score-tie').first()).toHaveAttribute('data-tie-from', 'n3');
+
+  // 900 ticks ends before the next onset: that is a repeated stroke, not a
+  // tie, so the same fixture must render no tie.
+  await render(900);
+  await expect(page.locator('.vf-score-tie')).toHaveCount(0);
+});
+
 test('mixed subdivisions and rests stay on the same beat-relative grid', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');

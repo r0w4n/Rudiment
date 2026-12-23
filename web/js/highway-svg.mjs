@@ -142,7 +142,7 @@ export function createHighwaySvg(viewport, record = null) {
         group.remove(); noteNodes.delete(key); group = null;
       }
       if (!group) {
-        group = element('g', { class: 'highway-note', role: 'img', 'data-note-id': note.id, 'data-iteration': note.iteration, 'data-signature': signature, 'data-grace': note.grace, 'data-instrument': note.instrument, 'data-lane': note.lane, 'data-articulation': note.articulation });
+        group = element('g', { class: 'highway-note', role: 'img', 'data-note-id': note.id, 'data-iteration': note.iteration, 'data-signature': signature, 'data-grace': note.grace, 'data-instrument': note.instrument, 'data-lane': note.lane, 'data-articulation': note.articulation, 'data-hand': note.hand ?? '', 'data-accent': note.accent });
         group.append(element('rect', { x: -9, y: -11, width: 18, height: 22, rx: 5 }));
         if (note.instrument === 'closed_hat' || note.instrument === 'pedal_hat' || note.instrument === 'open_hat') {
           const articulation = element('text', { class: 'highway-hat-articulation', x: 0, y: 4, 'text-anchor': 'middle' });

@@ -9,6 +9,74 @@ async function selectLoops(page: Page, count: '1' | '2' | '3' | '4' | '5' | '6' 
   await page.getByRole('button', { name, exact: true }).click();
 }
 
+// Minimal SMF for the shared engraving/highway/playback fixture: two 4/4 bars
+// at 60 BPM with simultaneous strokes, sticking lyrics, an accent and rests.
+function authoredValidationMidi(): Buffer {
+  type Event = { tick: number; bytes: number[] };
+  const events: Event[] = [];
+  const push = (tick: number, ...bytes: number[]) => events.push({ tick, bytes });
+  push(0, 0xff, 0x51, 0x03, 0x0f, 0x42, 0x40); // 60 BPM
+  push(0, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08); // 4/4
+  const lyric = (tick: number, text: string) =>
+    push(tick, 0xff, 0x05, text.length, ...Array.from(text, character => character.charCodeAt(0)));
+  const on = (tick: number, note: number, velocity: number) => push(tick, 0x99, note, velocity);
+  const off = (tick: number, note: number) => push(tick, 0x89, note, 0);
+  const stroke = (tick: number, note: number, velocity: number, hand: string) => {
+    on(tick, note, velocity); lyric(tick, hand); off(tick + 60, note);
+  };
+  // Bar 1: simultaneous kick+snare, accented snare, hi-hat, then a rest.
+  on(0, 36, 100); lyric(0, 'F');
+  on(0, 38, 90); lyric(0, 'R');
+  off(60, 36); off(60, 38);
+  stroke(480, 38, 120, 'L');
+  stroke(1440, 42, 90, 'R');
+  // Bar 2 starts with a rest, then snare, snare, and a simultaneous
+  // kick+hi-hat at the final onset.
+  stroke(2400, 38, 90, 'R');
+  stroke(2880, 38, 90, 'L');
+  on(3360, 36, 100); lyric(3360, 'F');
+  on(3360, 42, 90); lyric(3360, 'R');
+  off(3420, 36); off(3420, 42);
+  push(3840, 0xff, 0x2f, 0x00);
+  events.sort((left, right) => left.tick - right.tick);
+  const variableLength = (value: number): number[] => {
+    if (value < 128) return [value];
+    const bytes = [value & 0x7f];
+    let rest = value >> 7;
+    while (rest > 0) {
+      bytes.unshift((rest & 0x7f) | 0x80);
+      rest >>= 7;
+    }
+    return bytes;
+  };
+  const track: number[] = [];
+  let cursor = 0;
+  for (const event of events) {
+    track.push(...variableLength(event.tick - cursor), ...event.bytes);
+    cursor = event.tick;
+  }
+  const trackData = Buffer.from(track);
+  const header = Buffer.alloc(14);
+  header.write('MThd', 0);
+  header.writeUInt32BE(6, 4);
+  header.writeUInt16BE(0, 8);
+  header.writeUInt16BE(1, 10);
+  header.writeUInt16BE(480, 12);
+  const trackHeader = Buffer.alloc(8);
+  trackHeader.write('MTrk', 0);
+  trackHeader.writeUInt32BE(trackData.length, 4);
+  return Buffer.concat([header, trackHeader, trackData]);
+}
+
+async function importMidi(page: Page, name: string, buffer: Buffer) {
+  await page.locator('#midi-library-trigger').click();
+  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const chooser = page.waitForEvent('filechooser');
+  await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
+  await (await chooser).setFiles({ name, mimeType: 'audio/midi', buffer });
+  await expect(libraryDialog).toHaveCount(0);
+}
+
 test('Highway replaces notation, persists and keeps the transport running', async ({ page }, testInfo) => {
   await page.goto('/');
   // The display toggle lives in the score header, grouped with the workspace
@@ -51,6 +119,97 @@ test('Highway replaces notation, persists and keeps the transport running', asyn
   await page.reload();
   await expect(page.locator('#highway svg')).toBeVisible();
   await expect(page.locator('#view-toggle')).toHaveAttribute('aria-label', 'Switch to Notation');
+});
+
+test('engraving, highway and playback agree on one authored fixture', async ({ page }) => {
+  // Independent expected data, authored here rather than read back from the
+  // candidate: bar-relative onsets, instruments, sticking, accents and rests.
+  const expected = [
+    { beat: 0, instrument: 'kick', hand: 'Unknown', accent: false },
+    { beat: 0, instrument: 'snare', hand: 'R', accent: false },
+    { beat: 1, instrument: 'snare', hand: 'L', accent: true },
+    { beat: 3, instrument: 'closed_hat', hand: 'R', accent: false },
+    { beat: 5, instrument: 'snare', hand: 'R', accent: false },
+    { beat: 6, instrument: 'snare', hand: 'L', accent: false },
+    { beat: 7, instrument: 'kick', hand: 'Unknown', accent: false },
+    { beat: 7, instrument: 'closed_hat', hand: 'R', accent: false },
+  ];
+  const ordered = (rows: typeof expected) =>
+    [...rows].sort((left, right) => left.beat - right.beat || left.instrument.localeCompare(right.instrument));
+
+  await page.goto('/');
+  await importMidi(page, 'authored-validation.mid', authoredValidationMidi());
+
+  // Engraving: the same onsets, chord members, sticking, accents and rests.
+  await expect(page.locator('#notation svg')).toBeVisible();
+  const notation = await page.locator('.score-note').evaluateAll(nodes => nodes.map(node => ({
+    beat: Number(node.getAttribute('data-beat')),
+    instruments: (node.getAttribute('data-instruments') ?? '').split(','),
+    accent: node.getAttribute('data-accent') === 'true',
+  })));
+  expect(notation.map(group => group.beat)).toEqual([0, 1, 3, 5, 6, 7]);
+  expect(notation[0].instruments.sort()).toEqual(['kick', 'snare']);
+  expect(notation[5].instruments.sort()).toEqual(['closed_hat', 'kick']);
+  expect(notation.filter(group => group.accent).map(group => group.beat)).toEqual([1]);
+  await expect(page.locator('.score-sticking-r')).toHaveCount(4);
+  await expect(page.locator('.score-sticking-l')).toHaveCount(2);
+  await expect(page.locator('[data-score-rest]').first()).toBeVisible();
+  await expect(page.locator('.score-note[data-beat="2"]')).toHaveCount(0);
+  await expect(page.locator('.score-note[data-beat="4"]')).toHaveCount(0);
+  await expect(page.locator('.score-note[data-score-bar="0"]').first()).toBeVisible();
+  await expect(page.locator('.score-note[data-score-bar="1"]').last()).toBeVisible();
+
+  // Highway: the same events projected with the same bars, onsets, lanes,
+  // sticking, accents and simultaneous strokes.
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await selectDisplayMode(page, 'Highway');
+  await expect(page.locator('.highway-svg')).toBeVisible();
+  const highway = await page.locator('.highway-note').evaluateAll(nodes => nodes.map(node => ({
+    beat: Number(node.getAttribute('data-position')),
+    instrument: node.getAttribute('data-instrument') ?? '',
+    hand: node.getAttribute('data-hand') ?? '',
+    accent: node.getAttribute('data-accent') === 'true',
+  })));
+  expect(ordered(highway)).toEqual(ordered(expected));
+  await expect(page.locator('.highway-note[data-position="0"]')).toHaveCount(2);
+  await expect(page.locator('.highway-note[data-position="7"]')).toHaveCount(2);
+  await expect(page.locator('.highway-note[data-position="2"]')).toHaveCount(0);
+  await expect(page.locator('.highway-note[data-position="4"]')).toHaveCount(0);
+  expect(await page.locator('.highway-grid-bar text').allTextContents()).toEqual(['BAR 1', 'BAR 2']);
+
+  // Tablet layout keeps the same projection legible inside the viewport.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect(page.locator('.highway-svg')).toBeVisible();
+  expect((await page.locator('#highway-timeline').boundingBox())!.width).toBeLessThanOrEqual(820);
+  await expect(page.locator('.highway-note[data-position="0"]')).toHaveCount(2);
+
+  // Playback: the projected note stays on the transport-derived beat map, then
+  // freezes when paused and moves again when resumed.
+  const measure = () => page.evaluate(() => {
+    const app = (window as unknown as { rudiment: { audioDiagnostics(): { currentBeat: number } } }).rudiment;
+    const viewport = document.querySelector('#highway-timeline')!.getBoundingClientRect();
+    const svg = document.querySelector<SVGSVGElement>('.highway-svg')!;
+    const width = svg.viewBox.baseVal.width;
+    const beat = app.audioDiagnostics().currentBeat;
+    const marker = document.querySelector('.highway-note[data-position="5"] rect')?.getBoundingClientRect();
+    return marker ? { beat, width, centre: viewport.left + viewport.width / 2, note: marker.left + marker.width / 2, expected: 5 } : null;
+  });
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { rudiment: { audioDiagnostics(): { currentBeat: number } } }).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(0.4);
+  await expect.poll(async () => {
+    const sample = await measure();
+    return sample ? Math.abs(sample.note - (sample.centre + (sample.expected - sample.beat) * sample.width / 10)) : Infinity;
+  }).toBeLessThan(8);
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { rudiment: { audioDiagnostics(): { activeRun: boolean } } }).rudiment.audioDiagnostics().activeRun)).toBe(false);
+  const paused = await measure();
+  await page.waitForTimeout(200);
+  const still = await measure();
+  expect(Math.abs((still?.note ?? 0) - (paused?.note ?? 0))).toBeLessThan(1);
+  await page.getByRole('button', { name: /Resume/ }).click();
+  await expect.poll(async () => (await measure())?.note ?? Infinity).toBeLessThan(paused!.note);
 });
 
 test('Highway uses the transport position beneath a fixed centre playhead', async ({ page }) => {
