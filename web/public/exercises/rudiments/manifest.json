@@ -10309,6 +10309,328 @@
           "equipment"
         ]
       }
+    },
+    {
+      "id": "s04_eighth_displacement",
+      "title": "Eighth displacement",
+      "description": "One sounded quarter delayed to its adjacent eighth offbeat",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s04_eighth_displacement.mid",
+      "provenance": "Issue #572, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "3bfa85ecb3acccce6c77f75b30ecea03d7ef9b2966a2f01441e40e8e7ec1247d",
+      "note_count": 16,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s04_eighth_displacement",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 90
+          },
+          {
+            "tag": "syncopation",
+            "weight": 55
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s03_isolated_offbeat_placement"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 3.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.1875,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.0,
+            "repetition_share": 0.0,
+            "phrase_length": 4,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #572, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s04_eighth_displacement_placement",
+      "title": "Displacement placement",
+      "description": "A second quarter delayed to its adjacent eighth offbeat in a distinct bar",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s04_eighth_displacement_placement.mid",
+      "provenance": "Issue #572, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "c5061ae9937fd49b6563472ac61e1871d27f6fb1035ec24e347c36f397bc7c0d",
+      "note_count": 16,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s04_eighth_displacement_placement",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 90
+          },
+          {
+            "tag": "syncopation",
+            "weight": 60
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [
+          "s04_eighth_displacement"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 3.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.25,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.0,
+            "repetition_share": 0.0,
+            "phrase_length": 4,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #572, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "s04_eighth_displacement_assessment",
+      "title": "Displacement assessment",
+      "description": "Matched assessment: the same two delays applied to the complementary bars",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "subdivisions"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s04_eighth_displacement_assessment.mid",
+      "provenance": "Issue #572, original practice arrangement",
+      "instruments": [
+        "snare"
+      ],
+      "gm_notes": [
+        38
+      ],
+      "sha256": "d4395521ab2b997632542b8b9de48b47294c672d5f3e86801788992e26c72aaa",
+      "note_count": 16,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s04_eighth_displacement_assessment",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 90
+          },
+          {
+            "tag": "syncopation",
+            "weight": 60
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "subdivisions"
+        ],
+        "prerequisites": [],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.0,
+            "peak_density": 3.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.25,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.0,
+            "repetition_share": 0.0,
+            "phrase_length": 4,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        },
+        "equipment": {
+          "required": [
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #572, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
     }
   ]
 }

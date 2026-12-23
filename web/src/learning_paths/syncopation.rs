@@ -1,6 +1,6 @@
 use super::{
-    FeatureBound, LearningPathDefinition, LearningStageDefinition, OrderingRule, PoolPin, PoolView,
-    SYNCOPATION_ID, SelectionRule, SkillTag, StageSelector, WeightedSkillTag,
+    FeatureBound, LearningPathDefinition, LearningStageDefinition, OrderingRule, PoolExclude,
+    PoolPin, PoolView, SYNCOPATION_ID, SelectionRule, SkillTag, StageSelector, WeightedSkillTag,
 };
 use rudiment_core::difficulty::{DifficultyFeature, DifficultyFeatures};
 
@@ -277,7 +277,10 @@ pub(super) fn syncopation_definition() -> LearningPathDefinition {
                     reason: "Inverted flam tap places the flam off the beat inside a rest-bearing phrase; shared with PAS 40.",
                 },
             ],
-            excludes: Vec::new(),
+            excludes: vec![PoolExclude {
+                exercise_id: "s04_eighth_displacement_assessment",
+                reason: "Assessment-only material: it is kept out of the teaching pathway and next-step selection.",
+            }],
             curated_order: Vec::new(),
         },
         stages: vec![

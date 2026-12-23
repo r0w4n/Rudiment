@@ -196,6 +196,20 @@ strong-beat entries when they are present, but its exercises do not require
 them: the progression parent is the on-beat line, so the strong-omission family
 is a parallel lesson rather than an asset dependency.
 
+The same stage continues with the S04 displacement pair. `s04_eighth_displacement`
+takes `s03_isolated_offbeat_placement` and delays one sounded beat-3 quarter to
+the empty 3& in the same bar; `s04_eighth_displacement_placement` keeps that
+change and delays beat 3 in a second distinct bar. Each step is exactly one
+removed quarter and one added adjacent eighth: the two inherited offbeats,
+both inherited weak-beat gaps, every other attack and the 16-hit total are
+preserved. `s04_eighth_displacement_assessment` is a matched equal-demand
+parallel form, applying the same two delays to the complementary bars. It has
+the same meter, grid, tempo, voice, technique, hand band, 16 attacks, four
+offbeats, four missing quarters and identical measured difficulty features as
+the B study, but a different ordered reading fingerprint. It is assessment-only
+material and is explicitly excluded from the teaching view, so it is never a
+third teaching step or a next-step recommendation.
+
 The ordered on-beat reading families (weak omission, strong omission, sparse
 offbeat) are declared in `web/src/learning_paths/syncopation.rs`; a new family
 appends to the order, so current stage membership never depends on a future
