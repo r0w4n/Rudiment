@@ -5912,7 +5912,7 @@ fn App() -> impl IntoView {
                 <div class="metronome-context">
                   <div class="metronome-anchor">
                     <button id="visual-metronome" class="visual-metronome" type="button" aria-label=move || format!("Metronome settings, {:.0} BPM", bpm.get()) aria-haspopup="dialog" aria-controls="metronome-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Metronome)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Metronome){None}else{Some(ContextPopup::Metronome)})>
-                      <span class=move || if subdivision.get()!=1 {"visual-metronome-beats subdivided"} else {"visual-metronome-beats"} aria-hidden="true">{move || {
+                      <span class="visual-metronome-beats" style=move || format!("--metronome-beats:{}",beats_per_bar(&exercise.get()).round().max(1.0) as usize) data-beats=move || (beats_per_bar(&exercise.get()).round().max(1.0) as usize).to_string() aria-hidden="true">{move || {
                         let beats=beats_per_bar(&exercise.get()).round().max(1.0) as usize;
                         metronome_indicator_groups(beats,subdivision.get()).into_iter().map(|steps| view!{
                           <span class="visual-metronome-beat-group">{(0..steps).map(|step| view!{

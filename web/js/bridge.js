@@ -353,27 +353,20 @@ const visualMetronome = {
     const dots=this.beatDots(root,event.meter,event.subdivision);
     const index=metronomeIndicator(event.step,event.meter,event.subdivision).index;
     const dot=dots[index];if(!dot)return;
+    // The pulse is a GLOW-OPACITY animation only. It used to scale the dot
+    // (1.9x on the downbeat, 1.65x elsewhere), which changed the indicator's
+    // apparent size from click to click and made the main-beat diameters
+    // depend on the pulse phase. Geometry now stays constant: the highlight
+    // holds for the click interval and this glow decays over 180ms on top.
     // One animation per dot, re-used by seeking: a future startTime discards
     // any in-flight iteration and starts the keyframes exactly at the beat's
     // output time on the animation timeline.
-    // Keep the neutral transform applied during lookahead and after the pulse.
-    // Dropping the transform effect at these boundaries repaints distant tiles in WebKit.
-    if(!dot.pulseAnimation){
-      dot.pulseAnimation=dot.animate([
-        {transform:'scale(1)'},
-        {transform:index===0?'scale(1.9)':'scale(1.65)'},
-        {transform:'scale(1)'}
-      ],{duration:180,easing:'cubic-bezier(.2,.8,.2,1)',fill:'both'});
-    }
-    dot.pulseAnimation.startTime=event.performanceTime;
-    // The glow is a permanently-mounted child with a static shadow; fading
-    // its opacity replaces the previous per-beat inline box-shadow writes
-    // and their repaints.
     const glow=dot.firstElementChild;
-    if(glow&&!glow.glowAnimation){
+    if(!glow)return;
+    if(!glow.glowAnimation){
       glow.glowAnimation=glow.animate([{opacity:0},{opacity:1,offset:.45},{opacity:0}],{duration:180,easing:'linear'});
     }
-    if(glow)glow.glowAnimation.startTime=event.performanceTime;
+    glow.glowAnimation.startTime=event.performanceTime;
   },
   beatDots(root,meter,subdivision){
     const key=`${Math.max(1,Math.round(meter))}:${Math.max(1,Math.round(subdivision))}`;
@@ -480,7 +473,6 @@ const visualMetronome = {
     delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;
     root.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
       dot.classList.remove('current');
-      dot.pulseAnimation?.cancel();dot.pulseAnimation=null;
       dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
       const glow=dot.firstElementChild;
       glow?.glowAnimation?.cancel();if(glow)glow.glowAnimation=null;
@@ -504,7 +496,6 @@ const visualMetronome = {
     delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;
     root.classList.remove('active','count-in');
     root.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
-      dot.pulseAnimation?.cancel();dot.pulseAnimation=null;
       dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
       const glow=dot.firstElementChild;
       glow?.glowAnimation?.cancel();if(glow)glow.glowAnimation=null;
