@@ -148,12 +148,12 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    per click subdivision grouped under its beat.
 
    The anchor geometry is reserved, not fitted to the current subdivision:
-   every beat owns the width of the densest supported grid (sextuplets), so
-   changing quarter -> eighth -> sixteenth notes only changes how many small
-   lights are drawn after each anchor. Main-beat anchors keep their position
-   and diameter, and the strip's width does not churn, so the BPM label below
-   stays put. Main-beat lights are 8px (accent by amber colour, never size);
-   subdivision lights are a consistent 3px. */
+   every beat owns a fixed step budget (six where the header has room, fewer
+   in narrow tiers), so changing quarter -> eighth -> sixteenth notes only
+   changes how many small lights are drawn after each anchor. Main-beat
+   anchors keep their position and diameter, and the strip's width does not
+   churn, so the BPM label below stays put. Main-beat lights are 8px (accent
+   by amber colour, never size); subdivision lights are a consistent 3px. */
 .visual-metronome-beats{
   --metronome-main:8px;
   --metronome-sub:3px;
@@ -162,8 +162,12 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   --metronome-reserved-steps:6;
   --metronome-beat-space:calc(var(--metronome-main) + var(--metronome-reserved-steps) * (var(--metronome-sub) + var(--metronome-gap)));
   /* The last beat's trailing lights have no next group to sit in, so the
-     strip reserves that overhang once instead of widening every beat cell. */
-  --metronome-tail:calc(var(--metronome-main) / 2 + var(--metronome-gap) + (var(--metronome-reserved-steps) - 2) * (var(--metronome-sub) + var(--metronome-gap)) + var(--metronome-sub) - var(--metronome-beat-space) / 2);
+     strip reserves that overhang once instead of widening every beat cell.
+     The tail follows the densest grid a tier can actually display: a tier
+     may reserve fewer anchor cells than the sixteenth grid it still offers,
+     and an under-sized tail would push the last light past the trigger. */
+  --metronome-tail-steps:max(var(--metronome-reserved-steps),4);
+  --metronome-tail:calc(var(--metronome-main) / 2 + var(--metronome-gap) + (var(--metronome-tail-steps) - 2) * (var(--metronome-sub) + var(--metronome-gap)) + var(--metronome-sub) - var(--metronome-beat-space) / 2);
   --metronome-beats:4;
   display:grid;
   grid-template-columns:repeat(var(--metronome-beats),var(--metronome-beat-space));
@@ -208,7 +212,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    The anchor layout is still subdivision-independent at every viewport. */
 @media(max-width:760px){.visual-metronome-beats{--metronome-reserved-steps:4}}
 @media(max-width:430px){.visual-metronome-beats{--metronome-main:7px;--metronome-gap:.25px}}
-@media(max-width:383px){.visual-metronome-beats{--metronome-main:6px;--metronome-sub:2px;--metronome-gap:0px;--metronome-reserved-steps:3}}
+@media(max-width:383px){.visual-metronome-beats{--metronome-main:6px;--metronome-sub:2px;--metronome-gap:.2px;--metronome-reserved-steps:3}}
 
 /* The 320px-class header leaves the metronome only ~50px beside five 44px
    actions, so the narrowest tier keeps the same anchor grid at 1.5px lights

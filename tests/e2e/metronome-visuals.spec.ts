@@ -397,7 +397,13 @@ test('main-beat anchors keep their position and size across subdivisions', async
     };
   });
 
-  for (const viewport of [{ width: 1280, height: 900, name: 'desktop' }, { width: 390, height: 844, name: 'compact' }]) {
+  // Exact tiers: desktop reserves sextuplet space; compact and small phone
+  // layouts reserve four and three steps with their own light sizes.
+  for (const viewport of [
+    { width: 1280, height: 900, name: 'desktop', main: 8, sub: 3, reserved: 6 },
+    { width: 390, height: 844, name: 'compact', main: 7, sub: 3, reserved: 4 },
+    { width: 360, height: 800, name: 'small', main: 6, sub: 2, reserved: 3 },
+  ]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto('/');
     await page.locator('#visual-metronome').click();
@@ -416,10 +422,10 @@ test('main-beat anchors keep their position and size across subdivisions', async
       const mains = geometry.groups.map(group => group.main);
       const subs = geometry.groups.flatMap(group => group.subs);
       // Constant main diameter, and a smaller consistent subdivision light.
-      for (const main of mains) expect(main.width, `${viewport.name} ${value}: main diameter`).toBeCloseTo(mains[0]!.width, 2);
-      for (const main of mains) expect(main.height, `${viewport.name} ${value}: main height`).toBeCloseTo(mains[0]!.height, 2);
+      for (const main of mains) expect(main.width, `${viewport.name} ${value}: main diameter`).toBeCloseTo(viewport.main, 2);
+      for (const main of mains) expect(main.height, `${viewport.name} ${value}: main height`).toBeCloseTo(viewport.main, 2);
       if (subs.length) {
-        for (const sub of subs) expect(sub.width, `${viewport.name} ${value}: subdivision diameter`).toBeCloseTo(subs[0]!.width, 2);
+        for (const sub of subs) expect(sub.width, `${viewport.name} ${value}: subdivision diameter`).toBeCloseTo(viewport.sub, 2);
         expect(subs[0]!.width, `${viewport.name} ${value}: subdivision smaller than main`).toBeLessThan(mains[0]!.width);
       }
       // No indicator overlaps its neighbour and none leaves the trigger.
@@ -435,7 +441,7 @@ test('main-beat anchors keep their position and size across subdivisions', async
       // selected subdivision: the desktop/tablet layout reserves sextuplet
       // space (six) while phone widths reserve the sixteenth grid (four).
       const cell = geometry.groups[1]!.main.cx - geometry.groups[0]!.main.cx;
-      expect(geometry.reserved, `${viewport.name}: reserved steps`).toBeGreaterThanOrEqual(4);
+      expect(geometry.reserved, `${viewport.name}: reserved steps`).toBe(viewport.reserved);
       if (subs.length) {
         const gap = subs[0]!.left - geometry.groups[0]!.main.right;
         expect(cell, `${viewport.name} ${value}: cell follows the reserved budget`)
@@ -547,21 +553,26 @@ test('a 3/4 imported exercise keeps three invariant beat anchors', async ({ page
   }
 });
 
-test('exactly one indicator is current at every scheduled step', async ({ page }) => {
+test('exactly one indicator is current and it advances one step at a time', async ({ page }) => {
   await startPractice(page, { bpm: '120', subdivision: '4' });
-  const counts = await page.evaluate(() => new Promise<number[]>(resolve => {
+  const sequence = await page.evaluate(() => new Promise<number[]>(resolve => {
     const root = document.querySelector('#visual-metronome')!;
+    const dots = [...root.querySelectorAll('.visual-metronome-beats i')];
     const seen: number[] = [];
-    const read = () => root.querySelectorAll('.visual-metronome-beats i.current').length;
     const observer = new MutationObserver(() => {
-      const count = read();
-      if (count > 0) seen.push(count);
+      const current = dots.flatMap((dot, index) => dot.classList.contains('current') ? [index] : []);
+      if (!current.length) return;
+      // A batch that ends with two lit dots is a failure, not a step.
+      if (current.length !== 1) { observer.disconnect(); resolve([-current.length]); return; }
+      seen.push(current[0]!);
       if (seen.length >= 16) { observer.disconnect(); resolve(seen); }
     });
     observer.observe(root, { subtree: true, attributes: true, attributeFilter: ['class'] });
   }));
-  expect(counts).toHaveLength(16);
-  expect(counts.every(count => count === 1), `current-light counts: ${counts.join(',')}`).toBe(true);
+  expect(sequence, `current-light sequence: ${sequence.join(',')}`).toHaveLength(16);
+  for (let index = 1; index < sequence.length; index++) {
+    expect(sequence[index], `step ${index} advances one indicator`).toBe((sequence[index - 1]! + 1) % 16);
+  }
 });
 
 test('subdivision lights advance one click at a time and a reset restarts them', async ({ page }) => {

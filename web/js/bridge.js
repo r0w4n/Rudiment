@@ -388,9 +388,15 @@ const visualMetronome = {
     const root=this.metronomeRoot();if(!root)return;
     const dots=this.beatDots(root,event.meter,event.subdivision);
     const index=metronomeIndicator(event.step,event.meter,event.subdivision).index;
-    if(!dots[index]||index===this.lastLitIndex)return;
-    if(this.lastLitIndex!=null)this.lightTransition(dots[this.lastLitIndex],false,event.performanceTime);
-    this.lightTransition(dots[index],true,event.performanceTime);
+    const next=dots[index];if(!next)return;
+    // Re-arm nothing when the same indicator owns the step (the count-in seam
+    // deliberately holds the downbeat light through the handoff), but release
+    // ANY other lit dot rather than only the remembered index: a markup swap
+    // or a missed transition must never leave a second indicator lit.
+    const lit=dots.filter(dot=>dot.classList.contains('current'));
+    if(lit.length===1&&lit[0]===next){this.lastLitIndex=index;return;}
+    for(const dot of lit)if(dot!==next)this.lightTransition(dot,false,event.performanceTime);
+    if(!next.classList.contains('current'))this.lightTransition(next,true,event.performanceTime);
     this.lastLitIndex=index;
   },
   lightTransition(dot,lit,startTime){
