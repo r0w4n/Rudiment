@@ -63,6 +63,10 @@ const previews = [
     code: 'Complete',
     reason: 'Competence demonstrated under the current conditions at the supported maximum. · 60 BPM',
   },
+  {
+    code: 'Fallback',
+    reason: 'Holding the current practice conditions at this boundary. · 60 BPM',
+  },
 ];
 
 const phaseNames = [
@@ -127,4 +131,26 @@ test('Coach preview keeps one exact status across both score display modes', asy
   await selectDisplayMode(page, 'Highway');
   await expect(status).toHaveCount(1);
   await expect(status).toHaveText(fixed.reason);
+});
+
+// The rejected-decision fallback is a real render path, not just a unit test:
+// the preview shows what happened, the one recovery action and the actual
+// scope/tempo the next attempt would use.
+test('Coach preview renders the rejected-decision fallback with scope and tempo', async ({ page }) => {
+  await page.goto('/?coach-preview=Fallback');
+  await expect(page.locator('.adaptive-status')).toHaveText(
+    'Holding the current practice conditions at this boundary. · 60 BPM',
+  );
+  await expect(page.locator('.coach-guidance')).toHaveText(
+    'No hits received for 4 required notes. Check the kit, then retry.',
+  );
+  await expect(page.locator('.coach-guidance-success')).toContainText(
+    'Next attempt: the full selection at 60 BPM with the click.',
+  );
+  await expect(page.locator('.coach-guidance-success')).toContainText(
+    'No progress is recorded until this is resolved.',
+  );
+  await expect(page.locator('.adaptive-splash-heading')).toHaveText(
+    'Holding the current practice conditions at this boundary. · 60 BPM',
+  );
 });

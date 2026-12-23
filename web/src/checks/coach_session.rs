@@ -833,6 +833,31 @@
         }
     }
 
+    /// The rejected-decision fallback is previewable like any explanation:
+    /// it renders the session's own typed hold guidance with the current
+    /// scope and tempo instead of leaving the player without a next action.
+    #[test]
+    fn coach_preview_renders_the_rejected_decision_fallback() {
+        let status = coach_preview_fallback_status();
+        assert_eq!(status.phase, AdaptivePhase::Assessment);
+        assert_eq!(status.bpm, 60.0);
+        assert!(status.bars.is_empty(), "the fallback keeps the full selection");
+        assert_eq!(
+            status.reason(),
+            "Holding the current practice conditions at this boundary. \u{00b7} 60 BPM"
+        );
+        let guidance = status.guidance.as_ref().expect("typed fallback guidance");
+        assert_eq!(guidance.next.scope, PracticeScope::FullSelection);
+        assert_eq!(guidance.next.bpm, 60.0);
+        assert_eq!(
+            status.guidance_text().as_deref(),
+            Some("No hits received for 4 required notes. Check the kit, then retry.")
+        );
+        let success = status.guidance_success().expect("success measure");
+        assert!(success.contains("Next attempt: the full selection at 60 BPM with the click."));
+        assert!(success.contains("No progress is recorded until this is resolved."));
+    }
+
     /// A short clean pass reports its real count, and a selection with no
     /// required notes offers a playable selection instead of a result.
     #[test]

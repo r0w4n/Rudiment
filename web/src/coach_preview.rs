@@ -3,9 +3,9 @@ use crate::coach_session::phase_for_decision;
 use crate::coach_status::AdaptiveStatus;
 use rudiment_core::learning::{
     AdaptiveLearningPolicy, AttemptObservation, CanonicalAttemptResult, EvidenceSample,
-    ExplanationCode, LearningDecision, LearningPolicy, LearningPolicyConfig, LearningState,
-    MetronomeSupport, PracticeConditions, PracticeScope, PrecisionAuthority, PrecisionPolicyConfig,
-    TempoRequest,
+    ExplanationCode, LearningDecision, LearningPolicy, LearningPolicyConfig, LearningSession,
+    LearningState, MetronomeSupport, PracticeConditions, PracticeScope, PrecisionAuthority,
+    PrecisionPolicyConfig, TempoRequest,
 };
 
 /// URL-gated Coach explanation preview (`?coach-preview=<Code>`).
@@ -15,15 +15,39 @@ use rudiment_core::learning::{
 /// the resulting decision is rendered by the ordinary status/splash views. It
 /// never mutates practice state or saved settings, and is dormant without the
 /// parameter.
-pub(super) fn coach_preview_code() -> Option<ExplanationCode> {
+///
+/// `?coach-preview=Fallback` renders the typed guidance the session produces
+/// when a policy decision is rejected, so that recovery path is previewable
+/// too instead of being reachable only through an unexpected decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CoachPreviewRequest {
+    Code(ExplanationCode),
+    Fallback,
+}
+
+pub(super) fn coach_preview_request() -> Option<CoachPreviewRequest> {
     let search = web_sys::window()?.location().search().ok()?;
     let query = search.strip_prefix('?').unwrap_or(&search);
     query.split('&').find_map(|pair| {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        (key == "coach-preview")
-            .then(|| ExplanationCode::from_name(value))
-            .flatten()
+        if key != "coach-preview" {
+            return None;
+        }
+        if value.eq_ignore_ascii_case("fallback") {
+            return Some(CoachPreviewRequest::Fallback);
+        }
+        ExplanationCode::from_name(value).map(CoachPreviewRequest::Code)
     })
+}
+
+/// The previewable names, in catalogue order: every explanation code followed
+/// by the rejected-decision fallback.
+pub(super) fn coach_preview_names() -> Vec<&'static str> {
+    ExplanationCode::ALL
+        .iter()
+        .map(|code| code.as_str())
+        .chain(std::iter::once("Fallback"))
+        .collect()
 }
 
 fn preview_conditions(
@@ -215,4 +239,28 @@ pub(super) fn coach_preview_status(code: ExplanationCode) -> Option<AdaptiveStat
         improvement_points: None,
         baseline_accuracy: None,
     })
+}
+
+/// Preview of the typed guidance the Coach session shows when a policy
+/// decision cannot be validated. It is built by the same
+/// [`LearningSession::fallback_guidance`] the runtime uses, from a settled
+/// attempt with required notes but no input, so the rendered action, scope and
+/// tempo are the real fallback's rather than hand-written prose.
+pub(super) fn coach_preview_fallback_status() -> AdaptiveStatus {
+    let config = LearningPolicyConfig::default();
+    let conditions = preview_conditions(60.0, MetronomeSupport::Click, 60.0);
+    let observation = preview_observation(1, conditions, 0, 4);
+    let session = LearningSession::new(AdaptiveLearningPolicy, config)
+        .expect("the default learning configuration is valid");
+    AdaptiveStatus {
+        phase: AdaptivePhase::Assessment,
+        bpm: conditions.bpm,
+        bars: Vec::new(),
+        explanation: "Holding the current practice conditions at this boundary.".into(),
+        guidance: Some(session.fallback_guidance(&observation)),
+        attempt_accuracy: None,
+        attempt_bpm: conditions.bpm,
+        improvement_points: None,
+        baseline_accuracy: None,
+    }
 }

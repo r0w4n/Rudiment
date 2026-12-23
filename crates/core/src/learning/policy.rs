@@ -570,14 +570,12 @@ impl LearningPolicy for AdaptiveLearningPolicy {
         }
 
         // A settled attempt with no attributable performance cannot justify any
-        // difficulty movement. Recover first: hold tempo, support and
-        // precision, and never claim success from an unusable attempt.
-        //
-        // The first unusable attempt in a run owns the recovery guidance. If the
-        // next attempt also arrives with no usable performance, the player has
-        // not recovered: without audible support there is no established pulse
-        // to adapt, so the run stays held and the recovery action remains the
-        // single instruction. Missing input never adds metronome support.
+        // difficulty movement. Hold tempo, support and precision until the
+        // missing prerequisite is resolved, and never claim success from an
+        // unusable attempt: the recovery action is the single instruction and
+        // the displayed action always matches the executed one. This stays true
+        // for repeated attempts, with or without the click, so missing input
+        // can never slow the run down or add support.
         let missing = observation
             .outcome
             .is_settled()
@@ -585,47 +583,18 @@ impl LearningPolicy for AdaptiveLearningPolicy {
             .flatten()
             .filter(|missing| missing.blocks_progression());
         if let Some(missing) = missing {
-            let previous_attempt_unusable =
-                state
-                    .attempts()
-                    .iter()
-                    .rev()
-                    .nth(1)
-                    .is_some_and(|previous| {
-                        previous.exercise == observation.exercise
-                            && previous.outcome.is_settled()
-                            && previous.canonical.expected > 0
-                            && previous.canonical.matched() == 0
-                    });
-            if !previous_attempt_unusable {
-                return decision(
-                    state,
-                    observation,
-                    config,
-                    PracticeIntent::Repeat,
-                    PracticeScope::FullSelection,
-                    TempoRequest::Hold,
-                    MetronomeRequest::Hold,
-                    PrecisionRequest::Hold,
-                    ExplanationCode::InputMissing,
-                    missing.summary(),
-                );
-            }
-            if current.metronome == MetronomeSupport::Off {
-                return decision(
-                    state,
-                    observation,
-                    config,
-                    PracticeIntent::Hold,
-                    PracticeScope::FullSelection,
-                    TempoRequest::Hold,
-                    MetronomeRequest::Hold,
-                    PrecisionRequest::Hold,
-                    ExplanationCode::PolicyHold,
-                    "No input yet: keeping the same run and conditions until a hit is available."
-                        .into(),
-                );
-            }
+            return decision(
+                state,
+                observation,
+                config,
+                PracticeIntent::Repeat,
+                PracticeScope::FullSelection,
+                TempoRequest::Hold,
+                MetronomeRequest::Hold,
+                PrecisionRequest::Hold,
+                ExplanationCode::InputMissing,
+                missing.summary(),
+            );
         }
 
         if conditions_changed(state.previous_conditions(), current) {
@@ -1630,7 +1599,7 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_missing_input_attempt_resumes_difficulty_adaptation() {
+    fn repeated_missing_input_keeps_holding_without_slowdown_or_success() {
         let config = LearningPolicyConfig {
             familiarisation_attempts: 0,
             ..config()
@@ -1647,23 +1616,25 @@ mod tests {
         );
         assert_eq!(first_decision.tempo, TempoRequest::Hold);
 
-        // A player who repeats the attempt with no input has not recovered:
-        // the ordinary difficulty path must not be held forever.
-        let mut reduced = false;
+        // A player who repeats the attempt with no input has not recovered.
+        // The recovery instruction stays the single action: the run must not
+        // slow down, add support or claim success while input is missing.
         for attempt in 2..=6 {
             let repeat = observation(attempt, 60.0, MetronomeSupport::Click, 0, 4);
             state.record(&repeat, config.familiarisation_attempts);
             let decision = decide_with(&state, &repeat, &config);
-            assert_ne!(decision.explanation.code, ExplanationCode::InputMissing);
-            if matches!(decision.tempo, TempoRequest::Set(_)) {
-                reduced = true;
-                break;
-            }
+            assert_eq!(decision.explanation.code, ExplanationCode::InputMissing);
+            assert_eq!(decision.tempo, TempoRequest::Hold);
+            assert_eq!(decision.metronome, MetronomeRequest::Hold);
+            assert_eq!(decision.precision, PrecisionRequest::Hold);
+            assert!(decision.changed_dimensions(repeat.conditions).is_empty());
+            assert_eq!(decision.guidance.outcome, GuidanceOutcome::Recover);
+            assert_eq!(
+                decision.guidance.action,
+                GuidanceAction::RetryAfterInputCheck
+            );
+            assert!(decision.guidance.success_text().contains("No progress"));
         }
-        assert!(
-            reduced,
-            "repeated missing input still reaches a tempo reduction"
-        );
     }
 
     #[test]
