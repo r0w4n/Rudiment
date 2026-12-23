@@ -281,6 +281,7 @@ pub(super) fn syncopation_definition() -> LearningPathDefinition {
                 exercise_id: "s04_eighth_displacement_assessment",
                 reason: "Assessment-only material: it is kept out of the teaching pathway and next-step selection.",
             }],
+            family_order: Vec::new(),
             curated_order: Vec::new(),
         },
         stages: vec![

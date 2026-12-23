@@ -485,3 +485,82 @@ fn limb_independence_reuses_foundations_exercises_with_shared_mastery() {
         }
     }
 }
+
+#[test]
+fn both_three_limb_system_entries_resolve_once_in_order_before_the_pyramids() {
+    let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("limb-independence steps");
+    let family: Vec<&PathStep> = steps
+        .iter()
+        .filter(|step| step.exercise_id.starts_with("l03_three_limb_system"))
+        .collect();
+    let mut resolved: Vec<&str> = family.iter().map(|step| step.exercise_id).collect();
+    resolved.sort();
+    assert_eq!(
+        resolved,
+        ["l03_three_limb_system", "l03_three_limb_system_offbeat"],
+        "the two three-limb teaching entries resolve once each"
+    );
+    // Both are preparatory three-limb systems: they join the on-beat ostinato
+    // stage, not a Groove entry. Stage membership is decided by each entry's
+    // own features, so it stays valid whether the L02 transfer is present or
+    // absent. The authored family order keeps A before the offbeat variant even
+    // though the composite scores the variant lower.
+    for step in &family {
+        assert_eq!(step.stage_id, "limb-independence-ostinato");
+    }
+    let position = |id: &str| {
+        steps
+            .iter()
+            .position(|step| step.exercise_id == id)
+            .unwrap_or_else(|| panic!("{id} is a step"))
+    };
+    assert!(
+        position("l03_three_limb_system") > position("l01_two_limb_reading_offbeat"),
+        "the three-limb system follows its two-limb source"
+    );
+    assert!(
+        position("l03_three_limb_system") < position("l03_three_limb_system_offbeat"),
+        "the teaching family keeps its authored A-then-B order"
+    );
+    assert!(
+        family
+            .iter()
+            .map(|step| step.exercise_id)
+            .collect::<Vec<_>>()
+            .windows(2)
+            .all(|pair| pair[0] != pair[1]),
+        "no entry resolves twice"
+    );
+    let pyramid = steps
+        .iter()
+        .position(|step| step.stage_id == "limb-independence-pyramid")
+        .expect("the pyramid stage has steps");
+    assert!(position("l03_three_limb_system_offbeat") < pyramid);
+    // The real selector really selects them, rather than a private list.
+    let definition = path(LIMB_INDEPENDENCE_ID).expect("definition");
+    let mut selected: Vec<&str> = view_entries(&definition.view)
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .filter(|id| id.starts_with("l03_three_limb_system"))
+        .collect();
+    selected.sort();
+    assert_eq!(
+        selected,
+        ["l03_three_limb_system", "l03_three_limb_system_offbeat"]
+    );
+}
+
+#[test]
+fn three_limb_system_equipment_requires_the_struck_hat() {
+    for id in ["l03_three_limb_system", "l03_three_limb_system_offbeat"] {
+        let profile = &catalogue_entry(id).expect("catalogued").metadata.equipment;
+        assert!(
+            profile.required.contains(&Equipment::HiHat),
+            "{id} does not require the struck closed hi-hat"
+        );
+        // The documented pad fallback still allows the exercise without the
+        // full kit, but never with no equipment at all.
+        assert!(equipment_satisfied(profile, &[Equipment::PracticePad]));
+        assert!(!equipment_satisfied(profile, &[]));
+    }
+}

@@ -11081,6 +11081,236 @@
           "equipment"
         ]
       }
+    },
+    {
+      "id": "l03_three_limb_system",
+      "title": "Three-limb system",
+      "description": "The two-limb reading line with a fixed right-hand closed hi-hat on beats 2 and 4",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l03_three_limb_system.mid",
+      "provenance": "Issue #575, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "00fb5e608472720268d3536ffd6072c7e695a3bcc6272dca86fe20f430ae8276",
+      "note_count": 38,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l03_three_limb_system",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "l01_two_limb_reading"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.75,
+            "peak_density": 5.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 1.0,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.714286,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play both hand lines on a pad and tap the kick with the foot; the closed hi-hat articulation is approximated on the pad."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #575, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "l03_three_limb_system_offbeat",
+      "title": "Three-limb system offbeat",
+      "description": "The same three-limb system with two isolated hand offbeats added",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l03_three_limb_system_offbeat.mid",
+      "provenance": "Issue #575, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "a8150762c3eb09b05bbb1ccde97af9cc049cc70efb73c4c7ca3fbd1fb06ee4e2",
+      "note_count": 40,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l03_three_limb_system_offbeat",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "l03_three_limb_system"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.0,
+            "peak_density": 6.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.05,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.95,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.652174,
+            "longest_same_hand_run": 3,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play both hand lines on a pad and tap the kick with the foot; the closed hi-hat articulation is approximated on the pad."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #575, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
     }
   ]
 }

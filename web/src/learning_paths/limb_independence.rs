@@ -146,6 +146,10 @@ pub(super) fn limb_independence_definition() -> LearningPathDefinition {
                     reason: "Groove application, not a preparatory limb-independence drill.",
                 },
             ],
+            // The offbeat variant lowers the simultaneous-hit share, so the
+            // composite alone would show it before the entry it extends. Keep
+            // the teaching family in its authored A-then-B order.
+            family_order: vec!["l03_three_limb_system", "l03_three_limb_system_offbeat"],
             curated_order: Vec::new(),
         },
         stages: vec![

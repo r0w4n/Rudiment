@@ -26,15 +26,28 @@ export const BUILTIN_EXERCISES = BUILTIN_MANIFEST.exercises;
 
 export const BUILTIN_EXERCISE_COUNT = BUILTIN_EXERCISES.length;
 
+// Mirrors the app's library instrument facet (`builtin_instruments` in
+// web/src/library_filters.rs): each exercise belongs to exactly one canonical
+// kit label. The library compares the whole label, so a filter for
+// "Snare, Kick" must not also match an exercise that adds a hi-hat.
+export function builtinInstruments(entry: ManifestExercise): string {
+  const available = new Set(entry.instruments ?? []);
+  const parts: string[] = [];
+  if (available.has('snare')) parts.push('Snare');
+  if (available.has('closed hi-hat') || available.has('pedal hi-hat')) parts.push('Hi-hat');
+  if (available.has('kick')) parts.push('Kick');
+  if (available.has('high tom') || available.has('mid tom') || available.has('floor tom')) parts.push('Toms');
+  return parts.length > 0 ? parts.join(', ') : 'Snare';
+}
+
 export function builtinExerciseCount(
-  filter: { difficulty?: string; exerciseType?: string; instruments?: string[] } = {},
+  filter: { difficulty?: string; exerciseType?: string; instrumentFacet?: string } = {},
 ) {
   return BUILTIN_EXERCISES.filter(
     (entry) =>
       (filter.difficulty === undefined || entry.difficulty === filter.difficulty) &&
       (filter.exerciseType === undefined || entry.exercise_type === filter.exerciseType) &&
-      (filter.instruments === undefined ||
-        filter.instruments.every((instrument) => (entry.instruments ?? []).includes(instrument))),
+      (filter.instrumentFacet === undefined || builtinInstruments(entry) === filter.instrumentFacet),
   ).length;
 }
 

@@ -13,7 +13,14 @@ const BEGINNER_TECHNICAL_COUNT = builtinExerciseCount({ difficulty: 'Beginner', 
 const BEGINNER_TECHNICAL_SNARE_KICK_COUNT = builtinExerciseCount({
   difficulty: 'Beginner',
   exerciseType: 'Technical Exercise',
-  instruments: ['snare', 'kick'],
+  instrumentFacet: 'Snare, Kick',
+});
+// L03 adds a closed hi-hat, so those two beginner technical studies sit in the
+// wider kit facet instead of vanishing from the instrument filter.
+const BEGINNER_TECHNICAL_SNARE_HIHAT_KICK_COUNT = builtinExerciseCount({
+  difficulty: 'Beginner',
+  exerciseType: 'Technical Exercise',
+  instrumentFacet: 'Snare, Hi-hat, Kick',
 });
 
 // Issue 117: the library is a single unified vertically scrolling list of
@@ -224,6 +231,12 @@ test('difficulty, type and instrument filters combine and facet filters exclude 
   await library.getByLabel('Exercise instruments').selectOption('Snare, Kick');
   await expect(library.locator('.bundled-entry')).toHaveCount(BEGINNER_TECHNICAL_SNARE_KICK_COUNT);
   await expect(library.locator('.bundled-entry').first()).toContainText('Singles with kick');
+
+  // The L03 studies are not missing when this count drops: their closed
+  // hi-hat moves them into the wider kit facet, where both still appear.
+  await library.getByLabel('Exercise instruments').selectOption('Snare, Hi-hat, Kick');
+  await expect(library.locator('.bundled-entry')).toHaveCount(BEGINNER_TECHNICAL_SNARE_HIHAT_KICK_COUNT);
+  await expect(library.locator('.bundled-entry').filter({ hasText: 'Three-limb system' })).toHaveCount(2);
 
   // The compact source filter narrows the unified list, and facet selects are
   // disabled while only personal imports are shown (their difficulty/type are
