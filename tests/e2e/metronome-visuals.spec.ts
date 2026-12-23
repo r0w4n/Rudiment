@@ -699,6 +699,10 @@ test('a fractional 3/8 bar shows six sixteenth lights with a partial last group'
   const cell = geometry[1]!.main.cx - geometry[0]!.main.cx;
   expect(geometry[1]!.subs[0]!.cx, 'partial group light position')
     .toBeCloseTo(geometry[1]!.main.cx + geometry[1]!.main.width / 2 + (cell - geometry[1]!.main.width) / 4, 1);
+  // The accessible name announces the reserved cell count, never the
+  // fractional bar length ("beat 2 of 1.5" was the bug).
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect(page.locator('#visual-metronome')).toHaveAttribute('aria-label', /beat [12] of 2/);
 });
 
 test('exactly one indicator is current and it advances one step at a time', async ({ page }) => {
