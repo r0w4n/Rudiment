@@ -147,7 +147,7 @@ impl AdaptiveSplash {
 /// Displayed (1-based) description of the announced bars: "bar 3" for a
 /// single bar, "bars 3–5" for a consecutive span and "bars 1, 3–5" for a
 /// mix of single bars and spans, always in ascending order.
-fn displayed_bar_list(bars: &[usize]) -> String {
+pub(super) fn displayed_bar_list(bars: &[usize]) -> String {
     let mut sorted = bars.to_vec();
     sorted.sort_unstable();
     sorted.dedup();

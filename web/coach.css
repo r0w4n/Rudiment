@@ -8,7 +8,14 @@
 /* Portrait phones keep the status on its own row inside the transport box
    (the box is borderless and transparent, so this matches the previous
    row-below-the-transport placement) instead of a cramped fourth column. */
-@media(max-width:700px) and (orientation:portrait){.transport{height:auto}.adaptive-status{grid-column:1/-1}}
+@media(max-width:700px) and (orientation:portrait){.transport{height:auto}.adaptive-status,.coach-plan{grid-column:1/-1}}
+/* Coach C03: the compact pre-start plan. It occupies the same fourth
+   transport column as the live status and names the exact selection, tempo
+   and first objective before the player commits. Text only, no stars. */
+.coach-plan{display:grid;gap:1px;min-width:0;margin:0;align-self:center;color:#94a19a;font-size:11px;line-height:1.35}
+.coach-plan-headline{color:#d7e2dc;font:800 11px var(--font-ui);overflow-wrap:anywhere}
+.coach-plan-detail{display:block;color:#94a19a}
+@media(max-width:700px){.coach-plan{font-size:10px}.coach-plan-headline{font-size:10px}}
 /* The adaptive transition announcement (issue 208): a brief, restrained,
    centrally positioned factual splash shown only during the count-in before
    the upcoming attempt. It is non-interactive (pointer-events:none), never

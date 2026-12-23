@@ -7,7 +7,7 @@
 use leptos::prelude::*;
 use rudiment_core::timing_cue::TimingCue;
 
-use crate::{AdaptiveSplash, coach_status::AdaptiveStatus};
+use crate::{AdaptiveSplash, coach_plan::CoachPlan, coach_status::AdaptiveStatus};
 
 /// Free captures of the Coach drift cue and its polite live region.
 pub(super) struct CoachCueInputs {
@@ -68,6 +68,9 @@ pub(super) struct CoachStatusInputs {
     pub(super) coach_preview_active: bool,
     pub(super) adaptive_status: RwSignal<Option<AdaptiveStatus>>,
     pub(super) coach_preview_codes: String,
+    /// The inline pre-start plan while Coach is on and no session owns the
+    /// run. It reflects the selection and tempo the next Start would use.
+    pub(super) coach_plan: Memo<Option<CoachPlan>>,
 }
 
 /// The adaptive status replaces the timing key while an adaptive session owns
@@ -80,11 +83,18 @@ pub(super) fn coach_status_view(inputs: CoachStatusInputs) -> impl IntoView {
         coach_preview_active,
         adaptive_status,
         coach_preview_codes,
+        coach_plan,
     } = inputs;
     view! {
       {move || if adaptive_session_active.get() || coach_preview_active {adaptive_status.get().map(|status|view!{<p class="adaptive-status" role="status">{status.reason()}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
       {coach_preview_active.then(|| view!{<span class="sr-only" data-coach-preview-codes=coach_preview_codes.clone()>{coach_preview_codes.clone()}</span>})}
-      {move || if adaptive_session_active.get(){().into_any()}else{view!{
+      {move || coach_plan.get().map(|plan| view!{
+        <p class="coach-plan" role="status" aria-atomic="true">
+          <strong class="coach-plan-headline">{plan.headline()}</strong>
+          <span class="coach-plan-detail">{plan.detail()}</span>
+        </p>
+      }.into_any()).unwrap_or_else(||().into_any())}
+      {move || if adaptive_session_active.get() || coach_plan.get().is_some(){().into_any()}else{view!{
         <aside class="timing-key" aria-label="Timing feedback key">
           <span class="perfect"><i aria-hidden="true"></i>"Perfect"</span>
           <span class="good"><i aria-hidden="true"></i>"Good"</span>
