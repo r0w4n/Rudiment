@@ -4,10 +4,12 @@ use super::{
 };
 use rudiment_core::difficulty::DifficultyFeature;
 
-/// Content bounds for the single-reader entry: one hand reads a changing
-/// quarter line over a fixed quarter-note foot pulse, so every reading onset
-/// is shared with the anchor and no offbeat or deeper subdivision appears yet.
-/// The simultaneous floor keeps it distinct from a bare hand-reading line.
+/// Content bounds for the single-reader entry: one limb reads a changing
+/// quarter line over a fixed quarter-note pulse, so every reading onset is
+/// shared with the anchor and no offbeat or deeper subdivision appears yet.
+/// The reading limb may be a hand (L01) or a foot (L02, the role transfer),
+/// but only one limb reads. The simultaneous floor keeps it distinct from a
+/// bare single-limb reading line.
 static LIMB_INDEPENDENCE_SINGLE_READER_BOUNDS: [FeatureBound; 4] = [
     FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.0),
     FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.9),
@@ -35,8 +37,9 @@ static LIMB_INDEPENDENCE_OSTINATO_BOUNDS: [FeatureBound; 4] = [
 /// skill's composite, and only pedagogical exceptions are explicit. Stages are
 /// grouped by content:
 ///
-/// 1. a single hand reading a changing quarter line against a quarter-note
-///    foot pulse, so every reading onset is shared with the anchor;
+/// 1. a single limb reading a changing quarter line against a quarter-note
+///    pulse, so every reading onset is shared with the anchor; the hand reads
+///    first and the foot takes the same line as a role transfer;
 /// 2. an on-beat foot ostinato under a hand line, where the limbs strike
 ///    together and isolated offbeats may enter the reader;
 /// 3. the same setup with the reading line moving off the beat while a
@@ -148,7 +151,7 @@ pub(super) fn limb_independence_definition() -> LearningPathDefinition {
         stages: vec![
             LearningStageDefinition {
                 id: "limb-independence-single-reader",
-                title: "Single-hand reading",
+                title: "Single-limb reading",
                 selector: StageSelector::Features(&LIMB_INDEPENDENCE_SINGLE_READER_BOUNDS),
                 focus_skill: Some(SkillTag::LimbIndependence),
                 focus_exception: None,

@@ -270,6 +270,96 @@ fn both_two_limb_reading_entries_resolve_once_in_order_before_the_pyramids() {
 }
 
 #[test]
+fn both_foot_reading_entries_resolve_once_in_order_after_the_l01_sources() {
+    let steps = path_steps(LIMB_INDEPENDENCE_ID).expect("limb-independence steps");
+    let family: Vec<&PathStep> = steps
+        .iter()
+        .filter(|step| step.exercise_id.starts_with("l02_two_limb_foot_reading"))
+        .collect();
+    assert_eq!(
+        family
+            .iter()
+            .map(|step| step.exercise_id)
+            .collect::<Vec<_>>(),
+        [
+            "l02_two_limb_foot_reading",
+            "l02_two_limb_foot_reading_offbeat"
+        ],
+        "the two foot-reading transfer entries resolve once each, A then B"
+    );
+    // The transfer keeps the L01 stage shape: A joins the single-reader stage,
+    // B joins the ostinato stage with the two isolated offbeats.
+    assert_eq!(family[0].stage_index, 0);
+    assert_eq!(family[1].stage_index, 1);
+    let position = |id: &str| {
+        steps
+            .iter()
+            .position(|step| step.exercise_id == id)
+            .unwrap_or_else(|| panic!("{id} is a step"))
+    };
+    assert!(
+        position("l02_two_limb_foot_reading") > position("l01_two_limb_reading"),
+        "foot reading A follows its hand-reading source"
+    );
+    assert!(
+        position("l02_two_limb_foot_reading_offbeat")
+            > position("l01_two_limb_reading_offbeat"),
+        "foot reading B follows its hand-reading source"
+    );
+    // The real selector really selects them, rather than a private list.
+    let definition = path(LIMB_INDEPENDENCE_ID).expect("definition");
+    let mut selected: Vec<&str> = view_entries(&definition.view)
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .filter(|id| id.starts_with("l02_two_limb_foot_reading"))
+        .collect();
+    selected.sort();
+    assert_eq!(
+        selected,
+        [
+            "l02_two_limb_foot_reading",
+            "l02_two_limb_foot_reading_offbeat"
+        ]
+    );
+}
+
+#[test]
+fn foot_reading_equipment_keeps_the_reading_foot() {
+    for id in [
+        "l02_two_limb_foot_reading",
+        "l02_two_limb_foot_reading_offbeat",
+    ] {
+        let profile = &catalogue_entry(id).expect("catalogued").metadata.equipment;
+        for required in [
+            Equipment::BassDrum,
+            Equipment::BassDrumPedal,
+            Equipment::SnareDrum,
+        ] {
+            assert!(
+                profile.required.contains(&required),
+                "{id} does not require {required:?}"
+            );
+        }
+        // A hands-only pad is not foot-reading equipment: the fallback must
+        // keep a foot surface, so pad-only availability is rejected.
+        assert!(
+            !equipment_satisfied(profile, &[Equipment::PracticePad]),
+            "{id} must not award foot-reading evidence for a hands-only fallback"
+        );
+        assert!(equipment_satisfied(
+            profile,
+            &[Equipment::PracticePad, Equipment::HiHatPedal]
+        ));
+        let fallback = equipment_fallback(
+            profile,
+            &[Equipment::PracticePad, Equipment::HiHatPedal],
+        )
+        .expect("documented fallback");
+        assert!(fallback.equipment.contains(&Equipment::HiHatPedal));
+    }
+}
+
+#[test]
 fn limb_independence_later_stages_are_ordered_or_pinned() {
     let definition = path(LIMB_INDEPENDENCE_ID).expect("limb-independence path exists");
     let steps = steps_of(definition);

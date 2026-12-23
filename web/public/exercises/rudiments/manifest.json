@@ -10855,6 +10855,232 @@
           "equipment"
         ]
       }
+    },
+    {
+      "id": "l02_two_limb_foot_reading",
+      "title": "Two-limb foot reading",
+      "description": "The single-hand reading line moved to the right foot over a fixed left-hand quarter pulse",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l02_two_limb_foot_reading.mid",
+      "provenance": "Issue #574, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "f61659279b3f06262e3589818257154fd863ce01251d4c4e2df3946dfbc573b1",
+      "note_count": 30,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l02_two_limb_foot_reading",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 60
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "l01_two_limb_reading"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 3.75,
+            "peak_density": 4.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.933333,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 16,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad",
+              "hi-hat-pedal"
+            ],
+            "note": "Play the hand system on a pad, but keep the reading line on the right foot with a foot pedal: a hands-only pad cannot evidence foot reading."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #574, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "l02_two_limb_foot_reading_offbeat",
+      "title": "Two-limb foot reading offbeat",
+      "description": "The same left-hand quarter pulse with the two isolated offbeats added to the foot reader",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l02_two_limb_foot_reading_offbeat.mid",
+      "provenance": "Issue #574, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "d76785115673d22a3c2c983c142784cf455cdc7cda6cdb6218c71c2c248c61f5",
+      "note_count": 32,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l02_two_limb_foot_reading_offbeat",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 60
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "l01_two_limb_reading_offbeat"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 5.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0625,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.875,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 16,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad",
+              "hi-hat-pedal"
+            ],
+            "note": "Play the hand system on a pad, but keep the reading line on the right foot with a foot pedal: a hands-only pad cannot evidence foot reading."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #574, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
     }
   ]
 }

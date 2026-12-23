@@ -1992,7 +1992,7 @@ mod tests {
             curated_order: foundations::FOUNDATIONS_ORDER.to_vec(),
         };
         let entries = view_entries(&view);
-        assert_eq!(entries.len(), 41);
+        assert_eq!(entries.len(), 43);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2457,7 +2457,9 @@ mod tests {
             "limb-independence",
             &[
                 ("l01_two_limb_reading", 0),
+                ("l02_two_limb_foot_reading", 0),
                 ("l01_two_limb_reading_offbeat", 1),
+                ("l02_two_limb_foot_reading_offbeat", 1),
                 ("f08_singles_kick_eighths", 1),
                 ("f07_singles_kick_quarters", 1),
                 ("f10_singles_kick_sixteenths", 2),

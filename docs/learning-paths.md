@@ -232,7 +232,7 @@ ordering is that skill's composite, and stages are grouped by content.
 
 | Stage ID | Title | Content |
 | --- | --- | --- |
-| `limb-independence-single-reader` | Single-hand reading | One hand reads a changing quarter line over a fixed quarter-note foot pulse: no offbeat, simultaneous hits ≥ 0.9, at most two limbs and no subdivision deeper than quarters. |
+| `limb-independence-single-reader` | Single-limb reading | One limb reads a changing quarter line over a fixed quarter-note pulse: no offbeat, simultaneous hits ≥ 0.9, at most two limbs and no subdivision deeper than quarters. The hand reads first; the foot takes the same line as a role transfer. |
 | `limb-independence-ostinato` | On-beat ostinato | Foot ostinato under a hand line, on-beat dominant (offbeat share ≤ 0.4) with simultaneous hits (≥ 0.5) on at most three limbs at a shallow subdivision (≤ 2). |
 | `limb-independence-reading` | Independent reading line | The same three-limb setup with the reading line moving off the beat (offbeat share ≥ 0.5) while a simultaneous anchor remains (≥ 0.3), so the hands stop tracking the foot without becoming fully alternating. |
 | `limb-independence-third-limb` | Third alternating limb | The offbeat line spread across three limbs with little simultaneous striking (≤ 0.3), so the second and third limbs alternate independently. |
@@ -255,6 +255,19 @@ because simultaneous hits fall when the offbeats appear, so the single-reader
 stage claims the first entry and the ostinato stage begins with the second:
 the real selectors resolve A then B without a private list or a weakened
 threshold.
+
+`l02_two_limb_foot_reading` and `l02_two_limb_foot_reading_offbeat` then
+transfer the same reading lines to the right foot: the left hand takes over the
+quarter pulse while the foot inherits every corresponding reading onset and
+silence, including the two isolated offbeats in the second entry. The extracted
+fingerprints are matched per instrument, so the inverse role mapping
+reconstructs both L01 studies; an unchanged L01 performance relabelled as foot
+reading, or a shuffled kick line with the same number of attacks, is rejected.
+The entries resolve once each in the same first two stages, after their L01
+sources, because the composite ties and the stable ID breaks the tie. Their
+equipment declarations require a bass drum and pedal, and the practice-pad
+fallback still needs a bass-drum pedal: a hands-only pad does not award
+foot-reading evidence.
 
 Core exercises carry their equipment requirements and non-pedal fallbacks in
 canonical pool metadata (`EquipmentProfile`), not in pathway-local flags.
