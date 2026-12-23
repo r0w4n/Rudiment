@@ -349,6 +349,17 @@ Requirements:
 
 The subsequent **neon/glowing-border** metronome concept is **rejected and prohibited**: no luminous perimeter, neon glow, heavy gradient, glass/blur effect, decorative icons or extra boxed tempo card on any settings surface. Implementations matching the first approved design above must not drift toward that variation.
 
+#### 4.7.3 Beat-light geometry (D1)
+
+The indicator strip is a reserved grid, not a fitted row. Its rules:
+
+- Every beat owns a fixed cell of `main + reserved × (subdivision + gap)`. The reserved step budget is six above 760px (room for the future triplet/sextuplet grids), four at 760px and below, and three in the smallest phone tier. The budget depends on viewport and metre only, never on the selected subdivision, so the main-beat anchors keep their positions and diameter when the subdivision changes.
+- Main-beat lights are 8px (7px below 430px, 6px below 383px, 5px at the narrowest tier); subdivision lights are a consistent 3px (2px below 383px, 1.5px at the narrowest tier). Main and subdivision lights are distinguished by size as well as colour, and no two lights overlap.
+- The first beat keeps amber and the remaining main beats the established teal; subdivision lights use teal. Inactive first beat, active first beat, normal beats and subdivisions each have a distinct appearance (ring, fill, brightness and glow), so the active step is apparent without relying on hue.
+- The pulse is opacity/glow only: no scale, transform or layout change. The current light holds for its click interval while a 180ms glow decays; exactly one indicator is current at every scheduled step. Pausing freezes the lit light; stopping clears it.
+- The BPM label stays centred below the strip on a stable row; changing subdivision must not move it.
+- Responsive tiers reduce the light sizes and the reserved budget by viewport width only; narrow tiers reserve the sixteenth grid, and the ternary-grid delivery revisits their budget before sextuplets become selectable there. Triplet/sextuplet grids reuse the same cells and need no anchor repositioning.
+
 ### 4.8 Timing-result legend
 
 Observed labels: **Perfect**, **Good**, **Early**, **Late**, **Missed** with green, light green, orange, purple and red markers.

@@ -815,6 +815,10 @@ fn App() -> impl IntoView {
     // #238: the metronome default tracks the loaded exercise's own tempo
     // (built-in or imported), independent of the current practice tempo.
     let default_bpm = Memo::new(move |_| default_tempo_of(&exercise.get()));
+    // The beat-light strip's metre is read by its width variable, its data
+    // attribute and its per-beat groups; derive it once so they cannot drift.
+    let display_beats =
+        Memo::new(move |_| beats_per_bar(&exercise.get()).round().max(1.0) as usize);
     let count_in = RwSignal::new(1u8);
     let subdivision = RwSignal::new(1u8);
     let timbre = RwSignal::new("woodblock".to_string());
@@ -5912,9 +5916,8 @@ fn App() -> impl IntoView {
                 <div class="metronome-context">
                   <div class="metronome-anchor">
                     <button id="visual-metronome" class="visual-metronome" type="button" aria-label=move || format!("Metronome settings, {:.0} BPM", bpm.get()) aria-haspopup="dialog" aria-controls="metronome-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Metronome)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Metronome){None}else{Some(ContextPopup::Metronome)})>
-                      <span class=move || if subdivision.get()!=1 {"visual-metronome-beats subdivided"} else {"visual-metronome-beats"} aria-hidden="true">{move || {
-                        let beats=beats_per_bar(&exercise.get()).round().max(1.0) as usize;
-                        metronome_indicator_groups(beats,subdivision.get()).into_iter().map(|steps| view!{
+                      <span class="visual-metronome-beats" style=move || format!("--metronome-beats:{}",display_beats.get()) data-beats=move || display_beats.get().to_string() aria-hidden="true">{move || {
+                        metronome_indicator_groups(display_beats.get(),subdivision.get()).into_iter().map(|steps| view!{
                           <span class="visual-metronome-beat-group">{(0..steps).map(|step| view!{
                             <i class={if step==0 {"visual-metronome-beat"} else {"visual-metronome-subdivision"}}>
                               <span class="visual-metronome-glow"></span>

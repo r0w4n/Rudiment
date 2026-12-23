@@ -777,7 +777,6 @@ function setDiagnostic(name,value){
   if(name==='metronomePulses'&&!diagnostics.metronomePulses){
     const root=document.getElementById('visual-metronome');
     root?.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
-      dot.pulseAnimation?.cancel();dot.pulseAnimation=null;
       const glow=dot.firstElementChild;
       glow?.glowAnimation?.cancel();if(glow)glow.glowAnimation=null;
     });
