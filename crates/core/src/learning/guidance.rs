@@ -73,6 +73,48 @@ pub enum MissingPrerequisite {
     TooFewMatchedNotes { matched: usize },
 }
 
+impl MissingPrerequisite {
+    /// Whether this makes the attempt unusable for any difficulty movement.
+    ///
+    /// The first three cases describe an attempt that produced no attributable
+    /// performance at all, so it must never add support, lower tempo or claim
+    /// success. A short exercise with one matched note still has a real result
+    /// and keeps the ordinary policy; its guidance only asks to check the
+    /// note count.
+    pub fn blocks_progression(self) -> bool {
+        matches!(
+            self,
+            Self::NoRequiredNotes | Self::NoHits | Self::NoAttributableMatches
+        )
+    }
+
+    /// The typed recovery action for this missing prerequisite.
+    pub fn recovery_action(self) -> GuidanceAction {
+        match self {
+            Self::NoRequiredNotes => GuidanceAction::ChoosePlayableSelection,
+            Self::NoHits => GuidanceAction::RetryAfterInputCheck,
+            Self::NoAttributableMatches => GuidanceAction::CheckInstrumentMapping,
+            Self::TooFewMatchedNotes { .. } => GuidanceAction::CheckNoteCount,
+        }
+    }
+
+    /// One factual sentence for the status line.
+    pub fn summary(self) -> String {
+        match self {
+            Self::NoRequiredNotes => {
+                "No required notes in this selection: choose a playable bar.".into()
+            }
+            Self::NoHits => "No hits received: check the kit before retrying.".into(),
+            Self::NoAttributableMatches => {
+                "Hits received but none matched: check the instrument mapping.".into()
+            }
+            Self::TooFewMatchedNotes { matched } => {
+                format!("{matched} matched note(s): check this bar's note count.")
+            }
+        }
+    }
+}
+
 /// Whether the player continues, retests, finishes or must recover first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuidanceOutcome {
@@ -200,7 +242,11 @@ impl DecisionGuidance {
             outcome = GuidanceOutcome::Retest;
         } else if let Some(missing) = missing {
             action = action_for_missing(missing);
-            outcome = GuidanceOutcome::Recover;
+            outcome = if missing.blocks_progression() {
+                GuidanceOutcome::Recover
+            } else {
+                GuidanceOutcome::Continue
+            };
         }
 
         let summary = state.evidence().comparable_summary(current);
@@ -342,10 +388,17 @@ impl DecisionGuidance {
         } else {
             "with the click"
         };
-        format!(
+        let mut text = format!(
             "Next attempt: {scope} at {} {click}.",
             tempo_word(self.next.bpm)
-        )
+        );
+        if self.changed.contains(&ConditionChange::Tolerance) {
+            text.push_str(&format!(
+                " Practice window: {:.0} ms.",
+                self.next.tolerance_ms
+            ));
+        }
+        text
     }
 
     /// What will be re-checked. It states the measure, never a promise that
@@ -354,7 +407,10 @@ impl DecisionGuidance {
         if !self.settled {
             return "No progress is recorded for an incomplete pass.".into();
         }
-        if self.missing.is_some() {
+        if self
+            .missing
+            .is_some_and(MissingPrerequisite::blocks_progression)
+        {
             return "No progress is recorded until this is resolved.".into();
         }
         match self.outcome {
@@ -362,12 +418,19 @@ impl DecisionGuidance {
             _ if self.success.remaining_attempts == 0 => {
                 "Enough comparable evidence is gathered; this pass decides the next step.".into()
             }
-            _ => format!(
-                "{} more comparable pass{} before the next decision; {:.0}% or better is the target.",
-                self.success.remaining_attempts,
-                plural(self.success.remaining_attempts as usize),
-                self.success.min_accuracy_pct
-            ),
+            _ => {
+                let checkpoint = self
+                    .success
+                    .next_checkpoint_attempt
+                    .map(|attempt| format!(" Next checkpoint: attempt {attempt}."))
+                    .unwrap_or_default();
+                format!(
+                    "{} more comparable pass{} before the next decision; {:.0}% or better is the target.{checkpoint}",
+                    self.success.remaining_attempts,
+                    plural(self.success.remaining_attempts as usize),
+                    self.success.min_accuracy_pct
+                )
+            }
         }
     }
 
@@ -378,7 +441,7 @@ impl DecisionGuidance {
     }
 }
 
-fn missing_prerequisite(counts: &ObservedCounts) -> Option<MissingPrerequisite> {
+pub(crate) fn missing_prerequisite(counts: &ObservedCounts) -> Option<MissingPrerequisite> {
     if counts.expected == 0 {
         return Some(MissingPrerequisite::NoRequiredNotes);
     }
@@ -428,12 +491,7 @@ fn outcome_for(intent: PracticeIntent) -> GuidanceOutcome {
 }
 
 fn action_for_missing(missing: MissingPrerequisite) -> GuidanceAction {
-    match missing {
-        MissingPrerequisite::NoRequiredNotes => GuidanceAction::ChoosePlayableSelection,
-        MissingPrerequisite::NoHits => GuidanceAction::RetryAfterInputCheck,
-        MissingPrerequisite::NoAttributableMatches => GuidanceAction::CheckInstrumentMapping,
-        MissingPrerequisite::TooFewMatchedNotes { .. } => GuidanceAction::CheckNoteCount,
-    }
+    missing.recovery_action()
 }
 
 fn changed_conditions(

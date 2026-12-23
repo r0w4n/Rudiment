@@ -11,13 +11,15 @@ import { test, expect, selectDisplayMode } from './fixtures';
 const previews = [
   {
     code: 'Familiarising',
-    reason:
-      'Familiarisation: 3 attempt(s) before progression is assessed; feedback stays normal. · 60 BPM',
+    reason: 'Familiarisation: 3 attempt(s) before progression is assessed; feedback stays normal. · 60 BPM',
+  },
+  {
+    code: 'InputMissing',
+    reason: 'No hits received: check the kit before retrying. · 60 BPM',
   },
   {
     code: 'EvidenceInsufficient',
-    reason:
-      'Not enough comparable settled evidence yet: repeating without changing difficulty. · 60 BPM',
+    reason: 'Not enough comparable settled evidence yet: repeating without changing difficulty. · 60 BPM',
   },
   {
     code: 'SustainedSuccess',
@@ -47,8 +49,7 @@ const previews = [
   },
   {
     code: 'TempoReduced',
-    reason:
-      'Difficult attempts: reducing tempo to 55 BPM after exhausting support and precision options.',
+    reason: 'Difficult attempts: reducing tempo to 55 BPM after exhausting support and precision options.',
   },
   {
     code: 'PrecisionAdjusted',
@@ -56,13 +57,11 @@ const previews = [
   },
   {
     code: 'PolicyHold',
-    reason:
-      'Difficult attempts: holding at stable conditions instead of repeating a tempo reduction. · 60 BPM',
+    reason: 'Difficult attempts: holding at stable conditions instead of repeating a tempo reduction. · 60 BPM',
   },
   {
     code: 'Complete',
-    reason:
-      'Competence demonstrated under the current conditions at the supported maximum. · 60 BPM',
+    reason: 'Competence demonstrated under the current conditions at the supported maximum. · 60 BPM',
   },
 ];
 
@@ -77,9 +76,7 @@ const phaseNames = [
   'Progress check',
 ];
 
-test('Coach preview renders the exact policy reason for every explanation code', async ({
-  page,
-}) => {
+test('Coach preview renders the exact policy reason for every explanation code', async ({ page }) => {
   const expectedCodes = previews.map((preview) => preview.code);
 
   for (const { code, reason } of previews) {
@@ -92,6 +89,10 @@ test('Coach preview renders the exact policy reason for every explanation code',
       expectedCodes.join(','),
     );
     await expect(page.locator('.adaptive-status')).toHaveText(reason);
+    // Both guidance lines are polite status regions, so a meaningful change is
+    // announced without a per-hit live region.
+    await expect(page.locator('.coach-guidance')).toHaveAttribute('role', 'status');
+    await expect(page.locator('.coach-guidance-success')).toHaveAttribute('role', 'status');
     await expect(page.locator('.adaptive-splash-heading')).toHaveText(reason);
     await expect(page.locator('.adaptive-splash-detail')).toBeEmpty();
 
@@ -114,10 +115,7 @@ test('Coach preview keeps one exact status across both score display modes', asy
   const status = page.locator('.adaptive-status');
   const previewCodes = page.locator('[data-coach-preview-codes]');
 
-  await expect(previewCodes).toHaveAttribute(
-    'data-coach-preview-codes',
-    expectedCodes.join(','),
-  );
+  await expect(previewCodes).toHaveAttribute('data-coach-preview-codes', expectedCodes.join(','));
   await expect(previewCodes).toHaveText(expectedCodes.join(','));
   await expect(status).toHaveCount(1);
   await expect(status).toHaveText(fixed.reason);

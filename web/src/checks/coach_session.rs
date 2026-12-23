@@ -3,11 +3,11 @@
     }
 
     #[test]
-    fn adaptive_session_applies_learning_decision_at_attempt_boundary() {
-        // The Adaptive toggle path uses the composable policy: each completed
-        // attempt becomes an observation, and the returned decision changes at
-        // most one difficulty dimension, eventually lowering tempo after
-        // support has been tried.
+    fn adaptive_session_recovers_from_missing_input_without_progressing() {
+        // Coach C04: an attempt with required notes but no input is not
+        // difficulty evidence. It never adds support, lowers tempo, moves
+        // precision or claims success; the same conditions repeat with a
+        // recovery action until the player can produce a hit.
         let expected = two_note_bar();
         let failed = score_session_with_tempo_map(
             &expected,
@@ -30,16 +30,122 @@
             "the adaptive session cuts precision over to the learning policy"
         );
 
+        let conditions = adaptive_conditions(60.0, MetronomeSupport::Off);
+        let mut tolerance = conditions.practice_tolerance_ms;
+        for _ in 0..12 {
+            let step = session.observe(
+                &AdaptiveAttempt {
+                    summary: failed.clone(),
+                    performed_bars: vec![0],
+                },
+                PracticeConditions {
+                    practice_tolerance_ms: tolerance,
+                    ..conditions
+                },
+            );
+            assert_eq!(
+                step.decision.action,
+                AdaptiveAction::Repeat,
+                "missing input repeats the same run"
+            );
+            assert_eq!(step.decision.bpm, 60.0, "missing input never changes tempo");
+            assert_eq!(
+                step.metronome,
+                MetronomeRequest::Hold,
+                "missing input never adds metronome support"
+            );
+            assert_eq!(
+                step.precision.tolerance_ms, tolerance,
+                "missing input never moves the practice window"
+            );
+            tolerance = step.precision.tolerance_ms;
+            let guidance = step.decision.guidance.expect("typed recovery guidance");
+            assert_eq!(
+                guidance.missing,
+                Some(MissingPrerequisite::NoHits),
+                "the reason is missing input, not a timing problem"
+            );
+            assert_eq!(guidance.outcome, GuidanceOutcome::Recover);
+            assert_eq!(guidance.action, GuidanceAction::RetryAfterInputCheck);
+            assert!(
+                guidance.success_text().contains("No progress"),
+                "a recovery pass never claims success: {}",
+                guidance.success_text()
+            );
+        }
+    }
+
+    #[test]
+    fn adaptive_session_first_pass_reports_a_count_through_start() {
+        // Coach C04: a real first pass driven through the ordinary start path
+        // gets a factual count and a specific check, not a generic "not enough
+        // evidence" line.
+        let expected = two_note_bar();
+        let clean = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(0.0), observed_at(1_000.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        session.identify("exercise", "hash", 0);
+        session.start();
+        let step = session.observe(
+            &AdaptiveAttempt {
+                summary: clean,
+                performed_bars: vec![0],
+            },
+            adaptive_conditions(60.0, MetronomeSupport::Off),
+        );
+        let guidance = step.decision.guidance.expect("typed guidance");
+        assert_eq!(guidance.observation_text(), "2 of 2 on time.");
+        assert!(guidance.missing.is_none());
+        assert_eq!(guidance.action, GuidanceAction::RepeatSame);
+        assert!(
+            guidance.success_text().contains("Next checkpoint: attempt"),
+            "the first pass states when the next decision is due: {}",
+            guidance.success_text()
+        );
+        assert!(
+            !guidance.success_text().contains("No progress"),
+            "a usable first pass is not a recovery"
+        );
+    }
+
+    #[test]
+    fn adaptive_session_applies_difficulty_decision_at_attempt_boundary() {
+        // A comparable attempt with attributable late hits is difficulty
+        // evidence: the boundary changes at most one dimension, eventually
+        // lowering tempo after support and precision have been tried.
+        let expected = two_note_bar();
+        let difficult = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(1_080.0), observed_at(2_080.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        session.identify("exercise", "hash", 0);
+        session.start();
+
         let mut bpm = 60.0;
         let mut metronome = MetronomeSupport::Off;
         let mut metronome_added = false;
         let mut tempo_reduced = false;
-        for _ in 0..12 {
+        for _ in 0..20 {
             let previous_bpm = bpm;
             let previous_metronome = metronome;
             let step = session.observe(
                 &AdaptiveAttempt {
-                    summary: failed.clone(),
+                    summary: difficult.clone(),
                     performed_bars: vec![0],
                 },
                 adaptive_conditions(bpm, metronome),
@@ -178,9 +284,12 @@
     #[test]
     fn adaptive_session_count_in_preserves_entry_and_seamless_repeats() {
         let expected = two_note_bar();
-        let empty = score_session_with_tempo_map(
+        // Attributable late hits are usable difficulty evidence; an attempt
+        // with no input would now stay in recovery and never enter bar
+        // practice.
+        let difficult = score_session_with_tempo_map(
             &expected,
-            &[],
+            &[observed_at(1_080.0), observed_at(2_080.0)],
             60.0,
             0.0,
             0.0,
@@ -203,7 +312,7 @@
             let previous_phase = session.phase();
             let step = session.observe(
                 &AdaptiveAttempt {
-                    summary: empty.clone(),
+                    summary: difficult.clone(),
                     performed_bars: vec![0],
                 },
                 adaptive_conditions(bpm, metronome),

@@ -339,10 +339,14 @@ impl LearningState {
         if !familiarisation
             && observation.outcome.is_settled()
             && observation.canonical.expected > 0
+            && observation.canonical.matched() > 0
         {
             // An attempt with no required notes (a rest-only or empty
-            // selection) carries no performance evidence. Its nominal 100%
-            // accuracy must never count as success or acceptance evidence.
+            // selection) carries no performance evidence, and neither does an
+            // attempt with required notes but no attributable match at all
+            // (no input, or only extra/wrong-instrument hits). Their nominal
+            // 100% or 0% accuracy must never count as success, acceptance or
+            // difficulty evidence: the recovery guidance owns those attempts.
             self.evidence.push(EvidenceSample {
                 attempt: observation.attempt,
                 accuracy_pct: observation.canonical.accuracy_pct(),

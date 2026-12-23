@@ -13,7 +13,7 @@
 
 use std::fmt;
 
-use super::guidance::DecisionGuidance;
+use super::guidance::{DecisionGuidance, ObservedCounts, missing_prerequisite};
 use super::mechanisms::{
     Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PracticeArea,
     PrecisionAuthority, PrecisionError, Sustained, conditions_changed,
@@ -332,6 +332,7 @@ macro_rules! explanation_codes {
 
 explanation_codes! {
     Familiarising,
+    InputMissing,
     EvidenceInsufficient,
     SustainedSuccess,
     MasteryUnderConditions,
@@ -547,6 +548,27 @@ impl LearningPolicy for AdaptiveLearningPolicy {
         precision_authority: PrecisionAuthority,
     ) -> LearningDecision {
         let current = observation.conditions;
+        // A settled attempt with no attributable performance cannot justify any
+        // difficulty movement. Recover first: hold tempo, support and
+        // precision, and never claim success from an unusable attempt.
+        if observation.outcome.is_settled()
+            && let Some(missing) =
+                missing_prerequisite(&ObservedCounts::from_canonical(observation.canonical))
+            && missing.blocks_progression()
+        {
+            return decision(
+                state,
+                observation,
+                config,
+                PracticeIntent::Repeat,
+                PracticeScope::FullSelection,
+                TempoRequest::Hold,
+                MetronomeRequest::Hold,
+                PrecisionRequest::Hold,
+                ExplanationCode::InputMissing,
+                missing.summary(),
+            );
+        }
         let remaining = familiarisation_remaining(
             state.familiarisation_completed(),
             config.familiarisation_attempts,
@@ -918,7 +940,7 @@ impl From<PrecisionError> for DecisionError {
 mod tests {
     use super::*;
     use crate::learning::guidance::{
-        BarLateCount, GuidanceAction, GuidanceOutcome, MissingPrerequisite,
+        BarLateCount, ConditionChange, GuidanceAction, GuidanceOutcome, MissingPrerequisite,
     };
     use crate::learning::mechanisms::{PrecisionMechanism, PrecisionOwnership};
     use crate::learning::observation::{
@@ -1527,6 +1549,175 @@ mod tests {
             PracticeScope::FullSelection,
             "a focused section always states where it returns"
         );
+    }
+
+    #[test]
+    fn missing_input_holds_every_dimension_and_records_no_evidence() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let mut state = LearningState::new(config.evidence_capacity);
+        // Seed real difficulty evidence: without the recovery guard the next
+        // attempt would add metronome support or lower tempo.
+        for attempt in 1..=3 {
+            state.record(
+                &observation(attempt, 60.0, MetronomeSupport::Off, 2, 4),
+                config.familiarisation_attempts,
+            );
+        }
+        let evidence_before = state.evidence().samples().len();
+        let no_hits = observation(4, 60.0, MetronomeSupport::Off, 0, 4);
+        state.record(&no_hits, config.familiarisation_attempts);
+        assert_eq!(
+            state.evidence().samples().len(),
+            evidence_before,
+            "an attempt with no attributable match is never evidence"
+        );
+
+        let decision = decide_with(&state, &no_hits, &config);
+        assert_eq!(decision.intent, PracticeIntent::Repeat);
+        assert_eq!(decision.tempo, TempoRequest::Hold);
+        assert_eq!(decision.metronome, MetronomeRequest::Hold);
+        assert_eq!(decision.precision, PrecisionRequest::Hold);
+        assert_eq!(decision.changed_dimensions(no_hits.conditions), vec![]);
+        assert_eq!(decision.explanation.code, ExplanationCode::InputMissing);
+        assert_eq!(decision.guidance.missing, Some(MissingPrerequisite::NoHits));
+        assert_eq!(decision.guidance.outcome, GuidanceOutcome::Recover);
+        assert_eq!(
+            decision.guidance.action,
+            GuidanceAction::RetryAfterInputCheck
+        );
+        assert!(decision.guidance.success_text().contains("No progress"));
+    }
+
+    #[test]
+    fn the_third_familiarisation_boundary_reports_evidence_instead_of_progress() {
+        let config = config();
+        assert_eq!(config.familiarisation_attempts, 3);
+        let mut state = LearningState::new(config.evidence_capacity);
+        for attempt in 1..=3 {
+            let observation = observation(attempt, 60.0, MetronomeSupport::Off, 4, 4);
+            state.record(&observation, config.familiarisation_attempts);
+            let decision = decide_with(&state, &observation, &config);
+            if attempt < 3 {
+                assert_eq!(decision.intent, PracticeIntent::Familiarise);
+                assert_eq!(
+                    decision.evidence.familiarisation_remaining,
+                    3 - attempt as u32
+                );
+            } else {
+                // The counter reaches three before the decision: the third
+                // pass is still excluded from progression evidence.
+                assert_eq!(decision.intent, PracticeIntent::Repeat);
+                assert_eq!(
+                    decision.explanation.code,
+                    ExplanationCode::EvidenceInsufficient
+                );
+                assert_eq!(decision.evidence.assessed_attempts, 0);
+                assert!(
+                    decision
+                        .changed_dimensions(observation.conditions)
+                        .is_empty()
+                );
+                assert_eq!(decision.guidance.observation_text(), "4 of 4 on time.");
+            }
+        }
+    }
+
+    #[test]
+    fn missing_input_at_the_third_familiarisation_boundary_still_recovers() {
+        let config = config();
+        let mut state = LearningState::new(config.evidence_capacity);
+        for attempt in 1..=2 {
+            state.record(
+                &observation(attempt, 60.0, MetronomeSupport::Off, 4, 4),
+                config.familiarisation_attempts,
+            );
+        }
+        let no_hits = observation(3, 60.0, MetronomeSupport::Off, 0, 4);
+        state.record(&no_hits, config.familiarisation_attempts);
+        let decision = decide_with(&state, &no_hits, &config);
+        assert_eq!(decision.explanation.code, ExplanationCode::InputMissing);
+        assert_eq!(decision.intent, PracticeIntent::Repeat);
+        assert_eq!(decision.tempo, TempoRequest::Hold);
+        assert_eq!(decision.metronome, MetronomeRequest::Hold);
+        assert_eq!(decision.guidance.outcome, GuidanceOutcome::Recover);
+        assert_eq!(decision.guidance.missing, Some(MissingPrerequisite::NoHits));
+    }
+
+    #[test]
+    fn guidance_names_a_changed_click_and_practice_window() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let mut state = LearningState::new(config.evidence_capacity);
+        let first = observation(1, 60.0, MetronomeSupport::Click, 4, 4);
+        state.record(&first, config.familiarisation_attempts);
+        let mut changed = observation(2, 60.0, MetronomeSupport::Off, 4, 4);
+        changed.conditions = conditions(60.0, MetronomeSupport::Off, 70.0);
+        state.record(&changed, config.familiarisation_attempts);
+
+        let decision = decide_with(&state, &changed, &config);
+        assert_eq!(
+            decision.explanation.code,
+            ExplanationCode::ConditionBoundaryHold
+        );
+        let guidance = &decision.guidance;
+        assert!(guidance.changed.contains(&ConditionChange::Metronome));
+        assert!(guidance.changed.contains(&ConditionChange::Tolerance));
+        assert!(guidance.observation_text().contains("the click changed"));
+        assert!(
+            guidance
+                .observation_text()
+                .contains("the practice window changed")
+        );
+        assert!(
+            guidance
+                .conditions_text()
+                .contains("Practice window: 70 ms."),
+            "the successor tolerance is visible: {}",
+            guidance.conditions_text()
+        );
+    }
+
+    #[test]
+    fn guidance_renders_the_next_checkpoint_while_collecting_evidence() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let decision = decide_with(
+            &LearningState::new(config.evidence_capacity),
+            &observation(1, 60.0, MetronomeSupport::Off, 4, 4),
+            &config,
+        );
+        assert_eq!(decision.guidance.success.remaining_attempts, 3);
+        assert_eq!(decision.guidance.success.next_checkpoint_attempt, Some(4));
+        assert!(
+            decision
+                .guidance
+                .success_text()
+                .contains("Next checkpoint: attempt 4."),
+            "the next checkpoint is part of the measure: {}",
+            decision.guidance.success_text()
+        );
+    }
+
+    #[test]
+    fn a_rejected_decision_still_has_typed_hold_guidance() {
+        let config = config();
+        let session =
+            crate::learning::LearningSession::new(AdaptiveLearningPolicy, config).unwrap();
+        let no_hits = observation(1, 60.0, MetronomeSupport::Click, 0, 4);
+        let guidance = session.fallback_guidance(&no_hits);
+        assert_eq!(guidance.missing, Some(MissingPrerequisite::NoHits));
+        assert_eq!(guidance.outcome, GuidanceOutcome::Recover);
+        assert_eq!(guidance.next.bpm, 60.0);
+        assert_eq!(guidance.next.metronome, MetronomeSupport::Click);
+        assert!(guidance.conditions_text().contains("60 BPM with the click"));
+        assert!(guidance.success_text().contains("No progress"));
     }
 
     #[test]

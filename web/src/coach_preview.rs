@@ -95,6 +95,11 @@ pub(super) fn coach_preview_decision(code: ExplanationCode) -> Option<LearningDe
                 &config,
             )
         }
+        ExplanationCode::InputMissing => decide(
+            &LearningState::new(config.evidence_capacity),
+            &preview_observation(1, off, 0, 4),
+            &config,
+        ),
         ExplanationCode::ConditionBoundaryHold => {
             let mut state = LearningState::new(config.evidence_capacity);
             let changed = preview_observation(

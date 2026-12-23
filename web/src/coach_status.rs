@@ -7,8 +7,9 @@ pub(super) struct AdaptiveStatus {
     pub(super) bpm: f64,
     pub(super) bars: Vec<usize>,
     pub(super) explanation: String,
-    /// Structured facts, the one next action and the success measure. `None`
-    /// only when the learning policy rejected its own decision.
+    /// Structured facts, the one next action and the success measure. A
+    /// rejected policy decision still carries typed hold guidance, so this is
+    /// `None` only for decisions built outside the adaptive session.
     pub(super) guidance: Option<DecisionGuidance>,
     /// Accuracy of the just-completed attempt, reported only for
     /// whole-selection attempts so bar and full-piece figures stay apart.

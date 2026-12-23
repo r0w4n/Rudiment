@@ -192,6 +192,23 @@ impl<P: LearningPolicy> LearningSession<P> {
         Ok(decision)
     }
 
+    /// Typed guidance for a boundary where the policy's decision could not be
+    /// validated. It keeps what actually happened and the current conditions,
+    /// and asks for no difficulty movement, so the presentation layer never
+    /// has to invent prose or leave the player without a next action.
+    pub fn fallback_guidance(&self, observation: &AttemptObservation) -> DecisionGuidance {
+        DecisionGuidance::from_attempt(
+            &self.state,
+            observation,
+            &self.config,
+            policy::PracticeIntent::Hold,
+            policy::PracticeScope::FullSelection,
+            policy::TempoRequest::Hold,
+            policy::MetronomeRequest::Hold,
+            policy::PrecisionRequest::Hold,
+        )
+    }
+
     /// Explicitly invalidate conclusions without discarding observation history.
     pub fn invalidate_mastery(&mut self, reason: InvalidationReason) {
         self.state.invalidate_mastery(reason);

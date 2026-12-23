@@ -294,6 +294,7 @@ impl AdaptiveSession {
             .previous_attempt_bpm
             .is_some_and(|previous| (previous - conditions.bpm).abs() > 0.000_001);
         self.previous_attempt_bpm = Some(conditions.bpm);
+        let learning_result = self.learning.observe(&observation);
         let (
             intent,
             requested_scope,
@@ -302,7 +303,7 @@ impl AdaptiveSession {
             precision_request,
             explanation,
             guidance,
-        ) = match self.learning.observe(&observation) {
+        ) = match learning_result {
             Ok(decision) => (
                 decision.intent,
                 decision.scope,
@@ -319,7 +320,7 @@ impl AdaptiveSession {
                 MetronomeRequest::Hold,
                 PrecisionRequest::Hold,
                 "Holding the current practice conditions at this boundary.".to_string(),
-                None,
+                Some(self.learning.fallback_guidance(&observation)),
             ),
         };
         // The policy is the only precision authority after cutover; the

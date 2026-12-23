@@ -6545,7 +6545,10 @@ mod tests {
     use super::*;
     use crate::coach_preview::coach_preview_decision;
     use crate::learning_paths::same_exercise;
-    use rudiment_core::learning::{AttemptQuality, PrecisionAuthority, PrecisionRequest};
+    use rudiment_core::learning::{
+        AttemptQuality, GuidanceAction, GuidanceOutcome, MissingPrerequisite, PrecisionAuthority,
+        PrecisionRequest,
+    };
     use rudiment_core::practice::loop_label;
     use rudiment_core::{Hand, PerformanceAward};
 
