@@ -1022,6 +1022,7 @@ mod tests {
                 beat: 0.0,
                 bpm: 90.0,
             }],
+            end_tick: 0,
             meter_numerator: numerator,
             meter_denominator: denominator,
             hits,
