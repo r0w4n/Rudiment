@@ -28,23 +28,30 @@ export function beatState(codes, beat) {
   return code === 'A' ? 'accent' : code === 'M' ? 'muted' : 'normal';
 }
 
-// Whether a click uses the accented sample: the bar downbeat, or an accented
-// main beat from the beat pattern. Subdivision clicks never take the accent.
+// Whether a click uses the accented sample. An explicit pattern owns the
+// decision (a main beat set to Normal really is normal, even on beat 1); the
+// standard pattern keeps the bar downbeat accented. Subdivision clicks never
+// take the accent.
 export function clickAccented(position, barAccent, beat, pattern) {
-  return barAccent || (Math.max(0, Math.round(position)) === 0 && beatState(pattern, beat) === 'accent');
+  const state = beatState(pattern, beat);
+  if (state === 'muted') return false;
+  if (state === 'accent') return Math.max(0, Math.round(position)) === 0;
+  return !pattern && barAccent;
 }
 
 // The single level for a click at `position` within its beat. A muted main
 // beat silences every click in that beat, including its subdivisions, so a
-// mix can never re-introduce a muted pulse. Otherwise the bar downbeat is an
-// accent regardless of position, an accented main beat uses the accent level,
-// position 0 is the main pulse and everything else is the intervening
-// subdivision at that slot.
+// mix can never re-introduce a muted pulse. Otherwise an accented main beat
+// uses the accent level, position 0 is the main pulse and everything else is
+// the intervening subdivision at that slot.
 export function clickLevel(mix, position, barAccent, beat = 0, pattern = '') {
   const state = beatState(pattern, beat);
   if (state === 'muted') return 0;
-  if (barAccent) return mix?.accent ?? 1;
+  // The default pattern keeps the old downbeat behaviour for every position.
+  if (!pattern && barAccent) return mix?.accent ?? 1;
   const slot = Math.max(0, Math.round(position));
-  if (slot === 0) return state === 'accent' ? (mix?.accent ?? 1) : (mix?.main ?? 1);
+  const accented = state === 'accent';
+  if (accented && slot === 0) return mix?.accent ?? 1;
+  if (slot === 0) return mix?.main ?? 1;
   return mix?.subdivisions?.[Math.min(slot, CLICK_POSITIONS) - 1] ?? 1;
 }

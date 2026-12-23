@@ -51,10 +51,18 @@ test('the beat pattern decides mute and accent roles per main beat', () => {
   // An accented main beat takes the accent level; its subdivisions do not.
   assert.equal(clickLevel(mix, 0, false, 3, 'ANMA'), 1);
   assert.equal(clickLevel(mix, 1, false, 3, 'ANMA'), 0.5);
-  // The bar downbeat still wins over the pattern.
-  assert.equal(clickLevel(mix, 0, true, 3, 'ANMA'), 1);
   assert.equal(clickAccented(0, true, 3, 'ANMA'), true);
   assert.equal(clickAccented(0, false, 3, 'ANMA'), true);
   assert.equal(clickAccented(1, false, 3, 'ANMA'), false);
   assert.equal(clickAccented(0, false, 1, 'ANMA'), false);
+  // An explicit Normal on beat 1 is honoured: the pattern owns the accent.
+  assert.equal(clickLevel(mix, 0, true, 0, 'NANM'), 0.8);
+  assert.equal(clickAccented(0, true, 0, 'NANM'), false);
+  // A muted downbeat stays silent while the grid still marks it a downbeat.
+  assert.equal(clickLevel(mix, 0, true, 0, 'MNNN'), 0);
+  assert.equal(clickAccented(0, true, 0, 'MNNN'), false);
+  // Trailing beats of a short stored pattern stay normal.
+  assert.equal(beatState('A', 3), 'normal');
+  // Preview uses beat 1 for the non-accented sample.
+  assert.equal(clickLevel(mix, 0, false, 1, ''), 0.8);
 });

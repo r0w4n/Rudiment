@@ -1846,6 +1846,8 @@ mod tests {
         assert!(BeatPreset::Backbeat.available(4));
         assert!(!BeatPreset::Backbeat.available(1));
         assert!(!BeatPreset::Displaced.available(1));
+        assert!(!BeatPreset::HalfTime.available(1));
+        assert!(BeatPreset::HalfTime.available(2));
         assert!(BeatPreset::Standard.available(1));
     }
 

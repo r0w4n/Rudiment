@@ -190,11 +190,11 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    makes the beat cell the containing block, so `left:50%` is the anchor. */
 .visual-metronome-subdivision{position:absolute;grid-area:1/1;top:50%;width:var(--metronome-sub);height:var(--metronome-sub);margin-top:calc(var(--metronome-sub) / -2);left:calc(50% + var(--metronome-main) / 2 + (var(--metronome-beat-space) - var(--metronome-main)) * var(--metronome-sub-offset,0) - var(--metronome-sub) / 2)}
 .visual-metronome-beats i::before{content:"";position:absolute;inset:0;border-radius:inherit;background:#98a39d55;opacity:.72}
-.visual-metronome-beat-group:first-child .visual-metronome-beat::before{border:1px solid #ba7f3888;background:#d69d5544}
-.visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
+.visual-metronome-beat-group.accented .visual-metronome-beat::before{border:1px solid #ba7f3888;background:#d69d5544}
+.visual-metronome-beat-group.accented .visual-metronome-beat .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
 .visual-metronome-glow{position:absolute;inset:0;border-radius:50%;opacity:0;pointer-events:none;will-change:opacity;box-shadow:0 0 9px #72d1bd}
 .visual-metronome-highlight{position:absolute;inset:0;border-radius:inherit;background:#43ad91;box-shadow:0 0 6px #43ad9177;opacity:0;pointer-events:none;will-change:opacity}
-.visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-highlight{background:#d89442;box-shadow:0 0 8px #d8944288}
+.visual-metronome-beat-group.accented .visual-metronome-beat .visual-metronome-highlight{background:#d89442;box-shadow:0 0 8px #d8944288}
 .visual-metronome-subdivision .visual-metronome-highlight{background:#43ad91;box-shadow:0 0 4px #43ad9166}
 /* The current light HOLDS for its click interval: the filled highlight stays
    visible until the next click takes over (the 180ms glow decays on top of
@@ -209,6 +209,8 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .visual-metronome-beat-group.muted .visual-metronome-beat .visual-metronome-highlight{background:transparent;border:1px solid #98a39d;box-shadow:none}
 .visual-metronome-beat-group.muted .visual-metronome-beat .visual-metronome-glow{display:none}
 .visual-metronome-beat-group.muted .visual-metronome-subdivision{opacity:.35}
+.visual-metronome-beat-group.muted .visual-metronome-subdivision .visual-metronome-highlight{background:transparent;border:1px dashed #98a39d;box-shadow:none}
+.visual-metronome-beat-group.muted .visual-metronome-subdivision .visual-metronome-glow{display:none}
 .visual-metronome-beats i.current::before{opacity:1}
 /* Responsive tiers change the reserved geometry by viewport only - never by
    subdivision - so anchors stay put while resizing or changing clicks. */
@@ -513,8 +515,9 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-popover.metronome-compact{
   padding:2px 8px 34px;gap:1px}
 .metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:1px}
-/* Short landscape popovers cannot fit the advanced mix or beat pattern; the
-   Settings drawer keeps the same controls available and scrollable there. */
+/* Short landscape popovers cannot fit the advanced mix or beat pattern, so
+   they are hidden there; the same controls remain available in the full-height
+   layout (portrait or desktop). */
 .metronome-compact .metronome-mix,.metronome-compact .metronome-pattern{display:none}
 .metronome-compact select{height:26px}
 .metronome-compact .metronome-enabled{min-height:26px}

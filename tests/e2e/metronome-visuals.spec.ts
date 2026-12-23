@@ -843,8 +843,9 @@ test('beat pattern mutes and accents clicks and persists', async ({ page }) => {
     // A muted main beat silences its subdivisions too.
     if (beat === 3) expect(entry.level, `beat ${entry.beat} muted`).toBe(0);
     else expect(entry.level, `beat ${entry.beat} audible`).toBeGreaterThan(0);
-    // Accent sample only on the bar downbeat or an accented main beat.
-    expect(entry.accented, `beat ${entry.beat} accent`).toBe(inBar === 0 || (inBar % 4 === 0 && beat === 1));
+    // The explicit pattern owns the accent: only beat 2 is accented, so the
+    // bar downbeat (beat 1 is Normal) does not take the accent sample.
+    expect(entry.accented, `beat ${entry.beat} accent`).toBe(inBar === 4);
   }
   expect(entries.some((entry: any) => entry.accented && entry.beat > 0)).toBe(true);
   expect(entries.some((entry: any) => entry.level === 0)).toBe(true);
