@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
+import { METER, authoredHits } from './authored-score-fixture';
 
 type Rudiment = {
   renderScore(exercise: unknown): void;
@@ -137,23 +138,10 @@ test('even subdivisions are evenly spaced and playhead-aligned in every bar', as
 
 test('first and last bar keep chords, sticking, accents and rests in both layouts', async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => {
-    const stroke = (beat: number, duration: number, note: number, instrument: string, hand: string, accent = false) => ({
-      beat, notation_beat: beat, notation_duration_beats: duration, instrument, note, hand, accent,
-    });
-    const hits = [
-      stroke(0, 1, 38, 'snare', 'R'),
-      stroke(1, 1, 38, 'snare', 'L'),
-      // Simultaneous kick, snare and hat: one chord, three instruments.
-      stroke(4, 1, 36, 'kick', 'F'),
-      stroke(4, 1, 38, 'snare', 'R'),
-      stroke(4, 1, 42, 'closed_hat', 'R'),
-      // The final bar's last onset is accented and followed by a rest.
-      stroke(15, 1, 38, 'snare', 'L', true),
-    ];
+  await page.evaluate(({ meter, hits }) => {
     (window as unknown as { rudiment: { renderScore(exercise: unknown): void } })
-      .rudiment.renderScore({ title: 'Boundary semantics', meter_numerator: 4, meter_denominator: 4, hits });
-  });
+      .rudiment.renderScore({ title: 'Boundary semantics', meter_numerator: meter.numerator, meter_denominator: meter.denominator, hits });
+  }, { meter: METER, hits: authoredHits() });
 
   const chord = page.locator('.score-note[data-beat="4"]');
   await expect(chord).toHaveAttribute('data-midi-notes', '36,38,42');
@@ -192,6 +180,28 @@ test('first and last bar keep chords, sticking, accents and rests in both layout
       .rudiment.setSelectedBars([]),
   );
   await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(0);
+});
+
+test('a written duration past the next onset continues as a rendered tie', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    const hits = [
+      // The hi-hat is written for two beats but the snare re-enters after one:
+      // the hi-hat continues in the snare's chord as a tie, not a new attack.
+      { beat: 0, notation_beat: 0, notation_duration_beats: 2, instrument: 'closed_hat', note: 42, hand: 'R' },
+      { beat: 1, notation_beat: 1, notation_duration_beats: 1, instrument: 'snare', note: 38, hand: 'R' },
+    ];
+    (window as unknown as { rudiment: { renderScore(exercise: unknown): void } })
+      .rudiment.renderScore({ title: 'Tie semantics', meter_numerator: 2, meter_denominator: 4, hits });
+  });
+  await page.waitForSelector('#notation svg .score-note');
+  // The tie is real engraved output, not merely a declared intent.
+  await expect(page.locator('#notation svg .vf-stavetie')).toHaveCount(1);
+  // The second onset remains one attacked snare; the sustained hi-hat shares
+  // its chord without becoming a second scored hit.
+  const chord = page.locator('.score-note[data-beat="1"]');
+  await expect(chord).toHaveAttribute('data-midi-notes', '38');
+  expect(await chord.locator('.vf-notehead').count()).toBe(2);
 });
 
 test('mixed subdivisions and rests stay on the same beat-relative grid', async ({ page }) => {

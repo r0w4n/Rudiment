@@ -61,6 +61,7 @@
     "tests/e2e/adaptive-learning-session.spec.ts",
     "tests/e2e/coach-timing-cue.spec.ts",
     "tests/e2e/adaptive-coach-preview.spec.ts",
-    "tests/e2e/modal-dismissal.spec.ts"
+    "tests/e2e/modal-dismissal.spec.ts",
+    "tests/e2e/highway-score-projection.spec.ts"
   ]
 }

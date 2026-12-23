@@ -1,4 +1,4 @@
-import { Renderer, Stave, StaveNote, GraceNote, GraceNoteGroup, Voice, Formatter, Beam, Annotation, AnnotationVerticalJustify, Articulation, BarlineType, Dot, Fraction, Tuplet, Metrics, VexFlow } from 'vexflow';
+import { Renderer, Stave, StaveNote, StaveTie, GraceNote, GraceNoteGroup, Voice, Formatter, Beam, Annotation, AnnotationVerticalJustify, Articulation, BarlineType, Dot, Fraction, Tuplet, Metrics, VexFlow } from 'vexflow';
 
 const STICKING_PLACEMENT = AnnotationVerticalJustify.BOTTOM;
 const SYSTEM_MARK_BASELINE_CLEARANCE = 24;
@@ -171,6 +171,12 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   const scoreTopMargin=topMarginOverride||(compactLandscape?25:SCORE_TOP_MARGIN),scoreBottomMargin=compactLandscape?7:SCORE_BOTTOM_MARGIN;
   const renderer=new Renderer(element,Renderer.Backends.SVG);
   const notesMeta=[],firstNoteByRow=[],barLayouts=[],staves=[],barSlots=new Map(),barSlotBeats=new Map(),barSlotDurations=new Map(),beams=[],tuplets=[],eventHitsByNote=new Map();
+  // A written duration that outlasts the next onset is not a new attack: the
+  // same notehead continues in the following chord. Keep the pending
+  // continuation per bar so the next group can carry the tied pitch and draw
+  // one StaveTie between the two noteheads.
+  let pendingTies=[];
+  const ties=[];
   const firstStave=new Stave(14,scoreTopMargin,availableWidth);
   firstStave.setConfigForLines(Array.from({length:5},(_,index)=>({visible:!singleLine||index===2})));
   firstStave.setBegBarType(BarlineType.NONE).addClef('percussion').addTimeSignature(`${exercise.meter_numerator}/${exercise.meter_denominator}`);
@@ -220,7 +226,8 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
             const rest=noteWithDuration(['b/4'],value,true);barSlotBeats.set(rest,cursor);barSlotDurations.set(rest,value);slots.push(rest);cursor+=value;
           }
         }
-        const keys=[...new Set(group.hits.map(pitchForHit))];
+        const tiesInto=pendingTies;pendingTies=[];
+        const keys=[...new Set([...group.hits.map(pitchForHit),...tiesInto.map(tie=>tie.key)])];
         // One sticking label per hand, anchored at that hand's own notehead, so
         // simultaneous foot/hand strokes (R/L/F annotations) keep every explicit
         // label instead of suppressing labels on mixed-hand chords.
@@ -229,10 +236,25 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
           if(hit.hand!=='R'&&hit.hand!=='L')continue;
           handByHead.set(hit.hand,keys.indexOf(pitchForHit(hit)));
         }
-        const requestedDuration=Math.min(...group.hits.map(hit=>hit.notation_duration_beats||.25));
+        const requestedDurations=group.hits.map(hit=>hit.notation_duration_beats||.25);
+        const requestedDuration=Math.min(...requestedDurations);
         const value=Math.min(requestedDuration,next-group.position,end-group.position);
         const note=noteWithDuration(keys,value);
         eventHitsByNote.set(note,group.hits);
+        // A written duration that outlasts the next onset continues as a tie
+        // rather than a second attack. Only same-bar continuations are tied:
+        // at a barline the note is clipped exactly as before, so a tie is
+        // never implied across a system the renderer has not laid out yet.
+        if(next<end-.001)for(const [hitIndex,hit] of group.hits.entries()){
+          if(requestedDurations[hitIndex]<=next-group.position+.001)continue;
+          const key=pitchForHit(hit);
+          pendingTies.push({key,fromNote:note,fromIndex:Math.max(0,keys.indexOf(key))});
+        }
+        for(const tie of tiesInto){
+          const lastIndex=keys.indexOf(tie.key);
+          if(lastIndex<0||group.hits.some(hit=>pitchForHit(hit)===tie.key))continue;
+          ties.push({firstNote:tie.fromNote,firstIndex:tie.fromIndex,lastNote:note,lastIndex,row});
+        }
         // Keep sticking below the staff so accents cannot displace individual hand labels.
         for(const [hand,headIndex] of handByHead)note.addModifier(new Annotation(handText(hand)).setVerticalJustification(STICKING_PLACEMENT).setFont('Inter',11,'700'),Math.max(0,headIndex));
         // Tag the accent glyph so theme CSS can colour it without per-frame work;
@@ -316,6 +338,10 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
     // clearance measurement reads one bbox per row instead of one per note.
     context.openGroup('score-system-row')?.setAttribute('data-system-row',String(row));
     voice.draw(context,staves[row]);
+    for(const tie of ties){
+      if(tie.row!==row)continue;
+      new StaveTie({firstNote:tie.firstNote,lastNote:tie.lastNote,firstIndexes:[tie.firstIndex],lastIndexes:[tie.lastIndex]}).setContext(context).draw();
+    }
     for(const tickable of rowTickables)if(tickable.isRest?.())tickable.getSVGElement?.()?.setAttribute('data-score-rest','true');
     context.closeGroup();
   }

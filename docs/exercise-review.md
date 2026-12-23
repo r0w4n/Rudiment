@@ -27,8 +27,8 @@ cargo test -p rudiment-web --test difficulty_calibration
 # shared mastery and unaffected paths.
 cargo test -p rudiment-web --locked learning_paths
 
-# Browser engraving coverage (requires a built dist/).
-npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts
+# Browser engraving, highway and playback coverage (requires a built dist/).
+npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts tests/e2e/highway-score-projection.spec.ts
 ```
 
 ## Rendering evidence
@@ -36,13 +36,19 @@ npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhe
 Engraving is covered by the browser specs above. The highway and its playback
 projection are asserted against the same authored fixture (bars, onsets,
 sticking, rests, accents and simultaneous hits) in
-`tests/unit/highway-controller.test.mjs` ("projects the same authored bars,
-onsets, sticking, rests, accents and simultaneous hits as the score").
+`tests/e2e/highway-score-projection.spec.ts`: the shared
+`tests/e2e/authored-score-fixture.ts` event list is engraved directly by one
+test and encoded as MIDI for the production parser by the other. The browser
+test also starts the transport and checks the projected note position against
+the current beat, a selected first/last-bar loop, and phone, tablet and desktop
+widths.
 
-Tie rendering is an open product gap, not a verified behaviour: no notation or
-highway path currently renders a tie, so a rendered-tie check cannot be
-written. Closing it needs an owner decision; this validation foundation does
-not accept the gap on the owner's behalf.
+Tie semantics are verified from rendered output: when a written duration
+outlasts the next onset, `notation.mjs` carries the same pitch into the next
+chord and engraves a VexFlow `StaveTie` instead of inventing a second attack.
+`tests/e2e/notation-spacing.spec.ts` asserts the tie group and that the second
+onset still reports only its own attacked note. The highway consumes attacks,
+so a tied continuation is deliberately not a second highway note.
 
 ## Inventory deltas against a merge base
 
