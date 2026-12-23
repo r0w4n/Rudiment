@@ -548,46 +548,6 @@ impl LearningPolicy for AdaptiveLearningPolicy {
         precision_authority: PrecisionAuthority,
     ) -> LearningDecision {
         let current = observation.conditions;
-        // A settled attempt with no attributable performance cannot justify any
-        // difficulty movement. Recover first: hold tempo, support and
-        // precision, and never claim success from an unusable attempt.
-        //
-        // This is the recovery for the transition into missing input. If the
-        // next attempt also arrives with no usable performance, the player has
-        // not recovered, and the ordinary evidence path must still be allowed
-        // to adapt (a permanently held session would never reach focused
-        // practice). Only the first unusable attempt in a run holds.
-        let previous_attempt_unusable =
-            state
-                .attempts()
-                .iter()
-                .rev()
-                .nth(1)
-                .is_some_and(|previous| {
-                    previous.exercise == observation.exercise
-                        && previous.outcome.is_settled()
-                        && previous.canonical.expected > 0
-                        && previous.canonical.matched() == 0
-                });
-        if !previous_attempt_unusable
-            && observation.outcome.is_settled()
-            && let Some(missing) =
-                missing_prerequisite(&ObservedCounts::from_canonical(observation.canonical))
-            && missing.blocks_progression()
-        {
-            return decision(
-                state,
-                observation,
-                config,
-                PracticeIntent::Repeat,
-                PracticeScope::FullSelection,
-                TempoRequest::Hold,
-                MetronomeRequest::Hold,
-                PrecisionRequest::Hold,
-                ExplanationCode::InputMissing,
-                missing.summary(),
-            );
-        }
         let remaining = familiarisation_remaining(
             state.familiarisation_completed(),
             config.familiarisation_attempts,
@@ -607,6 +567,65 @@ impl LearningPolicy for AdaptiveLearningPolicy {
                     "Familiarisation: {remaining} attempt(s) before progression is assessed; feedback stays normal."
                 ),
             );
+        }
+
+        // A settled attempt with no attributable performance cannot justify any
+        // difficulty movement. Recover first: hold tempo, support and
+        // precision, and never claim success from an unusable attempt.
+        //
+        // The first unusable attempt in a run owns the recovery guidance. If the
+        // next attempt also arrives with no usable performance, the player has
+        // not recovered: without audible support there is no established pulse
+        // to adapt, so the run stays held and the recovery action remains the
+        // single instruction. Missing input never adds metronome support.
+        let missing = observation
+            .outcome
+            .is_settled()
+            .then(|| missing_prerequisite(&ObservedCounts::from_canonical(observation.canonical)))
+            .flatten()
+            .filter(|missing| missing.blocks_progression());
+        if let Some(missing) = missing {
+            let previous_attempt_unusable =
+                state
+                    .attempts()
+                    .iter()
+                    .rev()
+                    .nth(1)
+                    .is_some_and(|previous| {
+                        previous.exercise == observation.exercise
+                            && previous.outcome.is_settled()
+                            && previous.canonical.expected > 0
+                            && previous.canonical.matched() == 0
+                    });
+            if !previous_attempt_unusable {
+                return decision(
+                    state,
+                    observation,
+                    config,
+                    PracticeIntent::Repeat,
+                    PracticeScope::FullSelection,
+                    TempoRequest::Hold,
+                    MetronomeRequest::Hold,
+                    PrecisionRequest::Hold,
+                    ExplanationCode::InputMissing,
+                    missing.summary(),
+                );
+            }
+            if current.metronome == MetronomeSupport::Off {
+                return decision(
+                    state,
+                    observation,
+                    config,
+                    PracticeIntent::Hold,
+                    PracticeScope::FullSelection,
+                    TempoRequest::Hold,
+                    MetronomeRequest::Hold,
+                    PrecisionRequest::Hold,
+                    ExplanationCode::PolicyHold,
+                    "No input yet: keeping the same run and conditions until a hit is available."
+                        .into(),
+                );
+            }
         }
 
         if conditions_changed(state.previous_conditions(), current) {
