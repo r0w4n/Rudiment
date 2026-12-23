@@ -110,7 +110,9 @@ use coach_observation::{attempt_metronome_support, diagnosis_bar_observations};
 #[cfg(test)]
 use coach_observation::{diagnosis_prompt_key, diagnosis_recommendation_identity};
 use coach_plan::CoachPlan;
-use coach_preview::{coach_preview_code, coach_preview_status};
+use coach_preview::{
+    coach_preview_code, coach_preview_fallback_status, coach_preview_recovery, coach_preview_status,
+};
 use coach_run::{
     TrialAdvanceInputs, TrialBeginInputs, TrialObserverInputs, build_trial_advance,
     build_trial_begin, build_trial_observer,
@@ -851,7 +853,10 @@ fn App() -> impl IntoView {
     // a real policy decision into the ordinary status/splash rendering and is
     // dormant without the parameter. It never touches practice state or saved
     // settings.
-    let coach_preview = coach_preview_code().and_then(coach_preview_status);
+    let coach_preview = coach_preview_code()
+        .and_then(coach_preview_status)
+        .or_else(coach_preview_fallback_status)
+        .or_else(coach_preview_recovery);
     let coach_preview_active = coach_preview.is_some();
     // The splash signal is cleared by the ordinary session lifecycle, so the
     // preview keeps its own immutable announcement as a dormant fallback.
@@ -859,6 +864,8 @@ fn App() -> impl IntoView {
     let coach_preview_codes = ExplanationCode::ALL
         .iter()
         .map(|code| code.as_str())
+        .chain(std::iter::once(coach_preview::FALLBACK_PREVIEW_NAME))
+        .chain(coach_preview::RECOVERY_PREVIEW_NAMES.iter().copied())
         .collect::<Vec<_>>()
         .join(",");
     if let Some(status) = coach_preview {

@@ -64,9 +64,15 @@ impl AdaptiveStatus {
     /// The quieter success measure: what will be re-checked, without
     /// promising that another pass will be promoted.
     pub(super) fn guidance_success(&self) -> Option<String> {
-        self.guidance
-            .as_ref()
-            .map(|guidance| format!("{} {}", guidance.conditions_text(), guidance.success_text()))
+        self.guidance.as_ref().map(|guidance| {
+            let conditions = guidance.conditions_text();
+            let success = guidance.success_text();
+            if conditions.is_empty() {
+                success
+            } else {
+                format!("{conditions} {success}")
+            }
+        })
     }
 }
 

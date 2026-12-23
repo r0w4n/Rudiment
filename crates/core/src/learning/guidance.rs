@@ -180,6 +180,9 @@ pub struct DecisionGuidance {
     pub missing: Option<MissingPrerequisite>,
     pub action: GuidanceAction,
     pub next: NextConditions,
+    /// Practice window of the attempt that just completed, so the successor's
+    /// window is announced only when it actually differs from this one.
+    pub current_tolerance_ms: f64,
     pub success: SuccessMeasure,
     /// Scope to return to after a focused section.
     pub return_scope: PracticeScope,
@@ -265,6 +268,7 @@ impl DecisionGuidance {
             missing,
             action,
             next,
+            current_tolerance_ms: current.practice_tolerance_ms,
             success: SuccessMeasure {
                 min_accuracy_pct: config.acceptance.min_accuracy_pct,
                 min_consistent_attempts: config.acceptance.min_consistent_attempts,
@@ -372,33 +376,48 @@ impl DecisionGuidance {
     /// The concrete conditions of the queued successor: scope, tempo and
     /// whether the click will be audible. It is stated separately from the
     /// action so "Next" can never be mistaken for what was just played.
+    ///
+    /// A finished lesson queues nothing. A recovery attempt names its target
+    /// and the conditions that stay held, rather than pretending a difficulty
+    /// successor is waiting.
     pub fn conditions_text(&self) -> String {
-        let scope = match self.next.scope {
-            PracticeScope::FullSelection => "the full selection".to_string(),
-            PracticeScope::Section(range) => {
-                if range.start == range.end {
-                    format!("bar {}", range.start + 1)
-                } else {
-                    format!("bars {}\u{2013}{}", range.start + 1, range.end + 1)
-                }
+        match self.outcome {
+            GuidanceOutcome::Finish => String::new(),
+            GuidanceOutcome::Recover => {
+                let target = match self.missing {
+                    Some(MissingPrerequisite::NoRequiredNotes) => "choose a bar with notes",
+                    Some(MissingPrerequisite::NoHits) => "check the kit input",
+                    Some(MissingPrerequisite::NoAttributableMatches) => {
+                        "check the detected instrument and mapping"
+                    }
+                    _ => "resolve the missing input",
+                };
+                format!(
+                    "Recovery: {target}. The next attempt stays on {} at {} {}.",
+                    scope_text(self.next.scope),
+                    tempo_word(self.next.bpm),
+                    click_phrase(self.next.metronome),
+                )
             }
-        };
-        let click = if self.next.metronome == MetronomeSupport::Off {
-            "without the click"
-        } else {
-            "with the click"
-        };
-        let mut text = format!(
-            "Next attempt: {scope} at {} {click}.",
-            tempo_word(self.next.bpm)
-        );
-        if self.changed.contains(&ConditionChange::Tolerance) {
-            text.push_str(&format!(
-                " Practice window: {:.0} ms.",
-                self.next.tolerance_ms
-            ));
+            GuidanceOutcome::Continue | GuidanceOutcome::Retest => {
+                let mut text = format!(
+                    "Next attempt: {} at {} {}.",
+                    scope_text(self.next.scope),
+                    tempo_word(self.next.bpm),
+                    click_phrase(self.next.metronome),
+                );
+                // Compare with the attempt just played, not with an earlier
+                // pass: only a successor whose window actually differs is worth
+                // announcing.
+                if (self.next.tolerance_ms - self.current_tolerance_ms).abs() > 1e-9 {
+                    text.push_str(&format!(
+                        " Practice window: {:.0} ms.",
+                        self.next.tolerance_ms
+                    ));
+                }
+                text
+            }
         }
-        text
     }
 
     /// What will be re-checked. It states the measure, never a promise that
@@ -452,9 +471,10 @@ pub(crate) fn missing_prerequisite(counts: &ObservedCounts) -> Option<MissingPre
             Some(MissingPrerequisite::NoHits)
         };
     }
-    // One matched note cannot describe a trend; a short exercise still gets a
-    // meaningful count instead of being asked for eight hits.
-    if counts.matched() < 2 {
+    // One matched note cannot describe a trend, but a fully matched short
+    // exercise (for example a single note) is a real result and must not be
+    // misclassified as missing input. Only an incomplete match is too few.
+    if counts.matched() < 2 && counts.matched() < counts.expected {
         return Some(MissingPrerequisite::TooFewMatchedNotes {
             matched: counts.matched(),
         });
@@ -528,6 +548,27 @@ fn changed_sentence(changed: &[ConditionChange], bpm: f64) -> String {
         })
         .collect::<Vec<_>>();
     format!("Conditions changed: {}.", labels.join(", "))
+}
+
+fn scope_text(scope: PracticeScope) -> String {
+    match scope {
+        PracticeScope::FullSelection => "the full selection".to_string(),
+        PracticeScope::Section(range) => {
+            if range.start == range.end {
+                format!("bar {}", range.start + 1)
+            } else {
+                format!("bars {}\u{2013}{}", range.start + 1, range.end + 1)
+            }
+        }
+    }
+}
+
+fn click_phrase(metronome: MetronomeSupport) -> &'static str {
+    if metronome == MetronomeSupport::Off {
+        "without the click"
+    } else {
+        "with the click"
+    }
 }
 
 fn late_bar_sentence(bars: &[BarLateCount]) -> String {

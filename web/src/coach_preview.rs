@@ -2,11 +2,23 @@ use crate::AdaptivePhase;
 use crate::coach_session::phase_for_decision;
 use crate::coach_status::AdaptiveStatus;
 use rudiment_core::learning::{
-    AdaptiveLearningPolicy, AttemptObservation, CanonicalAttemptResult, EvidenceSample,
-    ExplanationCode, LearningDecision, LearningPolicy, LearningPolicyConfig, LearningState,
-    MetronomeSupport, PracticeConditions, PracticeScope, PrecisionAuthority, PrecisionPolicyConfig,
-    TempoRequest,
+    AdaptiveLearningPolicy, AttemptObservation, CanonicalAttemptResult, DecisionGuidance,
+    EvidenceSample, ExplanationCode, LearningDecision, LearningPolicy, LearningPolicyConfig,
+    LearningSession, LearningState, MetronomeSupport, PracticeConditions, PracticeScope,
+    PrecisionAuthority, PrecisionPolicyConfig, TempoRequest,
 };
+
+/// Preview name for the typed guidance used when a policy decision cannot be
+/// validated. It is not an explanation code: it exercises the real fallback.
+pub(super) const FALLBACK_PREVIEW_NAME: &str = "Fallback";
+
+/// Preview names for the other recovery classes. They are diagnostic-only and
+/// let the browser exercise every recovery action without inventing a run.
+pub(super) const RECOVERY_PREVIEW_NAMES: &[&str] = &[
+    "NoRequiredNotes",
+    "NoAttributableMatches",
+    "TooFewMatchedNotes",
+];
 
 /// URL-gated Coach explanation preview (`?coach-preview=<Code>`).
 ///
@@ -15,15 +27,17 @@ use rudiment_core::learning::{
 /// the resulting decision is rendered by the ordinary status/splash views. It
 /// never mutates practice state or saved settings, and is dormant without the
 /// parameter.
-pub(super) fn coach_preview_code() -> Option<ExplanationCode> {
+fn coach_preview_name() -> Option<String> {
     let search = web_sys::window()?.location().search().ok()?;
     let query = search.strip_prefix('?').unwrap_or(&search);
     query.split('&').find_map(|pair| {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        (key == "coach-preview")
-            .then(|| ExplanationCode::from_name(value))
-            .flatten()
+        (key == "coach-preview").then(|| value.to_string())
     })
+}
+
+pub(super) fn coach_preview_code() -> Option<ExplanationCode> {
+    coach_preview_name().and_then(|name| ExplanationCode::from_name(&name))
 }
 
 fn preview_conditions(
@@ -215,4 +229,89 @@ pub(super) fn coach_preview_status(code: ExplanationCode) -> Option<AdaptiveStat
         improvement_points: None,
         baseline_accuracy: None,
     })
+}
+
+/// Preview the typed guidance the application uses when a policy decision
+/// cannot be validated. It goes through the same `LearningSession` fallback as
+/// a live rejected decision, so the preview cannot drift from the real text.
+pub(super) fn coach_preview_fallback_status() -> Option<AdaptiveStatus> {
+    if coach_preview_name().as_deref() != Some(FALLBACK_PREVIEW_NAME) {
+        return None;
+    }
+    coach_preview_fallback()
+}
+
+pub(super) fn coach_preview_fallback() -> Option<AdaptiveStatus> {
+    let config = LearningPolicyConfig {
+        familiarisation_attempts: 0,
+        ..LearningPolicyConfig::default()
+    }
+    .validated()
+    .ok()?;
+    let session = LearningSession::new(AdaptiveLearningPolicy, config).ok()?;
+    let conditions = preview_conditions(60.0, MetronomeSupport::Click, 60.0);
+    let observation = preview_observation(1, conditions, 0, 4);
+    let guidance = session.fallback_guidance(&observation);
+    let mut status = preview_recovery_status(guidance, conditions);
+    // Keep the fallback reason distinct from the ordinary missing-input
+    // decision; the guidance lines below already state what happened.
+    status.explanation = "Holding the current practice conditions at this boundary.".into();
+    Some(status)
+}
+
+/// Preview the remaining recovery classes through the same typed guidance the
+/// live status renders. Each name maps to a canonical observation, never to
+/// hand-written prose.
+pub(super) fn coach_preview_recovery() -> Option<AdaptiveStatus> {
+    let name = coach_preview_name()?;
+    if !RECOVERY_PREVIEW_NAMES.contains(&name.as_str()) {
+        return None;
+    }
+    let canonical = match name.as_str() {
+        "NoRequiredNotes" => CanonicalAttemptResult::default(),
+        "NoAttributableMatches" => CanonicalAttemptResult {
+            expected: 4,
+            extra: 2,
+            ..CanonicalAttemptResult::default()
+        },
+        "TooFewMatchedNotes" => CanonicalAttemptResult {
+            expected: 4,
+            perfect: 1,
+            ..CanonicalAttemptResult::default()
+        },
+        _ => return None,
+    };
+    let config = LearningPolicyConfig {
+        familiarisation_attempts: 0,
+        ..LearningPolicyConfig::default()
+    }
+    .validated()
+    .ok()?;
+    let session = LearningSession::new(AdaptiveLearningPolicy, config).ok()?;
+    let conditions = preview_conditions(60.0, MetronomeSupport::Click, 60.0);
+    let mut observation = preview_observation(1, conditions, 0, canonical.expected);
+    observation.canonical = canonical;
+    let guidance = session.fallback_guidance(&observation);
+    Some(preview_recovery_status(guidance, conditions))
+}
+
+fn preview_recovery_status(
+    guidance: DecisionGuidance,
+    conditions: PracticeConditions,
+) -> AdaptiveStatus {
+    let explanation = guidance
+        .missing
+        .map(|missing| missing.summary())
+        .unwrap_or_else(|| "Holding the current practice conditions at this boundary.".into());
+    AdaptiveStatus {
+        phase: AdaptivePhase::Assessment,
+        bpm: conditions.bpm,
+        bars: Vec::new(),
+        explanation,
+        guidance: Some(guidance),
+        attempt_accuracy: None,
+        attempt_bpm: conditions.bpm,
+        improvement_points: None,
+        baseline_accuracy: None,
+    }
 }

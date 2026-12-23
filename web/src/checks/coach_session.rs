@@ -833,8 +833,87 @@
         }
     }
 
-    /// A short clean pass reports its real count, and a selection with no
-    /// required notes offers a playable selection instead of a result.
+    /// Coach C04: the error fallback shows what happened, the single next
+    /// action and the actual conditions, through the same typed guidance the
+    /// live application renders.
+    #[test]
+    fn coach_preview_fallback_shows_what_happened_and_the_actual_conditions() {
+        let status = crate::coach_preview::coach_preview_fallback()
+            .expect("the fallback preview builds from the real session fallback");
+        assert_eq!(status.bpm, 60.0);
+        let guidance = status.guidance.as_ref().expect("typed fallback guidance");
+        assert_eq!(
+            guidance.outcome,
+            rudiment_core::learning::GuidanceOutcome::Recover
+        );
+        assert_eq!(guidance.action, GuidanceAction::RetryAfterInputCheck);
+        assert!(
+            guidance.observation_text().contains("No hits received"),
+            "what happened: {}",
+            guidance.observation_text()
+        );
+        assert!(
+            guidance.next_text().contains("Check the kit"),
+            "the next action: {}",
+            guidance.next_text()
+        );
+        assert!(
+            guidance.conditions_text().contains("the full selection"),
+            "the actual scope: {}",
+            guidance.conditions_text()
+        );
+        assert!(
+            guidance.conditions_text().contains("60 BPM"),
+            "the actual tempo: {}",
+            guidance.conditions_text()
+        );
+        assert!(guidance.success_text().contains("No progress"));
+        let rendered = status.guidance_success().expect("rendered fallback");
+        assert!(rendered.contains("Recovery:"));
+        assert!(!rendered.starts_with(' '), "no empty successor line: {rendered:?}");
+    }
+
+    /// A finished lesson queues nothing, so the quieter line is the success
+    /// measure alone and never a trailing empty successor.
+    #[test]
+    fn finished_guidance_renders_no_successor_line() {
+        let mut observation = rudiment_core::learning::AttemptObservation::new(
+            1,
+            "exercise",
+            vec![0],
+            PracticeConditions::new(60.0, MetronomeSupport::Off, 60.0, 100.0),
+        );
+        observation.canonical = rudiment_core::learning::CanonicalAttemptResult {
+            expected: 4,
+            perfect: 4,
+            ..rudiment_core::learning::CanonicalAttemptResult::default()
+        };
+        let status = AdaptiveStatus {
+            phase: AdaptivePhase::Consolidation,
+            bpm: 60.0,
+            bars: vec![0],
+            explanation: "Competence demonstrated under the current conditions.".into(),
+            guidance: Some(DecisionGuidance::from_attempt(
+                &LearningState::new(8),
+                &observation,
+                &rudiment_core::learning::LearningPolicyConfig::default(),
+                rudiment_core::learning::PracticeIntent::Complete,
+                rudiment_core::learning::PracticeScope::FullSelection,
+                rudiment_core::learning::TempoRequest::Hold,
+                rudiment_core::learning::MetronomeRequest::Hold,
+                rudiment_core::learning::PrecisionRequest::Hold,
+            )),
+            attempt_accuracy: None,
+            attempt_bpm: 60.0,
+            improvement_points: None,
+            baseline_accuracy: None,
+        };
+        assert_eq!(
+            status.guidance_success().as_deref(),
+            Some("Lesson complete.")
+        );
+    }
+
     #[test]
     fn coach_guidance_reports_counts_and_recovers_from_missing_input() {
         let status = coach_preview_status(ExplanationCode::EvidenceInsufficient).unwrap();
