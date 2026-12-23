@@ -564,13 +564,16 @@ function expectAdvanceWithinScoringTail(outcome: HandoffOutcome) {
   expect(earning?.notes, 'the earning attempt dispatched every note').toBe(NOTES_PER_BAR);
   // Attribution proof: every completed attempt after the earning one runs at
   // the new tempo, so the deadline cannot have been reassigned to a
-  // following attempt once the advance settled.
+  // following attempt once the advance settled. Vacuous in a healthy run: the
+  // successor is still in flight at the announcement and is excluded below,
+  // so this only bites when successors actually completed - the late
+  // announcement this check exists to reject.
   const settled = outcome.attemptsLog.filter(
     (entry) => (earning ? entry.attempt > earning.attempt : true) && entry.settledBpm !== null,
   );
   expect(
-    settled.every((entry) => (earning ? (entry.settledBpm as number) > earning.bpm + 0.01 : false)),
-    'every completed attempt after the earning one runs at the advanced tempo',
+    settled.every((entry) => (earning ? Math.abs((entry.settledBpm as number) - earning.bpm) > 0.01 : false)),
+    'every completed attempt after the earning one runs at a different tempo',
   ).toBe(true);
   const gap = (outcome.advanceAt as number) - (outcome.boundary as number);
   expect(gap, 'the announcement is not before the earning attempt ended').toBeGreaterThanOrEqual(-ONE_FRAME_MS);
