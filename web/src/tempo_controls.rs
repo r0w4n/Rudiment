@@ -294,13 +294,13 @@ fn MetronomeSharedFields(
       <details class="metronome-mix">
         <summary>"Click mix"</summary>
         <div class="metronome-mix-grid">
-          <label>"Downbeat"<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().accent on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.accent=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/></label>
-          <label>"Main pulse"<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().main on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.main=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/></label>
+          <label>"Downbeat"<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().accent on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.accent=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().accent*100.0)}</output></label>
+          <label>"Main pulse"<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().main on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.main=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().main*100.0)}</output></label>
           {move || {
             let grid=Subdivision::from_stored(subdivision.get());
             (1..grid.steps()).map(|position|{
               view!{
-                <label>{grid.position_label(position)}<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().subdivisions[(position - 1) as usize] on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.subdivisions[(position - 1) as usize]=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/></label>
+                <label>{grid.position_label(position)}<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().subdivisions[(position - 1) as usize] on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.subdivisions[(position - 1) as usize]=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().subdivisions[(position - 1) as usize]*100.0)}</output></label>
               }
             }).collect_view()
           }}

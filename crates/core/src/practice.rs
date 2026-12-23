@@ -970,8 +970,25 @@ pub const MAX_SUBDIVISION_STEPS: u8 = 6;
 pub struct ClickMix {
     pub accent: f64,
     pub main: f64,
-    /// Index 0 is the first intervening click after a main beat.
+    /// Index 0 is the first intervening click after a main beat. Stored
+    /// arrays that are shorter or longer than today's grid are padded or
+    /// truncated, so adding a position later cannot discard an old mix.
+    #[serde(deserialize_with = "deserialize_subdivision_levels")]
     pub subdivisions: [f64; MAX_SUBDIVISION_STEPS as usize - 1],
+}
+
+fn deserialize_subdivision_levels<'de, D>(
+    deserializer: D,
+) -> Result<[f64; MAX_SUBDIVISION_STEPS as usize - 1], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let stored = Vec::<f64>::deserialize(deserializer)?;
+    let mut levels = [1.0; MAX_SUBDIVISION_STEPS as usize - 1];
+    for (level, value) in levels.iter_mut().zip(stored) {
+        *level = value;
+    }
+    Ok(levels)
 }
 
 impl Default for ClickMix {
@@ -1003,15 +1020,22 @@ impl ClickMix {
     }
 
     /// The single level that applies to a click at `position` within its beat.
-    /// A bar downbeat is an accent regardless of position.
+    /// A bar downbeat is an accent regardless of position. This is the
+    /// specification `web/js/click-mix.mjs` mirrors in the browser; both
+    /// normalise non-finite values to the full level.
     pub fn level(self, position: u8, bar_accent: bool) -> f64 {
-        if bar_accent {
+        let level = if bar_accent {
             self.accent
         } else if position == 0 {
             self.main
         } else {
             let index = (position.min(MAX_SUBDIVISION_STEPS - 1) - 1) as usize;
             self.subdivisions[index]
+        };
+        if level.is_finite() {
+            level.clamp(0.0, 1.0)
+        } else {
+            1.0
         }
     }
 }
@@ -1583,6 +1607,12 @@ mod tests {
         assert_eq!(partial.accent, 1.0);
         assert_eq!(partial.main, 0.5);
         assert_eq!(partial.subdivisions, [1.0; 5]);
+        // Shorter or longer stored arrays are padded/truncated, not rejected.
+        let short: ClickMix = serde_json::from_str(r#"{"subdivisions":[0.5]}"#).unwrap();
+        assert_eq!(short.subdivisions, [0.5, 1.0, 1.0, 1.0, 1.0]);
+        let long: ClickMix =
+            serde_json::from_str(r#"{"subdivisions":[0.1,0.2,0.3,0.4,0.5,0.6,0.7]}"#).unwrap();
+        assert_eq!(long.subdivisions, [0.1, 0.2, 0.3, 0.4, 0.5]);
     }
 
     #[test]

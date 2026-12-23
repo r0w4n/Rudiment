@@ -790,6 +790,7 @@ test('click mix scales each metronome role live and persists', async ({ page }) 
   // the mix is changed while paused and observed after resuming.
   await page.locator('#visual-metronome').click();
   const beforeChange = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().metronomeClickSchedule.length);
+  expect(beforeChange, 'click log still below its 64-entry cap').toBeLessThan(64);
   await setSlider('Offbeat eighth', '0.05');
   expect((await page.evaluate(() => (window as any).rudiment.audioDiagnostics().clickMix)).subdivisions[1]).toBe(0.05);
   await page.getByLabel('Close metronome settings').click();

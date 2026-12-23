@@ -915,13 +915,21 @@ const audio = {
     const sampleName=samplePath?metronomeSampleName(samplePath):`${timbre}-${accent?'accent':'regular'}`;
     const buffer=this.metronomeBuffers[sampleName];
     if(!buffer){this.lastMetronomeError=`Missing decoded sample: ${sampleName}`;return false;}
+    // One per-voice gain carries the resolved mix level; the single master
+    // clickGain still owns the metronome volume, so levels never stack. The
+    // default full level connects directly and allocates nothing.
+    const resolved=Math.min(1,Math.max(0,Number.isFinite(level)?level:1));
+    let voiceGain=null;
     try{
-      // One per-voice gain carries the resolved mix level; the single master
-      // clickGain still owns the metronome volume, so levels never stack.
-      const voiceGain=this.raw.createGain();
-      voiceGain.gain.value=Math.min(1,Math.max(0,Number.isFinite(level)?level:1));
-      const source=this.raw.createBufferSource();source.buffer=buffer;source.connect(voiceGain);voiceGain.connect(this.clickGain);
-      source.onended=()=>{this.voices.delete(source);this.scheduledVoices.delete(source);sink?.delete(source);source.disconnect();voiceGain.disconnect();};
+      const source=this.raw.createBufferSource();source.buffer=buffer;
+      if(resolved===1){
+        source.connect(this.clickGain);
+      }else{
+        voiceGain=this.raw.createGain();
+        voiceGain.gain.value=resolved;
+        source.connect(voiceGain);voiceGain.connect(this.clickGain);
+      }
+      source.onended=()=>{this.voices.delete(source);this.scheduledVoices.delete(source);sink?.delete(source);source.disconnect();voiceGain?.disconnect();};
       this.voices.add(source);
       if(sink)sink.add(source);
       if(time>this.raw.currentTime+.001)this.scheduledVoices.add(source);
@@ -929,6 +937,8 @@ const audio = {
       performanceProfile.record('metronome_audio_scheduling_ms',performance.now()-profileStart);
       return true;
     }catch(error){
+      // A failed start never fires onended, so release the gain here.
+      voiceGain?.disconnect();
       this.lastMetronomeError=audioErrorMessage(error);
       performanceProfile.record('metronome_audio_scheduling_ms',performance.now()-profileStart);
       return false;
@@ -1000,6 +1010,9 @@ const audio = {
     // Scoring finalisation is deliberately decoupled: the previous attempt's
     // ledger is closed at the handoff, before the boundary (see the Rust
     // side), so playback scheduling never waits for a scoring tail.
+    // The caller's current mix is authoritative for a new run; live slider
+    // changes then reach the scheduler through setClickMix.
+    if(options.clickMix)this.setClickMix(options.clickMix);
     const previousRun=this.activeRun;
     let adopt=null;
     if(options.continuation&&previousRun&&!previousRun.superseded&&Tone.getTransport().state==='started'
