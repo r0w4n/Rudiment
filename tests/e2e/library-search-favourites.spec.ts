@@ -10,6 +10,11 @@ import {
 } from './fixtures';
 
 const BEGINNER_TECHNICAL_COUNT = builtinExerciseCount({ difficulty: 'Beginner', exerciseType: 'Technical Exercise' });
+const BEGINNER_TECHNICAL_SNARE_KICK_COUNT = builtinExerciseCount({
+  difficulty: 'Beginner',
+  exerciseType: 'Technical Exercise',
+  instruments: ['snare', 'kick'],
+});
 
 // Issue 117: the library is a single unified vertically scrolling list of
 // built-ins and personal imports with search, combinable filters (collapsible
@@ -217,7 +222,7 @@ test('difficulty, type and instrument filters combine and facet filters exclude 
   await library.getByLabel('Exercise difficulty').selectOption('Beginner');
   await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(BEGINNER_TECHNICAL_COUNT));
   await library.getByLabel('Exercise instruments').selectOption('Snare, Kick');
-  await expect(library.locator('.bundled-entry')).toHaveCount(2);
+  await expect(library.locator('.bundled-entry')).toHaveCount(BEGINNER_TECHNICAL_SNARE_KICK_COUNT);
   await expect(library.locator('.bundled-entry').first()).toContainText('Singles with kick');
 
   // The compact source filter narrows the unified list, and facet selects are

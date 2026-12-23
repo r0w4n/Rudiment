@@ -4,6 +4,17 @@ use super::{
 };
 use rudiment_core::difficulty::DifficultyFeature;
 
+/// Content bounds for the single-reader entry: one hand reads a changing
+/// quarter line over a fixed quarter-note foot pulse, so every reading onset
+/// is shared with the anchor and no offbeat or deeper subdivision appears yet.
+/// The simultaneous floor keeps it distinct from a bare hand-reading line.
+static LIMB_INDEPENDENCE_SINGLE_READER_BOUNDS: [FeatureBound; 4] = [
+    FeatureBound::at_most(DifficultyFeature::OffbeatOnsetShare, 0.0),
+    FeatureBound::at_least(DifficultyFeature::SimultaneousHitShare, 0.9),
+    FeatureBound::at_most(DifficultyFeature::LimbCount, 2.0),
+    FeatureBound::at_most(DifficultyFeature::SubdivisionDepth, 1.0),
+];
+
 /// Content bounds for the limb-independence ostinato stage: on-beat-dominant
 /// material where the foot ostinato lands together with the hand line, read on
 /// at most three limbs at a shallow subdivision. The simultaneous-hit bound is
@@ -24,19 +35,22 @@ static LIMB_INDEPENDENCE_OSTINATO_BOUNDS: [FeatureBound; 4] = [
 /// skill's composite, and only pedagogical exceptions are explicit. Stages are
 /// grouped by content:
 ///
-/// 1. an on-beat foot ostinato under a hand line, where the limbs strike
-///    together;
-/// 2. the same setup with the reading line moving off the beat while a
+/// 1. a single hand reading a changing quarter line against a quarter-note
+///    foot pulse, so every reading onset is shared with the anchor;
+/// 2. an on-beat foot ostinato under a hand line, where the limbs strike
+///    together and isolated offbeats may enter the reader;
+/// 3. the same setup with the reading line moving off the beat while a
 ///    simultaneous anchor remains;
-/// 3. the offbeat line spread across three alternating limbs;
-/// 4. the sustained three-limb coordination pyramids, with a stronger ostinato
+/// 4. the offbeat line spread across three alternating limbs;
+/// 5. the sustained three-limb coordination pyramids, with a stronger ostinato
 ///    anchor and a longer reading line;
-/// 5. the fourth limb joining as a pedal hi-hat, still striking together;
-/// 6. four independent limbs over a displaced, advanced ostinato.
+/// 6. the fourth limb joining as a pedal hi-hat, still striking together;
+/// 7. four independent limbs over a displaced, advanced ostinato.
 ///
-/// Each stage adds one principal dimension: reading independence, then a third
-/// alternating limb, then a sustained pyramid, then a pedal fourth limb, then
-/// displacement over the advanced ostinato.
+/// Each stage adds one principal dimension: one reader against the quarter
+/// anchor, then reading independence, then a third alternating limb, then a
+/// sustained pyramid, then a pedal fourth limb, then displacement over the
+/// advanced ostinato.
 ///
 /// Groove fundamentals are excluded because they are musical application, not
 /// preparatory drills.
@@ -132,6 +146,13 @@ pub(super) fn limb_independence_definition() -> LearningPathDefinition {
             curated_order: Vec::new(),
         },
         stages: vec![
+            LearningStageDefinition {
+                id: "limb-independence-single-reader",
+                title: "Single-hand reading",
+                selector: StageSelector::Features(&LIMB_INDEPENDENCE_SINGLE_READER_BOUNDS),
+                focus_skill: Some(SkillTag::LimbIndependence),
+                focus_exception: None,
+            },
             LearningStageDefinition {
                 id: "limb-independence-ostinato",
                 title: "On-beat ostinato",

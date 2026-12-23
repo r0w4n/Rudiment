@@ -10,6 +10,7 @@ export interface ManifestExercise {
   bars: number;
   starting_bpm: number;
   note_count: number;
+  instruments?: string[];
   pas_number?: number;
   pas_learning_order?: number;
 }
@@ -25,11 +26,15 @@ export const BUILTIN_EXERCISES = BUILTIN_MANIFEST.exercises;
 
 export const BUILTIN_EXERCISE_COUNT = BUILTIN_EXERCISES.length;
 
-export function builtinExerciseCount(filter: { difficulty?: string; exerciseType?: string } = {}) {
+export function builtinExerciseCount(
+  filter: { difficulty?: string; exerciseType?: string; instruments?: string[] } = {},
+) {
   return BUILTIN_EXERCISES.filter(
     (entry) =>
       (filter.difficulty === undefined || entry.difficulty === filter.difficulty) &&
-      (filter.exerciseType === undefined || entry.exercise_type === filter.exerciseType),
+      (filter.exerciseType === undefined || entry.exercise_type === filter.exerciseType) &&
+      (filter.instruments === undefined ||
+        filter.instruments.every((instrument) => (entry.instruments ?? []).includes(instrument))),
   ).length;
 }
 

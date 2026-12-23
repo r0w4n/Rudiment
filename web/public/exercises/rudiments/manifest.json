@@ -10631,6 +10631,230 @@
           "equipment"
         ]
       }
+    },
+    {
+      "id": "l01_two_limb_reading",
+      "title": "Two-limb reading",
+      "description": "A single-hand reading line over a fixed quarter-note kick",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l01_two_limb_reading.mid",
+      "provenance": "Issue #573, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "a3fba6456146c2ba1be59f98b6d231a970d6c54d09292c2584a2a07e9ed05337",
+      "note_count": 30,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l01_two_limb_reading",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "s01_on_beat_omission_placement"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 3.75,
+            "peak_density": 4.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.933333,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 14,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand line on a pad and tap the foot pulse on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #573, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "l01_two_limb_reading_offbeat",
+      "title": "Two-limb reading offbeat",
+      "description": "The same kick ostinato with two isolated hand offbeats added",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": [
+        "singles",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l01_two_limb_reading_offbeat.mid",
+      "provenance": "Issue #573, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare"
+      ],
+      "gm_notes": [
+        36,
+        38
+      ],
+      "sha256": "5b7dd780d1bf9dd22b89d2fdee5fee702fc4a28222e67ac46114bf7de442f75e",
+      "note_count": 32,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l01_two_limb_reading_offbeat",
+        "skill_tags": [
+          {
+            "tag": "limb-independence",
+            "weight": 80
+          },
+          {
+            "tag": "reading",
+            "weight": 60
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "concert"
+        ],
+        "technique_tags": [
+          "singles",
+          "coordination"
+        ],
+        "prerequisites": [
+          "l01_two_limb_reading"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 5.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0625,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.875,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 16,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand line on a pad and tap the foot pulse on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #573, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
     }
   ]
 }
