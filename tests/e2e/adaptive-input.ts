@@ -67,12 +67,22 @@ export async function startKeyboardHitter(
       const tick = () => {
         if (!state.running || state.hits >= limit) return;
         const raw = runtime.rudiment?.currentAudioBeat?.() ?? Number.NaN;
-        if (Number.isFinite(raw) && raw >= 0) {
+        // Wait until the transport has actually advanced: a hit dispatched at
+        // beat zero before playback starts is lost, and a bounded hitter that
+        // already stopped would then never send another one.
+        if (Number.isFinite(raw) && raw > 0) {
           // A new pass restarts the beat count; do not suppress its first hit.
           if (raw + 0.5 < state.lastBeat) state.lastBeat = -1;
           const beat = Math.floor(raw);
           if (beat > state.lastBeat) {
             state.lastBeat = beat;
+            // A loaded frame loop can reach a beat long after its onset. A hit
+            // that far behind is scored as a miss and proves nothing about
+            // matching, so skip that beat and aim at the next one.
+            if (raw - beat > 0.2) {
+              requestAnimationFrame(tick);
+              return;
+            }
             if (beat % everyBeats === 0) {
               state.hits += 1;
               window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
