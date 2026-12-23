@@ -135,32 +135,34 @@ test('sextuplet clicks stay continuous across a loop boundary', async ({ page })
     }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-pulse'], attributeOldValue: true });
   });
   await page.getByRole('button', { name: /Start practice/ }).click();
-  // The default exercise is four bars: 96 sextuplet clicks per loop, so 110
-  // observations cross the first loop's boundary.
-  await page.waitForFunction(() => ((window as any).__stepLog as number[]).length >= 110, undefined, { timeout: 20000 });
+  // One bar of count-in (24 sextuplet clicks) plus the default exercise's
+  // first loop (96 clicks): 130 observations cross the loop boundary.
+  await page.waitForFunction(() => ((window as any).__stepLog as number[]).length >= 130, undefined, { timeout: 25000 });
   const steps = await page.evaluate(() => {
     const log = [...((window as any).__stepLog as number[])];
     const current = Number(document.querySelector('#visual-metronome')!.getAttribute('data-pulse'));
     if (Number.isFinite(current) && log[log.length - 1] !== current) log.push(current);
     return log.filter((step, index) => index === 0 || step !== log[index - 1]);
   });
-  expect(steps.length).toBeGreaterThanOrEqual(110);
-  // The transport can intentionally restart (a fresh count-in), so split at
-  // discontinuities. Within a run every observation advances exactly one
-  // sextuplet click, and the first run must span more than a bar - proving a
-  // bar/loop wrap was crossed with no duplicate or skipped click.
+  expect(steps.length).toBeGreaterThanOrEqual(130);
   // Raw +1 continues through negative count-in steps; the bar wrap is the
-  // only place the index returns to zero.
+  // only place the index returns to zero. The transport may restart once with
+  // a fresh count-in (a step decrease); any other discontinuity is a skipped
+  // or duplicated click and fails.
   const continues = (previous: number, step: number) =>
     step === previous + 1 || (((previous % 24) + 24) % 24 === 23 && step === 0);
-  const segments: number[][] = [];
-  for (const step of steps) {
-    const segment = segments[segments.length - 1];
-    if (segment && continues(segment[segment.length - 1]!, step)) segment.push(step);
-    else segments.push([step]);
+  let restarts = 0;
+  for (let index = 1; index < steps.length; index++) {
+    const previous = steps[index - 1]!;
+    const step = steps[index]!;
+    if (continues(previous, step)) continue;
+    expect(step, `unexpected discontinuity at ${index}: ${previous} -> ${step} in ${steps.join(',')}`).toBeLessThan(previous);
+    restarts += 1;
   }
-  expect(segments[0]!.length, `segments of ${steps.join(',')}`).toBeGreaterThan(24);
-  expect(segments.length, `segments of ${steps.join(',')}`).toBeLessThanOrEqual(2);
+  expect(restarts, `restarts in ${steps.join(',')}`).toBeLessThanOrEqual(1);
+  // The run continued past one full loop of the four-bar exercise (96 clicks)
+  // without a reset, so the loop repetition kept a continuous click grid.
+  expect(Math.max(...steps), `max step in ${steps.join(',')}`).toBeGreaterThan(96);
 });
 
 test('current-dot highlight is pre-armed at the scheduled beat', async ({ page }) => {
@@ -676,6 +678,21 @@ test('a fractional 3/8 bar shows six sixteenth lights with a partial last group'
   await expect(groups.first().locator('i')).toHaveCount(4);
   await expect(groups.last().locator('i')).toHaveCount(2);
   await expect(page.locator('.visual-metronome-beats i')).toHaveCount(6);
+  // The partial group's light sits at 1/4 of the beat interval (the sixth
+  // sixteenth click, beat 1.25), not at the group's own midpoint.
+  const geometry = await page.evaluate(() => {
+    const box = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return { cx: (rect.left + rect.right) / 2, width: rect.width };
+    };
+    return [...document.querySelectorAll('#visual-metronome .visual-metronome-beat-group')].map(group => ({
+      main: box(group.querySelector('.visual-metronome-beat')!),
+      subs: [...group.querySelectorAll('.visual-metronome-subdivision')].map(box),
+    }));
+  });
+  const cell = geometry[1]!.main.cx - geometry[0]!.main.cx;
+  expect(geometry[1]!.subs[0]!.cx, 'partial group light position')
+    .toBeCloseTo(geometry[1]!.main.cx + geometry[1]!.main.width / 2 + (cell - geometry[1]!.main.width) / 4, 1);
 });
 
 test('exactly one indicator is current and it advances one step at a time', async ({ page }) => {

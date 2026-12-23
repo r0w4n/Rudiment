@@ -822,6 +822,11 @@ fn App() -> impl IntoView {
     let metronome_groups = Memo::new(move |_| {
         metronome_indicator_groups(beats_per_bar(&exercise.get()), subdivision.get())
     });
+    // The strip reserves a cell per whole quarter beat regardless of the
+    // selected grid, so a fractional bar (3/8, 5/16) cannot move its anchors
+    // when the subdivision changes and leaves an empty trailing cell instead.
+    let metronome_cells =
+        Memo::new(move |_| beats_per_bar(&exercise.get()).ceil().max(1.0) as usize);
     let timbre = RwSignal::new("woodblock".to_string());
     let metronome = RwSignal::new(true);
     let click_volume = RwSignal::new(0.72);
@@ -5917,12 +5922,16 @@ fn App() -> impl IntoView {
                 <div class="metronome-context">
                   <div class="metronome-anchor">
                     <button id="visual-metronome" class="visual-metronome" type="button" aria-label=move || format!("Metronome settings, {:.0} BPM", bpm.get()) aria-haspopup="dialog" aria-controls="metronome-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Metronome)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Metronome){None}else{Some(ContextPopup::Metronome)})>
-                      <span class="visual-metronome-beats" style=move || format!("--metronome-beats:{}",metronome_groups.get().len()) data-beats=move || metronome_groups.get().len().to_string() aria-hidden="true">{move || {
+                      <span class="visual-metronome-beats" style=move || format!("--metronome-beats:{}",metronome_cells.get()) data-beats=move || metronome_cells.get().to_string() aria-hidden="true">{move || {
                         metronome_groups.get().into_iter().map(|steps| view!{
                           <span class="visual-metronome-beat-group">{(0..steps).map(|step| {
-                            // k/steps places light k on its equal slot inside the
+                            // k/grid places light k on its equal slot inside the
                             // interval to the next main beat (see workspace.css).
-                            let offset=if step>0{Some(format!("--metronome-sub-offset:{}",step as f64/steps as f64))}else{None};
+                            // The denominator is the SELECTED grid, not this
+                            // group's length: a partial group still represents
+                            // a whole beat, so its lights keep their positions.
+                            let grid=subdivision.get().max(1) as f64;
+                            let offset=if step>0{Some(format!("--metronome-sub-offset:{}",step as f64/grid))}else{None};
                             view!{
                               <i class={if step==0 {"visual-metronome-beat"} else {"visual-metronome-subdivision"}} style=offset>
                                 <span class="visual-metronome-glow"></span>

@@ -359,6 +359,7 @@ The indicator strip is a reserved grid, not a fitted row. Its rules:
 - The pulse is opacity/glow only: no scale, transform or layout change. The current light holds for its click interval while a 180ms glow decays; exactly one indicator is current at every scheduled step. Pausing freezes the lit light; stopping clears it.
 - The BPM label stays centred below the strip on a stable row; changing subdivision must not move it.
 - Subdivision offers quarter, eighth, eighth-note triplet, sixteenth and sixteenth-note triplet (sextuplet) clicks - 4/8/12/16/24 indicators in a four-quarter-note bar. Ternary grids are metronome capability, independent of whether the exercise's notation contains triplets. Responsive tiers reduce the light sizes by viewport width only and reuse the same cells, so no anchor repositions.
+- A bar that is not a whole number of quarter notes keeps a fixed cell count (`ceil(bar length)`) whatever the grid, so anchors never move; the last cell may be partial or empty. When a ternary grid is incommensurate with such a bar (3/8 at sextuplets is 4.5 clicks per bar), the strip repeats on the rounded click count while the audible accent stays on the exact bar line - the strip shows click position, not the accent.
 
 ### 4.8 Timing-result legend
 
