@@ -551,7 +551,26 @@ impl LearningPolicy for AdaptiveLearningPolicy {
         // A settled attempt with no attributable performance cannot justify any
         // difficulty movement. Recover first: hold tempo, support and
         // precision, and never claim success from an unusable attempt.
-        if observation.outcome.is_settled()
+        //
+        // This is the recovery for the transition into missing input. If the
+        // next attempt also arrives with no usable performance, the player has
+        // not recovered, and the ordinary evidence path must still be allowed
+        // to adapt (a permanently held session would never reach focused
+        // practice). Only the first unusable attempt in a run holds.
+        let previous_attempt_unusable =
+            state
+                .attempts()
+                .iter()
+                .rev()
+                .nth(1)
+                .is_some_and(|previous| {
+                    previous.exercise == observation.exercise
+                        && previous.outcome.is_settled()
+                        && previous.canonical.expected > 0
+                        && previous.canonical.matched() == 0
+                });
+        if !previous_attempt_unusable
+            && observation.outcome.is_settled()
             && let Some(missing) =
                 missing_prerequisite(&ObservedCounts::from_canonical(observation.canonical))
             && missing.blocks_progression()
@@ -1589,6 +1608,43 @@ mod tests {
             GuidanceAction::RetryAfterInputCheck
         );
         assert!(decision.guidance.success_text().contains("No progress"));
+    }
+
+    #[test]
+    fn a_repeated_missing_input_attempt_resumes_difficulty_adaptation() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let mut state = LearningState::new(config.evidence_capacity);
+
+        // The transition into missing input gets one recovery pass.
+        let first = observation(1, 60.0, MetronomeSupport::Click, 0, 4);
+        state.record(&first, config.familiarisation_attempts);
+        let first_decision = decide_with(&state, &first, &config);
+        assert_eq!(
+            first_decision.explanation.code,
+            ExplanationCode::InputMissing
+        );
+        assert_eq!(first_decision.tempo, TempoRequest::Hold);
+
+        // A player who repeats the attempt with no input has not recovered:
+        // the ordinary difficulty path must not be held forever.
+        let mut reduced = false;
+        for attempt in 2..=6 {
+            let repeat = observation(attempt, 60.0, MetronomeSupport::Click, 0, 4);
+            state.record(&repeat, config.familiarisation_attempts);
+            let decision = decide_with(&state, &repeat, &config);
+            assert_ne!(decision.explanation.code, ExplanationCode::InputMissing);
+            if matches!(decision.tempo, TempoRequest::Set(_)) {
+                reduced = true;
+                break;
+            }
+        }
+        assert!(
+            reduced,
+            "repeated missing input still reaches a tempo reduction"
+        );
     }
 
     #[test]
