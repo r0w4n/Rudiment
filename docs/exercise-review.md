@@ -121,3 +121,11 @@ grid placement, repetition, selectors and structural links. They cannot
 establish physical limb use, genuine independence, sight-reading, feel or
 hardware latency. Simulated Web MIDI and headless browsers do not establish
 real-device behaviour.
+
+Tie rendering is a known product gap, not an accepted one: the production
+engraver clips a note whose requested duration crosses a barline instead of
+drawing a tie, so a profile's `notation_intent.rest_or_tie` can declare a tie
+that the notation cannot show. The browser coverage verifies engraved rests and
+the rendered onsets, but it cannot verify tie semantics until the engraver
+implements them and an owner accepts the resulting behaviour. Do not treat the
+absence of a tie test as evidence that ties work.

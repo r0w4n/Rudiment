@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect, selectDisplayMode, setCountIn } from './fixtures';
 
 type Rudiment = {
   renderScore(exercise: unknown): void;
@@ -225,6 +225,118 @@ test('mixed subdivisions and rests stay on the same beat-relative grid', async (
   within(second.restCentres[0], second.heads[0] - 2 * eighthGap, 3, 'leading rest on the grid');
   within(second.restCentres[1], second.heads[1] - 2 * eighthGap, 3, 'interior rest on the grid');
   expect(second.heads[0] - 6 - second.timeSignatureRight, 'clearance after the time signature in bar 2').toBeGreaterThan(4);
+});
+
+const vlq = (value: number): number[] => {
+  const out = [value & 127];
+  for (let rest = value >> 7; rest; rest >>= 7) out.unshift((rest & 127) | 128);
+  return out;
+};
+const metaText = (type: number, text: string): number[] => {
+  const bytes = Array.from(Buffer.from(text));
+  return [0xff, type, ...vlq(bytes.length), ...bytes];
+};
+
+// One two-bar 4/4 drum track at 480 PPQ carrying the same musical material the
+// notation and highway assertions read: an accented right snare, a soft left
+// snare, a simultaneous kick/snare/hat chord and a final snare followed by a
+// one-beat rest in the last bar.
+const sharedEventsMidi = (): Buffer => {
+  const track: number[] = [
+    ...vlq(0), 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, // 120 BPM
+    ...vlq(0), 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08, // 4/4
+    // Bar 1 beat 1: accented right-hand snare (velocity 110 >= 105).
+    ...vlq(0), ...metaText(0x05, 'R'), ...vlq(0), 0x99, 38, 110,
+    ...vlq(480), 0x89, 38, 0,
+    // Bar 1 beat 2: soft left-hand snare.
+    ...vlq(0), ...metaText(0x05, 'L'), ...vlq(0), 0x99, 38, 70,
+    ...vlq(480), 0x89, 38, 0,
+    // Bar 1 beat 3: one chord, three instruments, foot plus two right hands.
+    ...vlq(0), ...metaText(0x05, 'F'), ...vlq(0), ...metaText(0x05, 'R'), ...vlq(0), ...metaText(0x05, 'R'),
+    ...vlq(0), 0x99, 36, 100, ...vlq(0), 0x99, 38, 100, ...vlq(0), 0x99, 42, 100,
+    ...vlq(960), 0x89, 36, 0, ...vlq(0), 0x89, 38, 0, ...vlq(0), 0x89, 42, 0,
+    // Bar 2 beat 3: the final onset, then a one-beat rest to the barline.
+    ...vlq(960), ...metaText(0x05, 'R'), ...vlq(0), 0x99, 38, 100,
+    ...vlq(480), 0x89, 38, 0,
+    ...vlq(480), 0xff, 0x2f, 0x00,
+  ];
+  const head = Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xe0]);
+  const trackHead = Buffer.from([
+    0x4d, 0x54, 0x72, 0x6b,
+    (track.length >>> 24) & 255, (track.length >>> 16) & 255, (track.length >>> 8) & 255, track.length & 255,
+  ]);
+  return Buffer.concat([head, trackHead, Buffer.from(track)]);
+};
+
+test('one imported exercise drives notation, highway and playback from the same events', async ({ page }) => {
+  await page.route('**/shared-events.mid', route => route.fulfill({ status: 200, body: sharedEventsMidi(), contentType: 'audio/midi' }));
+  await page.goto('/');
+  await page.evaluate(() => (window as unknown as { rudiment: { loadBundledFromLibrary(name: string, title: string): void } })
+    .rudiment.loadBundledFromLibrary('shared-events.mid', 'Shared events'));
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Shared events');
+  await expect(page.locator('#notation svg .score-note').first()).toBeVisible();
+
+  // Notation is the reference reading of the same events.
+  const notation = await page.evaluate(() => [...document.querySelectorAll('#notation .score-note')].map(group => ({
+    beat: Number((group as HTMLElement).dataset.beat),
+    bar: Number((group as HTMLElement).dataset.scoreBar),
+    midi: (group as HTMLElement).dataset.midiNotes,
+    accent: (group as HTMLElement).dataset.accent === 'true',
+    hands: [...group.querySelectorAll('.vf-annotation > text')].map(text => text.textContent).join(''),
+  })));
+  expect(notation.map(note => note.beat), 'one engraved group per onset').toEqual([0, 1, 2, 6]);
+  expect(notation.map(note => note.bar), 'first and last bar are both represented').toEqual([0, 0, 0, 1]);
+  expect(notation[0]).toMatchObject({ accent: true, hands: 'R' });
+  expect(notation[1]).toMatchObject({ accent: false, hands: 'L' });
+  expect(notation[2].midi, 'simultaneous instruments share one chord').toBe('36,38,42');
+  expect(notation[2].hands, 'one label per hand on the mixed chord').toBe('R');
+  await expect(page.locator('#notation [data-score-rest]').first(), 'trailing silence is engraved as a rest').toBeVisible();
+
+  // Highway reads the same exercise through the presentation controller while
+  // playback consumes every expected event in transport order.
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await selectDisplayMode(page, 'Highway');
+  await expect(page.locator('#highway svg')).toBeVisible();
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  const observed = await page.evaluate(async () => {
+    const app = (window as any).rudiment;
+    const notes = new Map<string, { position: number; instrument: string; hand: string; accent: boolean }>();
+    const judgements: Record<string, string | null> = {};
+    const deadline = performance.now() + 20_000;
+    let beat = 0;
+    while (beat < 7.8 && performance.now() < deadline) {
+      beat = Math.max(beat, app.audioDiagnostics().currentBeat);
+      for (const node of document.querySelectorAll('.highway-note[data-iteration="0"]')) {
+        const id = node.getAttribute('data-note-id')!;
+        judgements[id] = node.getAttribute('data-judgement');
+        if (notes.has(id)) continue;
+        notes.set(id, {
+          position: Number(node.getAttribute('data-position')),
+          instrument: node.getAttribute('data-instrument')!,
+          hand: node.querySelector('.highway-hand')?.textContent ?? '',
+          accent: Boolean(node.querySelector('.highway-accent')),
+        });
+      }
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    }
+    return { beat, notes: [...notes.values()], judgements };
+  });
+  expect(observed.beat, 'playback reached the final expected onset').toBeGreaterThanOrEqual(7.8);
+  const positions = observed.notes.map(note => note.position).sort((a, b) => a - b);
+  expect(positions, 'highway onsets equal the notation onsets, including multiplicity').toEqual([0, 1, 2, 2, 2, 6]);
+  const at = (position: number) => observed.notes.filter(note => note.position === position);
+  expect(at(0)[0]).toMatchObject({ instrument: 'snare', hand: 'R', accent: true });
+  expect(at(1)[0]).toMatchObject({ instrument: 'snare', hand: 'L', accent: false });
+  expect(at(2).map(note => note.instrument).sort(), 'the chord keeps all three instruments').toEqual(['closed_hat', 'kick', 'snare']);
+  expect(at(2).filter(note => note.hand === 'R').length, 'both right-hand strokes on the chord are labelled').toBe(2);
+  expect(at(6)[0]).toMatchObject({ instrument: 'snare', hand: 'R' });
+  // Every expected event is consumed by the transport; the rest after the
+  // final onset stays silent because no event exists there.
+  expect(Object.values(observed.judgements).every(judgement => judgement !== 'expected')).toBe(true);
+  await page.getByRole('button', { name: /Pause/ }).click();
 });
 
 test('sixteen semiquavers keep balanced spacing on one shared beat map', async ({ page }) => {
