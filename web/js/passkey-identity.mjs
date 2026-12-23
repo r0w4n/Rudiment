@@ -183,9 +183,35 @@ const pointMultiply = (scalar, point) => {
   return result;
 };
 
+const modPow = (base, exponent, modulus) => {
+  let result = 1n;
+  let factor = mod(base, modulus);
+  let remaining = exponent;
+  while (remaining > 0n) {
+    if (remaining & 1n) result = mod(result * factor, modulus);
+    factor = mod(factor * factor, modulus);
+    remaining >>= 1n;
+  }
+  return result;
+};
+
 const bytesToBigInt = (bytes) => bytes.reduce((value, byte) => (value << 8n) | BigInt(byte), 0n);
 
 const bigIntTo32Bytes = (value) => hexToBytes(value.toString(16).padStart(64, '0'));
+
+/** Decode a 32-byte x-only public key to the even-y curve point. */
+const liftX = (publicKey) => {
+  const bytes = publicKey instanceof Uint8Array ? publicKey : hexToBytes(publicKey);
+  if (bytes.length !== 32) throw new PasskeyIdentityError('invalid-public-key', 'A Nostr public key is 32 bytes.');
+  const x = bytesToBigInt(bytes);
+  if (x >= SECP_P) throw new PasskeyIdentityError('invalid-public-key', 'The public key is outside the field.');
+  const ySquared = mod(x * x * x + 7n, SECP_P);
+  const y = modPow(ySquared, (SECP_P + 1n) / 4n, SECP_P);
+  if (mod(y * y, SECP_P) !== ySquared) {
+    throw new PasskeyIdentityError('invalid-public-key', 'The public key is not on secp256k1.');
+  }
+  return [x, y & 1n ? SECP_P - y : y];
+};
 
 const validateSecretScalar = (secretKey) => {
   const scalar = bytesToBigInt(secretKey);
@@ -206,6 +232,84 @@ export function nostrIdentity(secretKey) {
     publicKey: bytesToHex(publicKey),
     npub: bech32Encode('npub', publicKey),
   };
+}
+
+/**
+ * X-only ECDH shared secret: the x coordinate of `secret * publicKey`.
+ * NIP-44 derives its conversation key from exactly these 32 bytes.
+ */
+export function nostrSharedSecret(secretKey, publicKey) {
+  const secret = secretKey instanceof Uint8Array ? secretKey : hexToBytes(secretKey);
+  if (secret.length !== 32) throw new PasskeyIdentityError('invalid-secret-key', 'A Nostr secret key is 32 bytes.');
+  const shared = pointMultiply(validateSecretScalar(secret), liftX(publicKey));
+  if (!shared) throw new PasskeyIdentityError('invalid-public-key', 'The shared point is at infinity.');
+  return bigIntTo32Bytes(shared[0]);
+}
+
+const concatBytes = (...parts) => {
+  const total = parts.reduce((length, part) => length + part.length, 0);
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    result.set(part, offset);
+    offset += part.length;
+  }
+  return result;
+};
+
+const sha256 = async (data, crypto) => new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+
+const taggedHash = async (tag, message, crypto) => {
+  const tagHash = await sha256(new TextEncoder().encode(tag), crypto);
+  return sha256(concatBytes(tagHash, tagHash, message), crypto);
+};
+
+/**
+ * BIP340 Schnorr signature over a 32-byte message hash (the Nostr event id).
+ * Returns the 64-byte `r || s` signature.
+ */
+export async function schnorrSign(secretKey, message, { crypto = globalThis.crypto, aux } = {}) {
+  requireSubtle(crypto);
+  const secret = secretKey instanceof Uint8Array ? secretKey : hexToBytes(secretKey);
+  const digest = message instanceof Uint8Array ? message : hexToBytes(message);
+  if (digest.length !== 32) throw new PasskeyIdentityError('invalid-message', 'Schnorr signs a 32-byte digest.');
+  const d0 = validateSecretScalar(secret);
+  const point = pointMultiply(d0, [SECP_GX, SECP_GY]);
+  const d = point[1] & 1n ? SECP_N - d0 : d0;
+  const px = bigIntTo32Bytes(point[0]);
+  const auxBytes = aux ?? crypto.getRandomValues(new Uint8Array(32));
+  const auxHash = await taggedHash('BIP0340/aux', auxBytes, crypto);
+  const secretBytes = bigIntTo32Bytes(d);
+  const masked = secretBytes.map((byte, index) => byte ^ auxHash[index]);
+  const nonce = mod(bytesToBigInt(await taggedHash('BIP0340/nonce', concatBytes(masked, px, digest), crypto)), SECP_N);
+  if (nonce === 0n) throw new PasskeyIdentityError('invalid-nonce', 'The Schnorr nonce is zero.');
+  const noncePoint = pointMultiply(nonce, [SECP_GX, SECP_GY]);
+  const k = noncePoint[1] & 1n ? SECP_N - nonce : nonce;
+  const rx = bigIntTo32Bytes(noncePoint[0]);
+  const challenge = mod(bytesToBigInt(await taggedHash('BIP0340/challenge', concatBytes(rx, px, digest), crypto)), SECP_N);
+  return concatBytes(rx, bigIntTo32Bytes(mod(k + challenge * d, SECP_N)));
+}
+
+/** Verify a BIP340 signature. Used by tests and by peers before trusting an event. */
+export async function schnorrVerify(publicKey, message, signature, { crypto = globalThis.crypto } = {}) {
+  requireSubtle(crypto);
+  const sig = signature instanceof Uint8Array ? signature : hexToBytes(signature);
+  const digest = message instanceof Uint8Array ? message : hexToBytes(message);
+  if (sig.length !== 64 || digest.length !== 32) return false;
+  try {
+    const point = liftX(publicKey);
+    const r = bytesToBigInt(sig.slice(0, 32));
+    const s = bytesToBigInt(sig.slice(32));
+    if (r >= SECP_P || s >= SECP_N) return false;
+    const challenge = mod(
+      bytesToBigInt(await taggedHash('BIP0340/challenge', concatBytes(sig.slice(0, 32), bigIntTo32Bytes(point[0]), digest), crypto)),
+      SECP_N,
+    );
+    const candidate = pointAdd(pointMultiply(s, [SECP_GX, SECP_GY]), pointMultiply(SECP_N - challenge, point));
+    return Boolean(candidate) && !(candidate[1] & 1n) && candidate[0] === r;
+  } catch {
+    return false;
+  }
 }
 
 /** Generate a fresh secret. Rejection sampling keeps it inside the curve order. */
