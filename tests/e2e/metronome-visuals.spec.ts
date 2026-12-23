@@ -573,6 +573,16 @@ test('exactly one indicator is current and it advances one step at a time', asyn
   for (let index = 1; index < sequence.length; index++) {
     expect(sequence[index], `step ${index} advances one indicator`).toBe((sequence[index - 1]! + 1) % 16);
   }
+  // Pause freezes exactly the one lit indicator, and resume must release it
+  // before adopting the next one - the defensive clearing path in armLights.
+  await page.getByRole('button', { name: /Pause/ }).click();
+  const frozen = await page.evaluate<number>(readLitIndex);
+  expect(frozen).toBeGreaterThanOrEqual(0);
+  await page.waitForTimeout(250);
+  expect(await page.evaluate<number>(readLitIndex)).toBe(frozen);
+  await page.getByRole('button', { name: /Resume/ }).click();
+  await expect.poll(() => page.evaluate<number>(readLitIndex), { timeout: 4000 }).not.toBe(frozen);
+  await expect(page.locator('.visual-metronome-beats i.current')).toHaveCount(1);
 });
 
 test('subdivision lights advance one click at a time and a reset restarts them', async ({ page }) => {

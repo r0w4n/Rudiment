@@ -380,7 +380,6 @@ const visualMetronome = {
       });
       this.dots=[...root.querySelectorAll('.visual-metronome-beats i')];
       this.dotsKey=key;
-      this.lastLitIndex=null;
     }
     return this.dots;
   },
@@ -394,10 +393,9 @@ const visualMetronome = {
     // ANY other lit dot rather than only the remembered index: a markup swap
     // or a missed transition must never leave a second indicator lit.
     const lit=dots.filter(dot=>dot.classList.contains('current'));
-    if(lit.length===1&&lit[0]===next){this.lastLitIndex=index;return;}
+    if(lit.length===1&&lit[0]===next)return;
     for(const dot of lit)if(dot!==next)this.lightTransition(dot,false,event.performanceTime);
     if(!next.classList.contains('current'))this.lightTransition(next,true,event.performanceTime);
-    this.lastLitIndex=index;
   },
   lightTransition(dot,lit,startTime){
     // Only the opacity of a static highlight (including its shadow) changes.
@@ -469,11 +467,10 @@ const visualMetronome = {
       dot.classList.remove('current');
       dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
     });
-    this.lastLitIndex=null;
     root.setAttribute('aria-label',this.accessibleLabel());
   },
   stop(){
-    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.dotsKey=null;this.lastLitIndex=null;
+    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.dotsKey=null;
     const root=this.metronomeRoot();if(!root)return;
     root.classList.remove('active','count-in');
     delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;
@@ -492,7 +489,7 @@ const visualMetronome = {
   // transport is stopped. The next run's stop()/arming rebuilds the lit state
   // from actual playback timing; no beat is invented to restore the picture.
   freeze(){
-    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.dotsKey=null;this.lastLitIndex=null;
+    this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.dotsKey=null;
     const root=this.metronomeRoot();if(!root)return;
     // Keep the frozen dot's 'current' class (the cancelled highlight falls
     // back to the CSS opacity, so the lit dot - including the downbeat

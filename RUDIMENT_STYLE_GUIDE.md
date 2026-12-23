@@ -358,7 +358,7 @@ The indicator strip is a reserved grid, not a fitted row. Its rules:
 - The first beat keeps amber and the remaining main beats the established teal; subdivision lights use teal. Inactive first beat, active first beat, normal beats and subdivisions each have a distinct appearance (ring, fill, brightness and glow), so the active step is apparent without relying on hue.
 - The pulse is opacity/glow only: no scale, transform or layout change. The current light holds for its click interval while a 180ms glow decays; exactly one indicator is current at every scheduled step. Pausing freezes the lit light; stopping clears it.
 - The BPM label stays centred below the strip on a stable row; changing subdivision must not move it.
-- Responsive tiers reduce the light sizes and the reserved budget by viewport width only. Triplet/sextuplet grids reuse the same cells and need no anchor repositioning.
+- Responsive tiers reduce the light sizes and the reserved budget by viewport width only; narrow tiers reserve the sixteenth grid, and the ternary-grid delivery revisits their budget before sextuplets become selectable there. Triplet/sextuplet grids reuse the same cells and need no anchor repositioning.
 
 ### 4.8 Timing-result legend
 
