@@ -128,14 +128,22 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
 
     // Stage 2: the first isolated offbeats. Two eighth offbeats sit in
     // separate bars while the quarter pulse stays the anchor, so the offbeat
-    // share stays below the dense stage's 0.5 floor.
+    // share stays below the dense stage's 0.5 floor. The S04 displacement
+    // pair follows #571 B: A delays one quarter to its adjacent eighth, B
+    // delays a second quarter in a distinct bar. The assessment is excluded
+    // from the teaching view.
     let sparse = stage(2);
     assert_eq!(
         sparse
             .iter()
             .map(|step| step.exercise_id)
             .collect::<Vec<_>>(),
-        ["s03_isolated_offbeat", "s03_isolated_offbeat_placement"]
+        [
+            "s03_isolated_offbeat",
+            "s03_isolated_offbeat_placement",
+            "s04_eighth_displacement",
+            "s04_eighth_displacement_placement"
+        ]
     );
     for step in &sparse {
         let features = features(step);
@@ -157,6 +165,23 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
             step.exercise_id
         );
     }
+    // The two displacement studies really add offbeats: A has three and B four
+    // eighth positions, and the assessment never enters this stage.
+    let offbeat_share = |id: &str| {
+        let step = steps
+            .iter()
+            .find(|step| step.exercise_id == id)
+            .unwrap_or_else(|| panic!("{id} is a pathway step"));
+        features(step).offbeat_onset_share
+    };
+    assert_eq!(offbeat_share("s04_eighth_displacement"), 0.1875);
+    assert_eq!(offbeat_share("s04_eighth_displacement_placement"), 0.25);
+    assert!(
+        !steps
+            .iter()
+            .any(|step| step.exercise_id == "s04_eighth_displacement_assessment"),
+        "assessment material stays out of the teaching pathway"
+    );
 
     // Stage 3: offbeat onsets read against the still-present on-beat
     // pulse, with no rest or displacement content yet.
