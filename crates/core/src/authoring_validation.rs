@@ -92,10 +92,15 @@ impl QuarterPosition {
         self.denominator
     }
 
-    pub fn is_on_grid(self, grid: Grid) -> bool {
-        self.numerator
-            .checked_mul(u64::from(grid.subdivisions_per_beat))
-            .is_some_and(|scaled| scaled % self.denominator == 0)
+    /// Whether this position falls on the grid. `Grid` counts subdivisions of
+    /// a *meter beat*, not of a quarter note: in 6/8 one beat is an eighth and
+    /// in 2/2 it is a half note. A position is on the grid when it is a whole
+    /// number of `1 / (subdivisions * meter_denominator / 4)` units.
+    pub fn is_on_grid(self, grid: Grid, meter: Meter) -> bool {
+        let scaled = u128::from(self.numerator)
+            * u128::from(grid.subdivisions_per_beat)
+            * u128::from(meter.denominator);
+        scaled % (u128::from(self.denominator) * 4) == 0
     }
 
     pub fn checked_sub(self, other: Self) -> Option<Self> {
@@ -503,13 +508,13 @@ pub fn compare_with_transfers(
     let mut b = right.to_vec();
     a.sort();
     b.sort();
-    let set_a: BTreeSet<OnsetKey> = a.iter().copied().collect();
-    let set_b: BTreeSet<OnsetKey> = b.iter().copied().collect();
-    let removed: BTreeSet<OnsetKey> = set_a.difference(&set_b).copied().collect();
-    let added: BTreeSet<OnsetKey> = set_b.difference(&set_a).copied().collect();
+    let counts_a = onset_counts(&a);
+    let counts_b = onset_counts(&b);
+    let removed = multiset_difference(&counts_a, &counts_b);
+    let added = multiset_difference(&counts_b, &counts_a);
 
-    let mut declared_from = BTreeSet::new();
-    let mut declared_to = BTreeSet::new();
+    let mut declared_from: BTreeMap<OnsetKey, usize> = BTreeMap::new();
+    let mut declared_to: BTreeMap<OnsetKey, usize> = BTreeMap::new();
     for declaration in declarations {
         if declaration.from_role == declaration.to_role {
             return Err(TransferError::RolesNotChanged);
@@ -519,10 +524,10 @@ pub fn compare_with_transfers(
         {
             return Err(TransferError::PositionChanged);
         }
-        declared_from.insert(declaration.from);
-        declared_to.insert(declaration.to);
+        *declared_from.entry(declaration.from).or_insert(0) += 1;
+        *declared_to.entry(declaration.to).or_insert(0) += 1;
     }
-    if declared_from != removed || declared_to != added {
+    if declared_from != onset_counts(&removed) || declared_to != onset_counts(&added) {
         if removed.is_empty() && added.is_empty() {
             return Err(TransferError::DeclaredTransferDidNotOccur);
         }
@@ -599,21 +604,34 @@ pub struct NearMatch {
     pub shared_onsets: usize,
 }
 
+/// Every velocity for each onset identity, sorted so duplicate strokes keep
+/// their multiplicity instead of collapsing into one map entry.
+fn velocities_by_key(onsets: &[MusicalOnset]) -> BTreeMap<OnsetKey, Vec<u8>> {
+    let mut velocities: BTreeMap<OnsetKey, Vec<u8>> = BTreeMap::new();
+    for onset in onsets {
+        velocities
+            .entry(onset.key())
+            .or_default()
+            .push(onset.velocity);
+    }
+    for values in velocities.values_mut() {
+        values.sort();
+    }
+    velocities
+}
+
 pub fn near_match(left: &[MusicalOnset], right: &[MusicalOnset]) -> NearMatch {
     let left_keys: Vec<OnsetKey> = left.iter().map(MusicalOnset::key).collect();
     let right_keys: Vec<OnsetKey> = right.iter().map(MusicalOnset::key).collect();
-    let set_left: BTreeSet<OnsetKey> = left_keys.iter().copied().collect();
-    let set_right: BTreeSet<OnsetKey> = right_keys.iter().copied().collect();
-    let shared_onsets = set_left.intersection(&set_right).count();
+    let counts_left = onset_counts(&left_keys);
+    let counts_right = onset_counts(&right_keys);
+    let shared_onsets = counts_left
+        .iter()
+        .map(|(key, count)| count.min(counts_right.get(key).unwrap_or(&0)))
+        .sum();
+    let left_velocity = velocities_by_key(left);
+    let right_velocity = velocities_by_key(right);
     let difference = if left_keys == right_keys {
-        let mut left_velocity: BTreeMap<OnsetKey, u8> = BTreeMap::new();
-        for onset in left {
-            left_velocity.insert(onset.key(), onset.velocity);
-        }
-        let mut right_velocity: BTreeMap<OnsetKey, u8> = BTreeMap::new();
-        for onset in right {
-            right_velocity.insert(onset.key(), onset.velocity);
-        }
         if left_velocity == right_velocity {
             MusicalDifference::Duplicate
         } else {
@@ -622,23 +640,19 @@ pub fn near_match(left: &[MusicalOnset], right: &[MusicalOnset]) -> NearMatch {
     } else {
         compare(&left_keys, &right_keys)
     };
-    let mut left_velocity: BTreeMap<OnsetKey, u8> = BTreeMap::new();
-    for onset in left {
-        left_velocity.insert(onset.key(), onset.velocity);
+    // Pair the sorted velocities of each identity occurrence by occurrence so
+    // a changed second stroke is reported even when the first is unchanged.
+    let mut velocity_changes = Vec::new();
+    for (key, left_values) in &left_velocity {
+        let Some(right_values) = right_velocity.get(key) else {
+            continue;
+        };
+        for (left, right) in left_values.iter().zip(right_values.iter()) {
+            if left != right {
+                velocity_changes.push((*key, *left, *right));
+            }
+        }
     }
-    let mut right_velocity: BTreeMap<OnsetKey, u8> = BTreeMap::new();
-    for onset in right {
-        right_velocity.insert(onset.key(), onset.velocity);
-    }
-    let velocity_changes = left_velocity
-        .iter()
-        .filter_map(|(key, left)| {
-            right_velocity
-                .get(key)
-                .filter(|right| *right != left)
-                .map(|right| (*key, *left, *right))
-        })
-        .collect();
     NearMatch {
         difference,
         velocity_changes,
@@ -667,6 +681,31 @@ pub fn shortest_bar_period(keys: &[OnsetKey]) -> Option<u32> {
     })
 }
 
+/// Count each onset occurrence, preserving multiplicity.
+fn onset_counts(keys: &[OnsetKey]) -> BTreeMap<OnsetKey, usize> {
+    let mut counts = BTreeMap::new();
+    for key in keys {
+        *counts.entry(*key).or_insert(0) += 1;
+    }
+    counts
+}
+
+/// The entries of `left` that are not matched by `right`, with multiplicity.
+/// `[X, X]` minus `[X]` is `[X]`, not nothing.
+fn multiset_difference(
+    left: &BTreeMap<OnsetKey, usize>,
+    right: &BTreeMap<OnsetKey, usize>,
+) -> Vec<OnsetKey> {
+    let mut difference = Vec::new();
+    for (key, count) in left {
+        let matched = right.get(key).copied().unwrap_or(0);
+        for _ in 0..count.saturating_sub(matched) {
+            difference.push(*key);
+        }
+    }
+    difference
+}
+
 /// Compare two onset multisets. A hash equality alone never certifies
 /// originality; this reports *what* differs so a reviewer can judge it.
 pub fn compare(left: &[OnsetKey], right: &[OnsetKey]) -> MusicalDifference {
@@ -677,10 +716,10 @@ pub fn compare(left: &[OnsetKey], right: &[OnsetKey]) -> MusicalDifference {
     if a == b {
         return MusicalDifference::Duplicate;
     }
-    let set_a: BTreeSet<OnsetKey> = a.iter().copied().collect();
-    let set_b: BTreeSet<OnsetKey> = b.iter().copied().collect();
-    let added: Vec<OnsetKey> = set_b.difference(&set_a).copied().collect();
-    let removed: Vec<OnsetKey> = set_a.difference(&set_b).copied().collect();
+    let counts_a = onset_counts(&a);
+    let counts_b = onset_counts(&b);
+    let added: Vec<OnsetKey> = multiset_difference(&counts_b, &counts_a);
+    let removed: Vec<OnsetKey> = multiset_difference(&counts_a, &counts_b);
     if added.len() == removed.len() {
         if let Some(shift) = rotation_shift(&a, &b) {
             return MusicalDifference::BarRotation { shift };
@@ -765,6 +804,14 @@ pub enum MusicalProfileError {
     LimbNotResolved {
         event: String,
     },
+    FootInstrumentNeedsFootLimb {
+        event: String,
+        limb: Limb,
+    },
+    FootLimbOnHandInstrument {
+        event: String,
+        limb: Limb,
+    },
     SilenceContainsReadingOnset {
         bar: u32,
         offset: QuarterPosition,
@@ -812,6 +859,14 @@ impl fmt::Display for MusicalProfileError {
                     "{event}: a bare foot marker never resolves to a limb"
                 )
             }
+            Self::FootInstrumentNeedsFootLimb { event, limb } => write!(
+                formatter,
+                "{event}: foot instrument assigned hand limb {limb}"
+            ),
+            Self::FootLimbOnHandInstrument { event, limb } => write!(
+                formatter,
+                "{event}: hand instrument assigned foot limb {limb}"
+            ),
             Self::SilenceContainsReadingOnset { bar, offset } => write!(
                 formatter,
                 "required silence at bar {bar} offset {offset} contains a reading onset"
@@ -905,24 +960,38 @@ pub fn reconcile_with_midi(
         let Some(limb) = assignments.get(&key) else {
             continue;
         };
-        match onset.hand {
-            Hand::R if !matches!(limb, Limb::Rh) => {
+        let foot_instrument = is_foot_instrument(onset);
+        match (onset.hand, limb) {
+            (Hand::R, assigned) if !matches!(assigned, Limb::Rh) => {
                 errors.push(MusicalProfileError::StickingDisagreesWithLimb {
                     event: key.to_string(),
                     marker: Hand::R,
-                    limb: *limb,
+                    limb: *assigned,
                 });
             }
-            Hand::L if !matches!(limb, Limb::Lh) => {
+            (Hand::L, assigned) if !matches!(assigned, Limb::Lh) => {
                 errors.push(MusicalProfileError::StickingDisagreesWithLimb {
                     event: key.to_string(),
                     marker: Hand::L,
-                    limb: *limb,
+                    limb: *assigned,
                 });
             }
-            Hand::Unknown if matches!(limb, Limb::Rf | Limb::Lf) => {
-                errors.push(MusicalProfileError::LimbNotResolved {
+            // A bare `F` marker is fine once the profile resolves it to a foot
+            // limb - but only for material that is actually played by a foot.
+            (Hand::Unknown, assigned @ (Limb::Rf | Limb::Lf)) if foot_instrument => {
+                let _ = assigned;
+            }
+            (Hand::Unknown, assigned @ (Limb::Rf | Limb::Lf)) => {
+                errors.push(MusicalProfileError::FootLimbOnHandInstrument {
                     event: key.to_string(),
+                    limb: *assigned,
+                });
+            }
+            // Conversely, a foot instrument cannot be played by a hand.
+            (_, assigned @ (Limb::Rh | Limb::Lh)) if foot_instrument => {
+                errors.push(MusicalProfileError::FootInstrumentNeedsFootLimb {
+                    event: key.to_string(),
+                    limb: *assigned,
                 });
             }
             _ => {}
@@ -982,6 +1051,13 @@ pub fn reconcile_with_midi(
     errors
 }
 
+/// Whether this onset is physically played by a foot: kick, pedal hi-hat, or a
+/// pedal-articulated hat. A hand limb on one of these is a contradiction.
+fn is_foot_instrument(onset: &MusicalOnset) -> bool {
+    matches!(onset.instrument, Instrument::Kick | Instrument::PedalHat)
+        || onset.articulation == crate::Articulation::Pedal
+}
+
 fn profile_key(event: &crate::authoring::EventRef, meter: Meter) -> OnsetKey {
     OnsetKey {
         bar: event.bar,
@@ -1028,6 +1104,13 @@ pub struct MusicalExpectation {
     pub fixed_limbs: BTreeSet<Limb>,
     /// One complete cycle per fixed limb, as onset keys relative to the cycle.
     pub fixed_cycles: BTreeMap<Limb, Vec<OnsetKey>>,
+    /// Independently authored dynamic layer (0 ghost, 1 ordinary, 2 accent,
+    /// 3 strong accent) per onset. Empty means dynamics are not asserted.
+    pub dynamics: BTreeMap<OnsetKey, u8>,
+    /// Whether the reading line moves between pulses. C7 only demands a
+    /// reader-only attack once it does; at entry level shared and anchor-only
+    /// attacks are enough.
+    pub reading_moves_between_pulses: bool,
 }
 
 /// Evaluate the Reed-like criteria R1-R8 against independent expectations.
@@ -1045,7 +1128,7 @@ pub fn check_reed_like(
     }
     // R2: every reading onset lies on the grid.
     for key in &expected_reading {
-        if !key.offset.is_on_grid(expected.grid) {
+        if !key.offset.is_on_grid(expected.grid, expected.meter) {
             failures.push((
                 Criterion::R2,
                 format!("reading onset {key} is off the declared grid"),
@@ -1087,35 +1170,82 @@ pub fn check_reed_like(
         }
     }
     // R5: exact placement - no unaccounted reading onset, none missing.
+    // Project the reading line from the evidence independently of the brief
+    // (by its instrument, and by its reading limb when one is designated), so
+    // an *extra* reading onset cannot hide inside the expected set.
+    let reading_notes: BTreeSet<u8> = expected_reading.iter().map(|key| key.note).collect();
     let actual_reading: BTreeSet<OnsetKey> = actual
         .iter()
-        .filter(|key| expected_reading.contains(key))
+        .filter(|key| reading_notes.contains(&key.note))
+        .filter(|key| match expected.reading_limb {
+            Some(limb) => expected.limbs.get(key) == Some(&limb),
+            None => true,
+        })
         .copied()
         .collect();
     if actual_reading != expected_reading {
+        let extra: Vec<String> = actual_reading
+            .difference(&expected_reading)
+            .map(ToString::to_string)
+            .collect();
+        let missing: Vec<String> = expected_reading
+            .difference(&actual_reading)
+            .map(ToString::to_string)
+            .collect();
         failures.push((
             Criterion::R5,
-            "the reading onsets do not match the brief exactly".into(),
+            format!(
+                "the reading onsets do not match the brief exactly (extra: {extra:?}, missing: {missing:?})"
+            ),
         ));
     }
-    // R6: no untaught flams, drags or dynamics. A second stroke of the same
-    // note close to a reading onset is a flam/drag the brief did not declare.
+    // R6: no untaught flams, drags, rolls or dynamics. A second stroke of the
+    // same note close to a reading onset is a flam/drag the brief did not
+    // declare; a run of three or more is a roll. Dynamic layers must match the
+    // independently authored expectation.
+    let mut stroke_run = 1usize;
     for window in evidence.onsets.windows(2) {
         let (first, second) = (&window[0], &window[1]);
-        if first.note == second.note
+        let close = first.note == second.note
             && first.bar == second.bar
-            && second
-                .offset
-                .checked_sub(first.offset)
-                .is_some_and(|gap| gap < QuarterPosition::new(1, 4) && gap != QuarterPosition::ZERO)
-        {
-            failures.push((
-                Criterion::R6,
-                format!(
-                    "untaught flam or drag at bar {} offset {}",
-                    first.bar, second.offset
-                ),
-            ));
+            && second.offset.checked_sub(first.offset).is_some_and(|gap| {
+                gap < QuarterPosition::new(1, 4) && gap != QuarterPosition::ZERO
+            });
+        if close {
+            stroke_run += 1;
+            if stroke_run >= 3 {
+                failures.push((
+                    Criterion::R6,
+                    format!(
+                        "untaught roll at bar {} offset {}",
+                        first.bar, second.offset
+                    ),
+                ));
+            } else {
+                failures.push((
+                    Criterion::R6,
+                    format!(
+                        "untaught flam or drag at bar {} offset {}",
+                        first.bar, second.offset
+                    ),
+                ));
+            }
+        } else {
+            stroke_run = 1;
+        }
+    }
+    for onset in &evidence.onsets {
+        if let Some(expected_layer) = expected.dynamics.get(&onset.key()) {
+            let actual_layer = dynamic_layer(onset.velocity);
+            if actual_layer != *expected_layer {
+                failures.push((
+                    Criterion::R6,
+                    format!(
+                        "untaught dynamic layer {actual_layer} (expected {expected_layer}) at bar {} offset {}",
+                        onset.bar, onset.offset
+                    ),
+                ));
+            }
         }
     }
     // R7: the reading line is extractable as an instrument-independent onset
@@ -1241,10 +1371,23 @@ pub fn check_chester_like(
     let reader_only = reading_positions.difference(&system_positions).count();
     let reading_bars: BTreeSet<u32> = reading.iter().map(|key| key.bar).collect();
     let system_bars: BTreeSet<u32> = expected.system.iter().map(|key| key.bar).collect();
-    if shared == 0 || anchor_only == 0 || reader_only == 0 {
+    // Entry-level reading may stay on the system's pulses: shared and
+    // anchor-only attacks are mandatory there. Reader-only attacks become
+    // mandatory once the reading line moves between pulses.
+    if shared == 0
+        || anchor_only == 0
+        || (expected.reading_moves_between_pulses && reader_only == 0)
+    {
         failures.push((
             Criterion::C7,
-            "the reading line needs shared, anchor-only and reader-only attacks".into(),
+            format!(
+                "the reading line needs shared and anchor-only attacks (shared {shared}, anchor-only {anchor_only}){}",
+                if expected.reading_moves_between_pulses {
+                    format!(" and reader-only attacks once it moves between pulses (reader-only {reader_only})")
+                } else {
+                    String::new()
+                }
+            ),
         ));
     }
     if !reading_bars.is_subset(&system_bars) {
@@ -1522,6 +1665,9 @@ mod tests {
             .iter()
             .map(|event| (*event, Limb::Rh))
             .collect::<BTreeMap<_, _>>();
+        // The brief is one ordinary/accented snare line, authored here rather
+        // than read back from the MIDI fixture.
+        let dynamics = reading.iter().map(|event| (*event, 2)).collect();
         MusicalExpectation {
             meter: meter(),
             grid: grid(),
@@ -1532,6 +1678,8 @@ mod tests {
             reading_limb: None,
             fixed_limbs: BTreeSet::new(),
             fixed_cycles: BTreeMap::new(),
+            dynamics,
+            reading_moves_between_pulses: false,
         }
     }
 
@@ -1689,6 +1837,31 @@ mod tests {
     }
 
     #[test]
+    fn grid_subdivisions_follow_the_meter_beat() {
+        let six_eight = Meter {
+            numerator: 6,
+            denominator: 8,
+        };
+        let two_two = Meter {
+            numerator: 2,
+            denominator: 2,
+        };
+        let two_per_beat = Grid {
+            subdivisions_per_beat: 2,
+        };
+        // 6/8: the beat is an eighth, so two subdivisions per beat is a
+        // sixteenth grid. An eighth (1/2 quarter) and a sixteenth (1/4) are on
+        // it; a triplet eighth (1/3) is not.
+        assert!(QuarterPosition::new(1, 2).is_on_grid(two_per_beat, six_eight));
+        assert!(QuarterPosition::new(1, 4).is_on_grid(two_per_beat, six_eight));
+        assert!(!QuarterPosition::new(1, 3).is_on_grid(two_per_beat, six_eight));
+        // 2/2: the beat is a half note, so two subdivisions per beat is a
+        // quarter grid. A quarter is on it; an eighth is not.
+        assert!(QuarterPosition::new(1, 1).is_on_grid(two_per_beat, two_two));
+        assert!(!QuarterPosition::new(1, 2).is_on_grid(two_per_beat, two_two));
+    }
+
+    #[test]
     fn a_valid_reader_profile_reconciles_with_its_midi() {
         let evidence = snare_evidence();
         let expected = expectation();
@@ -1700,8 +1873,11 @@ mod tests {
     }
 
     #[test]
-    fn a_metadata_only_change_is_still_a_duplicate() {
-        // The same onsets with a different file name, title and track name.
+    fn reordered_onsets_are_still_a_duplicate() {
+        // Onset order is not musical identity. File metadata and encoding are
+        // covered separately by `a_renamed_reencoded_clone_is_still_a_duplicate`,
+        // which builds real exercises with different IDs, titles, track names
+        // and PPQ resolutions.
         let left = snare_evidence();
         let mut right = snare_evidence();
         right.onsets.reverse();
@@ -1773,6 +1949,73 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_multiplicity_is_compared_as_a_multiset() {
+        let x = key(1, 0, 1, 38);
+        let y = key(1, 1, 1, 38);
+        // [X, X] vs [X, Y]: the removed X cannot hide behind the shared X.
+        assert_eq!(
+            compare(&[x, x], &[x, y]),
+            MusicalDifference::Different,
+            "one X was removed even though another X remains"
+        );
+        // [X] vs [X, X]: a duplicated stroke is an addition, not "Different".
+        assert_eq!(compare(&[x], &[x, x]), MusicalDifference::Added(vec![x]));
+        assert_eq!(compare(&[x, x], &[x]), MusicalDifference::Removed(vec![x]));
+        // A declaration must account for the actual multiplicity too. A
+        // transfer keeps the rhythmic position and changes only the role.
+        let moved = key(1, 0, 1, 42);
+        let transfer = TransferDeclaration {
+            from: x,
+            to: moved,
+            from_role: LineRole::Reading,
+            to_role: LineRole::System,
+        };
+        assert_eq!(
+            compare_with_transfers(&[x, x], &[x, moved], &[transfer]),
+            Ok(MusicalDifference::DeclaredTransfer {
+                transfers: vec![(x, moved)]
+            })
+        );
+        assert_eq!(
+            compare_with_transfers(&[x, x], &[x, moved], &[]),
+            Err(TransferError::UndeclaredChange)
+        );
+    }
+
+    #[test]
+    fn near_match_reports_velocity_changes_for_duplicate_onsets() {
+        let key = onset_key(0, 38);
+        let quiet = vec![onset(key, 20), onset(key, 20)];
+        let mixed = vec![onset(key, 20), onset(key, 110)];
+        let report = near_match(&quiet, &mixed);
+        assert_eq!(report.difference, MusicalDifference::VelocityOnly);
+        assert_eq!(report.shared_onsets, 2);
+        assert_eq!(report.velocity_changes, vec![(key, 20, 110)]);
+    }
+
+    fn onset_key(tick: u64, note: u8) -> OnsetKey {
+        OnsetKey {
+            bar: 1,
+            offset: QuarterPosition::from_ticks(tick, 480),
+            note,
+            channel: 9,
+        }
+    }
+
+    fn onset(key: OnsetKey, velocity: u8) -> MusicalOnset {
+        MusicalOnset {
+            bar: key.bar,
+            offset: key.offset,
+            note: key.note,
+            channel: key.channel,
+            velocity,
+            instrument: Instrument::from_gm(key.note),
+            hand: Hand::R,
+            articulation: Articulation::Center,
+        }
+    }
+
+    #[test]
     fn a_displaced_rhythm_that_retains_its_source_is_rejected() {
         let expected = vec![key(1, 0, 1, 38), key(1, 2, 1, 38)];
         let retained = vec![key(1, 0, 1, 38), key(1, 1, 1, 38), key(1, 2, 1, 38)];
@@ -1780,6 +2023,54 @@ mod tests {
             compare(&expected, &retained),
             MusicalDifference::Added(_)
         ));
+    }
+
+    #[test]
+    fn an_extra_reading_onset_fails_r5() {
+        // A ghost on the reading instrument that the brief does not declare
+        // must be reported as an extra, not filtered away.
+        let mut evidence = snare_evidence();
+        evidence.onsets.push(onset(onset_key(240, 38), 40));
+        evidence.onsets.sort();
+        let failures = check_reed_like(&expectation(), &evidence);
+        assert!(
+            failures.iter().any(
+                |(criterion, message)| *criterion == Criterion::R5 && message.contains("extra")
+            ),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn an_untaught_roll_fails_r6() {
+        let mut evidence = snare_evidence();
+        for tick in [60, 120] {
+            evidence.onsets.push(onset(onset_key(tick, 38), 40));
+        }
+        evidence.onsets.sort();
+        let failures = check_reed_like(&expectation(), &evidence);
+        assert!(
+            failures.iter().any(|(criterion, message)| *criterion == Criterion::R6
+                && message.contains("roll")),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn an_untaught_dynamic_layer_fails_r6() {
+        let mut evidence = snare_evidence();
+        // The brief expects an accented reading line; make one stroke a ghost.
+        if let Some(first) = evidence.onsets.first_mut() {
+            first.velocity = 20;
+        }
+        let failures = check_reed_like(&expectation(), &evidence);
+        assert!(
+            failures
+                .iter()
+                .any(|(criterion, message)| *criterion == Criterion::R6
+                    && message.contains("dynamic layer")),
+            "{failures:?}"
+        );
     }
 
     #[test]
@@ -1880,6 +2171,49 @@ mod tests {
         )));
     }
 
+    fn assign(profile: &mut ExerciseAuthoringProfile, event: OnsetKey, limb: Limb) {
+        for assignment in &mut profile.limb_assignments {
+            if profile_key(&assignment.event, profile.meter) == event {
+                assignment.limb = limb;
+            }
+        }
+    }
+
+    #[test]
+    fn foot_limbs_reconcile_only_with_foot_instruments() {
+        let hits = vec![hit(0, 38, 96, Hand::R), hit(480, 36, 96, Hand::Unknown)];
+        let evidence = MusicalEvidence::from_hits(meter(), 480, &hits);
+        let kick = key(1, 1, 1, 36);
+        let mut kick_profile = profile(&evidence.keys());
+        // A bare `F` marker (Hand::Unknown) resolved to a foot limb is valid.
+        assign(&mut kick_profile, kick, Limb::Lf);
+        assert_eq!(reconcile_with_midi(&kick_profile, &evidence), Vec::new());
+        assign(&mut kick_profile, kick, Limb::Rf);
+        assert_eq!(reconcile_with_midi(&kick_profile, &evidence), Vec::new());
+
+        // A hand limb on a foot instrument is a contradiction.
+        assign(&mut kick_profile, kick, Limb::Rh);
+        assert!(
+            reconcile_with_midi(&kick_profile, &evidence)
+                .iter()
+                .any(|error| matches!(
+                    error,
+                    MusicalProfileError::FootInstrumentNeedsFootLimb { .. }
+                ))
+        );
+
+        // And a foot limb on a hand instrument is equally impossible.
+        let snare_evidence =
+            MusicalEvidence::from_hits(meter(), 480, &[hit(0, 38, 96, Hand::Unknown)]);
+        let mut snare_profile = profile(&snare_evidence.keys());
+        assign(&mut snare_profile, key(1, 0, 1, 38), Limb::Rf);
+        assert!(
+            reconcile_with_midi(&snare_profile, &snare_evidence)
+                .iter()
+                .any(|error| matches!(error, MusicalProfileError::FootLimbOnHandInstrument { .. }))
+        );
+    }
+
     #[test]
     fn a_meter_mismatch_is_rejected() {
         let hits = vec![hit(0, 38, 96, Hand::R)];
@@ -1952,6 +2286,13 @@ mod tests {
         for key in &reading {
             limbs.insert(*key, Limb::Rh);
         }
+        // Independently authored dynamic layers: ordinary hat, accented kick,
+        // accented reading snare.
+        let dynamics = system
+            .iter()
+            .map(|key| (*key, if key.note == 42 { 1 } else { 2 }))
+            .chain(reading.iter().map(|key| (*key, 2)))
+            .collect();
         MusicalExpectation {
             meter: meter(),
             grid: grid(),
@@ -1962,6 +2303,9 @@ mod tests {
             reading_limb: Some(Limb::Rh),
             fixed_limbs: BTreeSet::from([Limb::Rf, Limb::Lf]),
             fixed_cycles: BTreeMap::from([(Limb::Rf, hat_cycle), (Limb::Lf, kick_cycle)]),
+            dynamics,
+            // The reading line includes offbeats, so it moves between pulses.
+            reading_moves_between_pulses: true,
         }
     }
 
@@ -2219,6 +2563,33 @@ mod tests {
             check_c10_independent_fingerprints(&collapsed)
                 .iter()
                 .any(|(criterion, _)| *criterion == Criterion::C10)
+        );
+    }
+
+    #[test]
+    fn c7_requires_reader_only_only_once_reading_moves_between_pulses() {
+        let evidence = chester_evidence();
+        let mut expected = chester_expectation();
+        // The reading line is the hat line, which lies entirely on system
+        // pulses: no reader-only position remains. One hat stays on a system
+        // pulse it does not read, so an anchor-only position survives.
+        expected.reading_limb = Some(Limb::Rf);
+        expected.limbs.insert(key(2, 3, 1, 42), Limb::Lf);
+        expected.reading_moves_between_pulses = false;
+        let failures = check_chester_like(&expected, &evidence);
+        assert!(
+            !failures
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::C7),
+            "entry-level reading may stay on the system pulses: {failures:?}"
+        );
+        expected.reading_moves_between_pulses = true;
+        let failures = check_chester_like(&expected, &evidence);
+        assert!(
+            failures
+                .iter()
+                .any(|(criterion, _)| *criterion == Criterion::C7),
+            "once reading moves between pulses a reader-only attack is required: {failures:?}"
         );
     }
 

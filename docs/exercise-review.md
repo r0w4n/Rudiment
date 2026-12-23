@@ -31,6 +31,19 @@ cargo test -p rudiment-web --locked learning_paths
 npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts
 ```
 
+## Rendering evidence
+
+Engraving is covered by the browser specs above. The highway and its playback
+projection are asserted against the same authored fixture (bars, onsets,
+sticking, rests, accents and simultaneous hits) in
+`tests/unit/highway-controller.test.mjs` ("projects the same authored bars,
+onsets, sticking, rests, accents and simultaneous hits as the score").
+
+Tie rendering is an open product gap, not a verified behaviour: no notation or
+highway path currently renders a tie, so a rendered-tie check cannot be
+written. Closing it needs an owner decision; this validation foundation does
+not accept the gap on the owner's behalf.
+
 ## Inventory deltas against a merge base
 
 `reconcile_inventory(base, current, expected_additions)` in
