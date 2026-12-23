@@ -83,6 +83,31 @@ test('beat glow pulses arm exactly on integer beats under sixteenth subdivision'
   }
 });
 
+test('sextuplet clicks advance one click at a time through the count-in seam', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
+  await startPractice(page, { bpm: '120', subdivision: '6', countIn: '1' });
+  const steps = await page.evaluate(() => new Promise<number[]>(resolve => {
+    const root = document.querySelector('#visual-metronome') as HTMLElement;
+    const seen: number[] = [];
+    const observer = new MutationObserver(() => {
+      const step = Number(root.getAttribute('data-pulse'));
+      if (!Number.isFinite(step)) return;
+      if (seen[seen.length - 1] !== step) seen.push(step);
+      if (seen.length >= 30) { observer.disconnect(); resolve(seen); }
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ['data-pulse'] });
+  }));
+  expect(steps.length).toBeGreaterThanOrEqual(30);
+  // Count-in steps are negative, then the exercise starts at zero; every
+  // consecutive observation is exactly one sextuplet click later, with no
+  // duplicated or skipped step across the seam.
+  expect(steps.some(step => step < 0), `count-in observed: ${steps.join(',')}`).toBe(true);
+  expect(steps.includes(0), `exercise downbeat observed: ${steps.join(',')}`).toBe(true);
+  for (let index = 1; index < steps.length; index++) {
+    expect(steps[index], `step ${index} of ${steps.join(',')}`).toBe(steps[index - 1]! + 1);
+  }
+});
+
 test('current-dot highlight is pre-armed at the scheduled beat', async ({ page }) => {
   await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
   await startPractice(page, { bpm: '120' });
@@ -336,7 +361,7 @@ test('the indicator strip reflects the selected subdivision, grouped by beat', a
   await page.locator('#visual-metronome').click();
   const popover = page.locator('#metronome-popover');
   const groups = page.locator('.visual-metronome-beats .visual-metronome-beat-group');
-  for (const [value, steps] of [['1', 1], ['2', 2], ['4', 4]] as const) {
+  for (const [value, steps] of [['1', 1], ['2', 2], ['3', 3], ['4', 4], ['6', 6]] as const) {
     await popover.getByLabel('Subdivision').selectOption(value);
     // The default exercise is in 4/4: four groups, one per beat.
     await expect(groups).toHaveCount(4);
@@ -400,16 +425,16 @@ test('main-beat anchors keep their position and size across subdivisions', async
   // Exact tiers: desktop reserves sextuplet space; compact and small phone
   // layouts reserve four and three steps with their own light sizes.
   for (const viewport of [
-    { width: 1280, height: 900, name: 'desktop', main: 8, sub: 3, reserved: 6 },
-    { width: 390, height: 844, name: 'compact', main: 7, sub: 3, reserved: 4 },
-    { width: 360, height: 800, name: 'small', main: 6, sub: 2, reserved: 3 },
+    { width: 1280, height: 900, name: 'desktop', main: 8, sub: 3, gap: 0.5, reserved: 6 },
+    { width: 390, height: 844, name: 'compact', main: 8, sub: 1.8, gap: 0.2, reserved: 6 },
+    { width: 360, height: 800, name: 'small', main: 6, sub: 1, gap: 0.05, reserved: 6 },
   ]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto('/');
     await page.locator('#visual-metronome').click();
     const popover = page.locator('#metronome-popover');
     let baseline: Geometry | null = null;
-    for (const value of ['1', '2', '4']) {
+    for (const value of ['1', '2', '3', '4', '6']) {
       await popover.getByLabel('Subdivision').selectOption(value);
       const geometry = await readGeometry();
       // Four beats in 4/4, each group leading with its main light.
@@ -442,10 +467,29 @@ test('main-beat anchors keep their position and size across subdivisions', async
       // space (six) while phone widths reserve the sixteenth grid (four).
       const cell = geometry.groups[1]!.main.cx - geometry.groups[0]!.main.cx;
       expect(geometry.reserved, `${viewport.name}: reserved steps`).toBe(viewport.reserved);
-      if (subs.length) {
-        const gap = subs[0]!.left - geometry.groups[0]!.main.right;
-        expect(cell, `${viewport.name} ${value}: cell follows the reserved budget`)
-          .toBeCloseTo(mains[0]!.width + geometry.reserved * (subs[0]!.width + gap), 1);
+      expect(cell, `${viewport.name} ${value}: cell follows the reserved budget`)
+        .toBeCloseTo(viewport.main + viewport.reserved * (viewport.sub + viewport.gap), 1);
+      // Equal spacing in the interval between main beats: the gaps between
+      // consecutive subdivision lights match, and the margins against the
+      // main light and the next cell edge are symmetric.
+      if (subs.length > 1) {
+        const perGroup = geometry.groups.map(group => {
+          const centres = group.subs.map(sub => (sub.left + sub.right) / 2);
+          return centres.slice(1).map((centre, index) => centre - centres[index]!);
+        });
+        for (const [index, deltas] of perGroup.entries()) {
+          for (const delta of deltas) {
+            expect(delta, `${viewport.name} ${value}: group ${index} subdivision spacing`)
+              .toBeCloseTo(deltas[0]!, 1);
+          }
+        }
+      }
+      for (const [index, group] of geometry.groups.entries()) {
+        if (!group.subs.length || index === geometry.groups.length - 1) continue;
+        const first = group.subs[0]!;
+        const last = group.subs[group.subs.length - 1]!;
+        expect(first.left - group.main.right, `${viewport.name} ${value}: group ${index} leading margin`)
+          .toBeCloseTo(geometry.groups[index + 1]!.main.left - last.right, 1);
       }
       // The strip width and BPM row do not churn, and the BPM stays centred.
       expect(geometry.beats.width, `${viewport.name} ${value}: strip width stable`)
@@ -528,7 +572,7 @@ test('a 3/4 imported exercise keeps three invariant beat anchors', async ({ page
     };
   });
   let baseline: Awaited<ReturnType<typeof read>> | null = null;
-  for (const value of ['1', '2', '4']) {
+  for (const value of ['1', '2', '3', '4', '6']) {
     await popover.getByLabel('Subdivision').selectOption(value);
     const geometry = await read();
     expect(geometry.groups, `3/4 subdivision ${value}: beat groups`).toHaveLength(3);

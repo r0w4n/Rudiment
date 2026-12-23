@@ -858,24 +858,36 @@ impl Tempo {
 /// Metronome subdivision.
 ///
 /// `steps()` is the number of clicks per quarter-note beat; the bridge turns it
-/// into a Tone.js interval (`4n`, `8n`, `16n`).
+/// into a Tone.js interval (`4n`, `8n`, `8t`, `16n`, `16t`). Triplet grids are
+/// metronome capability only - they do not imply the exercise contains
+/// triplets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Subdivision {
     #[default]
     Quarter,
     Eighth,
+    EighthTriplet,
     Sixteenth,
+    SixteenthTriplet,
 }
 
 impl Subdivision {
-    pub const ALL: [Self; 3] = [Self::Quarter, Self::Eighth, Self::Sixteenth];
+    pub const ALL: [Self; 5] = [
+        Self::Quarter,
+        Self::Eighth,
+        Self::EighthTriplet,
+        Self::Sixteenth,
+        Self::SixteenthTriplet,
+    ];
 
     /// Strict constructor for a stored/requested step count.
     pub fn new(steps: u8) -> Option<Self> {
         match steps {
             1 => Some(Self::Quarter),
             2 => Some(Self::Eighth),
+            3 => Some(Self::EighthTriplet),
             4 => Some(Self::Sixteenth),
+            6 => Some(Self::SixteenthTriplet),
             _ => None,
         }
     }
@@ -890,16 +902,20 @@ impl Subdivision {
         match self {
             Self::Quarter => 1,
             Self::Eighth => 2,
+            Self::EighthTriplet => 3,
             Self::Sixteenth => 4,
+            Self::SixteenthTriplet => 6,
         }
     }
 
-    /// Tone.js interval string used by the browser bridge.
+    /// Tone.js interval string for this grid.
     pub fn tone_interval(self) -> &'static str {
         match self {
             Self::Quarter => "4n",
             Self::Eighth => "8n",
+            Self::EighthTriplet => "8t",
             Self::Sixteenth => "16n",
+            Self::SixteenthTriplet => "16t",
         }
     }
 
@@ -907,7 +923,9 @@ impl Subdivision {
         match self {
             Self::Quarter => "Quarter notes",
             Self::Eighth => "Eighth notes",
+            Self::EighthTriplet => "Eighth-note triplets",
             Self::Sixteenth => "Sixteenth notes",
+            Self::SixteenthTriplet => "Sixteenth-note triplets",
         }
     }
 }
@@ -1421,13 +1439,19 @@ mod tests {
 
     #[test]
     fn subdivision_supports_only_the_scheduler_values() {
-        assert_eq!(Subdivision::ALL.map(Subdivision::steps), [1, 2, 4]);
+        assert_eq!(Subdivision::ALL.map(Subdivision::steps), [1, 2, 3, 4, 6]);
         assert_eq!(Subdivision::new(0), None);
-        assert_eq!(Subdivision::new(3), None);
+        assert_eq!(Subdivision::new(5), None);
+        assert_eq!(Subdivision::new(3), Some(Subdivision::EighthTriplet));
+        assert_eq!(Subdivision::new(6), Some(Subdivision::SixteenthTriplet));
         assert_eq!(Subdivision::new(4), Some(Subdivision::Sixteenth));
-        assert_eq!(Subdivision::from_stored(3), Subdivision::Quarter);
+        assert_eq!(Subdivision::from_stored(5), Subdivision::Quarter);
         assert_eq!(Subdivision::from_stored(2).tone_interval(), "8n");
+        assert_eq!(Subdivision::from_stored(3).tone_interval(), "8t");
+        assert_eq!(Subdivision::from_stored(6).tone_interval(), "16t");
         assert_eq!(Subdivision::Sixteenth.label(), "Sixteenth notes");
+        assert_eq!(Subdivision::EighthTriplet.steps(), 3);
+        assert_eq!(Subdivision::SixteenthTriplet.steps(), 6);
     }
 
     #[test]

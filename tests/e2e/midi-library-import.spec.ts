@@ -356,13 +356,13 @@ test('metronome and bar popovers share dismissal and persisted settings', async 
     await expect(popup.getByLabel('Click timbre')).toHaveValue('cowbell');
     await popup.getByLabel('Tempo in BPM').fill('147');
     await popup.getByLabel('Count-in').selectOption('0');
-    await popup.getByLabel('Subdivision').selectOption('4');
+    await popup.getByLabel('Subdivision').selectOption('6');
     await popup.getByLabel('Click timbre').selectOption('crisp');
     await page.getByLabel('Close metronome settings').click();
     await trigger.click();
     await expect(popup.getByLabel('Tempo in BPM')).toHaveValue('147');
     await expect(popup.getByLabel('Count-in')).toHaveValue('0');
-    await expect(popup.getByLabel('Subdivision')).toHaveValue('4');
+    await expect(popup.getByLabel('Subdivision')).toHaveValue('6');
     await expect(popup.getByLabel('Click timbre')).toHaveValue('crisp');
     await page.getByLabel('Close metronome settings').click();
     await expect(trigger).toBeFocused();
@@ -384,7 +384,7 @@ test('metronome and bar popovers share dismissal and persisted settings', async 
     await trigger.click();
     await expect(popup.getByLabel('Tempo in BPM')).toHaveValue('147');
     await expect(popup.getByLabel('Count-in')).toHaveValue('0');
-    await expect(popup.getByLabel('Subdivision')).toHaveValue('4');
+    await expect(popup.getByLabel('Subdivision')).toHaveValue('6');
     await expect(popup.getByLabel('Click timbre')).toHaveValue('crisp');
   }
 });

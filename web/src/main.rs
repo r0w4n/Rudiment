@@ -5918,11 +5918,16 @@ fn App() -> impl IntoView {
                     <button id="visual-metronome" class="visual-metronome" type="button" aria-label=move || format!("Metronome settings, {:.0} BPM", bpm.get()) aria-haspopup="dialog" aria-controls="metronome-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Metronome)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Metronome){None}else{Some(ContextPopup::Metronome)})>
                       <span class="visual-metronome-beats" style=move || format!("--metronome-beats:{}",display_beats.get()) data-beats=move || display_beats.get().to_string() aria-hidden="true">{move || {
                         metronome_indicator_groups(display_beats.get(),subdivision.get()).into_iter().map(|steps| view!{
-                          <span class="visual-metronome-beat-group">{(0..steps).map(|step| view!{
-                            <i class={if step==0 {"visual-metronome-beat"} else {"visual-metronome-subdivision"}}>
-                              <span class="visual-metronome-glow"></span>
-                              <span class="visual-metronome-highlight"></span>
-                            </i>
+                          <span class="visual-metronome-beat-group">{(0..steps).map(|step| {
+                            // k/steps places light k on its equal slot inside the
+                            // interval to the next main beat (see workspace.css).
+                            let offset=if step>0{Some(format!("--metronome-sub-offset:{}",step as f64/steps as f64))}else{None};
+                            view!{
+                              <i class={if step==0 {"visual-metronome-beat"} else {"visual-metronome-subdivision"}} style=offset>
+                                <span class="visual-metronome-glow"></span>
+                                <span class="visual-metronome-highlight"></span>
+                              </i>
+                            }
                           }).collect_view()}</span>
                         }).collect_view()
                       }}</span>
