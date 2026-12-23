@@ -28,10 +28,14 @@
    surface, where bright mint fails contrast: use deep teal there and the mint
    accent only on the supported dark surfaces. */
 .coach-cue{grid-row:2;grid-column:1;align-self:start;justify-self:center;z-index:6;display:block;max-width:min(70%,260px);padding:2px 8px;color:#143d35;text-align:center;pointer-events:none;contain:layout paint style}
+/* Reserve the cue's band at the top of the notation cell. Without it the cue
+   overlays the first system, which is where the current notes are at narrow
+   widths. The notation scrolls below the reserved band. */
+.score-card:has(.coach-cue) .notation{padding-top:24px}
 .score-card.notation-dark .coach-cue,.score-card.highway-active .coach-cue{color:var(--teal)}
 .coach-cue-label{display:block;opacity:0;font:800 13px var(--font-ui);letter-spacing:.02em;text-transform:uppercase;transition:opacity .18s ease,transform .18s ease;will-change:opacity,transform}
 .coach-cue:not([data-cue=neutral]) .coach-cue-label{opacity:1}
-@media(max-width:700px){.coach-cue{max-width:min(86%,220px);padding:1px 4px}.coach-cue-label{font-size:11px}}
+@media(max-width:700px){.coach-cue{max-width:min(86%,220px);padding:1px 4px}.coach-cue-label{font-size:11px}.score-card:has(.coach-cue) .notation{padding-top:20px}}
 @media(prefers-reduced-motion:reduce){.coach-cue-label{transition:none}}
 /* #361: dismissible practice diagnosis. A quiet inline card, never a modal,
    and it offers no automated cycle before that slice exists. */

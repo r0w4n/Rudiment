@@ -492,6 +492,75 @@ mod tests {
     }
 
     #[test]
+    fn prior_coach_use_does_not_change_performance_scoring() {
+        use crate::{
+            Articulation, ExpectedHit, Hand, InputSource, Instrument, ObservedHit,
+            performance_rating, score_session,
+        };
+
+        // One deterministic fixture: sixteen quarter notes with a growing late
+        // error, so the Coach has a real drift to react to.
+        let expected = (0..16)
+            .map(|index| ExpectedHit {
+                id: format!("note-{index}"),
+                tick: index * 480,
+                beat: index as f64,
+                notation_beat: index as f64,
+                raw_duration_ticks: Some(240),
+                notation_duration_beats: 1.0,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Center,
+                velocity: 100,
+                accent: false,
+                grace: false,
+                hand: Hand::Unknown,
+                channel: 9,
+                note: 38,
+            })
+            .collect::<Vec<_>>();
+        let observed = expected
+            .iter()
+            .enumerate()
+            .map(|(index, hit)| ObservedHit {
+                timestamp_ms: hit.beat * 1000.0 + 12.0 + index as f64 * 3.0,
+                instrument: hit.instrument,
+                articulation: hit.articulation,
+                velocity: 100,
+                source: InputSource::Demo,
+                raw_note: Some(38),
+                raw_channel: Some(9),
+            })
+            .collect::<Vec<_>>();
+
+        let without_coach = score_session(&expected, &observed, 60.0, 0.0, 0.0);
+        // Replay the same confirmed results through the Coach's own trend and
+        // cue state, leaving it warm (an active instruction) before scoring the
+        // identical fixture again.
+        let mut trend = crate::timing_trend::TimingTrendEstimator::new();
+        let mut cue = TimingCueState::new();
+        for result in &without_coach.results {
+            if let (Some(error), Some(beat)) = (result.error_ms, result.expected_beat) {
+                trend.observe(error, beat);
+                cue.observe(trend.snapshot());
+            }
+        }
+        assert!(
+            cue.cue().is_active(),
+            "coach state stayed cold: {:?}",
+            cue.cue()
+        );
+        let with_coach = score_session(&expected, &observed, 60.0, 0.0, 0.0);
+
+        // Coach state is observational only: judgements, canonical score,
+        // timing statistics and the derived star rating are identical.
+        assert_eq!(without_coach, with_coach);
+        assert_eq!(
+            performance_rating(&without_coach),
+            performance_rating(&with_coach)
+        );
+    }
+
+    #[test]
     fn labels_are_action_first_plain_and_neutral_is_silent() {
         assert_eq!(TimingCue::Neutral.label(), "");
         assert_eq!(TimingCue::Neutral.announcement(), "");

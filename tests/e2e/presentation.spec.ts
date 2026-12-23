@@ -866,12 +866,6 @@ test('separated stylesheets keep dialog, cue and reduced-motion presentation', a
     library: { width: '680px', height: '650px', display: 'flex', direction: 'column', overflow: 'auto', filterDisplay: 'flex' },
     pathways: { width: '680px', display: 'flex', direction: 'column', overviewDisplay: 'flex' },
   });
-  await page.setViewportSize({ width: 375, height: 812 });
-  expect(await readDialogs()).toEqual({
-    library: { width: '335px', height: '700px', display: 'flex', direction: 'column', overflow: 'auto', filterDisplay: 'flex' },
-    pathways: { width: '335px', display: 'flex', direction: 'column', overviewDisplay: 'flex' },
-  });
-
   const readCue = () => page.evaluate(() => {
     const cue = document.createElement('div');
     cue.className = 'coach-cue';
@@ -887,6 +881,14 @@ test('separated stylesheets keep dialog, cue and reduced-motion presentation', a
     };
     cue.remove();
     return value;
+  });
+  // Desktop first, then the compact width already used above: the cue keeps
+  // its non-interactive presentation and motion at both sizes.
+  expect(await readCue()).toEqual({ pointerEvents: 'none', transitionProperty: 'opacity, transform', transitionDuration: '0.18s, 0.18s' });
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await readDialogs()).toEqual({
+    library: { width: '335px', height: '700px', display: 'flex', direction: 'column', overflow: 'auto', filterDisplay: 'flex' },
+    pathways: { width: '335px', display: 'flex', direction: 'column', overviewDisplay: 'flex' },
   });
   expect(await readCue()).toEqual({ pointerEvents: 'none', transitionProperty: 'opacity, transform', transitionDuration: '0.18s, 0.18s' });
   await page.emulateMedia({ reducedMotion: 'reduce' });

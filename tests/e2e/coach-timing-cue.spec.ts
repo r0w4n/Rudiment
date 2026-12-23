@@ -176,6 +176,53 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   await expect(page.locator('.coach-cue')).toHaveCount(0);
 });
 
+test('Coach cue mounts for a MIDI drum-started run', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    const input = {
+      id: 'coach-midi-kit',
+      name: 'Coach Kit',
+      manufacturer: 'Rudiment',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatch: (data: number[]) =>
+        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+    Object.assign(window, { __coachMidiInput: input });
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => typeof (window as any).__coachMidiInput?.onmidimessage === 'function');
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Coach' }).click();
+  // A physical drum hit, not the Start button or a keyboard shortcut, starts
+  // the run; the cue is mounted for it and stays neutral before evidence.
+  await page.evaluate(() => (window as any).__coachMidiInput.dispatch([0x99, 38, 100]));
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
+  await expect(page.locator('.coach-cue-live')).toHaveText('');
+  await page.getByRole('button', { name: /Pause/ }).click();
+});
+
 test('Coach cue and live text clear when another exercise loads', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/');
