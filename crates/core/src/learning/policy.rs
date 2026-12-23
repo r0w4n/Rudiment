@@ -1788,6 +1788,39 @@ mod tests {
     }
 
     #[test]
+    fn repeated_missing_input_is_not_difficulty_evidence_for_a_later_pass() {
+        let config = LearningPolicyConfig {
+            familiarisation_attempts: 0,
+            ..config()
+        };
+        let mut state = LearningState::new(config.evidence_capacity);
+        let difficult = observation(1, 60.0, MetronomeSupport::Off, 2, 4);
+        state.record(&difficult, config.familiarisation_attempts);
+        // Two silent passes: the second is a repeat of the first absence and
+        // must still not be recorded as a 0% difficulty sample.
+        state.record(
+            &observation(2, 60.0, MetronomeSupport::Off, 0, 4),
+            config.familiarisation_attempts,
+        );
+        state.record(
+            &observation(3, 60.0, MetronomeSupport::Off, 0, 4),
+            config.familiarisation_attempts,
+        );
+        // One more genuinely difficult pass must leave the difficulty streak
+        // at two, not three, so no support is added from missing input.
+        let later = observation(4, 60.0, MetronomeSupport::Off, 2, 4);
+        state.record(&later, config.familiarisation_attempts);
+        let decision = decide_with(&state, &later, &config);
+        assert_eq!(
+            decision.explanation.code,
+            ExplanationCode::EvidenceInsufficient
+        );
+        assert_eq!(decision.metronome, MetronomeRequest::Hold);
+        assert_eq!(decision.intent, PracticeIntent::Repeat);
+        assert_eq!(decision.guidance.action, GuidanceAction::RepeatSame);
+    }
+
+    #[test]
     fn repeated_unmatched_hits_hold_every_condition() {
         let config = LearningPolicyConfig {
             familiarisation_attempts: 0,

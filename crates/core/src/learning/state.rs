@@ -336,28 +336,18 @@ impl LearningState {
             outcome: observation.outcome,
         };
 
-        // The first attempt with no attributable match in a run is owned by
-        // the recovery guidance, not by progression. If the previous attempt
-        // was already unusable, the continuing absence is difficulty evidence
-        // so the adaptive engine can still reach focused practice instead of
-        // holding forever.
-        let previous_attempt_unusable = self.attempts.last().is_some_and(|previous| {
-            previous.exercise == observation.exercise
-                && previous.outcome.is_settled()
-                && previous.canonical.expected > 0
-                && previous.canonical.matched() == 0
-        });
         if !familiarisation
             && observation.outcome.is_settled()
             && observation.canonical.expected > 0
-            && (observation.canonical.matched() > 0 || previous_attempt_unusable)
+            && observation.canonical.matched() > 0
         {
             // An attempt with no required notes (a rest-only or empty
             // selection) carries no performance evidence. An attempt with
             // required notes but no attributable match at all (no input, or
             // only extra/wrong-instrument hits) is never success or acceptance
             // evidence either: its nominal 100% or 0% accuracy must not claim
-            // progress. A repeated absence can still inform difficulty.
+            // progress, and repeating the absence must never become difficulty
+            // evidence for a later usable pass.
             self.evidence.push(EvidenceSample {
                 attempt: observation.attempt,
                 accuracy_pct: observation.canonical.accuracy_pct(),
@@ -596,6 +586,20 @@ mod tests {
             state.invalidation_reason(),
             Some(InvalidationReason::MaterialChanged)
         );
+    }
+
+    #[test]
+    fn repeated_no_match_attempts_never_enter_the_evidence_window() {
+        let mut state = LearningState::new(8);
+        for attempt in 1..=4 {
+            state.record(&observation(attempt, 0, 4), 0);
+        }
+        assert!(
+            state.evidence().is_empty(),
+            "repeated missing input is not difficulty evidence"
+        );
+        state.record(&observation(5, 4, 4), 0);
+        assert_eq!(state.evidence().samples().len(), 1);
     }
 
     #[test]
