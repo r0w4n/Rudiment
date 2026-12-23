@@ -6964,6 +6964,1826 @@
           "reason": "Not assessment material"
         }
       ]
+    },
+    {
+      "schema_version": 1,
+      "exercise_id": "l02_two_limb_foot_reading",
+      "family_id": "two-limb-reading",
+      "pedagogical_method": "chester-like",
+      "learning_objective": "Read the changing single-hand line with the right foot against a fixed left-hand quarter pulse",
+      "role": "teaching",
+      "progression_parent": "l01_two_limb_reading",
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "reading-limb-demand",
+      "fixed_dimensions": {
+        "subdivision": "quarters",
+        "sticking": "one RF reader",
+        "dynamics": "uniform taps (snare 80, kick 90)",
+        "silence": "two inherited weak-beat omissions",
+        "reading-variation": "changing bar patterns",
+        "limb-relationship": "anchor + reader",
+        "orchestration": "snare and kick",
+        "duration": "4 bars"
+      },
+      "reading_line_id": "kick-reading",
+      "system_id": "snare-quarter-ostinato",
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 2
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        }
+      ],
+      "expected_silences": [
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 3,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Weak beat 4 omitted: the foot reader inherits this explicit quarter rest from L01."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 1,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Weak beat 2 omitted: the foot reader inherits this explicit quarter rest from L01."
+        }
+      ],
+      "reading_event_selector": {
+        "description": "All right-foot kick attacks on the single reading line",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          }
+        ]
+      },
+      "system_cycle": {
+        "length_bars": 1,
+        "repeats": 4,
+        "description": "Left-hand snare quarter pulse, one 4/4 bar repeated four times."
+      },
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        }
+      ],
+      "fixed_limbs": [
+        "LH"
+      ],
+      "reading_limb": "RF",
+      "declared_patterns": [
+        {
+          "id": "snare-quarter-ostinato",
+          "limb": "LH",
+          "bars": 1,
+          "repeats": 4,
+          "description": "Snare on every quarter of the 4/4 bar, unchanged under the reading line."
+        }
+      ],
+      "notation_intent": {
+        "rest_or_tie": "Quarter rests where the reading foot is silent (bar 1 beat 4, bar 3 beat 2); the left-hand pulse continues through them and no reading stroke is tied.",
+        "sticking": "One reader: every snare stroke is marked L and every kick F; the profile resolves F to RF.",
+        "articulation": "No accents, ghosts or ornaments: uniform taps, snare 80 and kick 90.",
+        "rendering_verification": "Compare the engraved foot rests, single-foot reading sticking and simultaneous snare/kick strokes with the declared attacks and silences; no stroke may cross a barline."
+      },
+      "expected_parent_edit": {
+        "summary": "From L01 A, exchange the RF kick and LH snare roles: the RF inherits the complete ordered 14-onset reading line and both weak-beat omissions, and the LH plays all sixteen quarters.",
+        "invariants": [
+          "The 14 reading onsets and both weak-beat omissions keep their bar-relative positions and order from L01 A.",
+          "Meter, tempo and per-instrument velocities (snare 80, kick 90) are unchanged.",
+          "The LH quarter pulse is the previous RF system moved to the hand, adding no other subdivision."
+        ]
+      },
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Issue #574, original practice arrangement",
+        "originality": "Original"
+      },
+      "inapplicable_fields": [
+        {
+          "field": "learner-prerequisite",
+          "reason": "The progression parent already records the learner prerequisite"
+        },
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "exercise_id": "l02_two_limb_foot_reading_offbeat",
+      "family_id": "two-limb-reading",
+      "pedagogical_method": "chester-like",
+      "learning_objective": "Keep the foot reading line through two isolated offbeats while the left-hand quarter pulse stays fixed",
+      "role": "teaching",
+      "progression_parent": "l01_two_limb_reading_offbeat",
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "reading-limb-demand",
+      "fixed_dimensions": {
+        "subdivision": "eighths (only isolated offbeats added)",
+        "sticking": "one RF reader",
+        "dynamics": "uniform taps (snare 80, kick 90)",
+        "silence": "two inherited weak-beat omissions",
+        "reading-variation": "changing bar patterns",
+        "limb-relationship": "anchor + reader",
+        "orchestration": "snare and kick",
+        "duration": "4 bars"
+      },
+      "reading_line_id": "kick-reading",
+      "system_id": "snare-quarter-ostinato",
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 2
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "line": "reading"
+        }
+      ],
+      "expected_silences": [
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 3,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Weak beat 4 omitted: the foot reader inherits this explicit quarter rest from L01."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 1,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Weak beat 2 omitted: the foot reader inherits this explicit quarter rest from L01."
+        }
+      ],
+      "reading_event_selector": {
+        "description": "All right-foot kick attacks on the single reading line",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          }
+        ]
+      },
+      "system_cycle": {
+        "length_bars": 1,
+        "repeats": 4,
+        "description": "Left-hand snare quarter pulse, one 4/4 bar repeated four times."
+      },
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        }
+      ],
+      "fixed_limbs": [
+        "LH"
+      ],
+      "reading_limb": "RF",
+      "declared_patterns": [
+        {
+          "id": "snare-quarter-ostinato",
+          "limb": "LH",
+          "bars": 1,
+          "repeats": 4,
+          "description": "Snare on every quarter of the 4/4 bar, unchanged under the reading line."
+        }
+      ],
+      "notation_intent": {
+        "rest_or_tie": "Quarter rests where the reading foot is silent (bar 1 beat 4, bar 3 beat 2); the left-hand pulse continues through them and no reading stroke is tied.",
+        "sticking": "One reader: every snare stroke is marked L and every kick F; the profile resolves F to RF.",
+        "articulation": "No accents, ghosts or ornaments: uniform taps, snare 80 and kick 90.",
+        "rendering_verification": "Compare the engraved foot rests, single-foot reading sticking and simultaneous snare/kick strokes with the declared attacks and silences; no stroke may cross a barline."
+      },
+      "expected_parent_edit": {
+        "summary": "From L01 B, exchange the RF kick and LH snare roles: the RF inherits the complete ordered 16-onset reading line, including the two isolated offbeats, and both weak-beat omissions, while the LH plays all sixteen quarters.",
+        "invariants": [
+          "The 16 reading onsets, including the two isolated offbeats, and both weak-beat omissions keep their bar-relative positions and order from L01 B.",
+          "Meter, tempo and per-instrument velocities (snare 80, kick 90) are unchanged.",
+          "The LH quarter pulse is identical to L02 A, so only the known foot-reading change separates the pair."
+        ]
+      },
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Issue #574, original practice arrangement",
+        "originality": "Original"
+      },
+      "inapplicable_fields": [
+        {
+          "field": "learner-prerequisite",
+          "reason": "The progression parent already records the learner prerequisite"
+        },
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        }
+      ]
     }
   ]
 }
