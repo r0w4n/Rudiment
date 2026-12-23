@@ -11807,6 +11807,254 @@
           "equipment"
         ]
       }
+    },
+    {
+      "id": "g03_ghost_groove_1and",
+      "title": "Ghost note groove - 1&",
+      "description": "A soft snare ghost on 1& inside the steady eighth-note backbeat",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g03_ghost_groove_1and.mid",
+      "provenance": "Issue #578, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "ed64a4adf793fd7227b076a821255d60e28e6007181909fe27fb05c394756e52",
+      "note_count": 104,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g03_ghost_groove_1and",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "rock",
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "coordination"
+        ],
+        "prerequisites": [
+          "f15_basic_groove_eighths"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.5,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.384615,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.769231,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.367816,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.354331,
+            "accent_ghost_contrast": 0.288714,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #578, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "g03_ghost_groove_1and_3and",
+      "title": "Ghost note groove - 1& and 3&",
+      "description": "A second soft snare ghost on 3& while the backbeat stays unchanged",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g03_ghost_groove_1and_3and.mid",
+      "provenance": "Issue #578, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "6771b1c7e64d7686aef57ccb99d82255a4f94924c0c3ae59a74c8b5695f0cc0f",
+      "note_count": 112,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g03_ghost_groove_1and_3and",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "rock",
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "coordination"
+        ],
+        "prerequisites": [
+          "g03_ghost_groove_1and"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 7.0,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.428571,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.857143,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.336842,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.354331,
+            "accent_ghost_contrast": 0.288714,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #578, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
     }
   ]
 }

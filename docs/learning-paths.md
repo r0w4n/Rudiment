@@ -317,7 +317,12 @@ scores tie or run backwards: the addition entry stays ahead of its displacement
 entry, and the two phrase studies follow with the two-bar ABAB period before
 the four-bar AABB period. The phrase studies reuse only the two G01 kick bars,
 so the second one doubles the measured kick period without adding a new
-position. The accent/ghost control exercise keeps
+position. The ghost family follows the kick family in the same order: the
+eight-ghost 1& study before the sixteen-ghost 1&/3& study, each built on the
+unchanged f15 hat, kick and backbeat. The accent/ghost contrast measures
+dynamic layers by velocity, so a tap/ghost groove registers contrast without an
+accent stroke and cannot be claimed by the earlier kick-placement stage. The
+accent/ghost control exercise keeps
 its rudiment/syncopation ownership and gains a weighted `groove` tag instead of
 being duplicated under a new ID; the fill exercise and the advanced warm-up are
 reused rather than excluded, so fill vocabulary and four-limb accents join the

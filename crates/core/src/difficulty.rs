@@ -688,21 +688,34 @@ fn flam_and_drag_counts(hits: &[ExpectedHit]) -> (usize, usize) {
 }
 
 fn accent_contrast(hits: &[&ExpectedHit]) -> f64 {
-    let accents: Vec<f64> = hits
-        .iter()
-        .filter(|hit| hit.accent)
-        .map(|hit| f64::from(hit.velocity))
-        .collect();
-    let ghosts: Vec<f64> = hits
-        .iter()
-        .filter(|hit| !hit.accent)
-        .map(|hit| f64::from(hit.velocity))
-        .collect();
-    if accents.is_empty() || ghosts.is_empty() {
-        return 0.0;
+    // Group strokes by authored dynamic layer instead of requiring an accent
+    // stroke. A tap/ghost groove has no accent, so comparing accents with
+    // everything else would report zero contrast even though its ghost layer
+    // is clearly softer than its ordinary strokes. The ghost threshold is the
+    // same built-in convention the dynamics assessment uses.
+    let mut layers: BTreeMap<u8, Vec<f64>> = BTreeMap::new();
+    for hit in hits {
+        let layer = if hit.velocity <= crate::dynamics::AUTHORED_GHOST_VELOCITY {
+            0
+        } else if hit.accent {
+            2
+        } else {
+            1
+        };
+        layers
+            .entry(layer)
+            .or_default()
+            .push(f64::from(hit.velocity));
     }
-    let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len() as f64;
-    ((mean(&accents) - mean(&ghosts)) / 127.0).clamp(0.0, 1.0)
+    let means: Vec<f64> = layers
+        .values()
+        .map(|values| values.iter().sum::<f64>() / values.len() as f64)
+        .collect();
+    let Some(min) = means.iter().copied().reduce(f64::min) else {
+        return 0.0;
+    };
+    let max = means.iter().copied().reduce(f64::max).unwrap_or(min);
+    ((max - min) / 127.0).clamp(0.0, 1.0)
 }
 
 /// Ostinato load versus reading-line load.
@@ -1267,6 +1280,34 @@ mod tests {
         assert!(
             off_sync > on_sync,
             "off-beat {off_sync} vs on-beat {on_sync}"
+        );
+    }
+
+    #[test]
+    fn ghost_contrast_is_measured_without_an_accent_stroke() {
+        let uniform = [
+            hit(0.0, Instrument::Snare, Hand::L, 80),
+            hit(0.5, Instrument::Snare, Hand::L, 80),
+        ];
+        assert_eq!(accent_contrast(&uniform.iter().collect::<Vec<_>>()), 0.0);
+
+        let with_ghost = [
+            hit(0.0, Instrument::Snare, Hand::L, 80),
+            hit(0.5, Instrument::Snare, Hand::L, 45),
+        ];
+        let ghost = accent_contrast(&with_ghost.iter().collect::<Vec<_>>());
+        assert!(ghost > 0.2, "tap/ghost contrast {ghost}");
+
+        // An accent/tap exercise keeps the contrast it had before ghosts were
+        // recognised: the loudest layer is still compared with the softest.
+        let accent_and_tap = [
+            hit(0.0, Instrument::Snare, Hand::R, 110),
+            hit(0.5, Instrument::Snare, Hand::R, 80),
+        ];
+        let accent = accent_contrast(&accent_and_tap.iter().collect::<Vec<_>>());
+        assert!(
+            (accent - 30.0 / 127.0).abs() < 1e-9,
+            "accent contrast {accent}"
         );
     }
 
