@@ -4,6 +4,55 @@ set -eu
 repository_root=$(git rev-parse --show-toplevel)
 cd "$repository_root"
 
+# R09: a push that only deletes existing remote branches changes no content, so
+# the full local QA suite adds nothing. Git writes one line per ref update to
+# stdin:
+#   <local ref> <local sha> <remote ref> <remote sha>
+# Only an unambiguous, nonempty set of branch deletions may skip. Anything
+# else - creations (zero REMOTE id), updates, tags, mixed pushes, empty,
+# malformed or uncertain input - runs the normal checks exactly once.
+qa_needed=0
+deletions=0
+hash_length=40
+if [ "$(git rev-parse --show-object-format 2>/dev/null || true)" = "sha256" ]; then
+  hash_length=64
+fi
+if [ -t 0 ]; then
+  # No pre-push input to prove a deletion-only push.
+  qa_needed=1
+else
+  while IFS=' ' read -r local_ref local_sha remote_ref remote_sha extra; do
+    if [ -z "${local_ref:-}" ] || [ -n "${extra:-}" ]; then
+      qa_needed=1
+      continue
+    fi
+    zero_local_id=0
+    case "$local_sha" in
+      *[!0]*) ;;
+      *) if [ "${#local_sha}" -eq "$hash_length" ]; then zero_local_id=1; fi ;;
+    esac
+    real_remote_id=0
+    case "$remote_sha" in
+      *[!0-9a-f]*) ;;
+      *[1-9a-f]*) if [ "${#remote_sha}" -eq "$hash_length" ]; then real_remote_id=1; fi ;;
+    esac
+    case "$remote_ref" in
+      refs/heads/?*) branch_ref=1 ;;
+      *) branch_ref=0 ;;
+    esac
+    if [ "$local_ref" = "(delete)" ] && [ "$zero_local_id" -eq 1 ] && [ "$branch_ref" -eq 1 ] && [ "$real_remote_id" -eq 1 ]; then
+      deletions=$((deletions + 1))
+    else
+      qa_needed=1
+    fi
+  done
+fi
+
+if [ "$qa_needed" -eq 0 ] && [ "$deletions" -gt 0 ]; then
+  echo "Skipping Rudiment pre-push checks: only $deletions remote branch deletion(s)."
+  exit 0
+fi
+
 echo "Running Rudiment pre-push checks..."
 npm run qa:pre-push
 
