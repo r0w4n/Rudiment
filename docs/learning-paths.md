@@ -142,6 +142,7 @@ PAS pins; ordering is the syncopation composite. Stages are grouped by
 | Stage ID | Title | Content |
 | --- | --- | --- |
 | `syncopation-on-beat-omissions` | On-beat omissions | Quarter-grid two-hand reading where a weak beat (2 or 4) is silent, with no offbeat and no omitted downbeat: the pulse stays on the beat while the player counts through the gap. |
+| `syncopation-strong-beat-omissions` | Strong-beat omissions | Quarter-grid two-hand reading with exactly one silent bar downbeat, no offbeat and no displaced accent. A single omitted downbeat in four bars is intentional; the stage does not require a majority of omitted downbeats or a PAS rudiment. |
 | `syncopation-offbeats` | Offbeat onsets | Mixed on-beat/offbeat two-hand reading (offbeat share 0.5–0.8), no rests, no displaced accents, subdivision at most eighths/sixteenths. |
 | `syncopation-rests` | Rests and ties | Omitted downbeats read on two hands without displaced accents; shallow subdivision so deeper material stays in stage four. |
 | `syncopation-displacement` | Accent displacement | Accents moved off the beat on two hands with the downbeat still present. |
@@ -170,10 +171,21 @@ the player must count through the gap. The first omits beat 2 in two
 non-adjacent bars; the second moves one of those omissions to beat 4 in the
 same bar and restores beat 2. They are distinguished from `f01` (a continuous
 quarter pulse) and from a generic groove by their on-beat-only onsets, their
-sub-quarter density and their at least two distinct bar patterns. The ordered
-on-beat reading families (weak omission, strong omission, sparse offbeat) are
-declared in `web/src/learning_paths/syncopation.rs`; a new family appends to
-the order, so current stage membership never depends on a future branch.
+sub-quarter density and their at least two distinct bar patterns.
+
+The strong-beat omission stage continues the same reading line with
+`s02_strong_beat_omission` and `s02_downbeat_omission`. The first moves the
+bar-3 weak omission to beat 3, restores beat 2 and re-enters on beat 4 while
+keeping beat 1 in every bar; the second moves the remaining weak omission to
+the downbeat of interior bar 2, restores the preceding beat 4 and re-enters on
+beat 2. Both keep 14 attacks, two isolated one-beat gaps and two full bars.
+A single omitted downbeat in four bars is deliberate: the stage is bounded
+above just below half the bars, so it neither duplicates the later rests stage
+(which requires a majority of omitted downbeats) nor requires a PAS rudiment.
+The ordered on-beat reading families (weak omission, strong omission, sparse
+offbeat) are declared in `web/src/learning_paths/syncopation.rs`; a new family
+appends to the order, so current stage membership never depends on a future
+branch.
 
 The kit-transfer stage reuses the groove fundamentals and `w11`/`w12` rather
 than inventing new IDs, so the same saved result completes them in Groove,

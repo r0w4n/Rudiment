@@ -9,6 +9,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         stage_ids,
         [
             "syncopation-on-beat-omissions",
+            "syncopation-strong-beat-omissions",
             "syncopation-offbeats",
             "syncopation-rests",
             "syncopation-displacement",
@@ -19,7 +20,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
     );
     let steps = path_steps(SYNCOPATION_ID).expect("steps resolve");
     assert!(!steps.is_empty());
-    assert!(steps.iter().all(|step| step.stage_index < 7));
+    assert!(steps.iter().all(|step| step.stage_index < 8));
 
     let features = |step: &PathStep| {
         &catalogue_entry(step.exercise_id)
@@ -60,16 +61,22 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
             .filter(|step| step.stage_index == index)
             .collect()
     };
-    // Stage 0: on-beat quarter reading with weak-beat omissions. Both authored
-    // entries resolve here, in reading order, and neither is a continuous
-    // quarter pulse (f01) or a generic groove.
+    // Stage 0: on-beat quarter reading with weak-beat omissions. The authored
+    // entries resolve here in reading order, and none is a continuous quarter
+    // pulse (f01) or a generic groove. `s02_strong_beat_omission` shares this
+    // stage because its measured features are identical to S01's placement
+    // entry: both have the same attack count per bar and no omitted downbeat.
     let on_beat = stage(0);
     assert_eq!(
         on_beat
             .iter()
             .map(|step| step.exercise_id)
             .collect::<Vec<_>>(),
-        ["s01_on_beat_omission", "s01_on_beat_omission_placement"]
+        [
+            "s01_on_beat_omission",
+            "s01_on_beat_omission_placement",
+            "s02_strong_beat_omission"
+        ]
     );
     for step in &on_beat {
         let features = features(step);
@@ -86,9 +93,41 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         );
     }
 
-    // Stage 1: offbeat onsets read against the still-present on-beat
+    // Stage 1: one strong-beat omission. The single silent bar downbeat is
+    // intentional, the entry is not a PAS rudiment, and it is not selected by
+    // requiring half the bars to omit beat 1.
+    let strong = stage(1);
+    assert_eq!(
+        strong
+            .iter()
+            .map(|step| step.exercise_id)
+            .collect::<Vec<_>>(),
+        ["s02_downbeat_omission"]
+    );
+    for step in &strong {
+        let features = features(step);
+        assert!(step.pas_number.is_none(), "{}", step.exercise_id);
+        assert_eq!(features.offbeat_onset_share, 0.0, "{}", step.exercise_id);
+        assert!(
+            features.omitted_downbeat_share > 0.0
+                && features.omitted_downbeat_share < 0.5,
+            "{} omits one downbeat, not half the bars: {}",
+            step.exercise_id,
+            features.omitted_downbeat_share
+        );
+        assert!(features.density < 2.0, "{}", step.exercise_id);
+        assert!(features.limb_count <= 2, "{}", step.exercise_id);
+        assert_eq!(
+            classify_on_beat_reading(features),
+            Some(OnBeatReadingClass::StrongBeatOmission),
+            "{}",
+            step.exercise_id
+        );
+    }
+
+    // Stage 2: offbeat onsets read against the still-present on-beat
     // pulse, with no rest or displacement content yet.
-    let offbeats = stage(1);
+    let offbeats = stage(2);
     assert!(!offbeats.is_empty());
     for step in &offbeats {
         let features = features(step);
@@ -104,9 +143,9 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         assert!(features.limb_count <= 2, "{}", step.exercise_id);
     }
 
-    // Stage 2: the rest/omitted-downbeat content the non-PAS pool lacks,
+    // Stage 3: the rest/omitted-downbeat content the non-PAS pool lacks,
     // supplied by pinned PAS rudiments.
-    let rests = stage(2);
+    let rests = stage(3);
     assert!(!rests.is_empty(), "the rests stage must not be empty");
     for step in &rests {
         let features = features(step);
@@ -122,8 +161,8 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
     assert!(rest_ids.contains(&"pas32_single_drag_tap"), "{rest_ids:?}");
     assert!(rest_ids.contains(&"pas34_lesson_25"), "{rest_ids:?}");
 
-    // Stage 3: accent displacement fundamentals on two hands.
-    let displacement = stage(3);
+    // Stage 4: accent displacement fundamentals on two hands.
+    let displacement = stage(4);
     assert!(!displacement.is_empty());
     for step in &displacement {
         let features = features(step);
@@ -144,8 +183,8 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         "{displacement_ids:?}"
     );
 
-    // Stage 4: sixteenth-note placements on two hands.
-    let sixteenths = stage(4);
+    // Stage 5: sixteenth-note placements on two hands.
+    let sixteenths = stage(5);
     assert!(!sixteenths.is_empty());
     for step in &sixteenths {
         let features = features(step);
@@ -157,8 +196,8 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         assert!(features.limb_count <= 2, "{}", step.exercise_id);
     }
 
-    // Stage 5: mixed phrases combining rests with displaced accents.
-    let mixed = stage(5);
+    // Stage 6: mixed phrases combining rests with displaced accents.
+    let mixed = stage(6);
     assert!(!mixed.is_empty());
     for step in &mixed {
         let features = features(step);
@@ -170,9 +209,9 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         assert!(features.limb_count <= 2, "{}", step.exercise_id);
     }
 
-    // Stage 6: transfer to kit voices, which adds limbs and reuses the
+    // Stage 7: transfer to kit voices, which adds limbs and reuses the
     // groove fundamentals rather than duplicating them under new IDs.
-    let kit = stage(6);
+    let kit = stage(7);
     assert!(!kit.is_empty());
     for step in &kit {
         assert!(
@@ -211,8 +250,8 @@ fn syncopation_later_stages_exceed_the_earlier_stages() {
         assert!(!scores.is_empty(), "stage {index} has no scored steps");
         scores.iter().sum::<f64>() / scores.len() as f64
     };
-    let early_max = (0..4).map(stage_mean).fold(0.0, f64::max);
-    for index in 4..7 {
+    let early_max = (0..5).map(stage_mean).fold(0.0, f64::max);
+    for index in 5..8 {
         let stage = &definition.stages[index];
         let mean = stage_mean(index);
         assert!(
@@ -231,7 +270,7 @@ fn syncopation_later_stages_exceed_the_earlier_stages() {
         values.iter().sum::<f64>() / values.len() as f64
     };
     assert!(
-        half(4..7) > half(0..4),
+        half(5..8) > half(0..5),
         "the later stages must exceed the earlier stages overall"
     );
 }
@@ -340,8 +379,9 @@ fn on_beat_reading_classes_are_ordered_and_extensible() {
         ..DifficultyFeatures::default()
     };
 
-    // The current S01 entries are weak omissions, resolved by the first
-    // branch alone: no later class has to exist for them to be classified.
+    // Weak-omission entries (S01, and S02's beat-3 placement which has no
+    // omitted downbeat) resolve on the first branch: no later class has to
+    // exist for them to be classified.
     assert_eq!(
         classify_on_beat_reading(&features(0.0, 0.0, 1.75, 2)),
         Some(OnBeatReadingClass::WeakBeatOmission)
