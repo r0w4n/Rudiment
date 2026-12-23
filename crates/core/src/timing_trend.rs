@@ -220,7 +220,6 @@ impl TimingTrendEstimator {
             voice_weight: [0.0; 3],
             voice_mean: [0.0; 3],
             voice_samples: [0; 3],
-
         }
     }
 
@@ -251,7 +250,7 @@ impl TimingTrendEstimator {
         // one musical position and must not manufacture several samples.
         let independent_position = self
             .last_position
-            .map_or(true, |previous| (beat - previous).abs() > MIN_POSITION_STEP_BEATS);
+            .is_none_or(|previous| (beat - previous).abs() > MIN_POSITION_STEP_BEATS);
         if independent_position {
             if self.positions == 0 {
                 self.min_position = beat;

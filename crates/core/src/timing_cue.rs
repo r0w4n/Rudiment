@@ -276,7 +276,10 @@ mod tests {
         let mut state = TimingCueState::new();
         // Six positions crammed inside one beat, however strong the bias.
         let cramped = at_positions(60.0, 8.0, 2.0, TIMING_CUE_MIN_POSITIONS, 1.0);
-        assert_eq!(observe_repeated(&mut state, cramped, 50), TimingCue::Neutral);
+        assert_eq!(
+            observe_repeated(&mut state, cramped, 50),
+            TimingCue::Neutral
+        );
     }
 
     #[test]
