@@ -172,12 +172,58 @@ type HandoffTrace = {
   dispatches: { attempt: number; index: number; onset: number; at: number }[];
 };
 
+// One played attempt: its identity, the monotonic downbeat it was anchored
+// on, the tempo it actually ran at, and its musical end (the dispatched
+// sixteenths at that tempo). Attempt spacing is a driver concern, not part of
+// the attempt's musical length, so `end` never includes it.
+type AttemptRecord = {
+  attempt: number;
+  downbeat: number;
+  bpm: number;
+  // Tempo read after the attempt's notes were dispatched. A successor can
+  // start a hair before the boundary applies the new tempo, so the start
+  // reading alone can still name the old one; the settled reading cannot.
+  settledBpm: number | null;
+  barMs: number;
+  notes: number;
+  end: number;
+};
+
 type HandoffOutcome = {
   advanceAt: number | null;
   boundary: number | null;
+  earningAttempt: number | null;
+  earningBpm: number | null;
+  attemptsLog: AttemptRecord[];
   attempts: number;
   trace: HandoffTrace;
 };
+
+// One displayed frame; the only slack allowed before the earning attempt's
+// musical end. The policy decides at the boundary and the announcement is
+// observed after it, so the deadline gap is non-negative by construction;
+// this tolerance covers the coarsened rAF/observer timestamps without
+// admitting an early announcement.
+const ONE_FRAME_MS = 1000 / 60;
+
+// R07: attribute the tempo advance to the attempt that earned it. The tempo
+// change is applied at that attempt's boundary, so every later attempt runs
+// at the new tempo and the earning attempt is the last complete one at the
+// tempo in force before the advance. Requiring its end to have been reached
+// keeps a spuriously old-tempo successor from being attributed when the
+// announcement is already more than an attempt late. The announcement's own
+// time never selects the attempt.
+function attributeEarningAttempt(log: AttemptRecord[], advanceAt: number): AttemptRecord | null {
+  const initialBpm = log[0]?.bpm ?? null;
+  if (initialBpm === null) return null;
+  const effectiveBpm = (entry: AttemptRecord) => entry.settledBpm ?? entry.bpm;
+  return (
+    log
+      .filter((entry) => Math.abs(effectiveBpm(entry) - initialBpm) < 0.01)
+      .filter((entry) => entry.notes > 0 && entry.end <= advanceAt + ONE_FRAME_MS)
+      .at(-1) ?? null
+  );
+}
 
 async function installJudgementRecorder(page: Page) {
   await page.evaluate(() => {
@@ -358,13 +404,18 @@ async function installBeatRecorder(page: Page) {
 // advance (#634). When the announcement arrives, the judgement recorder's
 // coherent snapshot is taken in the same task and its observer disconnects,
 // so the unplayed successor's misses stay out of the record.
+// The browser-side driver returns the raw sample; attribution runs in Node so
+// the pure rule is testable and nothing outside the evaluate body is needed
+// inside the page.
+type HandoffSample = Omit<HandoffOutcome, 'boundary' | 'earningAttempt' | 'earningBpm'>;
+
 async function playUntilTempoAdvance(
   page: Page,
   { spacingBars = 1, anchor = 'metronome' }: { spacingBars?: number; anchor?: 'metronome' | 'reference' } = {},
 ): Promise<HandoffOutcome> {
-  return page.evaluate(
+  const sample = await page.evaluate(
     ({ attemptSpacingBars, notesPerBar, anchor }) =>
-      new Promise<HandoffOutcome>((resolve, reject) => {
+      new Promise<HandoffSample>((resolve, reject) => {
         const runtime = window as unknown as {
           __denseInput: { dispatch: (data: number[], timestamp?: number) => void };
           rudiment: {
@@ -385,8 +436,8 @@ async function playUntilTempoAdvance(
             check();
           });
         const dispatches: { attempt: number; index: number; onset: number; at: number }[] = [];
+        const attemptLog: AttemptRecord[] = [];
         let stopped = false;
-        let lastDownbeat = 0;
         let attempts = 0;
         const finish = (advanceAt: number | null) => {
           if (stopped) return;
@@ -395,7 +446,7 @@ async function playUntilTempoAdvance(
           const snapshot = runtime.__judgementRecorder?.finalize();
           resolve({
             advanceAt,
-            boundary: advanceAt === null ? null : lastDownbeat + 4_000,
+            attemptsLog: attemptLog,
             attempts,
             trace: { snapshot: snapshot ?? { maxJudged: 0, log: {}, offenders: [] }, dispatches },
           });
@@ -441,10 +492,22 @@ async function playUntilTempoAdvance(
               });
             }
             if (stopped) return;
-            lastDownbeat = downbeat;
             attempts += 1;
             const bpm = runtime.rudiment.audioDiagnostics().transportBpm;
             const sixteenth = 60_000 / bpm / 4;
+            // Attempt identity and its musical extent are fixed before any
+            // note is dispatched, so a late announcement cannot reassign the
+            // deadline to whatever attempt happens to be current later.
+            const record: AttemptRecord = {
+              attempt: attempts,
+              downbeat,
+              bpm,
+              settledBpm: null,
+              barMs: notesPerBar * sixteenth,
+              notes: 0,
+              end: downbeat + notesPerBar * sixteenth,
+            };
+            attemptLog.push(record);
             for (let index = 0; index < notesPerBar && !stopped; index += 1) {
               const onset = downbeat + index * sixteenth;
               await waitForTime(onset);
@@ -455,8 +518,10 @@ async function playUntilTempoAdvance(
               // bias keeps the strike inside the Good window while giving the
               // legacy precision projection a stable estimate sooner.
               dispatches.push({ attempt: attempts, index, onset, at: performance.now() });
+              record.notes += 1;
               runtime.__denseInput.dispatch([0x99, 38, 108], onset + 45);
             }
+            record.settledBpm = runtime.rudiment.audioDiagnostics().transportBpm;
             downbeat =
               anchor === 'reference' ? null : downbeat + attemptSpacingBars * 4 * (60_000 / bpm);
             if (attempts >= 25) {
@@ -474,7 +539,62 @@ async function playUntilTempoAdvance(
       }),
     { attemptSpacingBars: spacingBars, notesPerBar: NOTES_PER_BAR, anchor },
   );
+  const earning = sample.advanceAt === null ? null : attributeEarningAttempt(sample.attemptsLog, sample.advanceAt);
+  return {
+    ...sample,
+    // The earning attempt's musical end, on the same monotonic clock as
+    // advanceAt - never the successor's end.
+    boundary: earning?.end ?? null,
+    earningAttempt: earning?.attempt ?? null,
+    earningBpm: earning?.bpm ?? null,
+  };
 }
+
+// R07: the deadline is measured from the earning attempt's musical end on
+// the same monotonic clock as the announcement. The upper bound is the
+// policy's strict 3000 ms scoring tail; the lower bound only rules out an
+// announcement before that attempt ended (one frame of timestamp slack).
+function expectAdvanceWithinScoringTail(outcome: HandoffOutcome) {
+  expect(outcome.advanceAt, 'the policy announced a tempo advance').not.toBeNull();
+  expect(outcome.boundary, 'the earning attempt has a musical end').not.toBeNull();
+  expect(Number.isFinite(outcome.advanceAt as number)).toBe(true);
+  expect(Number.isFinite(outcome.boundary as number)).toBe(true);
+  const earning = outcome.attemptsLog.find((entry) => entry.attempt === outcome.earningAttempt);
+  expect(earning, 'the earning attempt is identified').toBeDefined();
+  expect(earning?.notes, 'the earning attempt dispatched every note').toBe(NOTES_PER_BAR);
+  // Attribution proof: every completed attempt after the earning one runs at
+  // the new tempo, so the deadline cannot have been reassigned to a
+  // following attempt once the advance settled.
+  const settled = outcome.attemptsLog.filter(
+    (entry) => (earning ? entry.attempt > earning.attempt : true) && entry.settledBpm !== null,
+  );
+  expect(
+    settled.every((entry) => (earning ? (entry.settledBpm as number) > earning.bpm + 0.01 : false)),
+    'every completed attempt after the earning one runs at the advanced tempo',
+  ).toBe(true);
+  const gap = (outcome.advanceAt as number) - (outcome.boundary as number);
+  expect(gap, 'the announcement is not before the earning attempt ended').toBeGreaterThanOrEqual(-ONE_FRAME_MS);
+  expect(gap, 'the decision lands in the scoring tail, not a playthrough later').toBeLessThan(3_000);
+}
+
+test('the scoring-tail deadline rejects a late announcement the successor boundary hid', async () => {
+  // The earned end and the following end are 4000 ms apart, as in a one-bar
+  // attempt at 60 BPM. An announcement at 7100 ms is 3100 ms after the
+  // earning end - late - but the old "lastDownbeat + 4000" boundary (the
+  // following attempt's end) made it -900 ms and passed.
+  const earning: AttemptRecord = { attempt: 1, downbeat: 0, bpm: 60, settledBpm: 60, barMs: 4_000, notes: NOTES_PER_BAR, end: 4_000 };
+  const following: AttemptRecord = { attempt: 2, downbeat: 4_000, bpm: 60, settledBpm: 60, barMs: 4_000, notes: NOTES_PER_BAR, end: 8_000 };
+  const log = [earning, following];
+  expect(7_100 - following.end).toBe(-900);
+  expect(7_100 - (attributeEarningAttempt(log, 7_100)?.end ?? Number.NaN)).toBe(3_100);
+  expect(6_999 - (attributeEarningAttempt(log, 6_999)?.end ?? Number.NaN)).toBe(2_999);
+  expect(7_000 - (attributeEarningAttempt(log, 7_000)?.end ?? Number.NaN)).toBe(3_000);
+  // The strict upper limit: 2999 passes, exactly 3000 and 3100 fail.
+  const withinTail = (advanceAt: number) => advanceAt - earning.end < 3_000;
+  expect(withinTail(6_999)).toBe(true);
+  expect(withinTail(7_000)).toBe(false);
+  expect(withinTail(7_100)).toBe(false);
+});
 
 // Failure-only reporting (#634): when every visible judgement stayed clean
 // the assertion message is static; only an actual offender composes the
@@ -538,10 +658,9 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
   expect(snapshot.maxJudged, 'the projection showed at least one judged note').toBeGreaterThan(0);
 
   // The complete decision lands during the scoring tail of the finished
-  // attempt, not one full playthrough later.
-  expect(outcome.advanceAt, 'the policy announced a tempo advance').not.toBeNull();
-  expect(outcome.boundary, 'the advancing attempt has a boundary').not.toBeNull();
-  expect((outcome.advanceAt as number) - (outcome.boundary as number)).toBeLessThan(3_000);
+  // attempt, not one full playthrough later, measured from the attempt that
+  // earned it (R07).
+  expectAdvanceWithinScoringTail(outcome);
   await expect(page.locator('.adaptive-status')).toContainText('advancing to 70 BPM');
   await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM', { timeout: 6_500 });
 });
@@ -571,8 +690,7 @@ test('a configured count-in successor follows the drained handoff decision', asy
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
   const outcome = await outcomePromise;
-  expect(outcome.advanceAt, 'the policy announced a tempo advance').not.toBeNull();
-  expect((outcome.advanceAt as number) - (outcome.boundary as number)).toBeLessThan(3_000);
+  expectAdvanceWithinScoringTail(outcome);
   await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM', { timeout: 6_500 });
 
   // After the raise, the successor begins with the configured count-in: the
@@ -626,13 +744,11 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
   await installBeatRecorder(page);
 
   await page.getByRole('button', { name: 'Coach' }).click();
-  await page.locator('.start-button').click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  // Play the first bar on time and skip the second bar entirely on every
-  // attempt: the policy keeps failing bar 2 and eventually isolates it. The
-  // scope change must be adopted only at the placeholder filler's own
-  // musical boundary, never by restarting the transport mid-bar.
+  // Arm the driver before Start (R11, same reason as #641): the first downbeat
+  // is published only ~100 ms ahead, so a driver dispatched after the Pause
+  // assertion can miss it and anchor bars late under load (measured: a
+  // controlled 150 ms host delay anchored three bars late).
   await page.evaluate((notesPerBar) => {
     const runtime = window as unknown as {
       __denseInput: { dispatch: (data: number[], timestamp?: number) => void };
@@ -684,6 +800,13 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
     })();
   }, NOTES_PER_BAR);
 
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+
+  // Play the first bar on time and skip the second bar entirely on every
+  // attempt: the policy keeps failing bar 2 and eventually isolates it. The
+  // scope change must be adopted only at the placeholder filler's own
+  // musical boundary, never by restarting the transport mid-bar.
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __decisionAt?: number }).__decisionAt ?? -1), {
       timeout: 120_000,
