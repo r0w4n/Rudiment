@@ -68,9 +68,15 @@ test('beat glow pulses arm exactly on integer beats under sixteenth subdivision'
   // this stays correct if the tempo changes. Comparing modulo the period (not
   // only with already-recorded beats) keeps an animation armed for the next
   // beat on the grid even when a loaded mutation callback has not run yet.
-  const beatMs = Math.min(
-    ...beatTimes.slice(1).map((at, index) => at - beatTimes[index]!).filter(delta => delta > 0),
-  );
+  // Use the MEDIAN period: one interval can be a fraction of a millisecond
+  // short from transport tick rounding, and the minimum would then turn that
+  // error into apparent phase drift for every later pulse.
+  const deltas = beatTimes
+    .slice(1)
+    .map((at, index) => at - beatTimes[index]!)
+    .filter(delta => delta > 0)
+    .sort((a, b) => a - b);
+  const beatMs = deltas[Math.floor(deltas.length / 2)]!;
   for (const startTime of pulses) {
     if (startTime === null) continue;
     const phase = Math.min(
