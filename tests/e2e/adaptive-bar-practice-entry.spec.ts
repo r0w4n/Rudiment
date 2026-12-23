@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
+import { startIncompleteHitter } from './adaptive-input';
 
 // Issue 230: entering adaptive bar practice must announce the upcoming
 // remedial bars — "Entering bar practice mode — bar 1" — during the one
@@ -174,6 +175,10 @@ test('entering bar practice announces the target bars once and repeats stay cont
 
   await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
+  // Usable but difficult evidence: half the notes are missed. A silent run is
+  // missing input, which Coach C04 holds instead of reducing tempo or
+  // isolating a failing bar.
+  await startIncompleteHitter(page);
   const initialStart = await nextRunStart(page, cursor);
   expect(initialStart, 'the initial assessment begins with a count-in').toBeLessThan(START_THRESHOLD);
 
@@ -225,6 +230,8 @@ test('pausing during the entry announcement cancels the pending bar practice', a
 
   await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
+  // See the previous test: usable but difficult input, not a silent run.
+  await startIncompleteHitter(page);
   await nextRunStart(page, cursor);
 
   // Wait for the entry announcement and the announced count-in to begin,

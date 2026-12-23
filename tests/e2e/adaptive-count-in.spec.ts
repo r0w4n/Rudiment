@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
+import { startIncompleteHitter } from './adaptive-input';
 
 // Issue 131: every full-sheet adaptive attempt must begin with the normal
 // count-in at the tempo of the upcoming attempt. Issue 194: whenever the
@@ -205,6 +206,9 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
   // The initial full-sheet attempt has a count-in.
   await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
+  // Usable but difficult evidence: half the notes are missed. A silent run is
+  // missing input, which Coach C04 never turns into a tempo decision.
+  await startIncompleteHitter(page);
   const initialStart = await nextRunStart(page, cursor);
   expect(initialStart, 'initial attempt begins with a count-in').toBeLessThan(START_THRESHOLD);
 
