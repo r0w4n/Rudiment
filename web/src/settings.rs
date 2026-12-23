@@ -1,6 +1,7 @@
 //! Persisted player profiles and settings.
 
 use leptos::prelude::*;
+use rudiment_core::practice::ClickMix;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -49,6 +50,8 @@ pub(super) struct Settings {
     pub(super) timbre: Option<String>,
     pub(super) metronome: Option<bool>,
     pub(super) click_volume: Option<f64>,
+    /// Per-role click levels (D3). Absent means the current full-level sound.
+    pub(super) click_mix: Option<ClickMix>,
     pub(super) snare_volume: Option<f64>,
     pub(super) snare_muted: Option<bool>,
     pub(super) snare_reference_mode: Option<String>,
@@ -134,6 +137,7 @@ pub(super) fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSet
     field!("timbre", timbre, String);
     field!("metronome", metronome, bool);
     field!("clickVolume", click_volume, f64);
+    field!("clickMix", click_mix, ClickMix);
     field!("snareVolume", snare_volume, f64);
     field!("snareMuted", snare_muted, bool);
     field!("snareReferenceMode", snare_reference_mode, String);

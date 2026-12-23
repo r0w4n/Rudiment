@@ -438,7 +438,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-popover .inline-select button{position:absolute;bottom:13px;right:13px;height:26px}
 .metronome-popover .metronome-scheduling-help{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .metronome-popover .inline-select button{padding:0 10px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:transparent;color:var(--accent-raised);font:700 10px Manrope}
-.metronome-popover input[type=range]{width:100%;accent-color:var(--accent-raised)}
+.metronome-popover input[type=range]{width:100%;accent-color:var(--accent-raised)}.metronome-mix{grid-column:1/-1;border-top:1px solid var(--border-raised-soft);padding-top:5px}
+.metronome-mix summary{display:flex;align-items:center;min-height:24px;padding:0 2px;cursor:pointer;font:700 9px var(--font-ui);color:var(--muted-raised)}
+.metronome-mix-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;margin-top:5px}
+.metronome-mix-grid label{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:1px;min-width:0;font-size:9px;font-weight:700;color:var(--muted-raised)}
+.metronome-mix-grid input[type=range]{grid-column:1/-1}
+.metronome-mix-grid output{font-variant-numeric:tabular-nums;color:var(--ink-raised)}
+.metronome-mix-grid input[type=range]{width:100%;accent-color:var(--accent-raised)}
+.metronome-mix small{display:block;margin-top:3px;font-size:9px;line-height:1.3;color:var(--muted-raised)}
 /* #54: the metronome pop-up gives tempo a dedicated full-width section.
    Issue 295 approves tempo-first ordering: the section is lifted to the top
    of the grid with `order:-1` (markup unchanged) and the divider moves to
@@ -485,6 +492,9 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-popover.metronome-compact{
   padding:2px 8px 34px;gap:1px}
 .metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:1px}
+/* Short landscape popovers cannot fit the advanced mix; the Settings drawer
+   keeps the same controls available and scrollable there. */
+.metronome-compact .metronome-mix{display:none}
 .metronome-compact select{height:26px}
 .metronome-compact .metronome-enabled{min-height:26px}
 .metronome-compact .bar-selection-close{min-height:22px}

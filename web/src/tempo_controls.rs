@@ -4,13 +4,13 @@
 use leptos::prelude::*;
 use rudiment_core::Exercise;
 use rudiment_core::practice::{
-    CountIn, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, Tempo,
+    ClickMix, CountIn, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, Tempo,
 };
 use std::cell::Cell;
 use std::rc::Rc;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
-use super::{preview_click, set_volumes};
+use super::{apply_click_mix, preview_click, set_volumes};
 
 // Usable metronome tempo range (#54) is defined once by the practice
 // execution controls (`TEMPO_MIN_BPM`/`TEMPO_MAX_BPM`, aliased above): every
@@ -264,6 +264,7 @@ fn MetronomeSharedFields(
     timbre: RwSignal<String>,
     error: RwSignal<Option<String>>,
     click_volume: RwSignal<f64>,
+    click_mix: RwSignal<ClickMix>,
     snare_volume: RwSignal<f64>,
     snare_muted: RwSignal<bool>,
     save: Rc<dyn Fn()>,
@@ -271,6 +272,10 @@ fn MetronomeSharedFields(
     let save_count = save.clone();
     let save_subdivision = save.clone();
     let save_timbre = save.clone();
+    // The per-grid mix sliders are built inside a reactive view closure, which
+    // must be Send; the save callback is a local Rc, so reach it through a
+    // local stored value.
+    let save_mix_positions = StoredValue::new_local(save.clone());
     view! {
       <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_stored(event_target_value(&event).parse().unwrap_or(1)).stored());save_count();}><option value="0">"Off"</option><option value="3">"Half bar"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
       <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(Subdivision::from_stored(event_target_value(&event).parse().unwrap_or(1)).steps());save_subdivision();}>{Subdivision::ALL.into_iter().map(|grid| view!{<option value=grid.steps().to_string()>{grid.label()}</option>}).collect_view()}</select></label>
@@ -286,6 +291,22 @@ fn MetronomeSharedFields(
       }>"Preview"</button></div></label>
       <small role="alert" class=move || if error.get().is_some(){"metronome-preview-error"}else{"metronome-preview-error hidden"}>{move || error.get().unwrap_or_default()}</small>
       <label class="metronome-volume">"Metronome volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || click_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);click_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},value);save();}/></label>
+      <details class="metronome-mix">
+        <summary>"Click mix"</summary>
+        <div class="metronome-mix-grid">
+          <label>"Downbeat"<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().accent on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.accent=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().accent*100.0)}</output></label>
+          <label>"Main pulse"<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().main on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.main=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().main*100.0)}</output></label>
+          {move || {
+            let grid=Subdivision::from_stored(subdivision.get());
+            (1..grid.steps()).map(|position|{
+              view!{
+                <label>{grid.position_label(position)}<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().subdivisions[(position - 1) as usize] on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.subdivisions[(position - 1) as usize]=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().subdivisions[(position - 1) as usize]*100.0)}</output></label>
+              }
+            }).collect_view()
+          }}
+        </div>
+        <small>"Each level scales the metronome volume for that click; zero mutes it."</small>
+      </details>
     }
 }
 
@@ -297,6 +318,7 @@ pub(super) fn MetronomeSettings(
     timbre: RwSignal<String>,
     metronome: RwSignal<bool>,
     click_volume: RwSignal<f64>,
+    click_mix: RwSignal<ClickMix>,
     snare_volume: RwSignal<f64>,
     snare_muted: RwSignal<bool>,
     error: RwSignal<Option<String>>,
@@ -312,7 +334,7 @@ pub(super) fn MetronomeSettings(
     if popup {
         view! {
           <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
-          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
+          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
           <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
           <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() default_bpm=default_bpm popup=true/>
         }
@@ -321,7 +343,7 @@ pub(super) fn MetronomeSettings(
         view! {
           <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
           <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() default_bpm=default_bpm popup=false/>
-          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
+          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
           <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
         }
         .into_any()
