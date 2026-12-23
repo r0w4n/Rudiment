@@ -10,6 +10,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         [
             "syncopation-on-beat-omissions",
             "syncopation-strong-beat-omissions",
+            "syncopation-sparse-offbeats",
             "syncopation-offbeats",
             "syncopation-rests",
             "syncopation-displacement",
@@ -20,7 +21,7 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
     );
     let steps = path_steps(SYNCOPATION_ID).expect("steps resolve");
     assert!(!steps.is_empty());
-    assert!(steps.iter().all(|step| step.stage_index < 8));
+    assert!(steps.iter().all(|step| step.stage_index < 9));
 
     let features = |step: &PathStep| {
         &catalogue_entry(step.exercise_id)
@@ -125,9 +126,41 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         );
     }
 
-    // Stage 2: offbeat onsets read against the still-present on-beat
+    // Stage 2: the first isolated offbeats. Two eighth offbeats sit in
+    // separate bars while the quarter pulse stays the anchor, so the offbeat
+    // share stays below the dense stage's 0.5 floor.
+    let sparse = stage(2);
+    assert_eq!(
+        sparse
+            .iter()
+            .map(|step| step.exercise_id)
+            .collect::<Vec<_>>(),
+        ["s03_isolated_offbeat", "s03_isolated_offbeat_placement"]
+    );
+    for step in &sparse {
+        let features = features(step);
+        assert!(
+            features.offbeat_onset_share > 0.0 && features.offbeat_onset_share <= 0.5,
+            "{} must stay below the dense offbeat floor, got {}",
+            step.exercise_id,
+            features.offbeat_onset_share
+        );
+        assert_eq!(features.omitted_downbeat_share, 0.0, "{}", step.exercise_id);
+        assert_eq!(features.displaced_accent_share, 0.0, "{}", step.exercise_id);
+        assert!(features.subdivision_depth <= 2, "{}", step.exercise_id);
+        assert!(features.limb_count <= 2, "{}", step.exercise_id);
+        assert!(features.density <= 2.0, "{}", step.exercise_id);
+        assert_eq!(
+            classify_on_beat_reading(features),
+            Some(OnBeatReadingClass::SparseOffbeat),
+            "{}",
+            step.exercise_id
+        );
+    }
+
+    // Stage 3: offbeat onsets read against the still-present on-beat
     // pulse, with no rest or displacement content yet.
-    let offbeats = stage(2);
+    let offbeats = stage(3);
     assert!(!offbeats.is_empty());
     for step in &offbeats {
         let features = features(step);
@@ -143,9 +176,9 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         assert!(features.limb_count <= 2, "{}", step.exercise_id);
     }
 
-    // Stage 3: the rest/omitted-downbeat content the non-PAS pool lacks,
+    // Stage 4: the rest/omitted-downbeat content the non-PAS pool lacks,
     // supplied by pinned PAS rudiments.
-    let rests = stage(3);
+    let rests = stage(4);
     assert!(!rests.is_empty(), "the rests stage must not be empty");
     for step in &rests {
         let features = features(step);
@@ -161,8 +194,8 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
     assert!(rest_ids.contains(&"pas32_single_drag_tap"), "{rest_ids:?}");
     assert!(rest_ids.contains(&"pas34_lesson_25"), "{rest_ids:?}");
 
-    // Stage 4: accent displacement fundamentals on two hands.
-    let displacement = stage(4);
+    // Stage 5: accent displacement fundamentals on two hands.
+    let displacement = stage(5);
     assert!(!displacement.is_empty());
     for step in &displacement {
         let features = features(step);
@@ -183,8 +216,8 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         "{displacement_ids:?}"
     );
 
-    // Stage 5: sixteenth-note placements on two hands.
-    let sixteenths = stage(5);
+    // Stage 6: sixteenth-note placements on two hands.
+    let sixteenths = stage(6);
     assert!(!sixteenths.is_empty());
     for step in &sixteenths {
         let features = features(step);
@@ -196,8 +229,8 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         assert!(features.limb_count <= 2, "{}", step.exercise_id);
     }
 
-    // Stage 6: mixed phrases combining rests with displaced accents.
-    let mixed = stage(6);
+    // Stage 7: mixed phrases combining rests with displaced accents.
+    let mixed = stage(7);
     assert!(!mixed.is_empty());
     for step in &mixed {
         let features = features(step);
@@ -209,9 +242,9 @@ fn syncopation_view_is_tagged_metadata_with_content_grouped_stages() {
         assert!(features.limb_count <= 2, "{}", step.exercise_id);
     }
 
-    // Stage 7: transfer to kit voices, which adds limbs and reuses the
+    // Stage 8: transfer to kit voices, which adds limbs and reuses the
     // groove fundamentals rather than duplicating them under new IDs.
-    let kit = stage(7);
+    let kit = stage(8);
     assert!(!kit.is_empty());
     for step in &kit {
         assert!(
@@ -404,4 +437,28 @@ fn on_beat_reading_classes_are_ordered_and_extensible() {
     // Dense offbeat material belongs to the existing offbeat stage, not to the
     // sparse-offbeat class.
     assert_eq!(classify_on_beat_reading(&features(0.75, 0.0, 1.0, 2)), None);
+
+    // The S03 fixtures resolve as sparse offbeats with and without the
+    // strong-omission family present: classification depends on this
+    // exercise's own features, not on a sibling branch.
+    let s03 = features(0.125, 0.0, 2.0, 2);
+    assert_eq!(
+        classify_on_beat_reading(&s03),
+        Some(OnBeatReadingClass::SparseOffbeat)
+    );
+    let strong_omission = features(0.0, 0.25, 1.75, 2);
+    assert_eq!(
+        classify_on_beat_reading(&strong_omission),
+        Some(OnBeatReadingClass::StrongBeatOmission)
+    );
+    assert_eq!(
+        classify_on_beat_reading(&s03),
+        Some(OnBeatReadingClass::SparseOffbeat)
+    );
+    // An offbeat entry is never relabelled as an omission, even when a
+    // strong-beat silence also measures above zero.
+    assert_eq!(
+        classify_on_beat_reading(&features(0.125, 0.25, 2.0, 2)),
+        Some(OnBeatReadingClass::SparseOffbeat)
+    );
 }
