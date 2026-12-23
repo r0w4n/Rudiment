@@ -7,6 +7,9 @@ import { createExerciseLoad } from './exercise-load.mjs';
 import { createMidiInput } from './midi-input.mjs';
 import { createStorage } from './storage.mjs';
 import { createNotation } from './notation.mjs';
+import { createBackgroundSync } from './background-sync.mjs';
+import { RelayPool, NostrTransport } from './nostr-transport.mjs';
+import { browserAuthenticator, createPasskeyIdentity, unlockPasskeyIdentity } from './passkey-identity.mjs';
 
 const bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
 const publicAsset = path => new URL(path, bridgeUrl).toString();
@@ -40,10 +43,12 @@ if(diagnostics.referenceOverlay)document.documentElement.dataset.playheadDebug='
 // personal write queue, so handover and session transactions share one
 // ordering. The bridge supplies only platform integration as deferred
 // callbacks; none of them is read during construction.
+let syncController = null;
 const storage = createStorage({
   stopAudio: () => audio.stop(),
   downloadJson,
   clearMidiPreference: () => { localStorage.removeItem(MIDI_INPUT_ID_KEY); localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY); },
+  onPersonalDataSaved: () => syncController?.notifyPracticeSaved(),
 });
 const {
   withDataStore,
@@ -54,9 +59,81 @@ const {
   saveSettings, loadSettings, saveProfile, loadProfiles, loadProfileRegistry,
   selectProfile, switchUser, enableMultiUser, addProfile, renameProfile, deleteProfile,
   resetLocalSetup,
+  loadSyncState, saveSyncState, collectSyncSnapshot, applySyncSnapshot,
   saveImport, loadImports, loadImport, deleteImport, saveLastImport,
   loadFavourites, saveFavourites, exportHistory, importHistory,
 } = storage;
+// ---- Background sync (issue 504, sequence 5/6) ----------------------------
+// The engine is orchestration only: identity, transport and the snapshot
+// functions are injected, so browser tests can replace them through
+// `window.__rudimentSyncTest` without touching storage or practice.
+let syncPool = null;
+const syncTest = globalThis.__rudimentSyncTest;
+async function syncIdentity() {
+  if (syncTest?.identity) return typeof syncTest.identity === 'function' ? syncTest.identity() : syncTest.identity;
+  const state = await loadSyncState();
+  const saved = state?.identity;
+  if (!saved?.credentialId || !saved?.wrappedKey || !saved?.rpId) {
+    throw Object.assign(new Error('Set up sync first.'), { code: 'not-configured' });
+  }
+  return unlockPasskeyIdentity({
+    authenticator: browserAuthenticator(),
+    credentialId: saved.credentialId,
+    wrappedKey: saved.wrappedKey,
+    rpId: saved.rpId,
+  });
+}
+async function syncTransport(identity) {
+  if (syncTest?.createTransport) return syncTest.createTransport(identity);
+  if (!syncPool) {
+    syncPool = new RelayPool();
+    await syncPool.start();
+  }
+  return new NostrTransport({ pool: syncPool, secretKey: identity.secretKey });
+}
+syncController = createBackgroundSync({
+  loadEnabled: async () => Boolean((await loadSyncState())?.enabled),
+  saveEnabled: async enabled => {
+    const state = (await loadSyncState()) || {};
+    await saveSyncState({ ...state, enabled });
+  },
+  identity: syncIdentity,
+  createTransport: syncTransport,
+  collect: syncTest?.collect || (() => collectSyncSnapshot()),
+  apply: syncTest?.apply || (snapshot => applySyncSnapshot(snapshot)),
+  retryBaseMs: syncTest?.retryBaseMs ?? 1000,
+});
+void syncController.start();
+async function syncStatus() {
+  const state = await loadSyncState();
+  return { ...syncController.status(), configured: Boolean(syncTest) || Boolean(state?.identity), publicKey: state?.identity?.publicKey ?? null };
+}
+async function enableSync() {
+  if (!syncTest) {
+    const state = await loadSyncState();
+    if (!state?.identity) {
+      const created = await createPasskeyIdentity({
+        authenticator: browserAuthenticator(),
+        rpId: location.hostname,
+        user: { id: new TextEncoder().encode('rudiment-sync'), name: 'Rudiment sync', displayName: 'Rudiment sync' },
+      });
+      if (created.mode !== 'passkey') {
+        throw new Error('This browser cannot protect a sync identity with a passkey, so sync was not enabled. Your recovery code was not saved anywhere.');
+      }
+      await saveSyncState({
+        ...state,
+        enabled: true,
+        identity: { credentialId: created.credentialId, wrappedKey: created.wrappedKey, publicKey: created.identity.publicKey, rpId: location.hostname, createdAt: Date.now() },
+      });
+    }
+  }
+  return { ...(await syncController.enable()), ...(await syncStatus()) };
+}
+async function disableSync() {
+  await syncController.disable();
+  return syncStatus();
+}
+const syncNow = () => syncController.request();
 const exerciseLoad = createExerciseLoad({ withDataStore });
 const { loadSavedImport, chooseMidi, loadBundled, loadBundledFromLibrary, fetchBundledMidi, bindDrop } = exerciseLoad;
 // Screen Wake Lock (issue 244): keep the display awake while the exercise
@@ -1466,5 +1543,6 @@ window.rudiment={
   renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,fetchBundledMidi,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
   saveSession,loadSessions,loadSessionPage,sessionLoadStats:()=>({...sessionLoadStats}),loadSessionDetail,saveWarmUpSession,loadWarmUpSessions,clearHistory,setPracticeActive,setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime,saveSettings,loadSettings,saveProfile,loadProfiles,loadProfileRegistry,selectProfile,switchUser,enableMultiUser,addProfile,renameProfile,deleteProfile,
   resetLocalSetup,
+  syncStatus,enableSync,disableSync,syncNow,
   saveImport,loadImports,loadImport,loadSavedImport,deleteImport,saveLastImport,loadFavourites,saveFavourites,exportHistory,importHistory
 };

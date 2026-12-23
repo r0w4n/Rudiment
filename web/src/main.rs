@@ -183,7 +183,8 @@ use records::{
     js_error_message, reload_history,
 };
 use settings::{
-    ProfilePrompt, ProfileRegistry, Settings, persist_settings, recover_settings, settings_json,
+    ProfilePrompt, ProfileRegistry, Settings, SyncStatus, persist_settings, recover_settings,
+    settings_json,
 };
 use tempo_controls::{MetronomeSettings, default_tempo_of};
 
@@ -444,6 +445,14 @@ extern "C" {
     fn rename_profile(id: &str, name: &str) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = deleteProfile)]
     fn delete_profile(id: &str) -> Promise;
+    // Issue 504: installation-wide background sync. The bridge owns identity,
+    // transport and retry; Rust only drives the one user-management control.
+    #[wasm_bindgen(js_namespace = rudiment, js_name = syncStatus)]
+    fn load_sync_status() -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = enableSync)]
+    fn enable_sync() -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = syncNow)]
+    fn sync_now() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = resetLocalSetup)]
     fn reset_local_setup() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setDiagnostic)]
@@ -1190,6 +1199,10 @@ fn App() -> impl IntoView {
     let profile_prompt = RwSignal::new(None::<ProfilePrompt>);
     let profile_name = RwSignal::new(String::new());
     let profile_busy = RwSignal::new(false);
+    // Issue 504: one installation-wide sync identity covers every local
+    // player. Status is read from the bridge; nothing here blocks practice.
+    let sync_status = RwSignal::new(SyncStatus::default());
+    let sync_busy = RwSignal::new(false);
     // Issue 244: the screen stays awake while the exercise view is open —
     // through count-ins, playback, pauses, adaptive consolidation, looping
     // and result/retry transitions — and ordinary device power management
@@ -5115,6 +5128,13 @@ fn App() -> impl IntoView {
         }
     });
     spawn_local(async move {
+        if let Ok(value) = JsFuture::from(load_sync_status()).await
+            && let Ok(status) = serde_wasm_bindgen::from_value::<SyncStatus>(value)
+        {
+            sync_status.set(status);
+        }
+    });
+    spawn_local(async move {
         match JsFuture::from(load_settings()).await {
             Ok(value) => {
                 let recovered = settings_json(&value)
@@ -5907,7 +5927,7 @@ fn App() -> impl IntoView {
                     pending_import_delete,
                   })}
                   <button id="stats-trigger" class="stats-trigger" aria-label="Stats" title="Performance history" aria-haspopup="dialog" aria-expanded=move || stats_open.get().to_string() on:click=move |_|{stats_open.set(true);focus_stats_close();practice_time_ms.set(None);let promise=load_practice_time();spawn_local(async move{match JsFuture::from(promise).await{Ok(value)=>practice_time_ms.set(value.as_f64()),Err(error)=>import_error.set(Some(format!("Practice time could not load: {error:?}")))}});}><ChartNoAxesCombined size=19/></button>
-                  <button id="settings-trigger" class="stats-trigger settings-trigger" aria-label="Open settings" title="Rudiment settings" aria-haspopup="dialog" aria-expanded=move || settings_open.get().to_string() on:click=move |_|{diagnostics_open.set(false);settings_open.set(true);focus_settings_close();}><SettingsIcon size=19/></button>
+                  <button id="settings-trigger" class="stats-trigger settings-trigger" aria-label="Open settings" title="Rudiment settings" aria-haspopup="dialog" aria-expanded=move || settings_open.get().to_string() on:click=move |_|{diagnostics_open.set(false);settings_open.set(true);focus_settings_close();spawn_local(async move{if let Ok(value)=JsFuture::from(load_sync_status()).await{if let Ok(status)=serde_wasm_bindgen::from_value::<SyncStatus>(value){sync_status.set(status);}}});}><SettingsIcon size=19/></button>
                 </div>
                 <div class="metronome-context">
                   <div class="metronome-anchor">
@@ -6213,6 +6233,27 @@ fn App() -> impl IntoView {
                 }
               }}
               {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
+              <div id="sync-settings" class="sync-settings">
+                <p class="help">"One sync identity covers every player on this device. Sync runs quietly in the background after practice and when Rudiment opens."</p>
+                <div class="button-row">
+                  <button id="sync-data" type="button" disabled=move || sync_busy.get() data-sync-phase=move || sync_status.get().phase on:click=move |_|{
+                    sync_busy.set(true);
+                    let promise=if sync_status.get_untracked().enabled{sync_now()}else{enable_sync()};
+                    spawn_local(async move{
+                      match JsFuture::from(promise).await{
+                        Ok(_)=>{
+                          if let Ok(value)=JsFuture::from(load_sync_status()).await{
+                            if let Ok(status)=serde_wasm_bindgen::from_value::<SyncStatus>(value){sync_status.set(status);}
+                          }
+                        }
+                        Err(error)=>settings_error.set(Some(format!("Sync could not start: {}",error.as_string().unwrap_or_else(||format!("{error:?}"))))),
+                      }
+                      sync_busy.set(false);
+                    });
+                  }>{move || if sync_status.get().enabled {"Sync now"} else {"Sync my data"}}</button>
+                </div>
+                <p id="sync-status" class="help sync-status" role="status" aria-live="polite">{move || sync_status.get().summary()}</p>
+              </div>
             </section>
             <section><h3>"Practice display"</h3>
               <label class="toggle-row"><span>"Dark notation"<small>"Use the dark score theme for written notation."</small></span><input type="checkbox" aria-label="Dark notation" prop:checked=move || notation_dark.get() on:change=move |event|{let dark=event_target_checked(&event);notation_dark.set(dark);save_notation_theme(dark);}/></label>

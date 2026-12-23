@@ -8,7 +8,7 @@ import { openDB } from 'idb';
 import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './session-history.mjs';
 import { mergeSessionRecord, parseHistoryExport } from './history-import.mjs';
 
-export function createStorage({ stopAudio, downloadJson, clearMidiPreference }) {
+export function createStorage({ stopAudio, downloadJson, clearMidiPreference, onPersonalDataSaved }) {
 const DB_NAME = 'rudiment';
 const DB_VERSION = 4;
 function upgradeStores(db) {
@@ -277,7 +277,7 @@ const sessionStores = ['sessions', 'sessionDetails'];
 function saveSession(record) {
   const { session, detail } = splitSessionRecord(record);
   const gate = profileTransitionGate;
-  return trackPersonalWrite((async () => {
+  const write = trackPersonalWrite((async () => {
     await waitForProfileTransition(gate);
     return withProfileLock('shared', async () => {
       const promise = await dataDb();
@@ -288,6 +288,10 @@ function saveSession(record) {
       await tx.done;
     });
   })());
+  // Background sync is deliberately fire-and-forget: a slow or offline relay
+  // must never delay a saved performance or the practice that produced it.
+  write.then(() => onPersonalDataSaved?.()).catch(() => {});
+  return write;
 }
 async function loadSessionDetail(id) {
   return withDataStore('sessionDetails', 'readonly', store => store.get(id));
@@ -295,7 +299,9 @@ async function loadSessionDetail(id) {
 // Warm-up history is a compact, separate record: the same per-profile database
 // scoping applies, but nothing here is joined into exercise history or stats.
 function saveWarmUpSession(record) {
-  return put('warmUpSessions', record);
+  const write = put('warmUpSessions', record);
+  Promise.resolve(write).then(() => onPersonalDataSaved?.()).catch(() => {});
+  return write;
 }
 function loadWarmUpSessions() {
   return all('warmUpSessions');
@@ -653,6 +659,158 @@ function deleteProfile(id){
   });
 }
 
+  // ---- Installation-wide sync state (issue 504) ---------------------------
+  // The sync identity belongs to the installation, not to one local player:
+  // every profile on this device shares the same account. It lives in the
+  // main database (never a profile database) as one settings record.
+  const SYNC_STATE_KEY = 'sync';
+  async function loadSyncState() {
+    await profiles.ready;
+    return (await (await dbPromise).get('settings', SYNC_STATE_KEY))?.value || null;
+  }
+  async function saveSyncState(value) {
+    const db = await dbPromise;
+    await db.put('settings', { key: SYNC_STATE_KEY, value });
+    return value;
+  }
+  async function clearSyncState() {
+    const db = await dbPromise;
+    await db.delete('settings', SYNC_STATE_KEY);
+  }
+  const SYNC_SCHEMA_VERSION = 1;
+  const SYNC_PLAYER_STORES = ['settings', 'sessions', 'sessionDetails', 'warmUpSessions'];
+  // Read one player's synchronisable data. Joining the compact session record
+  // with its detail keeps an export self-contained, exactly like Export JSON.
+  async function readSyncPlayer(id, name, db) {
+    const tx = db.transaction(SYNC_PLAYER_STORES, 'readonly');
+    const settingsRecords = await tx.objectStore('settings').getAll();
+    const sessions = await tx.objectStore('sessions').getAll();
+    const details = await tx.objectStore('sessionDetails').getAll();
+    const warmUpSessions = await tx.objectStore('warmUpSessions').getAll();
+    await tx.done;
+    const settings = {}, auxiliary = {};
+    for (const record of settingsRecords) {
+      if (record.key === 'app') Object.assign(settings, record.value || {});
+      else auxiliary[record.key] = record.value;
+    }
+    const detailById = new Map(details.map(detail => [detail.id, detail]));
+    return {
+      id,
+      name,
+      settings,
+      favourites: auxiliary.favourites ?? null,
+      practiceTime: Number(auxiliary.practiceTime) || 0,
+      sessions: sessions.map(session => joinSessionRecord(session, detailById.get(session.id))),
+      warmUpSessions,
+    };
+  }
+  // A snapshot spans every local profile, so restoring it on another device
+  // cannot silently leave a player behind. MIDI files (`imports`) stay local:
+  // they are large binary blobs, not practice facts.
+  async function collectSyncSnapshot() {
+    await profiles.ready;
+    const currentRegistry = await registry();
+    const players = [];
+    if (!profiles.multiUser) {
+      players.push(await readSyncPlayer('default', null, await dbPromise));
+    } else {
+      for (const profile of currentRegistry?.profiles || []) {
+        const active = profiles.activeId === profile.id && profileDbPromise;
+        const db = active ? await profileDbPromise : await profileDb(profile.id);
+        try {
+          players.push(await readSyncPlayer(profile.id, profile.name, db));
+        } finally {
+          if (!active) db.close();
+        }
+      }
+    }
+    return { schemaVersion: SYNC_SCHEMA_VERSION, generatedAt: Date.now(), multiUser: profiles.multiUser, players };
+  }
+  const asList = value => (Array.isArray(value) ? value : []);
+  const unionList = (left, right) => [...new Set([...asList(left), ...asList(right)])];
+  // Merge one restored player conservatively: immutable practice facts union
+  // by id, preferences only fill gaps, favourites union and practice time is
+  // the maximum. Nothing local is ever deleted by an incoming snapshot.
+  async function mergeSyncPlayer(db, player) {
+    // A relay is untrusted input: one malformed session must not abort the
+    // whole restore (and then retry forever). Valid records still merge.
+    let parsedSessions = [];
+    try {
+      parsedSessions = parseHistoryExport(JSON.stringify({ schemaVersion: 1, records: asList(player.sessions) })).records;
+    } catch { /* skip invalid remote history */ }
+    const tx = db.transaction(SYNC_PLAYER_STORES, 'readwrite');
+    const settingsStore = tx.objectStore('settings');
+    const sessions = tx.objectStore('sessions'), details = tx.objectStore('sessionDetails');
+    let added = 0, updated = 0, unchanged = 0;
+    for (const record of parsedSessions) {
+      const existing = await sessions.get(record.id);
+      const existingFull = existing ? joinSessionRecord(existing, await details.get(record.id)) : null;
+      const merged = mergeSessionRecord(existingFull, record);
+      if (merged.action === 'added') added += 1;
+      else if (merged.action === 'updated') updated += 1;
+      else { unchanged += 1; continue; }
+      const split = splitSessionRecord(merged.record);
+      await sessions.put(split.session);
+      await details.put(split.detail);
+    }
+    const savedApp = (await settingsStore.get('app'))?.value || {};
+    const remoteSettings = player.settings && typeof player.settings === 'object' ? player.settings : {};
+    let settingsChanged = false;
+    const mergedApp = { ...savedApp };
+    for (const [key, value] of Object.entries(remoteSettings)) {
+      // A setting that exists locally is the user's current choice on this
+      // device; an absent one is what a new device needs.
+      if (!(key in mergedApp)) { mergedApp[key] = value; settingsChanged = true; }
+    }
+    if (settingsChanged) await settingsStore.put({ key: 'app', value: mergedApp });
+    const savedFavourites = (await settingsStore.get('favourites'))?.value;
+    if (player.favourites && typeof player.favourites === 'object') {
+      const mergedFavourites = {
+        builtin: unionList(savedFavourites?.builtin, player.favourites.builtin),
+        personal: unionList(savedFavourites?.personal, player.favourites.personal),
+      };
+      if (JSON.stringify(mergedFavourites) !== JSON.stringify(savedFavourites)) await settingsStore.put({ key: 'favourites', value: mergedFavourites });
+    }
+    const savedPracticeTime = Number((await settingsStore.get('practiceTime'))?.value) || 0;
+    if (Number(player.practiceTime) > savedPracticeTime) await settingsStore.put({ key: 'practiceTime', value: Number(player.practiceTime) });
+    const warmUpStore = tx.objectStore('warmUpSessions');
+    for (const record of asList(player.warmUpSessions)) {
+      if (record?.id && !(await warmUpStore.get(record.id))) await warmUpStore.put(record);
+    }
+    await tx.done;
+    return { added, updated, unchanged };
+  }
+  async function applySyncSnapshot(snapshot) {
+    if (snapshot?.schemaVersion !== SYNC_SCHEMA_VERSION || !Array.isArray(snapshot.players)) {
+      throw new Error('This sync data uses an unsupported format.');
+    }
+    await profiles.ready;
+    const currentRegistry = await registry();
+    const totals = { added: 0, updated: 0, unchanged: 0, players: 0 };
+    for (const player of snapshot.players) {
+      if (!player || typeof player.id !== 'string') continue;
+      let db = null, owned = false;
+      if (!profiles.multiUser) {
+        if (player.id !== 'default') continue;
+        db = await dbPromise;
+      } else {
+        // An unknown id may be a player deleted here on purpose; never
+        // resurrect it from an old snapshot.
+        if (!currentRegistry?.profiles?.some(profile => profile.id === player.id)) continue;
+        if (profiles.activeId === player.id && profileDbPromise) db = await profileDbPromise;
+        else { db = await profileDb(player.id); owned = true; }
+      }
+      try {
+        const merged = await mergeSyncPlayer(db, player);
+        totals.added += merged.added; totals.updated += merged.updated; totals.unchanged += merged.unchanged;
+        totals.players += 1;
+      } finally {
+        if (owned) db.close();
+      }
+    }
+    return totals;
+  }
+
   async function resetLocalSetup(){
     await queueSettingsWrite(async()=>{const db=await dbPromise,tx=db.transaction(['settings','profiles'],'readwrite');await tx.objectStore('settings').delete('app');await tx.objectStore('profiles').clear();await tx.done;if(profiles.multiUser&&profiles.activeId&&profileDbPromise){try{await writeStore(profileDbPromise,'settings',store=>store.delete('app'));}catch{/* optional */}}});
     clearMidiPreference();
@@ -683,6 +841,7 @@ function deleteProfile(id){
     saveSettings, loadSettings, saveProfile, loadProfiles,
     loadProfileRegistry, selectProfile, switchUser, enableMultiUser, addProfile, renameProfile, deleteProfile,
     resetLocalSetup,
+    loadSyncState, saveSyncState, clearSyncState, collectSyncSnapshot, applySyncSnapshot,
     saveImport, loadImports, loadImport, deleteImport,
     saveLastImport, loadFavourites, saveFavourites, exportHistory, importHistory,
   };

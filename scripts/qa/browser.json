@@ -62,6 +62,7 @@
     "tests/e2e/coach-timing-cue.spec.ts",
     "tests/e2e/adaptive-coach-preview.spec.ts",
     "tests/e2e/adaptive-coach-plan.spec.ts",
-    "tests/e2e/modal-dismissal.spec.ts"
+    "tests/e2e/modal-dismissal.spec.ts",
+    "tests/e2e/sync-background.spec.ts"
   ]
 }

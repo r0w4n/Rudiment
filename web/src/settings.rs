@@ -39,6 +39,47 @@ pub(super) enum ProfilePrompt {
     Delete(PlayerProfile),
 }
 
+/// Installation-wide background sync status (issue 504). One identity covers
+/// every local player; `phase` is the engine's quiet state machine
+/// (`idle`, `syncing`, `synced` or `waiting`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub(super) struct SyncStatus {
+    pub(super) enabled: bool,
+    pub(super) configured: bool,
+    pub(super) phase: String,
+    pub(super) pending: bool,
+    pub(super) last_synced_at: Option<f64>,
+    pub(super) retry_in_ms: Option<f64>,
+    pub(super) error: Option<String>,
+    pub(super) public_key: Option<String>,
+}
+
+impl SyncStatus {
+    /// One short, unobtrusive line. Background failures never become dialogs.
+    pub(super) fn summary(&self) -> String {
+        if !self.enabled {
+            return if self.configured {
+                "Sync is set up for all players on this device but is turned off.".into()
+            } else {
+                "Keep every player on this device in step. One sync identity covers all of them."
+                    .into()
+            };
+        }
+        match self.phase.as_str() {
+            "syncing" => "Syncing…".into(),
+            "waiting" => "Offline or relay unavailable. Rudiment will retry quietly.".into(),
+            "synced" => {
+                "Synced. Background sync runs after practice and when Rudiment opens.".into()
+            }
+            _ if self.error.as_deref() == Some("not-configured") => {
+                "Sync needs to be set up again on this device.".into()
+            }
+            _ => "Sync is on. It runs after practice and when Rudiment opens.".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Settings {
