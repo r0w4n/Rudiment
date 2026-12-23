@@ -160,6 +160,62 @@ fn groove_view_is_tagged_pool_content_with_four_content_stages() {
 }
 
 #[test]
+fn kick_variation_bridge_orders_addition_then_displacement_before_moving_kick() {
+    let steps = path_steps(GROOVE_ID).expect("steps resolve");
+    let index = |id: &str| {
+        steps
+            .iter()
+            .position(|step| step.exercise_id == id)
+            .unwrap_or_else(|| panic!("{id} is a Groove step"))
+    };
+    let steady_hat = index("f15_basic_groove_eighths");
+    let addition = index("g01_kick_variation_bridge");
+    let displacement = index("g01_kick_variation_bridge_displaced");
+    let moving_kick = index("f16_basic_groove_moving_kick");
+
+    // Each bridge entry resolves exactly once through the real selectors.
+    for id in [
+        "g01_kick_variation_bridge",
+        "g01_kick_variation_bridge_displaced",
+    ] {
+        assert_eq!(
+            steps.iter().filter(|step| step.exercise_id == id).count(),
+            1,
+            "{id} resolves once"
+        );
+    }
+
+    // The bridge follows f15 and precedes f16, with A before B even if their
+    // composite scores tie.
+    assert!(
+        steady_hat < addition && addition < displacement && displacement < moving_kick,
+        "kick bridge order: f15={steady_hat} A={addition} B={displacement} f16={moving_kick}"
+    );
+    assert_eq!(steps[steady_hat].stage_index, 1);
+    assert_eq!(steps[addition].stage_index, 2);
+    assert_eq!(steps[displacement].stage_index, 2);
+    assert_eq!(steps[moving_kick].stage_index, 2);
+
+    // The composite already rises A < B < f16; `family_order` additionally
+    // keeps A and B adjacent and in authored order if their scores ever tie.
+    let composite = |id: &str| {
+        catalogue_entry(id)
+            .expect("catalogued")
+            .metadata
+            .difficulty
+            .as_ref()
+            .expect("profiled")
+            .composite(SkillTag::Groove)
+            .score
+    };
+    assert!(composite("g01_kick_variation_bridge") < composite("g01_kick_variation_bridge_displaced"));
+    assert!(
+        composite("g01_kick_variation_bridge_displaced")
+            < composite("f16_basic_groove_moving_kick")
+    );
+}
+
+#[test]
 fn groove_dynamics_stage_records_velocity_assessment_in_metadata() {
     let steps = path_steps(GROOVE_ID).expect("steps resolve");
     let dynamics: Vec<&PathStep> = steps.iter().filter(|step| step.stage_index == 3).collect();

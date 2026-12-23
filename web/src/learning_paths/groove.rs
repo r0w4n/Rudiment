@@ -72,7 +72,12 @@ pub(super) fn groove_definition() -> LearningPathDefinition {
             ordering: OrderingRule::Composite(SkillTag::Groove),
             pins: Vec::new(),
             excludes: Vec::new(),
-            family_order: Vec::new(),
+            // The kick bridge keeps its authored A-then-B order even if the
+            // composite scores the two entries equally.
+            family_order: vec![
+                "g01_kick_variation_bridge",
+                "g01_kick_variation_bridge_displaced",
+            ],
             curated_order: Vec::new(),
         },
         stages: vec![
