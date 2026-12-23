@@ -744,6 +744,73 @@ test('exactly one indicator is current and it advances one step at a time', asyn
   await expect(page.locator('.visual-metronome-beats i.current')).toHaveCount(1);
 });
 
+test('click mix scales each metronome role live and persists', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  await popover.locator('.metronome-mix summary').click();
+  // The selected grid defines which positions have a level.
+  await popover.getByLabel('Subdivision').selectOption('4');
+  await popover.getByLabel('Tempo in BPM').fill('120');
+  const setSlider = (label: string, value: string) =>
+    popover.locator('.metronome-mix-grid label', { hasText: label }).locator('input').evaluate((element, next) => {
+      (element as HTMLInputElement).value = next;
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+    }, value);
+  // The default sound is unchanged until a level is moved.
+  expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().clickMix))
+    .toEqual({ accent: 1, main: 1, subdivisions: [1, 1, 1, 1, 1] });
+  await setSlider('Main pulse', '0.5');
+  await setSlider('Sixteenth 2', '0.2');
+  const mix = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().clickMix);
+  expect(mix.main).toBe(0.5);
+  expect(mix.subdivisions[0]).toBe(0.2);
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect.poll(() => page.evaluate(() =>
+    (window as any).rudiment.audioDiagnostics().metronomeClickSchedule.filter((entry: any) => entry.level !== undefined).length,
+  ), { timeout: 8000 }).toBeGreaterThan(8);
+  // Exactly one resolved level per click: accent > main pulse > subdivision.
+  const entries = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().metronomeClickSchedule);
+  const expected = (beat: number) => {
+    const step = Math.round(beat * 4);
+    const position = ((step % 4) + 4) % 4;
+    const accent = ((step % 16) + 16) % 16 === 0;
+    if (accent) return 1;
+    if (position === 0) return 0.5;
+    if (position === 1) return 0.2;
+    return 1;
+  };
+  for (const entry of entries) expect(entry.level, `beat ${entry.beat}`).toBeCloseTo(expected(entry.beat), 5);
+  // A live change reaches clicks scheduled after it, without a restart.
+  // Opening the metronome popover pauses the run (existing behaviour), so
+  // the mix is changed while paused and observed after resuming.
+  await page.locator('#visual-metronome').click();
+  const beforeChange = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().metronomeClickSchedule.length);
+  await setSlider('Offbeat eighth', '0.05');
+  expect((await page.evaluate(() => (window as any).rudiment.audioDiagnostics().clickMix)).subdivisions[1]).toBe(0.05);
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: /Resume/ }).click();
+  await page.waitForTimeout(1500);
+  const live = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().metronomeClickSchedule);
+  // Fewer than the 64-entry cap have been logged, so the suffix is exactly
+  // what was scheduled after the change.
+  const afterChange = live.slice(beforeChange);
+  expect(
+    afterChange.filter((entry: any) => ((Math.round(entry.beat * 4) % 4) + 4) % 4 === 2)
+      .every((entry: any) => Math.abs(entry.level - 0.05) < 1e-6),
+    `live schedule after change: ${JSON.stringify(afterChange)}`,
+  ).toBe(true);
+  expect(afterChange.some((entry: any) => ((Math.round(entry.beat * 4) % 4) + 4) % 4 === 2)).toBe(true);
+  // Persisted across reload.
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().clickMix.main)).toBe(0.5);
+});
+
 test('subdivision lights advance one click at a time and a reset restarts them', async ({ page }) => {
   await startPractice(page, { bpm: '120', subdivision: '2' });
   const readSequence = () => page.evaluate(() => new Promise<number[]>(resolve => {

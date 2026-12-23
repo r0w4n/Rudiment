@@ -3,6 +3,7 @@ import { createPresentationHost } from './presentation-host.mjs';
 import { createHighwaySvg } from './highway-svg.mjs';
 import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-in-origin.mjs';
 import { isMetronomeMainBeat, metronomeIndicator } from './metronome-lights.mjs';
+import { clickLevel, normaliseClickMix } from './click-mix.mjs';
 import { createExerciseLoad } from './exercise-load.mjs';
 import { createMidiInput } from './midi-input.mjs';
 import { createStorage } from './storage.mjs';
@@ -667,7 +668,7 @@ function scoreBeatForDisplay(musicalBeat, offset, options){
 
 // Tone.Transport is the single musical transport; source nodes use callback audio time.
 const audio = {
-  raw: null, snareGain: null, clickGain: null, master: null, buffers: [], buffersPromise: null, drumBuffers: {}, drumBuffersPromise: null, drumSampleErrors: {}, drumStarts: {kick:0,closed_hat:0,pedal_hat:0,open_hat:0}, openHatVoices:new Set(), metronomeBuffers: {}, metronomeBuffersPromise: null, metronomeSampleErrors: {}, layerGains: [], layerPeaks: [], sampleErrors: [], snareStarts: 0, lastSnareError: null, lastMetronomeError:null, voices:new Set(), scheduledVoices:new Set(), raf: 0, generation: 0, state: 'locked', activeRun:null, lastBeat:0,
+  raw: null, snareGain: null, clickGain: null, master: null, clickMix: normaliseClickMix(null), buffers: [], buffersPromise: null, drumBuffers: {}, drumBuffersPromise: null, drumSampleErrors: {}, drumStarts: {kick:0,closed_hat:0,pedal_hat:0,open_hat:0}, openHatVoices:new Set(), metronomeBuffers: {}, metronomeBuffersPromise: null, metronomeSampleErrors: {}, layerGains: [], layerPeaks: [], sampleErrors: [], snareStarts: 0, lastSnareError: null, lastMetronomeError:null, voices:new Set(), scheduledVoices:new Set(), raf: 0, generation: 0, state: 'locked', activeRun:null, lastBeat:0,
   // Continuous adaptive attempts (issue 127): the transport click repeat's
   // event id (cleared when a successor adopts the still-running clock), how
   // many successor attempts adopted the running transport, and a bounded log
@@ -905,15 +906,22 @@ const audio = {
     this.ensure().then(()=>this.playDrum(instrument,articulation,velocity)).catch(error=>{this.lastSnareError=audioErrorMessage(error);});
     return true;
   },
-  click(time, accent = false, timbre = 'woodblock', sink = null) {
+  setClickMix(mix) {
+    this.clickMix = normaliseClickMix(mix);
+  },
+  click(time, accent = false, timbre = 'woodblock', sink = null, level = 1) {
     const profileStart=performanceProfile.enabled?performance.now():0;
     const samplePath=metronomeSampleFiles[timbre]?.[accent?'accent':'regular'];
     const sampleName=samplePath?metronomeSampleName(samplePath):`${timbre}-${accent?'accent':'regular'}`;
     const buffer=this.metronomeBuffers[sampleName];
     if(!buffer){this.lastMetronomeError=`Missing decoded sample: ${sampleName}`;return false;}
     try{
-      const source=this.raw.createBufferSource();source.buffer=buffer;source.connect(this.clickGain);
-      source.onended=()=>{this.voices.delete(source);this.scheduledVoices.delete(source);sink?.delete(source);source.disconnect();};
+      // One per-voice gain carries the resolved mix level; the single master
+      // clickGain still owns the metronome volume, so levels never stack.
+      const voiceGain=this.raw.createGain();
+      voiceGain.gain.value=Math.min(1,Math.max(0,Number.isFinite(level)?level:1));
+      const source=this.raw.createBufferSource();source.buffer=buffer;source.connect(voiceGain);voiceGain.connect(this.clickGain);
+      source.onended=()=>{this.voices.delete(source);this.scheduledVoices.delete(source);sink?.delete(source);source.disconnect();voiceGain.disconnect();};
       this.voices.add(source);
       if(sink)sink.add(source);
       if(time>this.raw.currentTime+.001)this.scheduledVoices.add(source);
@@ -1116,11 +1124,16 @@ const audio = {
       const beat=beatStep/subdivision;
       if(!countIn&&(beat<offset-.000001||beat>=clickLimit-.000001))return;
       const clickPerformance=this.perfAt(time);
-      if(this.clickLog.length>=64)this.clickLog.shift();
-      this.clickLog.push({performanceTime:clickPerformance,beat});
-      visualMetronome.schedule(clickPerformance,beat,options.meter,subdivision);
       const barSteps=options.meter*subdivision;
-      if(options.metronome)this.click(time,((beatStep%barSteps)+barSteps)%barSteps===0,options.timbre);
+      const barAccent=((beatStep%barSteps)+barSteps)%barSteps===0;
+      // The selected grid defines one position per click; the mix resolves
+      // exactly one level for it (accent > main > subdivision slot).
+      const position=((beatStep%subdivision)+subdivision)%subdivision;
+      const level=clickLevel(this.clickMix,position,barAccent);
+      if(this.clickLog.length>=64)this.clickLog.shift();
+      this.clickLog.push({performanceTime:clickPerformance,beat,level});
+      visualMetronome.schedule(clickPerformance,beat,options.meter,subdivision);
+      if(options.metronome)this.click(time,barAccent,options.timbre,null,level);
     };
     // Count-in uses its own grid. Practice resumes on the original exercise
     // grid, so a pause between beats never redefines the downbeat or shifts
@@ -1185,8 +1198,12 @@ const audio = {
     // grid from the next step).
     if(firstStepTime>=this.raw.currentTime-.001&&firstStepBeat>=offset-.000001&&firstStepBeat<clickLimit-.000001){
       const clickPerformance=this.perfAt(firstStepTime);
+      const firstBarSteps=options.meter*subdivision;
+      const firstAccent=((firstStep%firstBarSteps)+firstBarSteps)%firstBarSteps===0;
+      const firstPosition=((firstStep%subdivision)+subdivision)%subdivision;
+      const firstLevel=clickLevel(this.clickMix,firstPosition,firstAccent);
       if(this.clickLog.length>=64)this.clickLog.shift();
-      this.clickLog.push({performanceTime:clickPerformance,beat:firstStepBeat});
+      this.clickLog.push({performanceTime:clickPerformance,beat:firstStepBeat,level:firstLevel});
       // Each beat dot re-uses ONE WAAPI animation for its lit and unlit
       // highlight transitions, so per-dot arms must arrive in chronological
       // order - the pending transition is always that dot's next event. With a
@@ -1208,7 +1225,7 @@ const audio = {
           firstStepArm(this.perfAt(time));
         },transportPositionAtBeat(firstPracticeBeat,options.meter));
       }else firstStepArm(clickPerformance);
-      if(options.metronome)this.click(firstStepTime,((firstStep%(options.meter*subdivision))+options.meter*subdivision)%(options.meter*subdivision)===0,options.timbre);
+      if(options.metronome)this.click(firstStepTime,firstAccent,options.timbre,null,firstLevel);
     }
     this.clickRepeatId=transport.scheduleRepeat(time=>scheduleClick(time),interval,transportPositionAtBeat(firstPracticeBeat+1/subdivision,options.meter));
     // Establish the scoring origin from the actual scheduled start (the
@@ -1469,8 +1486,8 @@ function downloadJson(value,name){downloadText(value,name,'application/json');}
 
 window.rudiment={
   bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,savedLibraryFilters,saveLibraryFilters,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
-  ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,originProvisional:audio.activeRun?.originProvisional??false,originSource:audio.activeRun?.originSource??null,originPerformanceMs:audio.activeRun?.runPerformance??null,originAudioTime:audio.activeRun?.originAudioTime??null,originCorrectionMs:audio.activeRun?.originCorrectionMs??0,originCorrectionResidualMs:audio.activeRun?.originCorrectionResidualMs??null,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat})),referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre);},
-  setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},startAudio:(options,frame,done,handoff)=>audio.start(options,frame,done,handoff),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:(now)=>audio.activeRun?audibleBeat(audio.activeRun,now):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),pauseAudio:()=>audio.stop(true),startCalibration:()=>audio.calibration(),stopCalibration:()=>audio.stopCalibration(),
+  ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,originProvisional:audio.activeRun?.originProvisional??false,originSource:audio.activeRun?.originSource??null,originPerformanceMs:audio.activeRun?.runPerformance??null,originAudioTime:audio.activeRun?.originAudioTime??null,originCorrectionMs:audio.activeRun?.originCorrectionMs??0,originCorrectionResidualMs:audio.activeRun?.originCorrectionResidualMs??null,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,level:entry.level})),clickMix:{...audio.clickMix,subdivisions:[...audio.clickMix.subdivisions]},referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre,null,clickLevel(audio.clickMix,0,accent));},
+  setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},setClickMix:(accent,main,...subdivisions)=>audio.setClickMix({accent,main,subdivisions}),startAudio:(options,frame,done,handoff)=>audio.start(options,frame,done,handoff),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:(now)=>audio.activeRun?audibleBeat(audio.activeRun,now):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),pauseAudio:()=>audio.stop(true),startCalibration:()=>audio.calibration(),stopCalibration:()=>audio.stopCalibration(),
   renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,fetchBundledMidi,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
   saveSession,loadSessions,loadSessionPage,sessionLoadStats:()=>({...sessionLoadStats}),loadSessionDetail,saveWarmUpSession,loadWarmUpSessions,clearHistory,setPracticeActive,setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime,saveSettings,loadSettings,saveProfile,loadProfiles,loadProfileRegistry,selectProfile,switchUser,enableMultiUser,addProfile,renameProfile,deleteProfile,
   resetLocalSetup,
