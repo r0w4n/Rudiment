@@ -442,8 +442,14 @@ const visualMetronome = {
   render(beat,meter,subdivision,now){
     if(diagnostics.metronomeVisual){
       const root=this.metronomeRoot();if(!root)return;
-      meter=Math.max(1,Math.round(meter));
-      const count=beat<0,beatInBar=((Math.floor(beat)%meter)+meter)%meter;
+      // The label follows the bar, not a rounded beat count: a 3/8 bar is 1.5
+      // quarters and a 5/16 bar is 1.25, so floor(position) alone would keep
+      // announcing a beat that the bar has already left. N is the reserved
+      // cell count (ceil) and the position wraps on the exact bar length.
+      meter=Number.isFinite(meter)&&meter>0?meter:1;
+      const meterCells=Math.max(1,Math.ceil(meter));
+      const count=beat<0;
+      const beatInBar=Math.min(meterCells-1,Math.floor(((beat%meter)+meter)%meter));
       const last=this.lastDisplayBeat;
       if(!last||last.count!==count||last.beatInBar!==beatInBar||last.meter!==meter){
         this.lastDisplayBeat={count,beatInBar,meter};
