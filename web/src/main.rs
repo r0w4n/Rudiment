@@ -815,12 +815,18 @@ fn App() -> impl IntoView {
     // #238: the metronome default tracks the loaded exercise's own tempo
     // (built-in or imported), independent of the current practice tempo.
     let default_bpm = Memo::new(move |_| default_tempo_of(&exercise.get()));
-    // The beat-light strip's metre is read by its width variable, its data
-    // attribute and its per-beat groups; derive it once so they cannot drift.
-    let display_beats =
-        Memo::new(move |_| beats_per_bar(&exercise.get()).round().max(1.0) as usize);
     let count_in = RwSignal::new(1u8);
     let subdivision = RwSignal::new(1u8);
+    // The beat-light strip's groups are read by its width variable, its data
+    // attribute and its rendered lights; derive them once so they cannot drift.
+    let metronome_groups = Memo::new(move |_| {
+        metronome_indicator_groups(beats_per_bar(&exercise.get()), subdivision.get())
+    });
+    // The strip reserves a cell per whole quarter beat regardless of the
+    // selected grid, so a fractional bar (3/8, 5/16) cannot move its anchors
+    // when the subdivision changes and leaves an empty trailing cell instead.
+    let metronome_cells =
+        Memo::new(move |_| beats_per_bar(&exercise.get()).ceil().max(1.0) as usize);
     let timbre = RwSignal::new("woodblock".to_string());
     let metronome = RwSignal::new(true);
     let click_volume = RwSignal::new(0.72);
@@ -5916,13 +5922,22 @@ fn App() -> impl IntoView {
                 <div class="metronome-context">
                   <div class="metronome-anchor">
                     <button id="visual-metronome" class="visual-metronome" type="button" aria-label=move || format!("Metronome settings, {:.0} BPM", bpm.get()) aria-haspopup="dialog" aria-controls="metronome-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Metronome)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Metronome){None}else{Some(ContextPopup::Metronome)})>
-                      <span class="visual-metronome-beats" style=move || format!("--metronome-beats:{}",display_beats.get()) data-beats=move || display_beats.get().to_string() aria-hidden="true">{move || {
-                        metronome_indicator_groups(display_beats.get(),subdivision.get()).into_iter().map(|steps| view!{
-                          <span class="visual-metronome-beat-group">{(0..steps).map(|step| view!{
-                            <i class={if step==0 {"visual-metronome-beat"} else {"visual-metronome-subdivision"}}>
-                              <span class="visual-metronome-glow"></span>
-                              <span class="visual-metronome-highlight"></span>
-                            </i>
+                      <span class="visual-metronome-beats" style=move || format!("--metronome-beats:{}",metronome_cells.get()) data-beats=move || metronome_cells.get().to_string() aria-hidden="true">{move || {
+                        metronome_groups.get().into_iter().map(|steps| view!{
+                          <span class="visual-metronome-beat-group">{(0..steps).map(|step| {
+                            // k/grid places light k on its equal slot inside the
+                            // interval to the next main beat (see workspace.css).
+                            // The denominator is the SELECTED grid, not this
+                            // group's length: a partial group still represents
+                            // a whole beat, so its lights keep their positions.
+                            let grid=subdivision.get().max(1) as f64;
+                            let offset=if step>0{Some(format!("--metronome-sub-offset:{}",step as f64/grid))}else{None};
+                            view!{
+                              <i class={if step==0 {"visual-metronome-beat"} else {"visual-metronome-subdivision"}} style=offset>
+                                <span class="visual-metronome-glow"></span>
+                                <span class="visual-metronome-highlight"></span>
+                              </i>
+                            }
                           }).collect_view()}</span>
                         }).collect_view()
                       }}</span>
@@ -6418,21 +6433,34 @@ mod metronome_indicator_tests {
 
     #[test]
     fn groups_follow_the_metre_and_supported_subdivision() {
-        assert_eq!(metronome_indicator_groups(4, 1), vec![1, 1, 1, 1]);
-        assert_eq!(metronome_indicator_groups(4, 2), vec![2, 2, 2, 2]);
-        assert_eq!(metronome_indicator_groups(4, 4), vec![4, 4, 4, 4]);
+        assert_eq!(metronome_indicator_groups(4.0, 1), vec![1, 1, 1, 1]);
+        assert_eq!(metronome_indicator_groups(4.0, 2), vec![2, 2, 2, 2]);
+        assert_eq!(metronome_indicator_groups(4.0, 3), vec![3, 3, 3, 3]);
+        assert_eq!(metronome_indicator_groups(4.0, 4), vec![4, 4, 4, 4]);
+        assert_eq!(metronome_indicator_groups(4.0, 6), vec![6, 6, 6, 6]);
     }
 
     #[test]
     fn groups_are_not_hard_coded_to_four_beats() {
-        assert_eq!(metronome_indicator_groups(3, 2), vec![2, 2, 2]);
-        assert_eq!(metronome_indicator_groups(6, 4), vec![4; 6]);
+        assert_eq!(metronome_indicator_groups(3.0, 2), vec![2, 2, 2]);
+        assert_eq!(metronome_indicator_groups(6.0, 4), vec![4; 6]);
+    }
+
+    #[test]
+    fn a_fractional_bar_ends_with_a_partial_group() {
+        // The strip's light count equals the click wrap period
+        // (round(bar_beats * steps)), so 3/8 is not rounded up to a full beat.
+        assert_eq!(metronome_indicator_groups(1.5, 4), vec![4, 2]);
+        assert_eq!(metronome_indicator_groups(1.5, 1), vec![1, 1]);
+        assert_eq!(metronome_indicator_groups(2.5, 4), vec![4, 4, 2]);
+        assert_eq!(metronome_indicator_groups(3.5, 6), vec![6, 6, 6, 3]);
     }
 
     #[test]
     fn groups_clamp_degenerate_inputs() {
-        assert_eq!(metronome_indicator_groups(0, 0), vec![1]);
-        assert_eq!(metronome_indicator_groups(2, 0), vec![1, 1]);
+        assert_eq!(metronome_indicator_groups(0.0, 0), vec![1]);
+        assert_eq!(metronome_indicator_groups(2.0, 0), vec![1, 1]);
+        assert_eq!(metronome_indicator_groups(f64::NAN, 2), vec![1]);
     }
 }
 

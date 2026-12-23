@@ -148,8 +148,8 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
    per click subdivision grouped under its beat.
 
    The anchor geometry is reserved, not fitted to the current subdivision:
-   every beat owns a fixed step budget (six where the header has room, fewer
-   in narrow tiers), so changing quarter -> eighth -> sixteenth notes only
+   every beat owns the six-step budget of the densest supported grid, so
+   changing quarter -> eighth -> triplet -> sixteenth -> sextuplet only
    changes how many small lights are drawn after each anchor. Main-beat
    anchors keep their position and diameter, and the strip's width does not
    churn, so the BPM label below stays put. Main-beat lights are 8px (accent
@@ -161,38 +161,34 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   /* D2's triplet/sextuplet grids need five intervening lights per beat. */
   --metronome-reserved-steps:6;
   --metronome-beat-space:calc(var(--metronome-main) + var(--metronome-reserved-steps) * (var(--metronome-sub) + var(--metronome-gap)));
-  /* The last beat's trailing lights have no next group to sit in, so the
-     strip reserves that overhang once instead of widening every beat cell.
-     The tail follows the densest grid a tier can actually display: a tier
-     may reserve fewer anchor cells than the sixteenth grid it still offers,
-     and an under-sized tail would push the last light past the trigger. */
-  --metronome-tail-steps:max(var(--metronome-reserved-steps),4);
-  --metronome-tail:calc(var(--metronome-main) / 2 + var(--metronome-gap) + (var(--metronome-tail-steps) - 2) * (var(--metronome-sub) + var(--metronome-gap)) + var(--metronome-sub) - var(--metronome-beat-space) / 2);
   --metronome-beats:4;
+  /* The last group's trailing lights have no following main beat to sit
+     inside, so the strip reserves their overhang once (the reserved budget is
+     six everywhere). With the six-step grid that overhang is
+     (cell - main)/3 + sub/2; smaller grids stay well inside it. */
+  --metronome-tail:calc((var(--metronome-beat-space) - var(--metronome-main)) / 3 + var(--metronome-sub) / 2);
   display:grid;
   grid-template-columns:repeat(var(--metronome-beats),var(--metronome-beat-space));
   justify-content:center;
   align-items:center;
   width:max-content;
   height:10px;
-  padding-right:max(0px,var(--metronome-tail));
+  padding-right:var(--metronome-tail);
 }
 .visual-metronome-beat-group{position:relative;display:grid;place-items:center;height:10px}
 .visual-metronome-beats i{border-radius:50%;will-change:opacity}
 .visual-metronome-beat{position:relative;grid-area:1/1;width:var(--metronome-main);height:var(--metronome-main)}
-/* The explicit grid area matters: an auto-placed absolutely positioned grid
+/* Subdivision lights are distributed EVENLY in the interval between their
+   anchor and the next main beat: the free span (cell - main) is split into
+   `steps` equal slots and each light sits on a slot boundary. Eighth notes
+   land exactly on the midpoint; denser grids stay symmetric without ever
+   crowding the next main light. `--metronome-sub-offset` is k/steps, written
+   by the Rust view.
+   The explicit grid area matters: an auto-placed absolutely positioned grid
    child is sized against its own implicit area, which shifted every
    subdivision light right by more than a beat. Sharing the main light's area
    makes the beat cell the containing block, so `left:50%` is the anchor. */
-.visual-metronome-subdivision{position:absolute;grid-area:1/1;top:50%;width:var(--metronome-sub);height:var(--metronome-sub);margin-top:calc(var(--metronome-sub) / -2);left:calc(50% + var(--metronome-main) / 2 + var(--metronome-gap) + var(--metronome-sub-index,0) * (var(--metronome-sub) + var(--metronome-gap)))}
-/* Subdivision lights trail their anchor in click order; the index is fixed by
-   DOM order so a future grid only needs another rule, never repositioning. */
-.visual-metronome-subdivision:nth-child(2){--metronome-sub-index:0}
-.visual-metronome-subdivision:nth-child(3){--metronome-sub-index:1}
-.visual-metronome-subdivision:nth-child(4){--metronome-sub-index:2}
-.visual-metronome-subdivision:nth-child(5){--metronome-sub-index:3}
-.visual-metronome-subdivision:nth-child(6){--metronome-sub-index:4}
-.visual-metronome-subdivision:nth-child(7){--metronome-sub-index:5}
+.visual-metronome-subdivision{position:absolute;grid-area:1/1;top:50%;width:var(--metronome-sub);height:var(--metronome-sub);margin-top:calc(var(--metronome-sub) / -2);left:calc(50% + var(--metronome-main) / 2 + (var(--metronome-beat-space) - var(--metronome-main)) * var(--metronome-sub-offset,0) - var(--metronome-sub) / 2)}
 .visual-metronome-beats i::before{content:"";position:absolute;inset:0;border-radius:inherit;background:#98a39d55;opacity:.72}
 .visual-metronome-beat-group:first-child .visual-metronome-beat::before{border:1px solid #ba7f3888;background:#d69d5544}
 .visual-metronome-beat-group:first-child .visual-metronome-beat .visual-metronome-glow{box-shadow:0 0 11px #e7ad66}
@@ -207,18 +203,16 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .visual-metronome-beats i.current::before{opacity:1}
 /* Responsive tiers change the reserved geometry by viewport only - never by
    subdivision - so anchors stay put while resizing or changing clicks. */
-/* At 760px and below (the header's existing narrow breakpoint) the centred
-   header leaves the metronome less room, so that tier reserves the sixteenth
-   grid (four) instead of sextuplets. The anchor layout is still
-   subdivision-independent at every viewport. */
-@media(max-width:760px){.visual-metronome-beats{--metronome-reserved-steps:4}}
-@media(max-width:430px){.visual-metronome-beats{--metronome-main:7px;--metronome-gap:.25px}}
-@media(max-width:383px){.visual-metronome-beats{--metronome-main:6px;--metronome-sub:2px;--metronome-gap:.2px;--metronome-reserved-steps:3}}
+/* Below 761px the centred header leaves the metronome less room, so the light
+   sizes shrink while the six-step budget stays reserved: selecting a ternary
+   grid must never move the anchors. */
+@media(max-width:760px){.visual-metronome-beats{--metronome-sub:2.5px;--metronome-gap:.2px}}
+@media(max-width:430px){.visual-metronome-beats{--metronome-sub:1.8px}}
+@media(max-width:383px){.visual-metronome-beats{--metronome-main:6px;--metronome-sub:1px;--metronome-gap:.05px}}
 
 /* The 320px-class header leaves the metronome only ~50px beside five 44px
-   actions, so the narrowest tier keeps the same anchor grid at 1.5px lights
-   and drops the reserved budget to three. */
-@media(max-width:330px){.visual-metronome-beats{--metronome-main:5px;--metronome-sub:1.5px}}
+   actions, so the narrowest tier keeps the same anchor grid at 1px lights. */
+@media(max-width:330px){.visual-metronome-beats{--metronome-main:5px}}
 .visual-metronome-label{grid-column:1;grid-row:2;text-align:center;font-size:11px;line-height:1;font-weight:800;color:#65706a;white-space:nowrap}
 /* The BPM label keeps its active colour for the whole run - count-in AND
    exercise playback - because the metronome stays enabled through both; the

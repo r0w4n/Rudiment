@@ -318,7 +318,9 @@ const visualMetronome = {
     if(!(diagnostics.metronomeVisual||diagnostics.metronomePulses))return;
     const subdivisionSteps=Math.max(1,Math.round(subdivision));
     const step=Math.round(beat*subdivisionSteps);
-    const event={performanceTime,beat,meter:Math.max(1,Math.round(meter)),step,subdivision:subdivisionSteps};
+    // Keep the exact bar length: a 3/8 bar is 1.5 quarter notes and rounding it
+    // would desynchronise the light wrap from the audible bar accent.
+    const event={performanceTime,beat,meter:Number.isFinite(meter)&&meter>0?meter:1,step,subdivision:subdivisionSteps};
     // Visual arming is independent of the optional timestamp observation queue.
     if(diagnostics.metronomePulses&&performanceProfile.enabled)this.pending.push(event);
     if(step!==this.lastArmedStep){
@@ -373,7 +375,7 @@ const visualMetronome = {
     glow.glowAnimation.startTime=event.performanceTime;
   },
   beatDots(root,meter,subdivision){
-    const key=`${Math.max(1,Math.round(meter))}:${Math.max(1,Math.round(subdivision))}`;
+    const key=`${(Number.isFinite(meter)?meter:1).toFixed(3)}:${Math.max(1,Math.round(subdivision))}`;
     if(!this.dots?.[0]?.isConnected||this.dotsKey!==key){
       // The reactive markup replaces the group when the metre or subdivision
       // changes; release the previous dots' highlight before adopting the new
@@ -440,14 +442,20 @@ const visualMetronome = {
   render(beat,meter,subdivision,now){
     if(diagnostics.metronomeVisual){
       const root=this.metronomeRoot();if(!root)return;
-      meter=Math.max(1,Math.round(meter));
-      const count=beat<0,beatInBar=((Math.floor(beat)%meter)+meter)%meter;
+      // The label follows the bar, not a rounded beat count: a 3/8 bar is 1.5
+      // quarters and a 5/16 bar is 1.25, so floor(position) alone would keep
+      // announcing a beat that the bar has already left. N is the reserved
+      // cell count (ceil) and the position wraps on the exact bar length.
+      meter=Number.isFinite(meter)&&meter>0?meter:1;
+      const meterCells=Math.max(1,Math.ceil(meter));
+      const count=beat<0;
+      const beatInBar=Math.min(meterCells-1,Math.floor(((beat%meter)+meter)%meter));
       const last=this.lastDisplayBeat;
       if(!last||last.count!==count||last.beatInBar!==beatInBar||last.meter!==meter){
         this.lastDisplayBeat={count,beatInBar,meter};
         if(!last)root.classList.add('active');
         if(!last||last.count!==count)root.classList.toggle('count-in',count);
-        root.setAttribute('aria-label',this.accessibleLabel(`${count?'count-in':'PLAY'}, beat ${beatInBar+1} of ${meter}`));
+        root.setAttribute('aria-label',this.accessibleLabel(`${count?'count-in':'PLAY'}, beat ${beatInBar+1} of ${meterCells}`));
       }
       if(performanceProfile.enabled){
         const step=Math.floor(beat*Math.max(1,subdivision));
