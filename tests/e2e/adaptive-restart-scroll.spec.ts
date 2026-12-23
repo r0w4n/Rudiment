@@ -1,4 +1,5 @@
 import { test, expect, setCountIn} from './fixtures';
+import { startIncompleteHitter } from './adaptive-input';
 import type { Page } from '@playwright/test';
 
 async function setTempo(page: Page, value: string) {
@@ -130,8 +131,14 @@ test('adaptive restart after a mid-bar failure scrolls the score up to the focus
     // one star and every scoring error concentrates in bar 4.
     void (async () => {
       const rudimentLocal = rudiment;
-      while (!Number.isFinite(rudimentLocal.currentAudioBeat())
-        || rudimentLocal.currentAudioBeat() < 0.04) {
+      // Bounded wait: an unbounded loop would hang the whole shard if the
+      // transport never reports a beat, hiding the actual failure.
+      const waitStarted = performance.now();
+      while (
+        (!Number.isFinite(rudimentLocal.currentAudioBeat())
+          || rudimentLocal.currentAudioBeat() < 0.04)
+        && performance.now() - waitStarted < 10_000
+      ) {
         await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       }
       const firstHit = performance.now();
@@ -154,6 +161,10 @@ test('adaptive restart after a mid-bar failure scrolls the score up to the focus
 
   await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
+  // After the scripted first attempt, keep supplying usable (but incomplete)
+  // input. A silent repeat is missing input, which Coach C04 holds forever, so
+  // the policy would never reach the tempo boundary this spec observes.
+  await startIncompleteHitter(page);
   await expect
     .poll(() => page.evaluate(() => (window as any).__adaptiveScroll.boundaries), { timeout: 120_000 })
     .toBeGreaterThanOrEqual(1);

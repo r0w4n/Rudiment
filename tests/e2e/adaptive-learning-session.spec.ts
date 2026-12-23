@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures';
+import { startIncompleteHitter } from './adaptive-input';
 
 // Issue #513 (Coach 1/4): the Adaptive toggle must drive
 // `LearningSession<AdaptiveLearningPolicy>` end to end - attempt ->
@@ -117,6 +118,9 @@ test('a full adaptive session applies the learning policy decisions at attempt b
   await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  // Usable but difficult evidence: half the notes are missed. A silent run is
+  // missing input, which Coach C04 never turns into a tempo decision.
+  await startIncompleteHitter(page);
 
   // Wait until the policy has applied a tempo decision and then kept running
   // in guided bar practice.
@@ -211,4 +215,40 @@ test('a full adaptive session applies the learning policy decisions at attempt b
     .map((sample) => sample.status)
     .filter((status, index, all) => status.length > 0 && status !== all[index - 1]);
   expect(laterStatuses.length, 'the adaptive session keeps deciding').toBeGreaterThan(0);
+});
+
+test('a silent attempt offers input recovery and never changes difficulty', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await page.locator('#midi-library-trigger').click();
+  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const chooser = page.waitForEvent('filechooser');
+  await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
+  await (await chooser).setFiles({
+    name: 'one-bar.mid',
+    mimeType: 'audio/midi',
+    buffer: oneBarMidi(),
+  });
+  await expect(libraryDialog).toHaveCount(0);
+  await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#metronome-popover .metronome-count-in select').evaluate((select) => {
+    (select as HTMLSelectElement).value = '0';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+
+  // No input at all: after familiarisation the coach must ask for kit input
+  // instead of lowering tempo, adding support, focusing a bar or claiming
+  // success.
+  await expect(page.locator('.coach-guidance')).toContainText(/kit|input/i, {
+    timeout: 60_000,
+  });
+  await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
+  await expect(page.locator('#notation svg')).not.toHaveAttribute('data-adaptive-focus-bar', /.*/);
 });

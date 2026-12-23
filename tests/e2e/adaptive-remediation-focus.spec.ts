@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect, setCountIn } from './fixtures';
+import { startIncompleteHitter } from './adaptive-input';
 
 // Issue 195: while adaptive learning is in single-bar remediation, the sheet
 // music must keep the full exercise visible but subdue every bar except the
@@ -170,6 +171,9 @@ test('adaptive remediation emphasises the active bar and restores normal contras
 
   await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
+  // Usable but difficult evidence: half the notes are missed. A silent run is
+  // missing input, which Coach C04 holds instead of reducing tempo.
+  await startIncompleteHitter(page);
 
   // Full-sheet assessment: while the whole selection is attempted, no bar is
   // emphasised and nothing is subdued.
