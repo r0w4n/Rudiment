@@ -75,7 +75,21 @@ const personalLocalKey = name => {
   return `${PROFILE_DB_PREFIX}pending:${name}`;
 };
 let profileDbPromise = null;
+let profileDbOwner = null;
 const profileDb = id => openDB(`${PROFILE_DB_PREFIX}${id}`, DB_VERSION, { upgrade: upgradeStores });
+// Reuse the open database only for the profile it was opened for; a stale tab
+// that discovers another player under the lock must not keep writing to the
+// previous choice's database.
+function activeProfileDb(id) {
+  if (profileDbOwner !== id || !profileDbPromise) {
+    if (profileDbPromise && profileDbOwner !== id) {
+      profileDbPromise.then(db => { try { db.close(); } catch { /* already closed */ } }).catch(() => {});
+    }
+    profileDbPromise = profileDb(id);
+    profileDbOwner = id;
+  }
+  return profileDbPromise;
+}
 profiles.ready = (async () => {
   try {
     let registry = (await (await dbPromise).get('settings', PROFILE_REGISTRY_KEY))?.value || null;
@@ -96,6 +110,7 @@ profiles.ready = (async () => {
     }
     profiles.activeId = id;
     profileDbPromise = profileDb(id);
+    profileDbOwner = id;
     await profileDbPromise;
     // The choice is one-shot: it survives only the reload that loads this
     // player's data, so the next fresh launch asks again instead of silently
@@ -152,7 +167,7 @@ async function settlePersonalWrites() {
   while (pendingPersonalWrites.size) await Promise.all([...pendingPersonalWrites]);
   const error = personalWriteErrors.shift();
   personalWriteErrors.length = 0;
-  if (error) throw error;
+  if (error && !String(error?.message || error).includes('Choose a player')) throw error;
 }
 // Personal data lives in the active profile database. While the player picker
 // is blocking there is no active profile, so personal reads are empty and
@@ -162,6 +177,42 @@ async function dataDb() {
   if (!profiles.multiUser) return dbPromise;
   if (!profiles.activeId || !profileDbPromise) return null;
   return profileDbPromise;
+}
+// Another tab may enable multi-user (and migrate the shared record) after this
+// tab booted. The cached boot state would then classify personal writes as
+// shared, so every personal write re-reads the authoritative registry while it
+// holds the shared lock and routes from that, never from the cache alone.
+async function authoritativeProfile(requireActive = true) {
+  await profiles.ready;
+  const db = await dbPromise;
+  const registryValue = (await db.get('settings', PROFILE_REGISTRY_KEY))?.value || null;
+  if (!registryValue?.multiUser) {
+    profiles.registry = null;
+    profiles.multiUser = false;
+    profiles.activeId = null;
+    profileDbPromise = null;
+    profileDbOwner = null;
+    writeProfileMirror(null);
+    return { multiUser: false, activeId: null, db };
+  }
+  const list = registryValue.profiles || [];
+  let activeId = profiles.activeId;
+  // Only a tab that booted in single-user mode may adopt the sole remaining
+  // profile without an explicit selection: that is the migration case. A tab
+  // that booted multi-user keeps an explicit null as "no owner".
+  if (!profiles.multiUser && list.length === 1) activeId = list[0].id;
+  profiles.registry = registryValue;
+  profiles.multiUser = true;
+  writeProfileMirror(registryValue);
+  if (!activeId || !list.some(profile => profile.id === activeId)) {
+    // Pre-selection setup may still persist installation-wide settings, but a
+    // personal write has no owner: callers that write personal data report
+    // this instead of falling back to the shared record.
+    if (requireActive) throw new Error('Choose a player before saving.');
+    return { multiUser: true, activeId: null, db: null };
+  }
+  profiles.activeId = activeId;
+  return { multiUser: true, activeId, db: await activeProfileDb(activeId) };
 }
 function withDataStore(store, mode, task) {
   // Capture the gate at call time: writes issued before a transition may
@@ -180,7 +231,15 @@ function withDataStore(store, mode, task) {
   return trackPersonalWrite(
     (async () => {
       await waitForProfileTransition(gate);
-      return withProfileLock('shared', run);
+      return withProfileLock('shared', async () => {
+        // Re-read the registry under the lock: a concurrent tab may have
+        // migrated this installation to multi-user since boot.
+        const routing = await authoritativeProfile();
+        const tx = routing.db.transaction(store, mode);
+        const result = await task(tx.store);
+        await tx.done;
+        return result;
+      });
     })(),
   );
 }
@@ -196,8 +255,8 @@ async function saveRegistry(value) {
   return value;
 }
 const newProfileId = () => (globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-function splitSettings(value) {
-  if (!profiles.multiUser) return { global: value, personal: null };
+function splitSettings(value, multiUser = profiles.multiUser) {
+  if (!multiUser) return { global: value, personal: null };
   const global = {}, personal = {};
   for (const [key, entry] of Object.entries(value || {})) (GLOBAL_SETTING_KEYS.has(key) ? global : personal)[key] = entry;
   return { global, personal };
@@ -229,11 +288,15 @@ function saveSettings(value){
   return trackPersonalWrite(queueSettingsWrite(async()=>{
     await waitForProfileTransition(gate);
     await profiles.ready;
-    const {global,personal}=splitSettings(value);
     await withProfileLock('shared',async()=>{
+      // The split is decided from the authoritative registry inside the lock,
+      // not from this tab's boot-time view (issue #631). Before a player is
+      // chosen only the installation-wide part can be persisted.
+      const routing=await authoritativeProfile(false);
+      const {global,personal}=splitSettings(value,routing.multiUser);
       await writeStore(dbPromise,'settings',store=>store.put({key:'app',value:global}));
-      if(personal&&profiles.activeId&&profileDbPromise){
-        await writeStore(profileDbPromise,'settings',store=>store.put({key:'app',value:personal}));
+      if(personal&&routing.activeId){
+        await writeStore(routing.db,'settings',store=>store.put({key:'app',value:personal}));
       }
     });
   }));
@@ -244,7 +307,11 @@ async function loadSettings(){
   const global=(await db.get('settings','app'))?.value||{};
   if(!profiles.multiUser||!profiles.activeId||!profileDbPromise)return global;
   const personal=(await (await profileDbPromise).get('settings','app'))?.value||{};
-  return {...personal,...global};
+  // Only installation-wide keys come from the shared record; a stale base
+  // value for a personal key can never shadow the profile's own value.
+  const merged={...personal};
+  for(const key of GLOBAL_SETTING_KEYS)if(key in global)merged[key]=global[key];
+  return merged;
 }
 function saveLastImport(hash){
   // Last-import bookkeeping shares the single `app` settings record with
@@ -252,12 +319,14 @@ function saveLastImport(hash){
   const gate=profileTransitionGate;
   return trackPersonalWrite(queueSettingsWrite(async()=>{
     await waitForProfileTransition(gate);
-    const promise=await dataDb();
-    if(!promise)return;
-    const db=await promise,tx=db.transaction('settings','readwrite');
-    const current=await tx.store.get('app');
-    await tx.store.put({key:'app',value:{...(current?.value||{}),lastImportHash:hash||null}});
-    await tx.done;
+    await profiles.ready;
+    await withProfileLock('shared',async()=>{
+      const routing=await authoritativeProfile();
+      const db=routing.db,tx=db.transaction('settings','readwrite');
+      const current=await tx.store.get('app');
+      await tx.store.put({key:'app',value:{...(current?.value||{}),lastImportHash:hash||null}});
+      await tx.done;
+    });
   }));
 }
 // Favourite exercises persist in the settings store (issue 117): built-in
@@ -280,9 +349,8 @@ function saveSession(record) {
   return trackPersonalWrite((async () => {
     await waitForProfileTransition(gate);
     return withProfileLock('shared', async () => {
-      const promise = await dataDb();
-      if (!promise) return;
-      const db = await promise, tx = db.transaction(sessionStores, 'readwrite');
+      const routing = await authoritativeProfile();
+      const db = routing.db, tx = db.transaction(sessionStores, 'readwrite');
       await tx.objectStore('sessions').put(session);
       await tx.objectStore('sessionDetails').put(detail);
       await tx.done;
@@ -363,9 +431,9 @@ async function importHistory() {
   return trackPersonalWrite((async () => {
     await waitForProfileTransition(gate);
     return withProfileLock('shared', async () => {
-      const promise = await dataDb();
-      if (!promise) throw new Error('Choose a player before importing history.');
-      const db = await promise, tx = db.transaction(sessionStores, 'readwrite');
+      const routing = await authoritativeProfile();
+      if (!routing.db) throw new Error('Choose a player before importing history.');
+      const db = routing.db, tx = db.transaction(sessionStores, 'readwrite');
       const sessions = tx.objectStore('sessions'), details = tx.objectStore('sessionDetails');
       let added = 0, updated = 0, unchanged = 0;
       for (const record of parsed.records) {
@@ -394,8 +462,9 @@ const practiceTime={
     const now=performance.now();this.pending+=Math.max(0,now-this.since);this.since=now;
     this.writes=this.writes.catch(()=>{}).then(()=>withProfileLock('shared',async()=>{
       const increment=this.pending;if(!increment)return;
-      const promise=await dataDb();if(!promise)return;
-      const db=await promise,tx=db.transaction('settings','readwrite');
+      const routing=await authoritativeProfile(false);
+      if(!routing?.db){this.pending-=increment;this.error=null;return;}
+      const db=routing.db,tx=db.transaction('settings','readwrite');
       const saved=await tx.store.get('practiceTime');
       const total=Number(saved?.value)||0;
       await tx.store.put({key:'practiceTime',value:total+increment});await tx.done;
@@ -412,8 +481,8 @@ const practiceTime={
   // so on-device confirmation is still required.
   start(){if(this.since!==null)return;this.since=performance.now();this.timer=setInterval(()=>this.checkpoint(),30000);},
   stop(){if(this.since===null)return;this.checkpoint();this.since=null;clearInterval(this.timer);this.timer=null;},
-  async read(){if(this.since!==null)this.checkpoint();await this.writes;if(this.error)throw this.error;const promise=await dataDb();if(!promise)return 0;return Number((await (await promise).get('settings','practiceTime'))?.value)||0;},
-  async clearHistory(){this.stop();await this.writes;if(this.error)throw this.error;const promise=await dataDb();if(!promise)return;const db=await promise,tx=db.transaction(['sessions','sessionDetails','warmUpSessions','settings'],'readwrite');await tx.objectStore('sessions').clear();await tx.objectStore('sessionDetails').clear();await tx.objectStore('warmUpSessions').clear();await tx.objectStore('settings').delete('practiceTime');await tx.done;}
+  async read(){if(this.since!==null)this.checkpoint();await this.writes;if(this.error)throw this.error;const routing=await authoritativeProfile(false);if(!routing?.db)return 0;return Number((await routing.db.get('settings','practiceTime'))?.value)||0;},
+  async clearHistory(){this.stop();await this.writes;if(this.error)throw this.error;const routing=await authoritativeProfile(false);if(!routing?.db)return;const db=routing.db,tx=db.transaction(['sessions','sessionDetails','warmUpSessions','settings'],'readwrite');await tx.objectStore('sessions').clear();await tx.objectStore('sessionDetails').clear();await tx.objectStore('warmUpSessions').clear();await tx.objectStore('settings').delete('practiceTime');await tx.done;}
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')practiceTime.stop();});
 window.addEventListener('pagehide',()=>practiceTime.stop());
@@ -625,7 +694,7 @@ function deleteProfile(id){
         // deletion result is known.
         if(wasActive&&profileDbPromise){
           try{(await profileDbPromise).close();}catch{/* already closed */}
-          profileDbPromise=null;
+          profileDbPromise=null;profileDbOwner=null;
         }
         try{
           await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`,()=>{finalizeDeletedProfile(id);});
@@ -633,8 +702,8 @@ function deleteProfile(id){
           // Keep the active player usable after a blocked/failed deletion. The
           // native request stays pending and is finalised if it later succeeds.
           if(wasActive){
-            profileDbPromise=profileDb(id);
-            try{await profileDbPromise;}catch{profileDbPromise=null;}
+            profileDbPromise=profileDb(id);profileDbOwner=id;
+            try{await profileDbPromise;}catch{profileDbPromise=null;profileDbOwner=null;}
           }
           throw error;
         }
