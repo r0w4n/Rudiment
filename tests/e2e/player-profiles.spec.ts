@@ -969,3 +969,123 @@ test('player tiles, add tile and management icons stay usable on mobile and desk
     }
   }
 });
+
+test('a stale second tab routes personal writes to the migrated player, not the shared record', async ({ page, context }) => {
+  await seedDatabase(page, 'rudiment', { settings: { latencyMs: 6 } });
+  await mockReadyMidi(page);
+  await page.goto('/');
+
+  // Tab B boots while the installation is still single-user: it caches the
+  // single-user routing before tab A ever enables multi-user.
+  const staleB = await context.newPage();
+  await staleB.goto('/');
+  await expect(staleB.getByRole('button', { name: /Start practice/ })).toBeVisible();
+  // Let the startup settings autosave settle in both tabs before the migration
+  // and the stale write, so only the intentional write decides these values.
+  for (const tab of [page, staleB]) {
+    await expect
+      .poll(async () => Object.keys((await readSettings(tab, 'rudiment'))?.value ?? {}))
+      .toContain('bpm');
+  }
+
+  // Tab A enables multi-user and migrates the single-user record.
+  const rowanId = await page.evaluate(async () => {
+    const result = await (window as unknown as {
+      rudiment: { enableMultiUser: (name: string) => Promise<{ profiles: { id: string }[] }> };
+    }).rudiment.enableMultiUser('Rowan');
+    return result.profiles[0].id;
+  });
+  const rowanDb = `rudiment-profile-${rowanId}`;
+  await page.evaluate(
+    id => localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true'),
+    rowanId,
+  );
+
+  // Tab B still holds its boot-time view. Its personal writes must reach the
+  // migrated player, never the shared settings record.
+  await staleB.evaluate(async () => {
+    const rudiment = (window as unknown as {
+      rudiment: {
+        saveSettings: (value: Record<string, unknown>) => Promise<void>;
+        saveFavourites: (value: unknown) => Promise<void>;
+        setPracticeActive: (active: boolean) => void;
+      };
+    }).rudiment;
+    await rudiment.saveSettings({ bpm: 111, metronome: false, latencyMs: 6 });
+    await rudiment.saveFavourites({ builtin: ['rudiment-single-stroke'], personal: [] });
+    rudiment.setPracticeActive(true);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    rudiment.setPracticeActive(false);
+  });
+
+  expectSharedSettingsRecord((await readSettings(page, 'rudiment'))?.value, 6);
+  expect(await readStore(page, 'rudiment', 'settings', 'favourites')).toBeUndefined();
+  expect(await readStore(page, 'rudiment', 'settings', 'practiceTime')).toBeUndefined();
+  expect((await readSettings(page, rowanDb))?.value).toMatchObject({ bpm: 111, metronome: false });
+  expect(await readStore(page, rowanDb, 'settings', 'favourites')).toEqual({
+    key: 'favourites',
+    value: { builtin: ['rudiment-single-stroke'], personal: [] },
+  });
+
+  // A second player is added. The stale tab keeps writing to the player it
+  // already resolved under the lock, and the second player stays untouched.
+  await page.evaluate(() => (window as unknown as {
+    rudiment: { addProfile: (name: string) => Promise<unknown> };
+  }).rudiment.addProfile('Sam'));
+  const registryValue = (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as {
+    value?: { profiles: { id: string; name: string }[] };
+  };
+  const samId = registryValue.value?.profiles.find(profile => profile.name === 'Sam')?.id;
+  expect(samId).toBeTruthy();
+  if (!samId) throw new Error('Sam profile was not created');
+  await page.evaluate(
+    id => localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true'),
+    samId,
+  );
+  await staleB.evaluate(() =>
+    (window as unknown as {
+      rudiment: { saveFavourites: (value: unknown) => Promise<void> };
+    }).rudiment.saveFavourites({ builtin: ['rudiment-double-stroke'], personal: [] }),
+  );
+  expect(await readStore(page, rowanDb, 'settings', 'favourites')).toEqual({
+    key: 'favourites',
+    value: { builtin: ['rudiment-double-stroke'], personal: [] },
+  });
+  expect(await readStore(page, `rudiment-profile-${samId}`, 'settings', 'favourites')).toBeUndefined();
+
+  // A tab that never resolved a choice must reject a personal write visibly
+  // instead of writing it into the shared record.
+  const pickerTab = await context.newPage();
+  await mockReadyMidi(pickerTab);
+  await skipOnboardingForProfiles(pickerTab, [rowanId, samId]);
+  await pickerTab.goto('/');
+  await expect(pickerTab.locator('#profile-picker')).toBeVisible();
+  const rejected = await pickerTab.evaluate(async () => {
+    try {
+      await (window as unknown as {
+        rudiment: { saveFavourites: (value: unknown) => Promise<void> };
+      }).rudiment.saveFavourites({ builtin: ['rudiment-single-stroke'], personal: [] });
+      return null;
+    } catch (error) {
+      return String(error);
+    }
+  });
+  expect(rejected).toContain('Choose a player');
+  expect(await readStore(page, `rudiment-profile-${samId}`, 'settings', 'favourites')).toBeUndefined();
+  await pickerTab.close();
+
+  // Reloading both tabs shows the migrated player's values, not a stale base
+  // value shadowing them.
+  await Promise.all([page.reload(), staleB.reload()]);
+  for (const tab of [page, staleB]) {
+    // The reload may resume the tab's one-shot choice directly, or ask again
+    // when the choice did not survive.
+    const picker = tab.locator('#profile-picker');
+    if (await picker.isVisible().catch(() => false)) {
+      await picker.getByRole('button', { name: 'Rowan', exact: true }).click();
+    }
+    await expect.poll(async () => currentTempo(tab)).toBe('111');
+  }
+  expectSharedSettingsRecord((await readSettings(page, 'rudiment'))?.value, 6);
+  await staleB.close();
+});
