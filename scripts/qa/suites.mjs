@@ -50,4 +50,10 @@ export const diagnosticSpecPattern = /\/_[^/]*\.spec\.ts$/;
 
 // Temporary exclusions must name the owning issue and the observed failure.
 // Remove an entry only when its owning issue restores the regression coverage.
-export const temporaryBrowserExclusions = {};
+export const temporaryBrowserExclusions = {
+  'tests/e2e/adaptive-repeated-timing.spec.ts': {
+    issue: '#677',
+    reason:
+      'Scripted-MIDI multi-pass driver cannot cross the seamless-successor transport boundary (audible beat caps at totalBeats per run); spec is test.fixme. Rust core and web unit tests prove the feature.',
+  },
+};

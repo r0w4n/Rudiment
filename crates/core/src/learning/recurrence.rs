@@ -384,7 +384,7 @@ mod tests {
     fn one_pass_with_two_errors_in_it_is_not_twice() {
         // Both errors inside a single pass, and no other pass.
         let only = pass(1, SAME, &[(2, 3.0), (2, 3.0)], &[]);
-        let attempts = state_with(&[only.clone()]);
+        let attempts = state_with(std::slice::from_ref(&only));
         assert!(select_repeated_timing_target(&attempts, &only).is_none());
     }
 
