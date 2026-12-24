@@ -30,6 +30,7 @@ pub mod mechanisms;
 pub mod observation;
 pub mod patterns;
 pub mod policy;
+pub mod recurrence;
 pub mod state;
 pub mod support;
 pub mod tempo;
@@ -53,8 +54,8 @@ pub use mechanisms::{
 };
 pub use observation::{
     AttemptObservation, AttemptOutcome, BarObservation, BarPattern, BarRange,
-    CanonicalAttemptResult, CanonicalWindows, MetronomeSupport, MusicalPattern, ObservationReplay,
-    PatternNote, PatternSignature, PracticeConditions,
+    CanonicalAttemptResult, CanonicalWindows, MetronomeSupport, MusicalPattern, NoteTimingOutcome,
+    NoteTimingRecord, ObservationReplay, PatternNote, PatternSignature, PracticeConditions,
 };
 pub use patterns::{
     AreaLocalisation, LocalisationKind, PatternEvidenceGroup, PatternOccurrence,
@@ -65,6 +66,10 @@ pub use policy::{
     DifficultyDimension, ExplanationCode, FixedRepeatPolicy, LearningDecision, LearningPolicy,
     LearningPolicyConfig, MetronomePolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope,
     PrecisionPolicyConfig, PrecisionRequest, TempoPolicyConfig, TempoRequest,
+};
+pub use recurrence::{
+    MIN_REPEATED_TIMING_PASSES, RepeatedTimingTarget, instrument_label, placement_word,
+    select_repeated_timing_target, times_word,
 };
 pub use state::{
     AttemptRecord, BarFailureRecord, BarTimingRecord, EvidenceSample, EvidenceSummary,

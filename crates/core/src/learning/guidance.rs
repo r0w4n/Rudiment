@@ -14,6 +14,7 @@ use super::policy::{
     LearningPolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope, PrecisionRequest,
     TempoRequest,
 };
+use super::recurrence::RepeatedTimingTarget;
 use super::state::LearningState;
 
 /// Hits of one timing direction concentrated in one source bar.
@@ -188,6 +189,9 @@ pub struct DecisionGuidance {
     /// Scope to return to after a focused section.
     pub return_scope: PracticeScope,
     pub changed: Vec<ConditionChange>,
+    /// The one repeated matched timing error selected across comparable
+    /// passes (#677), if any. Presentation renders it; it never parses it.
+    pub repeated_timing: Option<RepeatedTimingTarget>,
 }
 
 impl DecisionGuidance {
@@ -288,6 +292,10 @@ impl DecisionGuidance {
             },
             return_scope: PracticeScope::FullSelection,
             changed: changed_conditions(state.previous_conditions(), current),
+            repeated_timing: super::recurrence::select_repeated_timing_target(
+                state.attempts(),
+                observation,
+            ),
         }
     }
 
@@ -346,6 +354,10 @@ impl DecisionGuidance {
                 " {} on the wrong instrument.",
                 count_word(self.counts.wrong_instrument)
             ));
+        }
+        if let Some(target) = &self.repeated_timing {
+            text.push(' ');
+            text.push_str(&repeated_timing_sentence(target, self.next.metronome));
         }
         if !self.changed.is_empty() {
             text.push(' ');
@@ -588,6 +600,22 @@ fn click_phrase(metronome: MetronomeSupport) -> &'static str {
     }
 }
 
+/// The playable instruction for the one repeated matched timing error
+/// (#677): the source bar, the expected note, its direction, how often it
+/// happened and where to place it. With no audible click it refers to the
+/// pulse instead of claiming a click.
+fn repeated_timing_sentence(target: &RepeatedTimingTarget, metronome: MetronomeSupport) -> String {
+    format!(
+        "Bar {}: The {} on beat {} landed {} {}. Place it with the {}.",
+        target.bar + 1,
+        super::recurrence::instrument_label(target.instrument),
+        target.beat_label(),
+        target.direction.direction_word(),
+        super::recurrence::times_word(target.observed_count),
+        super::recurrence::placement_word(metronome),
+    )
+}
+
 fn hit_bar_sentence(bars: &[BarHitCount], direction: &str) -> String {
     let parts = bars
         .iter()
@@ -633,5 +661,181 @@ fn tempo_word(bpm: f64) -> String {
         format!("{:.0} BPM", bpm.round())
     } else {
         format!("{bpm:.1} BPM")
+    }
+}
+
+#[cfg(test)]
+mod repeated_timing_tests {
+    use super::*;
+    use crate::learning::observation::{
+        CanonicalAttemptResult, MetronomeSupport, NoteTimingOutcome, NoteTimingRecord,
+        PracticeConditions,
+    };
+    use crate::learning::state::LearningState;
+
+    fn conditions(bpm: f64, metronome: MetronomeSupport) -> PracticeConditions {
+        PracticeConditions::new(bpm, metronome, 60.0, 100.0)
+    }
+
+    /// A full 16-note pass over bars 0..4 with the given late positions
+    /// ((bar, 1-based beat)) and everything else on time.
+    fn pass(
+        attempt: u64,
+        metronome: MetronomeSupport,
+        late: &[(usize, f64)],
+        early: &[(usize, f64)],
+    ) -> AttemptObservation {
+        let mut observation = AttemptObservation::new(
+            attempt,
+            "exercise",
+            (0..4).collect(),
+            conditions(80.0, metronome),
+        );
+        let mut records = Vec::new();
+        let mut perfect = 0usize;
+        let mut late_count = 0usize;
+        let mut early_count = 0usize;
+        for bar in 0..4 {
+            for beat in 1..=4u32 {
+                let position = (bar, f64::from(beat));
+                let outcome = if late.contains(&position) {
+                    late_count += 1;
+                    NoteTimingOutcome::Late
+                } else if early.contains(&position) {
+                    early_count += 1;
+                    NoteTimingOutcome::Early
+                } else {
+                    perfect += 1;
+                    NoteTimingOutcome::OnTime
+                };
+                records.push(NoteTimingRecord {
+                    bar,
+                    offset_micro_beats: (beat - 1) as i64 * 1_000_000,
+                    instrument: crate::Instrument::Snare,
+                    outcome,
+                    count: 1,
+                });
+            }
+        }
+        observation.canonical = CanonicalAttemptResult {
+            expected: 16,
+            perfect,
+            early: early_count,
+            late: late_count,
+            ..CanonicalAttemptResult::default()
+        };
+        observation.note_timing = records;
+        observation
+    }
+
+    fn guidance_for(
+        state: &LearningState,
+        observation: &AttemptObservation,
+        metronome: MetronomeRequest,
+    ) -> DecisionGuidance {
+        DecisionGuidance::from_attempt(
+            state,
+            observation,
+            &LearningPolicyConfig::default(),
+            PracticeIntent::Repeat,
+            PracticeScope::FullSelection,
+            TempoRequest::Hold,
+            metronome,
+            PrecisionRequest::Hold,
+        )
+    }
+
+    #[test]
+    fn two_comparable_passes_name_one_repeated_late_snare() {
+        let mut state = LearningState::new(8);
+        let first = pass(1, MetronomeSupport::Click, &[(2, 3.0), (3, 2.0)], &[]);
+        state.record(&first, 0);
+        let single = guidance_for(&LearningState::new(8), &first, MetronomeRequest::Hold);
+        let second = pass(2, MetronomeSupport::Click, &[(2, 3.0), (3, 2.0)], &[]);
+        state.record(&second, 0);
+        let guidance = guidance_for(&state, &second, MetronomeRequest::Hold);
+        let target = guidance.repeated_timing.expect("a repeated timing target");
+        assert_eq!(target.bar, 2);
+        assert_eq!(target.direction, NoteTimingOutcome::Late);
+        assert_eq!(target.affected_passes, 2);
+        // The instruction is text-only downstream of the policy: selecting a
+        // target must not change the decision's scope, tempo or metronome.
+        assert_eq!(guidance.next, single.next);
+        assert_eq!(guidance.action, single.action);
+        assert_eq!(guidance.return_scope, single.return_scope);
+        assert!(
+            guidance
+                .observation_text()
+                .contains("Bar 3: The snare on beat 3 landed late twice. Place it with the click.")
+        );
+        // Just one target, even though a second position also recurred.
+        assert_eq!(
+            guidance.observation_text().matches("landed late").count(),
+            1
+        );
+    }
+
+    #[test]
+    fn with_the_click_off_the_instruction_refers_to_the_pulse() {
+        let mut state = LearningState::new(8);
+        let first = pass(1, MetronomeSupport::Off, &[(2, 3.0)], &[]);
+        state.record(&first, 0);
+        let second = pass(2, MetronomeSupport::Off, &[(2, 3.0)], &[]);
+        state.record(&second, 0);
+        let guidance = guidance_for(&state, &second, MetronomeRequest::Hold);
+        assert!(
+            guidance
+                .observation_text()
+                .contains("landed late twice. Place it with the pulse.")
+        );
+        assert!(!guidance.observation_text().contains("click"));
+    }
+
+    #[test]
+    fn one_pass_is_a_fact_and_names_no_recurrence() {
+        let mut state = LearningState::new(8);
+        let only = pass(1, MetronomeSupport::Click, &[(2, 3.0)], &[]);
+        state.record(&only, 0);
+        let guidance = guidance_for(&state, &only, MetronomeRequest::Hold);
+        assert!(guidance.repeated_timing.is_none());
+        assert!(!guidance.observation_text().contains("landed late twice"));
+    }
+
+    #[test]
+    fn unusable_input_keeps_the_c04_recovery_and_names_no_recurrence() {
+        let mut state = LearningState::new(8);
+        let first = pass(1, MetronomeSupport::Click, &[(2, 3.0)], &[]);
+        state.record(&first, 0);
+        let second = pass(2, MetronomeSupport::Click, &[(2, 3.0)], &[]);
+        state.record(&second, 0);
+        // A third completed pass under the same conditions that received no
+        // hits at all: recovery, not a placement instruction.
+        let mut silent = pass(3, MetronomeSupport::Click, &[], &[]);
+        silent.canonical = CanonicalAttemptResult {
+            expected: 16,
+            missed: 16,
+            ..CanonicalAttemptResult::default()
+        };
+        silent.note_timing = Vec::new();
+        state.record(&silent, 0);
+        let guidance = guidance_for(&state, &silent, MetronomeRequest::Hold);
+        assert!(guidance.observation_text().contains("No hits received"));
+        assert!(!guidance.observation_text().contains("landed late twice"));
+    }
+
+    #[test]
+    fn an_unsettled_pass_never_fabricates_a_result() {
+        let mut state = LearningState::new(8);
+        let first = pass(1, MetronomeSupport::Click, &[(2, 3.0)], &[]);
+        state.record(&first, 0);
+        let second = pass(2, MetronomeSupport::Click, &[(2, 3.0)], &[]);
+        state.record(&second, 0);
+        let mut aborted = pass(3, MetronomeSupport::Click, &[(2, 3.0)], &[]);
+        aborted.outcome = AttemptOutcome::Aborted;
+        let guidance = guidance_for(&state, &aborted, MetronomeRequest::Hold);
+        assert_eq!(
+            guidance.observation_text(),
+            "This pass was not completed. The last result is unchanged."
+        );
     }
 }

@@ -100,9 +100,14 @@ export async function startKeyboardHitter(
 /**
  * Installs a scripted Web MIDI input so a run can be started by a real drum
  * hit (rather than the Start button). Call {@link dispatchMidiHit} afterwards.
+ * `storageKey` lets a spec install a second independent input; the default
+ * keeps the shared `__adaptiveMidiInput` contract.
  */
-export async function installMidiDrumInput(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+export async function installMidiDrumInput(
+  page: Page,
+  storageKey = '__adaptiveMidiInput',
+): Promise<void> {
+  await page.addInitScript((storageKey) => {
     const input = {
       id: 'adaptive-kit',
       name: 'Adaptive Kit',
@@ -134,8 +139,8 @@ export async function installMidiDrumInput(page: Page): Promise<void> {
       configurable: true,
       value: { query: async () => ({ state: 'granted', onchange: null }) },
     });
-    Object.assign(window, { __adaptiveMidiInput: input });
-  });
+    Object.assign(window, { [storageKey]: input });
+  }, storageKey);
 }
 
 /** Delivers one scripted MIDI hit through {@link installMidiDrumInput}. */

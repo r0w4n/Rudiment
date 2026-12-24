@@ -172,6 +172,69 @@ impl PracticeConditions {
     }
 }
 
+/// Timing outcome of one canonically matched expected note.
+///
+/// Only canonically matched hits carry a timing outcome: a missed note has no
+/// observed time, and extra or wrong-instrument hits have no expected beat, so
+/// neither can ever be located on an expected note.
+///
+/// Storage bound: one record per distinct (source bar, within-bar
+/// offset, instrument, outcome) for up to `ATTEMPT_HISTORY_CAPACITY`
+/// retained attempts; the map key collapses repetitions of the same
+/// note, so growth is bounded by the selection's note positions times
+/// outcomes rather than by hits. `BarTimingRecord`'s "not retained"
+/// intent applies to per-hit error lists, not to this aggregated
+/// identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum NoteTimingOutcome {
+    /// Perfect or Good: inside the on-time band.
+    OnTime,
+    /// Canonically matched before the beat.
+    Early,
+    /// Canonically matched after the beat.
+    Late,
+}
+
+impl NoteTimingOutcome {
+    /// Whether this outcome is a matched timing error in one direction.
+    pub fn is_timing_error(self) -> bool {
+        matches!(self, Self::Early | Self::Late)
+    }
+
+    /// The player-facing direction word.
+    pub fn direction_word(self) -> &'static str {
+        match self {
+            Self::OnTime => "on time",
+            Self::Early => "early",
+            Self::Late => "late",
+        }
+    }
+}
+
+/// One expected note's aggregated timing outcome for one attempt, carrying the
+/// original expected note identity (#677).
+///
+/// `bar` is the source bar (0-based) so a non-contiguous selection keeps its
+/// authored numbering, and `offset_micro_beats` is the note's position inside
+/// that bar as integer micro-beats, so identity is deterministic and free of
+/// floating-point ordering. Notes that repeat at the same bar position with the
+/// same instrument are aggregated in `count`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NoteTimingRecord {
+    pub bar: usize,
+    pub offset_micro_beats: i64,
+    pub instrument: Instrument,
+    pub outcome: NoteTimingOutcome,
+    pub count: u32,
+}
+
+impl NoteTimingRecord {
+    /// The 1-based beat number inside the bar, derived from the offset.
+    pub fn beat_label(&self) -> String {
+        super::recurrence::beat_label(self.offset_micro_beats)
+    }
+}
+
 /// Canonical per-attempt counts, as reported by the scoring engine.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CanonicalAttemptResult {
@@ -372,6 +435,10 @@ pub struct AttemptObservation {
     pub canonical: CanonicalAttemptResult,
     /// Per-bar evidence; may omit rest-only bars.
     pub bars: Vec<BarObservation>,
+    /// Per-note matched timing outcomes with expected note identity (#677).
+    /// Canonically matched hits only; matched timing errors (Early/Late) are
+    /// the recurrence evidence, and OnTime records supply the rate denominator.
+    pub note_timing: Vec<NoteTimingRecord>,
     /// Optional expected-content keys for conservative pattern equivalence.
     pub patterns: Vec<BarPattern>,
     /// Whether this run is a fully settled result.
@@ -394,6 +461,7 @@ impl AttemptObservation {
             conditions,
             canonical: CanonicalAttemptResult::default(),
             bars: Vec::new(),
+            note_timing: Vec::new(),
             patterns: Vec::new(),
             outcome: AttemptOutcome::Completed,
         }

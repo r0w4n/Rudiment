@@ -2,11 +2,11 @@ use leptos::prelude::*;
 use rudiment_core::learning::{
     AttemptObservation, BarObservation, BarPattern, CanonicalAttemptResult, DiagnosisChoice,
     DiagnosisOutcome, DiagnosisPolicy, DiagnosisRecommendation, LearningState, MetronomeSupport,
-    PracticeConditions, PracticeMode,
+    NoteTimingOutcome, NoteTimingRecord, PracticeConditions, PracticeMode,
 };
 use rudiment_core::{
-    HitResult, IncrementalScorer, Judgement, SessionSummary, TempoChange, elapsed_ms_at_beat,
-    summary_from_results,
+    HitResult, IncrementalScorer, Instrument, Judgement, SessionSummary, TempoChange,
+    elapsed_ms_at_beat, summary_from_results,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -321,6 +321,57 @@ pub(super) fn record_bar_judgement(entry: &mut BarObservation, judgement: Judgem
     }
 }
 
+/// Per-note matched timing outcomes with expected note identity (#677).
+///
+/// Only canonically matched hits participate: a matched hit carries the
+/// expected note's instrument and timeline beat, so the source bar (through
+/// the same mapping the bar grouping uses) and the within-bar position are
+/// the original expected note identity, never the performer's strike. A
+/// missed, extra or wrong-instrument result has no usable expected location
+/// and is never asserted onto a beat. Ordered maps keep the output
+/// deterministic under any input enumeration order.
+pub(super) fn diagnosis_note_timing(
+    results: &[rudiment_core::HitResult],
+    bar_beats: f64,
+    performed_bars: &[usize],
+) -> Vec<NoteTimingRecord> {
+    let Some(bar_map) = DiagnosisBarMap::new(bar_beats, performed_bars) else {
+        return Vec::new();
+    };
+    let mut notes: BTreeMap<(usize, i64, Instrument, NoteTimingOutcome), u32> = BTreeMap::new();
+    for result in results {
+        let outcome = match result.judgement {
+            Judgement::Late => NoteTimingOutcome::Late,
+            Judgement::Early => NoteTimingOutcome::Early,
+            Judgement::Perfect | Judgement::Good | Judgement::OnTime => NoteTimingOutcome::OnTime,
+            Judgement::Missed | Judgement::Extra | Judgement::WrongInstrument => continue,
+        };
+        let Some((bar, offset_micro_beats)) = result.expected_beat.and_then(|beat| {
+            let beat = beat.max(0.0);
+            let bar = bar_map.source_bar(beat)?;
+            let offset = beat - (beat / bar_beats).floor() * bar_beats;
+            Some((bar, (offset * 1_000_000.0).round() as i64))
+        }) else {
+            continue;
+        };
+        *notes
+            .entry((bar, offset_micro_beats, result.instrument, outcome))
+            .or_insert(0) += 1;
+    }
+    notes
+        .into_iter()
+        .map(
+            |((bar, offset_micro_beats, instrument, outcome), count)| NoteTimingRecord {
+                bar,
+                offset_micro_beats,
+                instrument,
+                outcome,
+                count,
+            },
+        )
+        .collect()
+}
+
 /// Group canonical hit results into per-bar observations for diagnosis.
 ///
 /// Extra hits carry no expected beat and stay in the attempt-level canonical
@@ -374,6 +425,7 @@ pub(super) fn diagnosis_observation(
     observation.canonical =
         CanonicalAttemptResult::from_results(summary.expected, &summary.results);
     observation.bars = diagnosis_bar_observations(&summary.results, bar_beats, performed_bars);
+    observation.note_timing = diagnosis_note_timing(&summary.results, bar_beats, performed_bars);
     observation
 }
 

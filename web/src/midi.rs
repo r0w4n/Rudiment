@@ -103,18 +103,7 @@ pub(super) fn learned_articulation(instrument: Instrument) -> Articulation {
 }
 
 pub(super) fn instrument_label(instrument: Instrument) -> &'static str {
-    match instrument {
-        Instrument::Kick => "kick",
-        Instrument::Snare => "snare",
-        Instrument::ClosedHat | Instrument::PedalHat => "closed hi-hat",
-        Instrument::OpenHat => "open hi-hat",
-        Instrument::Tom1 => "tom 1",
-        Instrument::Tom2 => "tom 2",
-        Instrument::Tom3 => "floor tom",
-        Instrument::Ride => "ride",
-        Instrument::Crash => "crash",
-        _ => "drum",
-    }
+    rudiment_core::learning::instrument_label(instrument)
 }
 
 pub(super) fn instrument_key(instrument: Instrument) -> &'static str {

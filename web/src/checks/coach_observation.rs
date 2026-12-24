@@ -551,3 +551,79 @@
             Some("other")
         );
     }
+
+    use rudiment_core::learning::{NoteTimingOutcome, NoteTimingRecord};
+
+    #[test]
+    fn note_timing_carries_expected_identity_from_matched_hits() {
+        // Bar 3 beat 3 is timeline beat 10 in a 4/4 selection from bar 0; a
+        // second late snare sits later in score order. Everything else on
+        // time, plus one missed note that must never be located on a beat.
+        let results = vec![
+            diagnosis_hit(Some(10.0), Judgement::Late, Some(80.0)),
+            diagnosis_hit(Some(13.0), Judgement::Late, Some(75.0)),
+            diagnosis_hit(Some(0.0), Judgement::Perfect, Some(3.0)),
+            diagnosis_hit(Some(5.0), Judgement::Missed, None),
+            // Extra hits carry no expected beat and stay unlocated.
+            diagnosis_hit(None, Judgement::Extra, None),
+        ];
+        let notes = diagnosis_note_timing(&results, 4.0, &[0, 1, 2, 3]);
+        assert_eq!(
+            notes,
+            vec![
+                NoteTimingRecord {
+                    bar: 0,
+                    offset_micro_beats: 0,
+                    instrument: Instrument::Snare,
+                    outcome: NoteTimingOutcome::OnTime,
+                    count: 1,
+                },
+                NoteTimingRecord {
+                    bar: 2,
+                    offset_micro_beats: 2_000_000,
+                    instrument: Instrument::Snare,
+                    outcome: NoteTimingOutcome::Late,
+                    count: 1,
+                },
+                NoteTimingRecord {
+                    bar: 3,
+                    offset_micro_beats: 1_000_000,
+                    instrument: Instrument::Snare,
+                    outcome: NoteTimingOutcome::Late,
+                    count: 1,
+                },
+            ]
+        );
+
+        let summary = diagnosis_summary_of(results);
+        let observation = diagnosis_observation(1, "exercise", &[0, 1, 2, 3],
+            PracticeConditions::new(120.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 100.0),
+            4.0, &summary);
+        assert_eq!(observation.note_timing.len(), 3);
+    }
+
+    #[test]
+    fn note_timing_keeps_source_numbering_on_a_noncontiguous_selection() {
+        // Performed bars 1 and 3: timeline beat 10 (timeline bar 2) is source
+        // bar 3, beat 3 — not the second performed bar renumbered as 2.
+        let results = vec![diagnosis_hit(Some(10.0), Judgement::Late, Some(80.0))];
+        let notes = diagnosis_note_timing(&results, 4.0, &[1, 3]);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].bar, 3);
+        assert_eq!(notes[0].beat_label(), "3");
+        assert_eq!(notes[0].outcome, NoteTimingOutcome::Late);
+    }
+
+    #[test]
+    fn repeated_note_hits_in_one_pass_aggregate_with_a_count() {
+        // Two loops over a 2-bar selection: source bar 1 beat 1 is late in
+        // both repetitions of the same pass, so one record with count 2.
+        let results = vec![
+            diagnosis_hit(Some(4.0), Judgement::Late, Some(80.0)),
+            diagnosis_hit(Some(12.0), Judgement::Late, Some(80.0)),
+        ];
+        let notes = diagnosis_note_timing(&results, 4.0, &[1, 3]);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].bar, 1);
+        assert_eq!(notes[0].count, 2);
+    }

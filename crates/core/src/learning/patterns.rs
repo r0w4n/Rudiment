@@ -674,6 +674,7 @@ mod tests {
                     mean_abs_error_ms: 20.0,
                 })
                 .collect(),
+            note_timing: Vec::new(),
             patterns,
             outcome: super::super::observation::AttemptOutcome::Completed,
         }

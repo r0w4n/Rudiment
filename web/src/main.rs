@@ -101,6 +101,8 @@ use catalogue::{
     library_display_order, parse_difficulty_label,
 };
 use coach_advance::{AdaptiveAdvanceInputs, build_adaptive_advance};
+#[cfg(test)]
+use coach_observation::diagnosis_note_timing;
 use coach_observation::{
     ContinuousRepetitionDiagnosis, DiagnosisPromptSignals, RepetitionDiagnosisContext,
     diagnosis_metronome_support, diagnosis_observation, diagnosis_prompt_suppressed,
