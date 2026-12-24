@@ -6,6 +6,7 @@ import { isMetronomeMainBeat, metronomeIndicator } from './metronome-lights.mjs'
 import { clickAccented, clickLevel, normaliseClickMix } from './click-mix.mjs';
 import {
   executedBarOf,
+  gapClickScale,
   gapPhase,
   gapSuppressesJudgement,
   gapUnsupported,
@@ -460,7 +461,7 @@ const visualMetronome = {
     // Publish scheduled and observed timing for profiling and browser tests.
     root.dataset.pulse=String(event.step);root.dataset.scheduledAt=String(event.performanceTime);
   },
-  render(beat,meter,subdivision,now,gapQuiet=false,gapUnsupported=false){
+  render(beat,meter,subdivision,now,gapSuppressed=false,gapUnsupported=false){
     if(diagnostics.metronomeVisual){
       const root=this.metronomeRoot();if(!root)return;
       // The label follows the bar, not a rounded beat count: a 3/8 bar is 1.5
@@ -472,18 +473,19 @@ const visualMetronome = {
       const count=beat<0;
       const beatInBar=Math.min(meterCells-1,Math.floor(((beat%meter)+meter)%meter));
       const last=this.lastDisplayBeat;
-      // The gap phase joins the change detection: a 1-beat bar always shows
-      // beatInBar 0, so the quiet transition must not depend on it.
-      if(!last||last.count!==count||last.beatInBar!==beatInBar||last.meter!==meter||last.gapQuiet!==gapQuiet){
-        this.lastDisplayBeat={count,beatInBar,meter,gapQuiet};
+      // The suppressed-visual state joins the change detection: a 1-beat bar
+      // always shows beatInBar 0, so the quiet transition must not depend on
+      // it, and the unsupported distinction must update independently too.
+      if(!last||last.count!==count||last.beatInBar!==beatInBar||last.meter!==meter||last.gapSuppressed!==gapSuppressed||last.gapUnsupported!==gapUnsupported){
+        this.lastDisplayBeat={count,beatInBar,meter,gapSuppressed,gapUnsupported};
         if(!last)root.classList.add('active');
         if(!last||last.count!==count)root.classList.toggle('count-in',count);
-        root.classList.toggle('gap-quiet',gapQuiet);
+        root.classList.toggle('gap-quiet',gapSuppressed);
         // Fully unsupported timing (silent quiet bars with hidden cues) is
         // styled more strongly than quiet-audio practice so the two
         // conditions stay visually distinct, in the label and on the strip.
-        root.classList.toggle('gap-unsupported',gapQuiet&&gapUnsupported);
-        root.setAttribute('aria-label',this.accessibleLabel(`${count?'count-in':'PLAY'}, beat ${beatInBar+1} of ${meterCells}${gapQuiet?' — quiet bar'+(gapUnsupported?', no timing support':''):''}`));
+        root.classList.toggle('gap-unsupported',gapSuppressed&&gapUnsupported);
+        root.setAttribute('aria-label',this.accessibleLabel(`${count?'count-in':'PLAY'}, beat ${beatInBar+1} of ${meterCells}${gapSuppressed?' — quiet bar'+(gapUnsupported?', no timing support':''):''}`));
       }
       if(performanceProfile.enabled){
         const step=Math.floor(beat*Math.max(1,subdivision));
@@ -516,7 +518,7 @@ const visualMetronome = {
   stop(){
     this.pending.length=0;this.lastStep=null;this.lastDiagnosticStep=null;this.lastArmedStep=null;this.lastDisplayBeat=null;this.dots=null;this.dotsKey=null;
     const root=this.metronomeRoot();if(!root)return;
-    root.classList.remove('active','count-in');
+    root.classList.remove('active','count-in','gap-quiet','gap-unsupported');
     delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;
     root.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
       dot.classList.remove('current');
@@ -541,7 +543,7 @@ const visualMetronome = {
     // pause always has: the BPM label returns to its inactive styling while
     // playback is stopped.
     delete root.dataset.beat;delete root.dataset.step;delete root.dataset.pulse;delete root.dataset.scheduledAt;
-    root.classList.remove('active','count-in');
+    root.classList.remove('active','count-in','gap-quiet','gap-unsupported');
     root.querySelectorAll('.visual-metronome-beats i').forEach(dot=>{
       dot.lightAnimation?.cancel();dot.lightAnimation=null;dot.lightDirection=null;
       const glow=dot.firstElementChild;
@@ -1216,7 +1218,7 @@ const audio = {
       // cycle: the count-in remains the normal timing reference.
       const gapBar=countIn?null:executedBarOf(beat,gapAnchor,options.meter);
       const gapQuiet=gapBar!=null&&gapPhase(this.gap,gapBar)==='quiet';
-      const gapScale=gapQuiet?this.gap.quietVolume:1;
+      const gapScale=gapClickScale(this.gap,gapBar);
       const level=clickLevel(this.clickMix,position,barAccent,beatIndex,pattern)*gapScale;
       const accented=clickAccented(position,barAccent,beatIndex,pattern);
       if(this.clickLog.length>=64)this.clickLog.shift();
@@ -1303,7 +1305,7 @@ const audio = {
       // same gap scale and visual decision as the repeat path.
       const firstGapBar=executedBarOf(firstStepBeat,gapAnchor,options.meter);
       const firstGapQuiet=firstGapBar!=null&&gapPhase(this.gap,firstGapBar)==='quiet';
-      const firstGapScale=firstGapQuiet?this.gap.quietVolume:1;
+      const firstGapScale=gapClickScale(this.gap,firstGapBar);
       const firstLevel=clickLevel(this.clickMix,firstPosition,firstAccent,firstBeatIndex,this.beatPattern)*firstGapScale;
       const firstAccented=clickAccented(firstPosition,firstAccent,firstBeatIndex,this.beatPattern);
       if(this.clickLog.length>=64)this.clickLog.shift();
@@ -1459,7 +1461,7 @@ const audio = {
       }
       updateScore(scoreBeat,undefined,true);
       if(presentation.isActive())presentation.position(displayBeat,transport.bpm.value);
-      visualMetronome.render(Math.min(displayBeat,options.totalBeats-.000001),options.meter,subdivision,now,gapQuiet,gapQuiet&&gapUnsupported(this.gap));
+      visualMetronome.render(Math.min(displayBeat,options.totalBeats-.000001),options.meter,subdivision,now,gapQuiet&&this.gap.hideVisual,gapQuiet&&gapUnsupported(this.gap));
       // UI counters and scoring state do not need 60 updates per second. Keep
       // the playhead on every display frame, independent of the WASM work.
       // The scoring/UI tick is also a diagnostic switch: with it off, the

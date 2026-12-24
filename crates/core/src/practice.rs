@@ -1209,22 +1209,6 @@ impl BeatPreset {
     }
 }
 
-/// One bar's role in a gap cycle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GapPhase {
-    /// The click mix, beat pattern and visual timing assistance run normally.
-    Audible,
-    /// The click runs at the quiet volume (fully silent at zero) while
-    /// authoritative scheduling and scoring continue untouched.
-    Quiet,
-}
-
-impl GapPhase {
-    pub fn is_quiet(self) -> bool {
-        matches!(self, Self::Quiet)
-    }
-}
-
 /// A repeating gap cycle for manual practice (D5): `audible_bars` clicked
 /// bars followed by `quiet_bars` quieter bars, repeating over the attempt's
 /// executed bars.
@@ -1234,6 +1218,11 @@ impl GapPhase {
 /// phase at start, pause/resume, reset, loop and selection boundaries is
 /// derived from the bars actually performed. Count-in stays exempt: it is the
 /// timing reference and is not part of the cycle.
+///
+/// The browser's `web/js/gap-click.mjs` is the single executable policy for
+/// click scheduling, presentation and feedback filtering. This type owns the
+/// stored configuration and its lenient validation/migration so Rust and
+/// JavaScript cannot drift into two subtly different policy implementations.
 ///
 /// `quiet_bars == 0` is the disabled cycle: every bar is audible and the
 /// volume and hide-visual fields are inert. Stored records are untrusted
@@ -1288,48 +1277,6 @@ impl GapCycle {
         self.quiet_bars > 0
     }
 
-    /// Bars in one full audible-plus-quiet cycle.
-    pub fn cycle_len(self) -> usize {
-        (self.audible_bars + self.quiet_bars) as usize
-    }
-
-    /// The phase of the cycle at an executed bar index. The first executed
-    /// bar of a session is the first audible bar, so a fresh run begins with
-    /// support and a resumed run continues from the bar it paused in.
-    pub fn phase(self, executed_bar: usize) -> GapPhase {
-        if !self.is_active() {
-            return GapPhase::Audible;
-        }
-        let within = executed_bar % self.cycle_len();
-        if within >= self.audible_bars as usize {
-            GapPhase::Quiet
-        } else {
-            GapPhase::Audible
-        }
-    }
-
-    /// The relative click multiplier for a bar: full level in audible bars,
-    /// the quiet volume in quiet ones.
-    pub fn click_scale(self, executed_bar: usize) -> f64 {
-        match self.phase(executed_bar) {
-            GapPhase::Audible => 1.0,
-            GapPhase::Quiet => {
-                if self.quiet_volume.is_finite() {
-                    self.quiet_volume.clamp(0.0, 1.0)
-                } else {
-                    0.0
-                }
-            }
-        }
-    }
-
-    /// Whether visual timing assistance is suppressed in a bar. The option is
-    /// independent of the quiet volume, so quiet-audio practice with visible
-    /// cues and fully unsupported timing are distinct configurations.
-    pub fn suppresses_visual(self, executed_bar: usize) -> bool {
-        self.hide_visual && self.phase(executed_bar).is_quiet()
-    }
-
     /// Lenient migration of a stored record: bars are clamped into the
     /// supported range (an empty cycle stays disabled) and the quiet volume
     /// is clamped into the audible range.
@@ -1351,38 +1298,6 @@ impl GapCycle {
             },
             hide_visual: self.hide_visual,
         }
-    }
-
-    /// The executed bar index of a display-projected judgement (live timing
-    /// feedback), so the browser can suppress feedback whose notated position
-    /// lies inside a quiet bar. `iteration` is the zero-based repetition and
-    /// `display_beat` the judgement's position on the source notation
-    /// timeline; the source bar is the selected bar whose notation span
-    /// contains that position. Executed bars are counted from the first
-    /// pass, which is the session's first bar. Returns `false` when the
-    /// position is unusable (the caller then shows the feedback rather than
-    /// guessing).
-    pub fn suppressed_beat(
-        self,
-        bars: &[usize],
-        bar_beats: f64,
-        iteration: Option<usize>,
-        display_beat: Option<f64>,
-    ) -> bool {
-        let Some(display_beat) = display_beat else {
-            return false;
-        };
-        if !(bar_beats.is_finite() && bar_beats > 0.0) || bars.is_empty() {
-            return false;
-        }
-        let Some(local) = bars.iter().position(|bar| {
-            let start = *bar as f64 * bar_beats;
-            display_beat >= start - 0.000_001 && display_beat < start + bar_beats - 0.000_001
-        }) else {
-            return false;
-        };
-        let executed = iteration.unwrap_or(0) * bars.len() + local;
-        self.suppresses_visual(executed)
     }
 }
 
@@ -2147,47 +2062,6 @@ mod tests {
     }
 
     #[test]
-    fn gap_phase_derives_from_executed_bars() {
-        let cycle = gap(4, 2, 0.25, false);
-        // The cycle starts audible: N clicked bars then M quiet ones.
-        assert!(!cycle.phase(0).is_quiet());
-        assert!(!cycle.phase(3).is_quiet());
-        assert!(cycle.phase(4).is_quiet());
-        assert!(cycle.phase(5).is_quiet());
-        // The phase repeats over executed bars, so loop repetitions and
-        // non-contiguous selections continue the cycle rather than restarting.
-        assert!(!cycle.phase(6).is_quiet());
-        assert!(cycle.phase(10).is_quiet());
-        assert!(!cycle.phase(12).is_quiet());
-        // A disabled cycle is always audible regardless of the index.
-        assert!(!gap(4, 0, 0.0, false).phase(4).is_quiet());
-    }
-
-    #[test]
-    fn gap_click_scale_scales_only_quiet_bars() {
-        let cycle = gap(4, 2, 0.25, false);
-        assert_eq!(cycle.click_scale(0), 1.0);
-        assert_eq!(cycle.click_scale(3), 1.0);
-        assert_eq!(cycle.click_scale(4), 0.25);
-        assert_eq!(gap(4, 2, 0.0, false).click_scale(4), 0.0);
-        assert_eq!(gap(4, 2, 2.0, false).click_scale(4), 1.0);
-        // A non-finite stored volume is treated as fully silent, never as an
-        // overdriven click.
-        assert_eq!(gap(4, 2, f64::NAN, false).click_scale(4), 0.0);
-    }
-
-    #[test]
-    fn gap_visual_suppression_is_independent_of_the_quiet_volume() {
-        assert!(gap(2, 2, 0.5, true).suppresses_visual(2));
-        assert!(!gap(2, 2, 0.5, true).suppresses_visual(1));
-        // Quiet-audio practice keeps its visible cues when the option is off.
-        assert!(!gap(2, 2, 0.0, false).suppresses_visual(2));
-        // Fully unsupported timing (silent + suppressed) is a distinct
-        // configuration the UI must present differently from quiet audio.
-        assert!(gap(2, 2, 0.0, true).suppresses_visual(2));
-    }
-
-    #[test]
     fn gap_stored_records_migrate_leniently() {
         let full: GapCycle = serde_json::from_str(
             r#"{"audibleBars":4,"quietBars":2,"quietVolume":0.25,"hideVisual":true}"#,
@@ -2208,29 +2082,6 @@ mod tests {
         assert_eq!(clamped.quiet_bars, GapCycle::MAX_BARS);
         assert_eq!(clamped.quiet_volume, 0.0);
         assert!(clamped.is_active());
-    }
-
-    #[test]
-    fn gap_suppressed_beat_maps_display_positions_to_executed_bars() {
-        // A non-contiguous selection of bars 2 and 5 in 4/4. Display positions
-        // live on the notation axis (bar index times bar length).
-        let bars = [2usize, 5];
-        let bar_beats = 4.0;
-        let cycle = gap(2, 2, 0.0, true);
-        // Display position inside bar 2's span with no iteration: executed
-        // bar 0 of the pass -> audible.
-        assert!(!cycle.suppressed_beat(&bars, bar_beats, Some(0), Some(2.0 * 4.0 + 0.5)));
-        // Bar 5's span, second pass: executed 1*2+1 = 3 -> quiet.
-        assert!(cycle.suppressed_beat(&bars, bar_beats, Some(1), Some(5.0 * 4.0 + 0.5)));
-        // The same display position on the fourth executed bar (third pass)
-        // is audible again: the cycle continues across repetitions.
-        assert!(!cycle.suppressed_beat(&bars, bar_beats, Some(2), Some(2.0 * 4.0 + 0.5)));
-        // Positions between selected bars' spans (they cannot occur in valid
-        // projections) and missing positions stay visible rather than guessed.
-        assert!(!cycle.suppressed_beat(&bars, bar_beats, Some(0), Some(3.5 * 4.0)));
-        assert!(!cycle.suppressed_beat(&bars, bar_beats, Some(0), None));
-        // A disabled cycle never suppresses.
-        assert!(!gap(2, 0, 0.0, true).suppressed_beat(&bars, bar_beats, Some(2), Some(5.0 * 4.0)));
     }
 
     #[test]

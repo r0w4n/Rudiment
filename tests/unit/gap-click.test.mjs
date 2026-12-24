@@ -63,9 +63,11 @@ test('the click scale applies only inside quiet bars', () => {
 });
 
 test('fully unsupported timing is a distinct configuration from quiet audio', () => {
-  assert.equal(gapUnsupported(gap(2, 2, 0)), true);
-  assert.equal(gapUnsupported(gap(2, 2, 0.05)), false);
-  assert.equal(gapUnsupported(gap(2, 0, 0)), false);
+  // Silent quiet bars are only unsupported timing when their visual cues are
+  // also hidden; quiet-audio practice with visible cues is not unsupported.
+  assert.equal(gapUnsupported(gap(2, 2, 0, false)), false);
+  assert.equal(gapUnsupported(gap(2, 2, 0.05, true)), false);
+  assert.equal(gapUnsupported(gap(2, 0, 0, true)), false);
   assert.equal(gapUnsupported(gap(2, 2, 0, true)), true);
 });
 

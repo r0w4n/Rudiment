@@ -30,6 +30,20 @@ pub(super) fn default_tempo_of(exercise: &Exercise) -> f64 {
     Tempo::clamped(exercise.tempo_bpm).bpm().round()
 }
 
+/// Shared enable transition for the gap cycle: enabling by checkbox or by
+/// choosing a preset while disabled starts with a reduced-volume cycle so the
+/// first quiet span is still audible. Setting the volume to zero is an
+/// explicit choice made after enabling for fully silent quiet bars.
+fn enable_gap_cycle(gap: &mut GapCycle) {
+    if gap.quiet_bars == 0 {
+        gap.quiet_bars = 2;
+    }
+    if gap.quiet_volume <= 0.0 {
+        gap.quiet_volume = 0.25;
+    }
+    gap.audible_bars = gap.audible_bars.max(1);
+}
+
 #[component]
 fn TempoNumberInput(
     bpm: RwSignal<f64>,
@@ -355,17 +369,7 @@ fn MetronomeSharedFields(
             let enabled=event_target_checked(&event);
             gap_cycle.update(move |gap| {
               if enabled {
-                // Enabling starts the quiet bars at a reduced volume so the
-                // first cycle is audible; a player who wants fully silent
-                // quiet bars sets the slider to zero (and re-enabling keeps
-                // whatever volume was last configured, including zero).
-                if gap.quiet_bars == 0 {
-                    gap.quiet_bars = 2;
-                }
-                if gap.quiet_volume <= 0.0 {
-                    gap.quiet_volume = 0.25;
-                }
-                gap.audible_bars = gap.audible_bars.max(1);
+                enable_gap_cycle(gap);
               } else {
                 gap.quiet_bars = 0;
               }
@@ -380,8 +384,13 @@ fn MetronomeSharedFields(
                 gap.is_active() && gap.audible_bars==audible && gap.quiet_bars==quiet
               };
               view!{
-                <button type="button" class=move || if selected(){"gap-option selected"}else{"gap-option"} title=format!("Cycle of {audible} audible bars and {quiet} quiet bars") on:click=move |_|{
-                  gap_cycle.update(move |gap|{ gap.audible_bars=audible; gap.quiet_bars=quiet; });
+                <button type="button" class=move || if selected(){"gap-option selected"}else{"gap-option"} aria-pressed=move || selected().to_string() title=format!("Cycle of {audible} audible bars and {quiet} quiet bars") on:click=move |_|{
+                  gap_cycle.update(move |gap|{
+                    if !gap.is_active() {
+                        enable_gap_cycle(gap);
+                    }
+                    gap.audible_bars=audible; gap.quiet_bars=quiet;
+                  });
                   save_gap.get_value()();
                 }>{preset.label()}</button>
               }

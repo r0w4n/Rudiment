@@ -5,6 +5,7 @@
 // hides the visual timing reference (lights, playhead, live feedback) in
 // quiet bars while essential static information stays visible.
 import { test, expect, setCountIn } from './fixtures';
+import { selectLoops } from './rudiment-helpers';
 
 async function openGapSection(page: any) {
   await page.locator('#visual-metronome').click();
@@ -173,28 +174,92 @@ test('fully silent quiet bars are presented as unsupported timing', async ({ pag
   expect(seen.every(sample => sample.unsupported), 'unsupported styling during silent quiet bars').toBe(true);
   expect(seen.some(sample => /no timing support/.test(sample.label))).toBe(true);
   await page.evaluate(() => (window as any).rudiment.stopAudio());
+  await expect(page.locator('#visual-metronome')).not.toHaveClass(/gap-quiet/);
+  await expect(page.locator('#visual-metronome')).not.toHaveClass(/gap-unsupported/);
 });
 
 test('quiet-audio practice keeps its visible cues when hiding is not requested', async ({ page }) => {
   await page.addInitScript(() => { (window as any).__RUDIMENT_PERF__ = true; });
   await startWithGap(page, { bpm: '240', preset: '2/2' });
-  const pulses = await page.evaluate(() => new Promise<number[]>(resolve => {
+  const result = await page.evaluate(() => new Promise<{ pulses: number[]; dimmedSamples: number }>(resolve => {
     const root = document.querySelector('#visual-metronome') as HTMLElement;
     const collected: number[] = [];
+    let dimmedSamples = 0;
     new MutationObserver(() => {
       const scheduled = root.getAttribute('data-scheduled-at');
       if (scheduled) collected.push(Number(scheduled));
     }).observe(root, { attributes: true, attributeFilter: ['data-pulse'] });
-    setTimeout(() => resolve(collected), 6500);
-  })) as number[];
+    const sampler = setInterval(() => {
+      if (root.classList.contains('gap-quiet') || root.classList.contains('gap-unsupported')) dimmedSamples++;
+    }, 50);
+    setTimeout(() => { clearInterval(sampler); resolve({ pulses: collected, dimmedSamples }); }, 6500);
+  })) as { pulses: number[]; dimmedSamples: number };
   const clicks = (await page.evaluate(() => (window as any).rudiment.audioDiagnostics().metronomeClickSchedule))
     .filter((entry: any) => entry.beat >= 0 && entry.quiet);
   expect(clicks.length, 'the run covered quiet bars').toBeGreaterThanOrEqual(6);
   // Without the hide option the lights keep following the click grid through
-  // quiet bars (the click itself sounds at the reduced volume).
+  // quiet bars (the click itself sounds at the reduced volume), with normal
+  // appearance rather than the suppressed/unsupported treatment.
   const quietTimes = clicks.map((entry: any) => entry.performanceTime);
-  const covered = quietTimes.filter((time: number) => pulses.some(pulse => Math.abs(pulse - time) < 0.002));
+  const covered = quietTimes.filter((time: number) => result.pulses.some(pulse => Math.abs(pulse - time) < 0.002));
   expect(covered.length, 'quiet-bar clicks still pulse the lights').toBe(quietTimes.length);
+  expect(result.dimmedSamples, 'quiet-audio practice never receives suppressed styling').toBe(0);
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+});
+
+test('hidden-visual quiet bars filter live feedback while audible bars paint it', async ({ page }) => {
+  await startWithGap(page, { bpm: '240', preset: '2/2', hideVisual: true });
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await page.getByRole('button', { name: /Pause/ }).click();
+  const painted = (beat: number) => page.evaluate(async (expectedBeat) => {
+    const rudiment = (window as any).rudiment;
+    rudiment.clearScoreFeedback();
+    rudiment.queueScoreFeedback([{
+      expected_id: null,
+      iteration: 0,
+      expected_beat: expectedBeat,
+      actual_beat: expectedBeat,
+      instrument: 'snare',
+      judgement: 'perfect',
+      error_ms: 0,
+      excellent: true,
+      event_id: `gap-filter-${expectedBeat}`,
+    }]);
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    await new Promise<void>(resolve => setTimeout(resolve, 20));
+    return document.querySelectorAll('#notation .vf-notehead[data-judgement]').length;
+  }, beat);
+  // 2/2 cycle: bar 0 (beats 0-4) is audible; bar 2 (beats 8-12) is quiet and
+  // hidden, so feedback there must be dropped. The canonical scoring engine
+  // still receives the hits; only the display payload is filtered.
+  expect(await painted(0)).toBe(1);
+  expect(await painted(8)).toBe(0);
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+});
+
+test('quiet-audio practice keeps live feedback visible in quiet bars', async ({ page }) => {
+  await startWithGap(page, { bpm: '240', preset: '2/2' });
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await page.getByRole('button', { name: /Pause/ }).click();
+  const painted = await page.evaluate(async () => {
+    const rudiment = (window as any).rudiment;
+    rudiment.clearScoreFeedback();
+    rudiment.queueScoreFeedback([{
+      expected_id: null,
+      iteration: 0,
+      expected_beat: 8,
+      actual_beat: 8,
+      instrument: 'snare',
+      judgement: 'perfect',
+      error_ms: 0,
+      excellent: true,
+      event_id: 'gap-filter-visible',
+    }]);
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    await new Promise<void>(resolve => setTimeout(resolve, 20));
+    return document.querySelectorAll('#notation .vf-notehead[data-judgement]').length;
+  });
+  expect(painted).toBe(1);
   await page.evaluate(() => (window as any).rudiment.stopAudio());
 });
 
@@ -227,6 +292,47 @@ test('the moving playhead rests during suppressed quiet bars and resumes with su
   // single adjacent pair may differ per quiet span; more means the playhead
   // kept moving through the bar.
   expect(moved.length).toBeLessThanOrEqual(2);
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+});
+
+test('the gap cycle continues across loop repetitions and non-contiguous selected bars', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  // Bars 2 and 4 are non-contiguous (source bars 1 and 3), so the session
+  // begins at transport beat 4 rather than 0. Two loops add a second pass
+  // over the same selected pair after beat 12.
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 2', { exact: true }).check();
+  await page.getByLabel('Bar 4', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  const popover = await openGapSection(page);
+  await popover.getByLabel('Repeating quiet bars').check();
+  await popover.getByRole('button', { name: '2/2', exact: true }).click();
+  await closePopover(page);
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
+  await closePopover(page);
+  await selectLoops(page, '2');
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await expect.poll(() => page.evaluate(() => {
+    const beats = (window as any).rudiment.audioDiagnostics().metronomeClickSchedule
+      .filter((entry: any) => entry.beat >= 4).map((entry: any) => entry.beat);
+    return beats.length ? Math.max(...beats) : -1;
+  }), { timeout: 15_000 }).toBeGreaterThanOrEqual(19);
+  const entries = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().metronomeClickSchedule);
+  const practice = entries.filter((entry: any) => entry.beat >= 4 && entry.beat < 20);
+  expect(practice.length, 'both selected-bar loops were clicked').toBeGreaterThanOrEqual(16);
+  for (const entry of practice) {
+    const executed = Math.floor((entry.beat - 4 + 0.000001) / 4);
+    const quiet = executed % 4 >= 2;
+    expect(entry.quiet, `beat ${entry.beat} executed bar ${executed}`).toBe(quiet);
+    expect(entry.level, `beat ${entry.beat} level`).toBeCloseTo(quiet ? 0.25 : 1, 5);
+  }
+  expect(practice.some((entry: any) => entry.quiet), 'the cycle reached its quiet bars').toBe(true);
+  expect(practice.some((entry: any) => !entry.quiet), 'the cycle kept its audible bars').toBe(true);
   await page.evaluate(() => (window as any).rudiment.stopAudio());
 });
 
@@ -283,6 +389,21 @@ test('a mid-bar resume continues the cycle on the musical bar grid', async ({ pa
     expect(entry.quiet, `beat ${entry.beat} quiet flag`).toBe(quiet);
   }
   await page.evaluate(() => (window as any).rudiment.stopAudio());
+});
+
+test('choosing a gap preset while disabled seeds an audible cycle and exposes aria-pressed', async ({ page }) => {
+  await page.goto('/');
+  const popover = await openGapSection(page);
+  const preset = popover.getByRole('button', { name: '2/2', exact: true });
+  const other = popover.getByRole('button', { name: '4/2', exact: true });
+  await expect(preset).toHaveAttribute('aria-pressed', 'false');
+  await preset.click();
+  await expect(popover.getByLabel('Repeating quiet bars')).toBeChecked();
+  await expect(preset).toHaveAttribute('aria-pressed', 'true');
+  await expect(other).toHaveAttribute('aria-pressed', 'false');
+  // Preset-first activation must share the checkbox path's 25% seed rather
+  // than starting with the stored 0% volume (a fully silent cycle).
+  await expect(popover.getByLabel('Quiet bar click volume')).toHaveValue('0.25');
 });
 
 test('gap settings persist and reload', async ({ page }) => {

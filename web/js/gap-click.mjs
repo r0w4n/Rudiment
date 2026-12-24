@@ -2,10 +2,10 @@
 // feedback mapping can be tested without a browser or the audio clock.
 //
 // The cycle (D5) is a function of EXECUTED bars - loop repetitions and
-// non-contiguous selections included - never of elapsed wall clock. The
-// browser mirrors the authoritative Rust policy in `crates/core/src/
-// practice.rs` (`GapCycle`); both sides normalise non-finite values the same
-// way, exactly like the click-mix precedent.
+// non-contiguous selections included - never of elapsed wall clock. Rust
+// owns the stored `GapCycle` record and its lenient clamping
+// (`crates/core/src/practice.rs`); this module is the single executable
+// policy used by click scheduling, presentation and feedback filtering.
 
 // Supported bound for each bar count, mirroring `GapCycle::MAX_BARS`.
 export const GAP_MAX_BARS = 8;
@@ -33,9 +33,10 @@ export function gapActive(gap) {
   return Number.isFinite(gap?.quietBars) && gap.quietBars > 0;
 }
 
-// The cycle position of an executed bar index. `bar` counts the attempt's
-// performed bars plus the resume shift; negative positions (count-in beats
-// projected before the first practice bar) are never part of the cycle.
+// The cycle position of an executed bar index. `bar` counts bars from the
+// session's first bar (loop repetitions and selected bars included); negative
+// positions (count-in beats projected before the first practice bar) are never
+// part of the cycle.
 export function gapPhase(gap, bar) {
   if (!gapActive(gap) || !Number.isFinite(bar) || bar < 0) return null;
   const cycle = gap.audibleBars + gap.quietBars;
@@ -53,7 +54,7 @@ export function gapClickScale(gap, bar) {
 // visual cues. The presentation distinguishes this from quiet-audio
 // practice, which still sounds (and may keep its visible cues).
 export function gapUnsupported(gap) {
-  return gapActive(gap) && gap.quietVolume <= 0;
+  return gapActive(gap) && gap?.hideVisual === true && gap.quietVolume <= 0;
 }
 
 // The executed bar index containing a transport-axis beat. `offset` is the
