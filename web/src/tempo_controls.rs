@@ -355,13 +355,15 @@ fn MetronomeSharedFields(
             let enabled=event_target_checked(&event);
             gap_cycle.update(move |gap| {
               if enabled {
-                // Enabling restores the saved configuration, or starts a
-                // reduced-volume 2-quiet-bar cycle when none was saved.
+                // Enabling restores the saved configuration exactly —
+                // including an explicit 0% quiet volume for fully silent
+                // quiet bars — and seeds a reduced-volume 2-bar cycle only
+                // when nothing was configured before.
                 if gap.quiet_bars == 0 {
                     gap.quiet_bars = 2;
-                }
-                if gap.quiet_volume <= 0.0 {
-                    gap.quiet_volume = 0.25;
+                    if gap.quiet_volume <= 0.0 {
+                        gap.quiet_volume = 0.25;
+                    }
                 }
                 gap.audible_bars = gap.audible_bars.max(1);
                 gap.enabled = true;
@@ -383,12 +385,13 @@ fn MetronomeSharedFields(
               view!{
                 <button type="button" class=move || if selected(){"gap-option selected"}else{"gap-option"} aria-pressed=move || selected().to_string() title=format!("Cycle of {audible} audible bars and {quiet} quiet bars") on:click=move |_|{
                   gap_cycle.update(move |gap|{
+                    // A configured-but-disabled cycle keeps its saved volume
+                    // (including an explicit 0%); a never-configured one
+                    // seeds an audible default so the first quiet span sounds.
+                    let was_configured = gap.quiet_bars > 0;
                     gap.audible_bars=audible; gap.quiet_bars=quiet;
                     if !gap.is_active() {
-                        // Selecting a preset on a disabled cycle turns it on
-                        // with the shared reduced-volume seed, so the first
-                        // quiet span is audible.
-                        if gap.quiet_volume <= 0.0 {
+                        if !was_configured && gap.quiet_volume <= 0.0 {
                             gap.quiet_volume = 0.25;
                         }
                         gap.audible_bars = gap.audible_bars.max(1);

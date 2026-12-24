@@ -211,7 +211,10 @@ test('hidden-visual quiet bars filter live feedback while audible bars paint it'
   await startWithGap(page, { bpm: '240', preset: '2/2', hideVisual: true });
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   await page.getByRole('button', { name: /Pause/ }).click();
-  const painted = (beat: number) => page.evaluate(async (expectedBeat) => {
+  // Rust classifies each judgement at creation time (`suppressed`), binding
+  // it to the owning attempt; this drives the display contract the browser
+  // filter enforces: withheld entries never paint, visible ones do.
+  const painted = (beat: number, suppressed: boolean) => page.evaluate(async ({ expectedBeat, suppressed }) => {
     const rudiment = (window as any).rudiment;
     rudiment.clearScoreFeedback();
     rudiment.queueScoreFeedback([{
@@ -224,16 +227,18 @@ test('hidden-visual quiet bars filter live feedback while audible bars paint it'
       error_ms: 0,
       excellent: true,
       event_id: `gap-filter-${expectedBeat}`,
+      suppressed,
     }]);
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     await new Promise<void>(resolve => setTimeout(resolve, 20));
     return document.querySelectorAll('#notation .vf-notehead[data-judgement]').length;
-  }, beat);
+  }, { expectedBeat: beat, suppressed });
   // 2/2 cycle: bar 0 (beats 0-4) is audible; bar 2 (beats 8-12) is quiet and
-  // hidden, so feedback there must be dropped. The canonical scoring engine
-  // still receives the hits; only the display payload is filtered.
-  expect(await painted(0)).toBe(1);
-  expect(await painted(8)).toBe(0);
+  // hidden. A quiet-bar judgement arrives already classified as suppressed
+  // and must not paint; the same payload without the flag paints.
+  expect(await painted(0, false)).toBe(1);
+  expect(await painted(8, true)).toBe(0);
+  expect(await painted(8, false)).toBe(1);
   await page.evaluate(() => (window as any).rudiment.stopAudio());
 });
 
@@ -404,6 +409,22 @@ test('choosing a gap preset while disabled seeds an audible cycle and exposes ar
   // Preset-first activation must share the checkbox path's 25% seed rather
   // than starting with the stored 0% volume (a fully silent cycle).
   await expect(popover.getByLabel('Quiet bar click volume')).toHaveValue('0.25');
+});
+
+test('re-enabling restores the configured cycle including an explicit 0% volume', async ({ page }) => {
+  // Round-2 review finding: disabling then re-enabling must not bump a
+  // deliberately configured fully-silent quiet volume back to 25%.
+  await page.goto('/');
+  const popover = await openGapSection(page);
+  await popover.getByLabel('Repeating quiet bars').check();
+  await popover.getByRole('button', { name: '1/3', exact: true }).click();
+  await popover.getByLabel('Quiet bar click volume').fill('0');
+  await popover.getByLabel('Repeating quiet bars').uncheck();
+  await popover.getByLabel('Repeating quiet bars').check();
+  // The configured cycle (1/3 at 0%) survives the toggle round-trip.
+  await expect(popover.getByRole('button', { name: '1/3', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(popover.getByLabel('Quiet bar click volume')).toHaveValue('0');
+  await closePopover(page);
 });
 
 test('gap settings persist and reload', async ({ page }) => {

@@ -412,6 +412,7 @@
             note_score: 0.0,
             event_id: Some("expected-note:none:0".into()),
             confirmed: true,
+            suppressed: false,
         };
         let mut update = vec![expected];
         update.extend((0..300).map(|index| LiveJudgement {
@@ -426,6 +427,7 @@
             note_score: 0.0,
             event_id: Some(format!("extra-{index}")),
             confirmed: true,
+            suppressed: false,
         }));
 
         let mut visible = Vec::new();
@@ -467,6 +469,7 @@
             note_score: 0.0,
             event_id: event_id.map(str::to_string),
             confirmed,
+            suppressed: false,
         };
         let mut visible = vec![
             judgement(
@@ -521,6 +524,7 @@
             note_score: 100.0,
             event_id: Some(event_id.into()),
             confirmed,
+            suppressed: false,
         };
 
         let mut projection = vec![judgement("first", true)];
@@ -556,6 +560,7 @@
                 note_score: 0.0,
                 event_id: Some(format!("overflow-{index}")),
                 confirmed: true,
+                suppressed: false,
             })
             .collect();
         assert!(merge_live_feedback(&mut projection, overflow));
@@ -581,6 +586,7 @@
             note_score: 70.0,
             event_id: Some(event_id.into()),
             confirmed: true,
+            suppressed: false,
         };
         // The outgoing attempt's final two notes settled during the drain and
         // were merged onto the successor's frames; the successor has already
@@ -633,6 +639,7 @@
             note_score: 0.0,
             event_id: Some(format!("unmatched:{index}")),
             confirmed: true,
+            suppressed: false,
         };
         let mut projection = Vec::new();
         for (position, count) in [("early", 32), ("middle", 128), ("late", 256)] {
@@ -651,6 +658,7 @@
                         note_score: 90.0,
                         event_id: Some(format!("expected-{index}:hit")),
                         confirmed: true,
+                        suppressed: false,
                     }]
                 } else {
                     vec![unmatched(index)]

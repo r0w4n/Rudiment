@@ -8,7 +8,6 @@ import {
   executedBarOf,
   gapClickScale,
   gapPhase,
-  gapSuppressesJudgement,
   gapUnsupported,
   normaliseGap,
 } from './gap-click.mjs';
@@ -703,7 +702,7 @@ const audio = {
   // Gap-cycle launch state (D5). Frozen per launch like the count-in, and
   // kept after the run ends so the pause-flush's final feedback commit still
   // filters against the same cycle the run used.
-  gap: normaliseGap(null), gapContext: null,
+  gap: normaliseGap(null),
   buffers: [], buffersPromise: null, drumBuffers: {}, drumBuffersPromise: null, drumSampleErrors: {}, drumStarts: {kick:0,closed_hat:0,pedal_hat:0,open_hat:0}, openHatVoices:new Set(), metronomeBuffers: {}, metronomeBuffersPromise: null, metronomeSampleErrors: {}, layerGains: [], layerPeaks: [], sampleErrors: [], snareStarts: 0, lastSnareError: null, lastMetronomeError:null, voices:new Set(), scheduledVoices:new Set(), raf: 0, generation: 0, state: 'locked', activeRun:null, lastBeat:0,
   // Continuous adaptive attempts (issue 127): the transport click repeat's
   // event id (cleared when a successor adopts the still-running clock), how
@@ -948,19 +947,12 @@ const audio = {
   setBeatPattern(codes) {
     this.beatPattern = typeof codes === 'string' ? codes : '';
   },
-  // The launch supplies the frozen gap cycle plus the context the feedback
-  // filter needs (the selected bars on the display axis). The context is
-  // snapshotted onto the run object, so a successor launch's own setGap can
-  // never re-label the outgoing attempt's drained feedback: each batch is
-  // filtered against the cycle and bars it was scheduled with.
-  setGap(gap, context = null) {
+  // The launch supplies the frozen gap cycle for click scheduling and the
+  // visual presentation. Live feedback suppression is classified Rust-side
+  // (`LiveJudgement.suppressed`) by the attempt that produced each
+  // judgement, so the browser holds no feedback context to re-label.
+  setGap(gap) {
     this.gap = normaliseGap(gap);
-    this.gapContext = this.gap.quietBars > 0
-      ? {
-          bars: Array.isArray(context?.bars) ? context.bars.map(bar => Number(bar)).filter(Number.isFinite) : null,
-          barBeats: Number(context?.barBeats),
-        }
-      : null;
   },
   click(time, accent = false, timbre = 'woodblock', sink = null, level = 1) {
     const profileStart=performanceProfile.enabled?performance.now():0;
@@ -1069,7 +1061,7 @@ const audio = {
     if(options.beatPattern!==undefined)this.setBeatPattern(options.beatPattern);
     // D5: the launch's gap cycle is frozen for the attempt, exactly like the
     // count-in configuration; changing it applies on the next start.
-    if(options.gap!==undefined)this.setGap(options.gap,{bars:options.displayBars,barBeats:options.meter});
+    if(options.gap!==undefined)this.setGap(options.gap);
     const previousRun=this.activeRun;
     let adopt=null;
     if(options.continuation&&previousRun&&!previousRun.superseded&&Tone.getTransport().state==='started'
@@ -1112,12 +1104,9 @@ const audio = {
     const countInSeconds=countBeats*60/initialBpm,subdivision = Math.max(1, options.subdivision || 1), interval = `${4*subdivision}n`;
     const referenceNotes=(options.referenceNotes||[]).filter(note=>Number.isFinite(Number(note.beat))&&Number(note.beat)>=offset-.000001&&Number(note.beat)<options.totalBeats-.000001&&Number(note.velocity)>0);
     this.activeRun={tempoMap,sourceBpm,tempoScale,offset,countBeats,totalBeats:options.totalBeats,runPerformance:0,referenceNoteCount:referenceNotes.length,metronome:options.metronome,timbre:options.timbre,boundaryBeats:countBeats+remaining,boundaryPerf:0,superseded:false,handoffFired:false,handoffMarginBeats:0,adoptTail:0,tempoSegments:[],originAudioTime:null,originProvisional:false,originSource:adopt?'adopted':null,adopted:Boolean(adopt),originCorrectionMs:0,originCorrectionResidualMs:Number.NaN,
-      // Frozen per-attempt gap state (D5): the cycle and the display-bar
-      // context this attempt scheduled with. The feedback filter reads the
-      // batch's run, not the mutable audio.gapContext, so drained feedback
-      // from an outgoing attempt is evaluated against its own cycle even
-      // after a successor launched with a different scope.
-      gap:this.gap,gapContext:this.gapContext};
+      // Frozen per-attempt gap state (D5): the cycle this attempt scheduled
+      // with, kept so the diagnostics snapshot describes the actual run.
+      gap:this.gap};
     if(adopt)this.activeRun.adoptTail=Math.max(0,previousRun.totalBeats-previousRun.offset);
     transport.timeSignature = options.meter;
     // Establish the scheduled clock start before content scheduling so the
@@ -1600,21 +1589,16 @@ catch(error) { audio.state='unavailable';audio.lastSnareError=audioErrorMessage(
 const notation=createNotation({diagnosticsDefault,diagnostics,performanceProfile,audio,audibleBeat,tempoAtBeat,visualMetronome,playheadHud,setHighwayMode,savedHighwayMode,downloadText});
 const {positionAtBeat,playheadDebug,setDiagnostic,resetDiagnostics,renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback:queueNotationFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport}=notation;
 // D5: live timing feedback inside a quiet bar reveals the pulse, so when the
-// gap cycle hides visual support, feedback whose notated position lies in a
-// quiet bar is dropped from the display payloads only. Canonical scoring,
-// history and the authoritative `live` projection are untouched: the filter
-// is stateless per entry and evaluates the bar the feedback paints at, so
-// support returning never floods the notation with withheld judgements.
+// owning attempt's gap cycle hides visual support, its judgements are
+// dropped from the display payloads only. Rust classifies each judgement at
+// creation time (`LiveJudgement.suppressed`), binding it to the attempt that
+// produced it — a successor launch can never re-label an outgoing attempt's
+// drained tail. Canonical scoring, history and the authoritative `live`
+// projection are untouched, and support returning never floods the notation
+// with withheld judgements because the flag is stable per entry.
 const gapFilteredFeedback=judgements=>{
-  // The batch is filtered against the gap state of the attempt that produced
-  // it: the active run's frozen snapshot. After a successor launch the active
-  // run IS the successor, whose own snapshot then governs its batches — an
-  // outgoing attempt's drained tail keeps its own context because the
-  // snapshot lives on the run object that was current when it was scheduled.
-  const run=audio.activeRun;
-  const gap=run?.gap??audio.gap, context=run?.gapContext??audio.gapContext;
-  if(!context||!Array.isArray(judgements))return judgements;
-  return judgements.filter(entry=>!gapSuppressesJudgement(gap,context,entry));
+  if(!Array.isArray(judgements))return judgements;
+  return judgements.filter(entry=>entry?.suppressed!==true);
 };
 
 const midiInput=createMidiInput({performanceProfile});

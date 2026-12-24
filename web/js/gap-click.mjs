@@ -3,9 +3,10 @@
 //
 // The cycle (D5) is a function of EXECUTED bars - loop repetitions and
 // non-contiguous selections included - never of elapsed wall clock. Rust
-// owns the stored `GapCycle` record and its lenient clamping
-// (`crates/core/src/practice.rs`); this module is the single executable
-// policy used by click scheduling, presentation and feedback filtering.
+// owns the stored `GapCycle` record, its lenient clamping and the live
+// feedback classification (`crates/core/src/practice.rs`); this module is
+// the browser's per-click audio policy (phase and click scale at schedule
+// time), mirroring the same phase rules.
 
 // Supported bound for each bar count, mirroring `GapCycle::MAX_BARS`.
 export const GAP_MAX_BARS = 8;
@@ -75,30 +76,3 @@ export function executedBarOf(beat, offset, meter) {
   return Math.floor((beat - offset) / meter + 0.000001);
 }
 
-// Whether a display-projected live judgement (notation feedback or the
-// highway's judgement lanes) belongs to a quiet bar and must be suppressed.
-// `bars` is the selected source-bar list (display axis), `barBeats` the bar
-// length on that axis; `iteration` is the zero-based repetition. The
-// executed bar is counted from the first pass, which is the session's first
-// bar: the scorer's expected beats stay on that expanded timeline across a
-// resume, so the mapping needs no per-attempt shift, and `gapPhase` applies
-// the carried `barOrigin` internally — the same convention the click
-// scheduler uses. Preference follows where the feedback paints: the expected
-// position, falling back to the actual one for unmatched strikes. Unknown
-// positions stay visible.
-export function gapSuppressesJudgement(gap, context, entry) {
-  if (!gap?.hideVisual || !gapActive(gap)) return false;
-  const { bars, barBeats } = context;
-  if (!Array.isArray(bars) || !bars.length || !(Number.isFinite(barBeats) && barBeats > 0)) {
-    return false;
-  }
-  const display = Number.isFinite(entry?.expected_beat) ? entry.expected_beat : entry?.actual_beat;
-  if (!Number.isFinite(display)) return false;
-  const local = bars.findIndex(bar => {
-    const start = Number(bar) * barBeats;
-    return display >= start - 0.000001 && display < start + barBeats - 0.000001;
-  });
-  if (local < 0) return false;
-  const iteration = Number.isFinite(entry?.iteration) ? Math.max(0, Math.floor(entry.iteration)) : 0;
-  return gapPhase(gap, iteration * bars.length + local) === 'quiet';
-}

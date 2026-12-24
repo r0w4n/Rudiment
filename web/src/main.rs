@@ -220,6 +220,9 @@ struct DrainLedger {
     /// Metronome conditions the owning attempt launched with. The successor may
     /// already play different support, so the drain must not borrow its state.
     metronome: MetronomeSupport,
+    /// The owning attempt's frozen gap cycle (D5). Drained tail feedback is
+    /// classified by the attempt that scheduled it, never by the successor.
+    gap: GapCycle,
     /// Event ids of the judgements this ledger merged into the running
     /// successor's projection while it drained (issue 278 A). They are the
     /// outgoing attempt's settled tail feedback; once its summary is
@@ -867,6 +870,10 @@ fn App() -> impl IntoView {
     // default; a launch freezes its copy so a mid-run edit applies on the
     // next start, exactly like the count-in.
     let gap_cycle = RwSignal::new(GapCycle::default());
+    // The frozen cycle of the active attempt, mirroring
+    // `run_metronome_for_launch`: the hit turn reads it so feedback is
+    // classified by the attempt that owns the hit, never by a later launch.
+    let active_gap = RwSignal::new(GapCycle::default());
     let snare_volume = RwSignal::new(0.72);
     let snare_muted = RwSignal::new(false);
     let snare_reference_mode = RwSignal::new("hits".to_string());
@@ -2289,6 +2296,7 @@ fn App() -> impl IntoView {
             // cycle restarts at its first bar and the boundary click always
             // sounds.
             let gap = gap_cycle.get_untracked().clamped();
+            active_gap.set(gap);
             // Consume the carried executed bars: this launch owns them, so a
             // stale value can never leak into an unrelated later launch.
             let gap_bar_origin = carried_gap_bars.get_untracked();
@@ -2307,6 +2315,7 @@ fn App() -> impl IntoView {
             visible_loop_index.set(initial_visible_loop);
             let scoring_for_frame = scoring_for_launch.clone();
             let frame_sequence = sequence.clone();
+            let gap_for_frame = gap;
             let last_scoring_revision = Cell::new(u64::MAX);
             let drain_for_frame = drain_slot_for_launch.clone();
             let pending_launch_for_frame = pending_launch_for_launch.clone();
@@ -2379,6 +2388,7 @@ fn App() -> impl IntoView {
                                                 &score_tempo_map,
                                                 ledger.origin_ms,
                                                 latency_ms.get_untracked(),
+                                                ledger.gap,
                                             );
                                             // The retained attempt settled these
                                             // notes now; show them even though the
@@ -2672,6 +2682,7 @@ fn App() -> impl IntoView {
                                     &score_tempo_map,
                                     frame_origin,
                                     latency_ms.get_untracked(),
+                                    gap_for_frame,
                                 );
                                 if !repeat_enabled {
                                     let iteration = visible_loop_index.get_untracked();
@@ -3269,6 +3280,7 @@ fn App() -> impl IntoView {
                             scorer,
                             completion: repetition.completion(),
                             metronome: run_metronome_for_handoff.get(),
+                            gap,
                             settled_event_ids: Vec::new(),
                         });
                         // An assessment placeholder is the one-bar filler;
@@ -4332,6 +4344,10 @@ fn App() -> impl IntoView {
             // nothing is double-counted and no window is misrouted.
             let calibrated_ms = timestamp - latency_ms.get_untracked();
             let mut delivery = None;
+            // The gap cycle of the attempt that owns this hit: drain-routed
+            // results belong to the retained ledger's attempt, everything
+            // else to the active one (D5).
+            let active_gap_now = active_gap.get_untracked();
             let drain_routed = {
                 let mut drain = drain_for_hit.borrow_mut();
                 match drain.as_mut() {
@@ -4371,7 +4387,7 @@ fn App() -> impl IntoView {
                             _ => {}
                         }
                         let result = observed.and_then(|_| ledger.scorer.take_feedback_update());
-                        Some((result, Some(origin_ms)))
+                        Some((result, Some(origin_ms), ledger.gap))
                     }
                     _ => None,
                 }
@@ -4443,6 +4459,7 @@ fn App() -> impl IntoView {
                             observed.and_then(|_| scorer.take_feedback_update())
                         },
                         None,
+                        active_gap_now,
                     )
                 }
             };
@@ -4460,7 +4477,7 @@ fn App() -> impl IntoView {
                 }
             }
             match scoring_result {
-                (Ok(feedback), drain_origin_ms) => {
+                (Ok(feedback), drain_origin_ms, gap_for_hit) => {
                     observed.update(|items| items.push(event));
                     // Drain-routed results settle the outgoing attempt after
                     // its successor already reset the trend, so they must not
@@ -4473,6 +4490,7 @@ fn App() -> impl IntoView {
                         &tempo_map,
                         drain_origin_ms.unwrap_or(session_start),
                         latency_ms.get_untracked(),
+                        gap_for_hit,
                     );
                     if !repeat_bar_until_good.get_untracked() {
                         let iteration = visible_loop_index.get_untracked();
@@ -4506,7 +4524,7 @@ fn App() -> impl IntoView {
                         }
                     });
                 }
-                (Err(error), _) => {
+                (Err(error), _, _) => {
                     set_practice_active(false);
                     phase.set("error".into());
                     import_error.set(Some(format!(
@@ -6599,6 +6617,7 @@ mod precision_projection_tests {
             note_score: 100.0,
             event_id: Some("event-0".into()),
             confirmed: true,
+            suppressed: false,
         }
     }
 

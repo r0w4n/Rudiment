@@ -5,7 +5,6 @@ import {
   executedBarOf,
   gapClickScale,
   gapPhase,
-  gapSuppressesJudgement,
   gapUnsupported,
   normaliseGap,
 } from '../../web/js/gap-click.mjs';
@@ -98,36 +97,3 @@ test('executed bars count transport-axis bars from the first practice beat', () 
   assert.equal(executedBarOf(4, 0, Number.NaN), null);
 });
 
-test('quiet-bar feedback suppression maps display positions to executed bars', () => {
-  // A non-contiguous selection of bars 2 and 5 in 4/4. Display positions
-  // live on the notation axis (bar index times bar length); executed bars
-  // are counted from the first pass, which is the session's first bar.
-  const context = { bars: [2, 5], barBeats: 4 };
-  const cycle = gap(2, 2, 0, true);
-  const entry = (iteration, expected, actual) => ({ iteration, expected_beat: expected, actual_beat: actual });
-  // Bar 2's span with no iteration: executed bar 0 of the pass -> audible.
-  assert.equal(gapSuppressesJudgement(cycle, context, entry(0, 8.5, 8.5)), false);
-  // Bar 5's span, second pass: executed 1*2+1 = 3 -> quiet, suppressed.
-  assert.equal(gapSuppressesJudgement(cycle, context, entry(1, 20.5, 20.5)), true);
-  // The same display position on the fourth executed bar is audible again.
-  assert.equal(gapSuppressesJudgement(cycle, context, entry(2, 8.5, 8.5)), false);
-  // Unmatched strikes have no expected position; the actual one decides.
-  assert.equal(gapSuppressesJudgement(cycle, context, entry(1, null, 20.5)), true);
-  // Unknown positions stay visible rather than guessed.
-  assert.equal(gapSuppressesJudgement(cycle, context, entry(0, null, null)), false);
-  assert.equal(gapSuppressesJudgement(cycle, context, entry(0, 14, 14)), false);
-  // The suppression option is independent: quiet audio with visible cues
-  // keeps its feedback, and a disabled cycle never suppresses.
-  assert.equal(gapSuppressesJudgement(gap(2, 2, 0, false), context, entry(1, 20.5, 20.5)), false);
-  assert.equal(gapSuppressesJudgement(gap(2, 0, 0, true), context, entry(1, 20.5, 20.5)), false);
-  // Missing context (a run without the gap context) keeps everything.
-  assert.equal(gapSuppressesJudgement(cycle, { bars: null, barBeats: 4 }, entry(1, 20.5, 20.5)), false);
-
-  // Nonzero iteration across a later pass: 4-bar selection, 2/2 cycle.
-  // Iteration 2, local bar 1 => executed 9 => 9%4=1 (audible). Local bar 2 => 10 => quiet.
-  const fourBars = { bars: [0, 1, 2, 3], barBeats: 4 };
-  assert.equal(gapSuppressesJudgement(cycle, fourBars, entry(2, 4.5, 4.5)), false);
-  assert.equal(gapSuppressesJudgement(cycle, fourBars, entry(2, 8.5, 8.5)), true);
-  // hideVisual off means no suppression even in a quiet bar.
-  assert.equal(gapSuppressesJudgement(gap(2, 2, 0, false), fourBars, entry(2, 8.5, 8.5)), false);
-});
