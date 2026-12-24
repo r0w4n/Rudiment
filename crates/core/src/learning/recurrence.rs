@@ -110,6 +110,14 @@ pub fn select_repeated_timing_target(
     if !current.outcome.is_settled() || current.canonical.expected == 0 {
         return None;
     }
+    // A pass that produced no matched timing observation cannot support a
+    // placement instruction: the recurrence is only meaningful when the
+    // current pass itself reached at least one expected note. C04 recovery
+    // takes precedence for the unusable cases (NoHits / NoAttributableMatches)
+    // and observation_text() already returns early for them.
+    if current.note_timing.is_empty() {
+        return None;
+    }
     let comparable: Vec<&AttemptRecord> = attempts
         .iter()
         .filter(|record| {
@@ -129,7 +137,10 @@ pub fn select_repeated_timing_target(
 
     // Per distinct pass (attempt id), the aggregated per-note outcomes of that
     // pass. Deduplicating by attempt id first means a duplicate callback can
-    // never inflate an affected-pass count.
+    // never inflate an affected-pass count. Same-id records are assumed to
+    // agree (a duplicate boundary callback re-delivers identical content);
+    // last-wins would otherwise make the aggregation depend on enumeration
+    // order and break the reversal-invariance guarantee.
     let mut passes: BTreeMap<u64, &[NoteTimingRecord]> = BTreeMap::new();
     for record in &comparable {
         passes.insert(record.attempt, record.note_timing.as_slice());
@@ -568,6 +579,22 @@ mod tests {
         attempts[0].progression_eligible = false;
         let target = late_target(&attempts, &second);
         assert_eq!(target.affected_passes, 2);
+    }
+
+    #[test]
+    fn two_errors_in_one_pass_at_one_position_are_not_twice() {
+        // Two matched Late hits at bar 2 beat 3 inside a single pass
+        // aggregate to one record with count 2 but only one affected pass.
+        let mut only = pass(1, SAME, &[], &[]);
+        only.note_timing = vec![NoteTimingRecord {
+            bar: 2,
+            offset_micro_beats: 2_000_000,
+            instrument: Instrument::Snare,
+            outcome: NoteTimingOutcome::Late,
+            count: 2,
+        }];
+        let attempts = state_with(std::slice::from_ref(&only));
+        assert!(select_repeated_timing_target(&attempts, &only).is_none());
     }
 
     #[test]

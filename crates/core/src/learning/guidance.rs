@@ -750,6 +750,7 @@ mod repeated_timing_tests {
         let mut state = LearningState::new(8);
         let first = pass(1, MetronomeSupport::Click, &[(2, 3.0), (3, 2.0)], &[]);
         state.record(&first, 0);
+        let single = guidance_for(&LearningState::new(8), &first, MetronomeRequest::Hold);
         let second = pass(2, MetronomeSupport::Click, &[(2, 3.0), (3, 2.0)], &[]);
         state.record(&second, 0);
         let guidance = guidance_for(&state, &second, MetronomeRequest::Hold);
@@ -757,6 +758,11 @@ mod repeated_timing_tests {
         assert_eq!(target.bar, 2);
         assert_eq!(target.direction, NoteTimingOutcome::Late);
         assert_eq!(target.affected_passes, 2);
+        // The instruction is text-only downstream of the policy: selecting a
+        // target must not change the decision's scope, tempo or metronome.
+        assert_eq!(guidance.next, single.next);
+        assert_eq!(guidance.action, single.action);
+        assert_eq!(guidance.return_scope, single.return_scope);
         assert!(
             guidance
                 .observation_text()

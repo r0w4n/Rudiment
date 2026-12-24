@@ -346,15 +346,14 @@ pub(super) fn diagnosis_note_timing(
             Judgement::Perfect | Judgement::Good | Judgement::OnTime => NoteTimingOutcome::OnTime,
             Judgement::Missed | Judgement::Extra | Judgement::WrongInstrument => continue,
         };
-        let Some(bar) = result
-            .expected_beat
-            .and_then(|beat| bar_map.source_bar(beat))
-        else {
+        let Some((bar, offset_micro_beats)) = result.expected_beat.and_then(|beat| {
+            let beat = beat.max(0.0);
+            let bar = bar_map.source_bar(beat)?;
+            let offset = beat - (beat / bar_beats).floor() * bar_beats;
+            Some((bar, (offset * 1_000_000.0).round() as i64))
+        }) else {
             continue;
         };
-        let beat = result.expected_beat.unwrap_or_default().max(0.0);
-        let offset = beat - (beat / bar_beats).floor() * bar_beats;
-        let offset_micro_beats = (offset * 1_000_000.0).round() as i64;
         *notes
             .entry((bar, offset_micro_beats, result.instrument, outcome))
             .or_insert(0) += 1;

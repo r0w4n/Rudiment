@@ -177,6 +177,14 @@ impl PracticeConditions {
 /// Only canonically matched hits carry a timing outcome: a missed note has no
 /// observed time, and extra or wrong-instrument hits have no expected beat, so
 /// neither can ever be located on an expected note.
+///
+/// Storage bound: one record per distinct (source bar, within-bar
+/// offset, instrument, outcome) for up to `ATTEMPT_HISTORY_CAPACITY`
+/// retained attempts; the map key collapses repetitions of the same
+/// note, so growth is bounded by the selection's note positions times
+/// outcomes rather than by hits. `BarTimingRecord`'s "not retained"
+/// intent applies to per-hit error lists, not to this aggregated
+/// identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NoteTimingOutcome {
     /// Perfect or Good: inside the on-time band.
