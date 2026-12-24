@@ -104,29 +104,27 @@ async function drivePasses(
       while (!(app.currentAudioBeat() > 0.05) && performance.now() < deadline) await raf();
       const bpm = app.audioDiagnostics().transportBpm || 120;
       const beatMs = 60_000 / bpm;
-      // Planned lateness as global beat indices across both passes.
       const lateGlobals = new Set<number>();
       for (let i = 0; i < passes; i++) {
         for (const b of plans[i].lateBeats) lateGlobals.add(i * beatsPerPass + b);
       }
       const total = passes * beatsPerPass;
+      // Wall-clock timing: the transport runs at a fixed BPM, so global beat N
+      // lands at startMs + N*beatMs regardless of the audible-beat cap across
+      // seamless successors. Late beats aim +75 ms (inside the 100 ms match
+      // window, outside the 60 ms Good band).
+      const startMs = performance.now();
       let delivered = 0;
       let consumed = 0;
-      let nextBeat = Math.ceil(app.currentAudioBeat());
-      while (consumed < total && performance.now() < deadline) {
-        const raw = app.currentAudioBeat();
-        if (!Number.isFinite(raw) || raw < 0) { await raf(); continue; }
-        if (nextBeat >= total) break;
-        const late = lateGlobals.has(nextBeat);
-        const earliest = late ? 75 / beatMs : 0;
-        const latest = (late ? 95 : 55) / beatMs;
-        const past = raw - nextBeat;
-        if (past >= earliest) {
-          if (past <= latest) { input.dispatch([0x99, 38, 100]); delivered += 1; }
-          consumed += 1;
-          nextBeat += 1;
-        }
-        await raf();
+      for (let g = 0; g < total && performance.now() < deadline; g++) {
+        const late = lateGlobals.has(g);
+        const dispatchAt = startMs + g * beatMs + (late ? 75 : 0);
+        while (performance.now() < dispatchAt && performance.now() < deadline) await raf();
+        if (performance.now() >= deadline) break;
+        input.dispatch([0x99, 38, 100]);
+        delivered += 1;
+        consumed += 1;
+        await new Promise((resolve) => setTimeout(resolve, 20));
       }
       return { delivered, consumed };
     },
