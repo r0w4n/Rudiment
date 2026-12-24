@@ -85,11 +85,17 @@ async function driveHits(
       const beatMs = 60_000 / bpm;
       let beat = Math.ceil(app.currentAudioBeat()) + 1;
       let driven = 0;
+      // What the driver actually delivered, so a recovery assertion can
+      // require genuinely corrective (early) hits rather than accepting any
+      // cue change.
+      const samples: { actualBeat: number; errorMs: number }[] = [];
       for (let index = 0; index < hits; index += 1) {
         const target = beat + (offsetMs + index * driftMs) / beatMs;
         while (app.currentAudioBeat() < target) await raf();
+        const actualBeat = app.currentAudioBeat();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
         await new Promise((resolve) => setTimeout(resolve, 0));
+        samples.push({ actualBeat, errorMs: (actualBeat - beat) * beatMs });
         beat += 1;
         driven += 1;
         if (stopAtCue) {
@@ -101,7 +107,7 @@ async function driveHits(
           if (currentCue() === stopAtCue) break;
         }
       }
-      return { driven, cue: currentCue() };
+      return { driven, cue: currentCue(), samples };
     },
     { hits, offsetMs, driftMs, stopAtCue },
   );
@@ -137,10 +143,16 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
 
   // A flat +30 ms offset is a placement problem, not a speed problem: the cue
   // must ask for the pulse and never tell the player to speed up or slow down.
-  await driveHits(page, { hits: 14, offsetMs: 30 });
-  await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'placement', {
-    timeout: 15_000,
-  });
+  // Drive until it settles: a noisy slope can briefly enter Dragging first and
+  // the direction then clears to neutral before Placement re-enters, so a
+  // fixed hit count asserts a transient instead of the settled cue.
+  const placement = await driveHits(page, { hits: 28, offsetMs: 30, stopAtCue: 'placement' });
+  expect(placement.cue).toBe('placement');
+  // The delivered hits were late, so the placement cue is evidence about a
+  // real offset rather than about on-time input.
+  const meanPlacementError =
+    placement.samples.reduce((sum, sample) => sum + sample.errorMs, 0) / placement.samples.length;
+  expect(meanPlacementError, JSON.stringify(placement.samples)).toBeGreaterThan(5);
   await expect(page.locator('.coach-cue-live')).toHaveText('Match the pulse.');
   await expect(page.locator('.coach-cue-label')).toHaveText('Match the pulse');
   await expect(page.locator('.coach-cue-label')).toHaveCSS('opacity', '1');
@@ -167,6 +179,17 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   // overcorrection would leave it.
   const recovery = await driveHits(page, { hits: 40, offsetMs: -20, stopAtCue: 'neutral' });
   expect(recovery.cue).toBe('neutral');
+  // The recovery is genuine corrective evidence inside one active attempt:
+  // the delivered hits were early on average, the audible beat stayed
+  // monotonic and never reached the end of the 16-bar pass, so neither a
+  // transport wrap nor an attempt-boundary reset can explain the neutral cue.
+  expect(recovery.samples.length).toBeGreaterThan(0);
+  const meanDeliveredError =
+    recovery.samples.reduce((sum, sample) => sum + sample.errorMs, 0) / recovery.samples.length;
+  expect(meanDeliveredError, JSON.stringify(recovery.samples)).toBeLessThan(-5);
+  const recoveryBeats = recovery.samples.map((sample) => sample.actualBeat);
+  expect(recoveryBeats.every((beat, index) => index === 0 || beat > recoveryBeats[index - 1])).toBe(true);
+  expect(Math.max(...recoveryBeats)).toBeLessThan(16 * 4 - 2);
   await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
   await expect(page.locator('.coach-cue-live')).toHaveText('');
 
