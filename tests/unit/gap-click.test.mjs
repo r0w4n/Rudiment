@@ -111,4 +111,12 @@ test('quiet-bar feedback suppression maps display positions to executed bars', (
   assert.equal(gapSuppressesJudgement(gap(2, 0, 0, true), context, entry(1, 20.5, 20.5)), false);
   // Missing context (a run without the gap context) keeps everything.
   assert.equal(gapSuppressesJudgement(cycle, { bars: null, barBeats: 4 }, entry(1, 20.5, 20.5)), false);
+
+  // Nonzero iteration across a later pass: 4-bar selection, 2/2 cycle.
+  // Iteration 2, local bar 1 => executed 9 => 9%4=1 (audible). Local bar 2 => 10 => quiet.
+  const fourBars = { bars: [0, 1, 2, 3], barBeats: 4 };
+  assert.equal(gapSuppressesJudgement(cycle, fourBars, entry(2, 4.5, 4.5)), false);
+  assert.equal(gapSuppressesJudgement(cycle, fourBars, entry(2, 8.5, 8.5)), true);
+  // hideVisual off means no suppression even in a quiet bar.
+  assert.equal(gapSuppressesJudgement(gap(2, 2, 0, false), fourBars, entry(2, 8.5, 8.5)), false);
 });

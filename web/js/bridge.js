@@ -1461,7 +1461,8 @@ const audio = {
       }
       updateScore(scoreBeat,undefined,true);
       if(presentation.isActive())presentation.position(displayBeat,transport.bpm.value);
-      visualMetronome.render(Math.min(displayBeat,options.totalBeats-.000001),options.meter,subdivision,now,gapQuiet&&this.gap.hideVisual,gapQuiet&&gapUnsupported(this.gap));
+      const gapSuppressed=gapQuiet&&this.gap.hideVisual;
+      visualMetronome.render(Math.min(displayBeat,options.totalBeats-.000001),options.meter,subdivision,now,gapSuppressed,gapSuppressed&&gapUnsupported(this.gap));
       // UI counters and scoring state do not need 60 updates per second. Keep
       // the playhead on every display frame, independent of the WASM work.
       // The scoring/UI tick is also a diagnostic switch: with it off, the
