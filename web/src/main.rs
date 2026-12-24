@@ -18,9 +18,9 @@ use rudiment_core::learning::{
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
     ExecutionStart, GapCycle, Repetition, ScoringHit, Subdivision, Tempo, beats_per_bar,
-    exercise_beats, expanded_sequence_scoring_hits, expanded_sequence_tempo_map,
-    expected_notes_per_bar, legacy_selected_bars, repeat_bar_segment, retime_tempo_map,
-    scaled_sequence_tempo_map, scaled_tempo_map, scoring_hits_in_bar, total_bars,
+    chunk_completed_bars, exercise_beats, expanded_sequence_scoring_hits,
+    expanded_sequence_tempo_map, expected_notes_per_bar, legacy_selected_bars, repeat_bar_segment,
+    retime_tempo_map, scaled_sequence_tempo_map, scaled_tempo_map, scoring_hits_in_bar, total_bars,
 };
 #[cfg(test)]
 use rudiment_core::practice::{
@@ -157,7 +157,8 @@ use library_filters::{
 };
 use library_ui::LibraryBindings;
 use live_feedback::{
-    FeedbackPresenter, LiveJudgement, live_feedback_from_scoring, project_live_for_display,
+    FeedbackPresenter, GapFeedbackContext, LiveJudgement, live_feedback_from_scoring,
+    project_live_for_display,
 };
 #[cfg(test)]
 use live_feedback::{merge_live_feedback, remove_drained_events};
@@ -220,9 +221,10 @@ struct DrainLedger {
     /// Metronome conditions the owning attempt launched with. The successor may
     /// already play different support, so the drain must not borrow its state.
     metronome: MetronomeSupport,
-    /// The owning attempt's frozen gap cycle (D5). Drained tail feedback is
-    /// classified by the attempt that scheduled it, never by the successor.
-    gap: GapCycle,
+    /// The owning attempt's frozen gap classification context (D5). Drained
+    /// tail feedback is classified by the attempt that scheduled it, never
+    /// by the successor.
+    gap: GapFeedbackContext,
     /// Event ids of the judgements this ledger merged into the running
     /// successor's projection while it drained (issue 278 A). They are the
     /// outgoing attempt's settled tail feedback; once its summary is
@@ -870,10 +872,14 @@ fn App() -> impl IntoView {
     // default; a launch freezes its copy so a mid-run edit applies on the
     // next start, exactly like the count-in.
     let gap_cycle = RwSignal::new(GapCycle::default());
-    // The frozen cycle of the active attempt, mirroring
-    // `run_metronome_for_launch`: the hit turn reads it so feedback is
-    // classified by the attempt that owns the hit, never by a later launch.
-    let active_gap = RwSignal::new(GapCycle::default());
+    // The frozen cycle and carried bar origin of the active attempt,
+    // mirroring `run_metronome_for_launch`: the hit turn reads them so
+    // feedback is classified by the attempt that owns the hit, never by a
+    // later launch.
+    let active_gap = RwSignal::new(GapFeedbackContext {
+        cycle: GapCycle::default(),
+        bar_origin: 0,
+    });
     let snare_volume = RwSignal::new(0.72);
     let snare_muted = RwSignal::new(false);
     let snare_reference_mode = RwSignal::new("hits".to_string());
@@ -2296,17 +2302,29 @@ fn App() -> impl IntoView {
             // cycle restarts at its first bar and the boundary click always
             // sounds.
             let gap = gap_cycle.get_untracked().clamped();
-            active_gap.set(gap);
-            // Consume the carried executed bars: this launch owns them, so a
-            // stale value can never leak into an unrelated later launch.
-            let gap_bar_origin = carried_gap_bars.get_untracked();
-            carried_gap_bars.update_untracked(|carried| *carried = 0);
+            // The session's carried executed bars: fresh starts and resets
+            // zero it, repeat attempts and chunk relaunches accumulate into
+            // it, and a resume keeps it. The launch reads it without
+            // consuming, so accumulated history survives across attempts. A
+            // seamless continuation adopts the transport with its own range
+            // beginning at the boundary and restarts its cycle there by
+            // design (its first bar is audible, keeping the seam safe).
+            let gap_bar_origin = if continuation {
+                0
+            } else {
+                carried_gap_bars.get_untracked()
+            };
             let gap_launch = serde_json::json!({
                 "audibleBars": gap.audible_bars,
                 "quietBars": gap.quiet_bars,
+                "enabled": gap.enabled,
                 "quietVolume": gap.quiet_volume,
                 "hideVisual": gap.hide_visual,
                 "barOrigin": gap_bar_origin,
+            });
+            active_gap.set(GapFeedbackContext {
+                cycle: gap,
+                bar_origin: gap_bar_origin,
             });
             let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"clickMix":serde_json::to_value(click_mix.get_untracked()).unwrap_or(serde_json::Value::Null),"beatPattern":beat_pattern.get_untracked().codes(),"gap":gap_launch,"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
@@ -2315,7 +2333,10 @@ fn App() -> impl IntoView {
             visible_loop_index.set(initial_visible_loop);
             let scoring_for_frame = scoring_for_launch.clone();
             let frame_sequence = sequence.clone();
-            let gap_for_frame = gap;
+            let gap_for_frame = GapFeedbackContext {
+                cycle: gap,
+                bar_origin: gap_bar_origin,
+            };
             let last_scoring_revision = Cell::new(u64::MAX);
             let drain_for_frame = drain_slot_for_launch.clone();
             let pending_launch_for_frame = pending_launch_for_launch.clone();
@@ -2918,12 +2939,16 @@ fn App() -> impl IntoView {
                             *pending_trial_for_done.borrow_mut() = Some(recommendation);
                         }
                         // A continuous chunk relaunch continues the same
-                        // session: the completed musical bars (all chunks so
-                        // far) carry the gap cycle across the boundary.
-                        let carried = sequence_for_repeat.bars().len()
-                            * repetition_at_launch.repetition_at(segment_end - 0.000_001)
-                            + 1;
-                        carried_gap_bars_for_continuous.set(carried);
+                        // session: every pass of the completed chunk was
+                        // performed, so accumulate its bars (the transport
+                        // restarts at the range origin, which is why the
+                        // carried count exists at all).
+                        carried_gap_bars_for_continuous.update(|carried| {
+                            *carried += chunk_completed_bars(
+                                sequence_for_repeat.bars().len(),
+                                repetition_at_launch.repetition_at(segment_end - 0.000_001),
+                            );
+                        });
                         let next = repeat_launch.borrow().as_ref().cloned();
                         if let Some(launch) = next {
                             spawn_local(async move { launch(range_start, 0.0, true, false) });
@@ -3041,6 +3066,9 @@ fn App() -> impl IntoView {
                     } else {
                         presenter_done.replace(vec![]);
                         clear_score_feedback_preserve_viewport();
+                        // The passed bar was performed: it advances the gap
+                        // cycle exactly like a failed retry would.
+                        carried_gap_bars_for_repeat.update(|carried| *carried += 1);
                         let next = repeat_launch.borrow().as_ref().cloned();
                         if let Some(launch) = next {
                             spawn_local(async move { launch(segment_end, 0.0, true, false) });
@@ -3053,13 +3081,10 @@ fn App() -> impl IntoView {
                     scoring_for_done.borrow_mut().take();
                     bar_attempt.update(|attempt| *attempt += 1);
                     clear_score_feedback_preserve_viewport();
-                    // A repeat-until-good retry is another performed pass of
-                    // the same segment: its completed musical bars carry the
-                    // gap cycle forward so the phase advances across attempts.
-                    let carried = sequence_for_repeat.bars().len()
-                        * repetition_at_launch.repetition_at(segment_end - 0.000_001)
-                        + 1;
-                    carried_gap_bars_for_repeat.set(carried);
+                    // A repeat-until-good retry is another performed bar:
+                    // accumulate it so the gap phase advances across attempts
+                    // instead of every retry landing on the same bar index.
+                    carried_gap_bars_for_repeat.update(|carried| *carried += 1);
                     let next = repeat_launch.borrow().as_ref().cloned();
                     if let Some(launch) = next {
                         spawn_local(async move { launch(segment_start, 0.0, true, false) });
@@ -3280,7 +3305,10 @@ fn App() -> impl IntoView {
                             scorer,
                             completion: repetition.completion(),
                             metronome: run_metronome_for_handoff.get(),
-                            gap,
+                            gap: GapFeedbackContext {
+                                cycle: gap,
+                                bar_origin: gap_bar_origin,
+                            },
                             settled_event_ids: Vec::new(),
                         });
                         // An assessment placeholder is the one-bar filler;
@@ -3500,11 +3528,11 @@ fn App() -> impl IntoView {
                 } else {
                     let position = progress.get_untracked();
                     let segment_start = active_segment_start.get_untracked();
-                    // The resume keeps the absolute transport position, so the
-                    // bridge counts the executed bars from the session's first
-                    // bar itself (displayRangeStart); nothing is carried here.
-                    // Carrying the pause bar would double-count it.
-                    carried_gap_bars_for_resume.set(0);
+                    // The resume keeps the absolute transport position and
+                    // the session's carried bar history untouched: a resume
+                    // after a carried-origin retry or chunk must continue that
+                    // phase, and the bridge counts this attempt's bars from
+                    // the session's first bar on top of the carry.
                     if position < segment_start {
                         launch(segment_start, segment_start - position, true, false);
                     } else {
@@ -3520,10 +3548,12 @@ fn App() -> impl IntoView {
     let pending_launch_for_reset = pending_launch.clone();
     let presenter_for_reset = presenter.clone();
     let timing_trend_for_reset = timing_trend.clone();
+    let carried_gap_bars_for_reset = carried_gap_bars;
     let reset_run: Rc<dyn Fn()> = Rc::new(move || {
         timing_trend_for_reset.reset_for(TimingTrendBoundary::AttemptStart);
         set_practice_active(false);
         selection_changed.set(false);
+        carried_gap_bars_for_reset.set(0);
         stop_audio();
         result_modal_open.set(false);
         observed.set(vec![]);
@@ -3556,6 +3586,7 @@ fn App() -> impl IntoView {
     let pending_launch_for_navigation = pending_launch.clone();
     let presenter_for_navigation = presenter.clone();
     let timing_trend_for_navigation = timing_trend.clone();
+    let carried_gap_bars_for_navigation = carried_gap_bars;
     let stop_for_navigation: Rc<dyn Fn()> = Rc::new(move || {
         // Navigation ends the current activity (including a completed attempt
         // whose cue is still on screen): discard the trend at the shared
@@ -3569,6 +3600,7 @@ fn App() -> impl IntoView {
             selection_changed.set(false);
             set_practice_active(false);
             stop_audio();
+            carried_gap_bars_for_navigation.set(0);
             observed.set(vec![]);
             accepted_observed.set(vec![]);
             practice_origin_ms.set(0.0);
@@ -3739,6 +3771,7 @@ fn App() -> impl IntoView {
     let adaptive_controller_for_start = adaptive_controller.clone();
     let start_new_run: StartRun = {
         let launch = launch_run.clone();
+        let carried_gap_bars_for_start = carried_gap_bars;
         let scoring_for_start = scoring_engine.clone();
         let drain_for_start = drain_slot.clone();
         let pending_launch_for_start = pending_launch.clone();
@@ -3759,6 +3792,9 @@ fn App() -> impl IntoView {
             // A new run starts with a fresh dismissal scope; the previous run's
             // suppressed section must not silence this one.
             diagnosis_run_dismissed.set(None);
+            // A fresh start begins the gap cycle at its first bar; retry and
+            // chunk history belongs to the previous activity (D5).
+            carried_gap_bars_for_start.set(0);
             // Any start path, including a drum hit, supersedes an entry offer
             // and an unfinished warm-up preparation.
             warm_up_request.update(|request| *request += 1);

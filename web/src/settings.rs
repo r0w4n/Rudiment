@@ -145,6 +145,20 @@ pub(super) fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSet
     field!("clickMix", click_mix, ClickMix);
     field!("beatPattern", beat_pattern, BeatPattern);
     field!("gap", gap, GapCycle);
+    // Legacy migration (D5 review): records written before the `enabled`
+    // flag existed have no way to express "disabled" — quiet bars in such a
+    // record always meant an active cycle. Infer once here so the flag's
+    // absence is not confused with an explicit disable, which must survive
+    // every reload.
+    if let Some(gap) = recovered.settings.gap.as_mut()
+        && gap.quiet_bars > 0
+        && object
+            .get("gap")
+            .and_then(|raw| raw.get("enabled"))
+            .is_none()
+    {
+        gap.enabled = true;
+    }
     field!("snareVolume", snare_volume, f64);
     field!("snareMuted", snare_muted, bool);
     field!("snareReferenceMode", snare_reference_mode, String);
@@ -185,5 +199,50 @@ pub(super) fn persist_settings(settings: Settings, error: RwSignal<Option<String
             }
         }),
         Err(failure) => error.set(Some(format!("Settings could not be saved: {failure}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_gap_records_without_an_enabled_flag_infer_active() {
+        // Records written before the `enabled` flag existed had no way to
+        // express "disabled": quiet bars always meant an active cycle. The
+        // recovery boundary infers that once; an explicit false must never
+        // be resurrected by a clamp (the round-2 regression this pins).
+        let legacy = serde_json::json!({"gap": {"audibleBars": 4, "quietBars": 2}});
+        let recovered = recover_settings(&legacy).expect("recovery must succeed");
+        assert!(
+            recovered.rejected.is_empty(),
+            "unexpectedly rejected: {:?}",
+            recovered.rejected
+        );
+        let gap = recovered
+            .settings
+            .gap
+            .as_ref()
+            .expect("gap must be recovered");
+        assert!(
+            gap.enabled,
+            "a missing flag on a configured record infers active"
+        );
+        assert!(gap.clamped().is_active());
+
+        let explicit_off =
+            serde_json::json!({"gap": {"audibleBars": 4, "quietBars": 2, "enabled": false}});
+        let recovered = recover_settings(&explicit_off).unwrap();
+        let gap = recovered.settings.gap.as_ref().unwrap();
+        assert!(!gap.enabled);
+        assert!(
+            !gap.clamped().is_active(),
+            "an explicit disable survives recovery and clamp"
+        );
+
+        let explicit_on =
+            serde_json::json!({"gap": {"audibleBars": 4, "quietBars": 2, "enabled": true}});
+        let recovered = recover_settings(&explicit_on).unwrap();
+        assert!(recovered.settings.gap.as_ref().unwrap().enabled);
     }
 }

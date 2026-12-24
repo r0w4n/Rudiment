@@ -3,20 +3,27 @@ import test from 'node:test';
 import {
   GAP_MAX_BARS,
   executedBarOf,
+  gapActive,
   gapClickScale,
   gapPhase,
   gapUnsupported,
   normaliseGap,
 } from '../../web/js/gap-click.mjs';
 
-const gap = (audible, quiet, volume = 0.25, hideVisual = false) =>
-  normaliseGap({ audibleBars: audible, quietBars: quiet, quietVolume: volume, hideVisual });
+const gap = (audible, quiet, volume = 0.25, hideVisual = false, enabled = true) =>
+  normaliseGap({ audibleBars: audible, quietBars: quiet, quietVolume: volume, hideVisual, enabled });
 
 test('normalising a stored or launch gap clamps it into a schedulable cycle', () => {
   // Missing fields keep today's continuous click (disabled cycle).
   assert.deepEqual(normaliseGap(null), {
-    audibleBars: 1, quietBars: 0, quietVolume: 0, hideVisual: false, barOrigin: 0,
+    audibleBars: 1, quietBars: 0, quietVolume: 0, hideVisual: false, barOrigin: 0, enabled: false,
   });
+  // The enabled flag is carried explicitly: an explicitly disabled cycle
+  // with saved counts stays disabled (the round-2 regression this pins).
+  assert.equal(gap(4, 2, 0.25, false, false).quietBars, 2);
+  assert.equal(gapActive(gap(4, 2, 0.25, false, false)), false);
+  assert.equal(gapActive(gap(4, 2)), true);
+  assert.equal(gapActive(normaliseGap({ audibleBars: 4, quietBars: 2 })), false);
   assert.deepEqual(normaliseGap({}), normaliseGap(null));
   assert.deepEqual(normaliseGap({ quietBars: 0 }), normaliseGap(null));
   assert.equal(normaliseGap({ audibleBars: 200, quietBars: 200 }).audibleBars, GAP_MAX_BARS);
@@ -48,9 +55,9 @@ test('the cycle phase is a function of executed bars, not wall clock', () => {
   // phase: with 6 bars already performed in a 4/2 cycle, the new attempt's
   // timeline bar 4 is the 11th executed bar (10 % 6 = 4) -> quiet, and bar 6
   // is the 13th (12 % 6 = 0) -> audible again.
-  assert.equal(gapPhase(normaliseGap({ audibleBars: 4, quietBars: 2, barOrigin: 6 }), 0), 'audible');
-  assert.equal(gapPhase(normaliseGap({ audibleBars: 4, quietBars: 2, barOrigin: 6 }), 4), 'quiet');
-  assert.equal(gapPhase(normaliseGap({ audibleBars: 4, quietBars: 2, barOrigin: 6 }), 6), 'audible');
+  assert.equal(gapPhase(normaliseGap({ audibleBars: 4, quietBars: 2, enabled: true, barOrigin: 6 }), 0), 'audible');
+  assert.equal(gapPhase(normaliseGap({ audibleBars: 4, quietBars: 2, enabled: true, barOrigin: 6 }), 4), 'quiet');
+  assert.equal(gapPhase(normaliseGap({ audibleBars: 4, quietBars: 2, enabled: true, barOrigin: 6 }), 6), 'audible');
   // A disabled cycle and an inactive gap are always audible.
   assert.equal(gapPhase(gap(4, 0), 5), null);
   assert.equal(gapPhase(null, 5), null);

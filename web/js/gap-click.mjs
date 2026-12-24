@@ -29,6 +29,9 @@ export function normaliseGap(gap) {
   return {
     audibleBars: Math.max(1, audible),
     quietBars: quiet,
+    // The launch always carries the flag explicitly: an explicitly disabled
+    // cycle must never schedule quiet clicks, whatever its saved counts.
+    enabled: gap?.enabled === true,
     quietVolume: Number.isFinite(rawVolume) ? Math.min(1, Math.max(0, rawVolume)) : 0,
     hideVisual: gap?.hideVisual === true,
     barOrigin: Number.isFinite(rawOrigin) ? Math.max(0, Math.round(rawOrigin)) : 0,
@@ -36,7 +39,7 @@ export function normaliseGap(gap) {
 }
 
 export function gapActive(gap) {
-  return Number.isFinite(gap?.quietBars) && gap.quietBars > 0;
+  return gap?.enabled === true && Number.isFinite(gap?.quietBars) && gap.quietBars > 0;
 }
 
 // The cycle position of a timeline bar index. `bar` counts bars on the

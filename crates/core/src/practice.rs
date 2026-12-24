@@ -1326,24 +1326,17 @@ impl GapCycle {
     }
 
     /// Lenient migration of a stored record: bars are clamped into the
-    /// supported range (an empty cycle stays disabled) and the quiet volume
-    /// is clamped into the audible range. A disabled record keeps its saved
-    /// counts so re-enabling restores the same cycle.
+    /// supported range (an audible cycle needs at least one audible bar) and
+    /// the quiet volume is clamped into the audible range. The enabled flag
+    /// is preserved exactly — an explicitly disabled cycle must stay
+    /// disabled across every clamp, launch and reload; the legacy-missing
+    /// flag is inferred once at settings recovery, not here.
     pub fn clamped(self) -> Self {
         let bars = |value: u8| value.min(Self::MAX_BARS);
-        let audible = bars(self.audible_bars).max(if self.is_active() { 1 } else { 0 });
-        let quiet = if self.is_active() {
-            bars(self.quiet_bars).max(1)
-        } else {
-            bars(self.quiet_bars)
-        };
         Self {
-            audible_bars: audible,
-            quiet_bars: quiet,
-            // A pre-`enabled` legacy record with quiet bars was necessarily
-            // an active cycle; adopting the flag keeps old saved settings
-            // running instead of silently switching them off.
-            enabled: self.enabled || (!self.enabled && self.quiet_bars > 0),
+            audible_bars: bars(self.audible_bars).max(1),
+            quiet_bars: bars(self.quiet_bars),
+            enabled: self.enabled,
             quiet_volume: if self.quiet_volume.is_finite() {
                 self.quiet_volume.clamp(0.0, 1.0)
             } else {
@@ -1362,18 +1355,20 @@ impl GapCycle {
     }
 
     /// Whether live feedback for a note at `display_beat` on the source
-    /// notation timeline, performed in repetition `iteration`, falls inside
+    /// notation timeline, performed in repetition `iteration` of an attempt
+    /// that began `bar_origin` executed bars into the session, falls inside
     /// a quiet bar whose visual assistance is hidden. The executed bar is
-    /// `iteration * bars.len() + local`, where `local` indexes the selected
-    /// bar containing the position — the convention `web/js/gap-click.mjs`
-    /// mirrors for click scheduling. Unmappable positions return `false`:
-    /// the caller shows the feedback rather than guessing.
+    /// `bar_origin + iteration * bars.len() + local`, where `local` indexes
+    /// the selected bar containing the position — the same convention the
+    /// browser's click scheduler applies. Unmappable positions return
+    /// `false`: the caller shows the feedback rather than guessing.
     ///
     /// This is the authoritative classification for live feedback (it binds
     /// each judgement to the attempt that owns it at creation time); the
     /// browser resolves per-click audio only.
     pub fn suppresses_display_beat(
         self,
+        bar_origin: usize,
         bars: &[usize],
         bar_beats: f64,
         iteration: usize,
@@ -1391,8 +1386,16 @@ impl GapCycle {
         }) else {
             return false;
         };
-        self.suppresses_visual(iteration * bars.len() + local)
+        self.suppresses_visual(bar_origin + iteration * bars.len() + local)
     }
+}
+
+/// Musical bars completed by one continuous-practice chunk: every pass of
+/// the chunk's `last_repetition_index + 1` repetitions was performed, so the
+/// gap cycle accumulates all of them when the transport restarts at the
+/// range origin for the next chunk.
+pub fn chunk_completed_bars(bars_len: usize, last_repetition_index: usize) -> usize {
+    (last_repetition_index + 1) * bars_len
 }
 
 /// Quick gap cycles for the gap editor. They set the bar counts only; the
@@ -2157,37 +2160,32 @@ mod tests {
     fn gap_suppresses_display_beat_binds_feedback_to_its_owning_attempt() {
         // A non-contiguous selection of bars 2 and 5 in 4/4. Display
         // positions live on the notation axis (bar index times bar length);
-        // executed bars are counted from the first pass, the session's
-        // first bar.
+        // executed bars are bar_origin + iteration * bars + local.
         let bars = [2usize, 5];
         let bar_beats = 4.0;
         let cycle = gap(2, 2, 0.0, true);
-        // Bar 2's span, first pass: executed bar 0 -> audible.
-        assert!(!cycle.suppresses_display_beat(&bars, bar_beats, 0, 2.0 * 4.0 + 0.5));
-        // Bar 5's span, second pass: executed 1*2+1 = 3 -> quiet.
-        assert!(cycle.suppresses_display_beat(&bars, bar_beats, 1, 5.0 * 4.0 + 0.5));
+        // Bar 2's span, first pass, no carry: executed bar 0 -> audible.
+        assert!(!cycle.suppresses_display_beat(0, &bars, bar_beats, 0, 8.5));
+        // Bar 5's span, second pass: executed 0 + 1*2+1 = 3 -> quiet.
+        assert!(cycle.suppresses_display_beat(0, &bars, bar_beats, 1, 20.5));
         // The same display position on the third pass is audible again.
-        assert!(!cycle.suppresses_display_beat(&bars, bar_beats, 2, 2.0 * 4.0 + 0.5));
+        assert!(!cycle.suppresses_display_beat(0, &bars, bar_beats, 2, 8.5));
+        // A carried origin shifts the classification exactly like the click
+        // scheduler: with 3 executed bars already performed, the position
+        // that was audible at origin 0 is quiet now (executed 3), and with
+        // 4 it is audible again on the third pass (8 % 4 = 0).
+        assert!(cycle.suppresses_display_beat(3, &bars, bar_beats, 0, 8.5));
+        assert!(!cycle.suppresses_display_beat(4, &bars, bar_beats, 2, 8.5));
         // Positions between selected bars' spans (they cannot occur in
         // valid projections) stay visible rather than guessed.
-        assert!(!cycle.suppresses_display_beat(&bars, bar_beats, 0, 3.5 * 4.0));
+        assert!(!cycle.suppresses_display_beat(0, &bars, bar_beats, 0, 14.0));
         // Quiet audio (hide option off) and a disabled cycle never
         // suppress, whatever the position.
-        assert!(!gap(2, 2, 0.0, false).suppresses_display_beat(
-            &bars,
-            bar_beats,
-            1,
-            5.0 * 4.0 + 0.5
-        ));
-        assert!(!gap(2, 0, 0.0, true).suppresses_display_beat(
-            &bars,
-            bar_beats,
-            1,
-            5.0 * 4.0 + 0.5
-        ));
+        assert!(!gap(2, 2, 0.0, false).suppresses_display_beat(0, &bars, bar_beats, 1, 20.5));
+        assert!(!gap(2, 0, 0.0, true).suppresses_display_beat(0, &bars, bar_beats, 1, 20.5));
         // Unusable mapping context stays visible rather than guessed.
-        assert!(!cycle.suppresses_display_beat(&[], bar_beats, 1, 5.0 * 4.0));
-        assert!(!cycle.suppresses_display_beat(&bars, 0.0, 1, 5.0 * 4.0));
+        assert!(!cycle.suppresses_display_beat(0, &[], bar_beats, 1, 20.5));
+        assert!(!cycle.suppresses_display_beat(0, &bars, 0.0, 1, 20.5));
     }
 
     #[test]
@@ -2222,14 +2220,32 @@ mod tests {
     #[test]
     fn gap_stored_records_migrate_leniently() {
         // A pre-`enabled` legacy record with quiet bars was necessarily an
-        // active cycle; clamping adopts that so old saved settings keep
-        // running instead of silently switching off.
+        // active cycle; the recovery boundary (settings.rs) infers that, so
+        // clamped() must preserve the flag as-is rather than resurrect a
+        // cycle the player explicitly disabled.
         let legacy: GapCycle = serde_json::from_str(
             r#"{"audibleBars":4,"quietBars":2,"quietVolume":0.25,"hideVisual":true}"#,
         )
         .unwrap();
         assert!(!legacy.enabled);
-        assert!(legacy.clamped().is_active());
+        assert!(!legacy.clamped().is_active());
+        // An explicitly disabled configured cycle stays disabled across a
+        // clamp — the round-2 regression this pins.
+        let disabled = gap(4, 2, 0.25, true);
+        assert!(
+            !GapCycle {
+                enabled: false,
+                ..disabled
+            }
+            .clamped()
+            .is_active()
+        );
+        // A malformed audible count cannot produce a cycle of only quiet
+        // bars: clamping always keeps at least one audible bar.
+        let zero_audible: GapCycle =
+            serde_json::from_str(r#"{"audibleBars":0,"quietBars":2,"enabled":true}"#).unwrap();
+        assert_eq!(zero_audible.clamped().audible_bars, 1);
+        assert!(zero_audible.clamped().is_active());
         let full: GapCycle = serde_json::from_str(
             r#"{"audibleBars":4,"quietBars":2,"enabled":true,"quietVolume":0.25,"hideVisual":true}"#,
         )
@@ -2242,13 +2258,14 @@ mod tests {
         // Out-of-range bars clamp into a schedulable cycle instead of
         // producing something unschedulable; a missing volume field takes
         // serde's numeric default (0.0), which stays fully silent rather than
-        // an unexpected full-level click.
+        // an unexpected full-level click. The absent enabled flag stays
+        // absent for clamped() — recovery infers it, not the clamp.
         let raw: GapCycle = serde_json::from_str(r#"{"audibleBars":200,"quietBars":200}"#).unwrap();
         let clamped = raw.clamped();
         assert_eq!(clamped.audible_bars, GapCycle::MAX_BARS);
         assert_eq!(clamped.quiet_bars, GapCycle::MAX_BARS);
         assert_eq!(clamped.quiet_volume, 0.0);
-        assert!(clamped.is_active());
+        assert!(!clamped.is_active());
     }
 
     #[test]

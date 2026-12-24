@@ -52,6 +52,16 @@ pub(super) fn display_expected_id(id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
+/// The owning attempt's frozen gap classification context (D5): the cycle
+/// plus the executed bars performed before the attempt's timeline. Bound at
+/// creation so drained handoff feedback can never be re-labelled by a
+/// successor with a different scope or carry.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct GapFeedbackContext {
+    pub(super) cycle: GapCycle,
+    pub(super) bar_origin: usize,
+}
+
 pub(super) fn live_feedback_from_scoring(
     feedback: &[ScoringFeedback],
     sequence: &BarSequence,
@@ -59,7 +69,7 @@ pub(super) fn live_feedback_from_scoring(
     tempo_map: &[TempoChange],
     origin_ms: f64,
     latency_ms: f64,
-    gap: GapCycle,
+    gap: GapFeedbackContext,
 ) -> Vec<LiveJudgement> {
     feedback
         .iter()
@@ -111,7 +121,8 @@ pub(super) fn live_feedback_from_scoring(
                 )),
                 confirmed: feedback.confirmed,
                 suppressed: display_beat.is_some_and(|display_beat| {
-                    gap.suppresses_display_beat(
+                    gap.cycle.suppresses_display_beat(
+                        gap.bar_origin,
                         sequence.bars(),
                         sequence.bar_beats(),
                         iteration.unwrap_or(0),
@@ -447,7 +458,10 @@ mod tests {
             &[],
             0.0,
             0.0,
-            gap,
+            GapFeedbackContext {
+                cycle: gap,
+                bar_origin: 0,
+            },
         );
         assert_eq!(update.len(), 2);
         assert!(!update[0].suppressed);
@@ -465,8 +479,28 @@ mod tests {
             &[],
             0.0,
             0.0,
-            quiet_audio,
+            GapFeedbackContext {
+                cycle: quiet_audio,
+                bar_origin: 0,
+            },
         );
         assert!(!update[0].suppressed);
+        // A carried origin (resume after a chunk relaunch) shifts the
+        // classification exactly like the click scheduler: with 3 executed
+        // bars already performed in a 2/2 cycle, the position that was
+        // audible at origin 0 is quiet now.
+        let update = live_feedback_from_scoring(
+            &[matched_hit(8.5)],
+            &sequence,
+            60.0,
+            &[],
+            0.0,
+            0.0,
+            GapFeedbackContext {
+                cycle: gap,
+                bar_origin: 3,
+            },
+        );
+        assert!(update[0].suppressed);
     }
 }

@@ -424,6 +424,29 @@ test('re-enabling restores the configured cycle including an explicit 0% volume'
   // The configured cycle (1/3 at 0%) survives the toggle round-trip.
   await expect(popover.getByRole('button', { name: '1/3', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(popover.getByLabel('Quiet bar click volume')).toHaveValue('0');
+  // Disable again for the runtime contract below.
+  await popover.getByLabel('Repeating quiet bars').uncheck();
+  await closePopover(page);
+  // The runtime contract: starting while disabled schedules no quiet
+  // clicks at all — the click stays at full mix level for the whole run.
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
+  await closePopover(page);
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await expect.poll(() => page.evaluate(() => {
+    const entries = (window as any).rudiment.audioDiagnostics().metronomeClickSchedule
+      .filter((entry: any) => entry.beat >= 4);
+    return entries.length;
+  }), { timeout: 10_000 }).toBeGreaterThanOrEqual(8);
+  const quietCount = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().metronomeClickSchedule
+    .filter((entry: any) => entry.quiet).length);
+  expect(quietCount, 'a disabled cycle schedules no quiet clicks').toBe(0);
+  // The explicit disable survives a reload (clamped must not resurrect it).
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+  await page.reload();
+  const reloaded = await openGapSection(page);
+  await expect(reloaded.getByLabel('Repeating quiet bars')).not.toBeChecked();
   await closePopover(page);
 });
 
