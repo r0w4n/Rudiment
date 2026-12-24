@@ -65,66 +65,118 @@ async function setMetronome(page: Page, enabled: boolean): Promise<void> {
   } else {
     await checkbox.uncheck();
   }
-  await page
-    .locator('#metronome-popover .metronome-count-in select')
-    .evaluate((select) => {
-      (select as HTMLSelectElement).value = '0';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+  await page.locator('#metronome-popover .metronome-count-in select').evaluate((select) => {
+    (select as HTMLSelectElement).value = '0';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   await page.getByLabel('Close metronome settings').click();
+}
+
+// Reference drums on written notes: the app schedules each expected note as
+// an audible guide, and `audioDiagnostics().referenceSchedule` then exposes
+// the exact `performanceTime` of every expected onset. The scripted driver
+// anchors on those absolute times, so it neither drifts against the audio
+// clock nor depends on the audible-beat axis that caps at the run's end.
+// The reference drums are muted so the guide track is inaudible in the test.
+async function enableWrittenNoteReference(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const mode = page.getByLabel('Reference drum timing');
+  await mode.selectOption('notes');
+  await page.getByLabel('Drum volume').fill('0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
 type PassPlan = { lateBeats: number[] };
 type DriveReport = { delivered: number; consumed: number };
 
-// Drives whole passes of scripted MIDI snare hits on the audio clock. Every
-// expected beat is either dispatched once or skipped when a stalled frame
-// left it unreachable, so a degraded beat becomes a miss instead of an
-// uncontrolled judgement. Planned beats aim +75 ms past their onset: inside
-// the canonical match window (100 ms) but outside Good (60 ms), so a
-// delivered planned hit is a matched canonical Late with one frame of
-// margin. The transport restarts its beat clock every pass; the driver
-// detects the wrap and continues into the successor pass, skipping beats the
-// wrap already left behind. Stops when `passes` passes have been consumed
-// and reports both counts.
+// Drives whole passes of scripted MIDI snare hits against the app's own
+// reference schedule. `audioDiagnostics().referenceSchedule` exposes the
+// exact `performanceTime` at which the transport expects each required
+// note, so dispatching at `performanceTime + lateness` is anchored to the
+// authoritative clock: no wall-clock drift, and no dependency on the
+// audible-beat axis, which caps at `totalBeats` and cannot express a
+// seamless successor. The log refills on every launch (16 notes per pass),
+// so the driver snapshots any unseen entries each frame, sorts them, and
+// dispatches each once inside its judgement band: on-time beats inside
+// Perfect/Good (<= 55 ms), planned late beats inside (75, 95] ms — within
+// the 100 ms match window but outside the 60 ms Good band.
 async function drivePasses(
   page: Page,
-  {
-    passes,
-    plans,
-    beatsPerPass = 16,
-  }: { passes: number; plans: PassPlan[]; beatsPerPass?: number },
+  { passes, plans, beatsPerPass = 16 }: { passes: number; plans: PassPlan[]; beatsPerPass?: number },
 ): Promise<DriveReport> {
   return page.evaluate(
     async ({ passes, plans, beatsPerPass }) => {
       const app = (window as any).rudiment;
       const input = (window as any).__repeatedTimingMidiInput;
       const raf = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const deadline = performance.now() + 180_000;
-      while (!(app.currentAudioBeat() > 0.05) && performance.now() < deadline) await raf();
-      const bpm = app.audioDiagnostics().transportBpm || 120;
-      const beatMs = 60_000 / bpm;
+      const deadline = performance.now() + 240_000;
       const lateGlobals = new Set<number>();
-      for (let i = 0; i < passes; i++) {
-        for (const b of plans[i].lateBeats) lateGlobals.add(i * beatsPerPass + b);
+      for (let pass = 0; pass < passes; pass += 1) {
+        for (const beat of plans[pass].lateBeats) {
+          lateGlobals.add(pass * beatsPerPass + beat);
+        }
       }
       const total = passes * beatsPerPass;
-      // Wall-clock timing: the transport runs at a fixed BPM, so global beat N
-      // lands at startMs + N*beatMs regardless of the audible-beat cap across
-      // seamless successors. Late beats aim +75 ms (inside the 100 ms match
-      // window, outside the 60 ms Good band).
-      const startMs = performance.now();
+      // Reference beats are per-run (0..15). Each launch refills the schedule
+      // with fresh absolute times, so a batch of new entries marks a new
+      // pass: sort each batch by onset and index it as the next pass's
+      // notes. Waiting for the batch keeps the pass attribution immune to
+      // raf polling order and to entries that arrive mid-poll.
+      const seen = new Set<string>();
+      let passIndex = -1;
+      let passStart = 0;
+      const pending: { time: number; beat: number; late: boolean }[] = [];
       let delivered = 0;
       let consumed = 0;
-      for (let g = 0; g < total && performance.now() < deadline; g++) {
-        const late = lateGlobals.has(g);
-        const dispatchAt = startMs + g * beatMs + (late ? 75 : 0);
-        while (performance.now() < dispatchAt && performance.now() < deadline) await raf();
-        if (performance.now() >= deadline) break;
-        input.dispatch([0x99, 38, 100]);
-        delivered += 1;
-        consumed += 1;
-        await new Promise((resolve) => setTimeout(resolve, 20));
+      while (consumed < total && performance.now() < deadline) {
+        const schedule = app.audioDiagnostics().referenceSchedule as {
+          performanceTime: number;
+          beat: number;
+        }[];
+        const batch: { time: number; beat: number }[] = [];
+        for (const entry of schedule) {
+          const key = `${entry.performanceTime}:${entry.beat}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          batch.push({ time: entry.performanceTime, beat: entry.beat });
+        }
+        if (batch.length > 0 && passIndex + 1 < passes) {
+          // A new run's schedule arrives as one batch; but the first batch
+          // may also be observed mid-fill. Only commit a batch whose size
+          // covers its pass's note span, so a partial observation cannot
+          // split one pass into two.
+          batch.sort((a, b) => a.time - b.time);
+          const nextPass = passIndex + 1;
+          const fresh = batch.filter((note) => note.time >= passStart);
+          if (fresh.length >= beatsPerPass) {
+            for (const note of fresh.slice(0, beatsPerPass)) {
+              const globalBeat = nextPass * beatsPerPass + note.beat;
+              pending.push({
+                time: note.time,
+                beat: note.beat,
+                late: lateGlobals.has(globalBeat),
+              });
+            }
+            passIndex = nextPass;
+            passStart = pending.length ? Math.max(...pending.map((note) => note.time)) : 0;
+          }
+        }
+        pending.sort((a, b) => a.time - b.time);
+        const now = performance.now();
+        // A note is only ripe once its due time (onset, or onset + lateness
+        // for a planned Late) has arrived; the raf loop waits otherwise, so a
+        // late placement is never popped before its offset or after its
+        // judgement band.
+        while (pending.length > 0 && now >= pending[0].time + (pending[0].late ? 75 : 0)) {
+          const note = pending.shift()!;
+          const latest = note.time + (note.late ? 95 : 55);
+          if (now <= latest) {
+            input.dispatch([0x99, 38, 100]);
+            delivered += 1;
+          }
+          consumed += 1;
+        }
+        await raf();
       }
       return { delivered, consumed };
     },
@@ -144,14 +196,13 @@ async function pauseRun(page: Page): Promise<void> {
   await page.waitForTimeout(1_000);
 }
 
-test.fixme('two comparable passes with the same late snare name it once in both views', async ({
-  page,
-}) => {
+test('two comparable passes with the same late snare name it once in both views', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');
   await importExercise(page);
   await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
   await startCoachedRun(page);
 
   // Two full passes with the same two late snare positions: source bar 3
@@ -166,10 +217,9 @@ test.fixme('two comparable passes with the same late snare name it once in both 
   // The boundary names exactly one target with its source bar and the
   // playable instruction; the click is audible, so it may name the click.
   const guidance = page.locator('.coach-guidance');
-  await expect(guidance).toContainText(
-    'The snare on beat 3 landed late twice. Place it with the click.',
-    { timeout: 15_000 },
-  );
+  await expect(guidance).toContainText('The snare on beat 3 landed late twice. Place it with the click.', {
+    timeout: 15_000,
+  });
   await expect(guidance).toContainText('Bar 3');
   // Just that target: the second recurring position is not named.
   expect(await guidance.textContent()).not.toContain('beat 2 landed late');
@@ -194,12 +244,13 @@ test.fixme('two comparable passes with the same late snare name it once in both 
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
-test.fixme('with the click off the instruction refers to the pulse', async ({ page }) => {
+test('with the click off the instruction refers to the pulse', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');
   await importExercise(page);
   await setMetronome(page, false);
+  await enableWrittenNoteReference(page);
   await startCoachedRun(page);
 
   const { consumed } = await drivePasses(page, {
@@ -209,21 +260,21 @@ test.fixme('with the click off the instruction refers to the pulse', async ({ pa
   expect(consumed).toBe(32);
 
   const guidance = page.locator('.coach-guidance');
-  await expect(guidance).toContainText(
-    'The snare on beat 3 landed late twice. Place it with the pulse.',
-    { timeout: 15_000 },
-  );
+  await expect(guidance).toContainText('The snare on beat 3 landed late twice. Place it with the pulse.', {
+    timeout: 15_000,
+  });
   // The pulse wording never claims an audible click.
   expect(await guidance.textContent()).not.toContain('with the click');
   await pauseRun(page);
 });
 
-test.fixme('one comparable pass alone is a fact and names no recurrence', async ({ page }) => {
+test('one comparable pass alone is a fact and names no recurrence', async ({ page }) => {
   test.setTimeout(180_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');
   await importExercise(page);
   await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
   await startCoachedRun(page);
 
   const { consumed } = await drivePasses(page, {
@@ -231,21 +282,22 @@ test.fixme('one comparable pass alone is a fact and names no recurrence', async 
     plans: [{ lateBeats: [10, 13] }],
   });
   expect(consumed).toBe(16);
-  await pauseRun(page);
 
   const guidance = page.locator('.coach-guidance');
   // The ordinary factual result is present, but nothing is called repeated.
-  await expect(guidance).toContainText('of 16 on time');
+  await expect(guidance).toContainText('of 16 on time', { timeout: 15_000 });
   await expect(guidance).toContainText('late in bar 3');
   expect(await guidance.textContent()).not.toContain('landed late twice');
+  await pauseRun(page);
 });
 
-test.fixme('disjoint late positions across passes never earn "twice"', async ({ page }) => {
+test('disjoint late positions across passes never earn "twice"', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');
   await importExercise(page);
   await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
   await startCoachedRun(page);
 
   const { consumed } = await drivePasses(page, {
