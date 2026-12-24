@@ -10,9 +10,10 @@ use rudiment_core::learning::{
     TrialRestoration, baseline_accuracy_pct,
 };
 use rudiment_core::learning::{
-    CanonicalWindows, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig,
-    DiagnosisPreference, DiagnosisRecommendation, ExplanationCode, LearningState, MetronomeSupport,
-    PracticeConditions, PracticeMode, TrialSession, TrialStage, bar_patterns,
+    CanonicalWindows, DecisionGuidance, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy,
+    DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, ExplanationCode,
+    LearningState, MetronomeSupport, PracticeConditions, PracticeMode, TrialSession, TrialStage,
+    bar_patterns,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, ClickMix, CountIn, ExecutionCompletion, ExecutionStart, Repetition,
@@ -109,7 +110,9 @@ use coach_observation::{attempt_metronome_support, diagnosis_bar_observations};
 #[cfg(test)]
 use coach_observation::{diagnosis_prompt_key, diagnosis_recommendation_identity};
 use coach_plan::CoachPlan;
-use coach_preview::{coach_preview_code, coach_preview_status};
+use coach_preview::{
+    coach_preview_code, coach_preview_fallback_status, coach_preview_recovery, coach_preview_status,
+};
 use coach_run::{
     TrialAdvanceInputs, TrialBeginInputs, TrialObserverInputs, build_trial_advance,
     build_trial_begin, build_trial_observer,
@@ -562,6 +565,8 @@ struct AdaptiveDecision {
     bpm: f64,
     bars: Vec<usize>,
     explanation: String,
+    /// Structured facts and the single next action from the learning policy.
+    guidance: Option<DecisionGuidance>,
     /// Accuracy of the just-completed whole-selection attempt, if any.
     attempt_accuracy: Option<f64>,
     /// Tempo the just-completed attempt was performed at.
@@ -876,7 +881,10 @@ fn App() -> impl IntoView {
     // a real policy decision into the ordinary status/splash rendering and is
     // dormant without the parameter. It never touches practice state or saved
     // settings.
-    let coach_preview = coach_preview_code().and_then(coach_preview_status);
+    let coach_preview = coach_preview_code()
+        .and_then(coach_preview_status)
+        .or_else(coach_preview_fallback_status)
+        .or_else(coach_preview_recovery);
     let coach_preview_active = coach_preview.is_some();
     // The splash signal is cleared by the ordinary session lifecycle, so the
     // preview keeps its own immutable announcement as a dormant fallback.
@@ -884,6 +892,8 @@ fn App() -> impl IntoView {
     let coach_preview_codes = ExplanationCode::ALL
         .iter()
         .map(|code| code.as_str())
+        .chain(std::iter::once(coach_preview::FALLBACK_PREVIEW_NAME))
+        .chain(coach_preview::RECOVERY_PREVIEW_NAMES.iter().copied())
         .collect::<Vec<_>>()
         .join(",");
     if let Some(status) = coach_preview {
@@ -6597,7 +6607,10 @@ mod tests {
     use super::*;
     use crate::coach_preview::coach_preview_decision;
     use crate::learning_paths::same_exercise;
-    use rudiment_core::learning::{AttemptQuality, PrecisionAuthority, PrecisionRequest};
+    use rudiment_core::learning::{
+        AttemptQuality, GuidanceAction, GuidanceOutcome, MissingPrerequisite, PrecisionAuthority,
+        PrecisionRequest,
+    };
     use rudiment_core::practice::loop_label;
     use rudiment_core::{Hand, PerformanceAward};
 

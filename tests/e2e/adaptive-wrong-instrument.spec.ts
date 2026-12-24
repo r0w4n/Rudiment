@@ -183,7 +183,7 @@ async function waitForStatus(
   }
 }
 
-test('wrong-instrument hits block the adaptive clean pass and fail the guided bar', async ({ page }) => {
+test('wrong-instrument hits block the adaptive clean pass and never advance the tempo', async ({ page }) => {
   test.setTimeout(180_000);
   await installMidiHarness(page);
   await page.goto('/');
@@ -244,30 +244,24 @@ test('wrong-instrument hits block the adaptive clean pass and fail the guided ba
   );
   expect(fullSheetTempo).toBeLessThanOrEqual(60);
 
-  // Enter guided bar practice: with the kicks switched off the attempts miss
-  // every note and the policy isolates the failing bar. The notation focus is
-  // only rendered while a single-bar section is the current decision, which
-  // also proves the guided bar is active.
+  // Coach C04 owns missing input: with the kicks switched off the attempts
+  // miss every note, so the coach must ask for kit input instead of isolating
+  // a failing bar, lowering the tempo or claiming success.
   await page.evaluate(
     () => ((window as unknown as { __hitMode: string }).__hitMode = 'empty'),
   );
-  await waitForStatus(page, (status) => status.includes('Focused bars'), 60_000);
-  await expect(page.locator('#notation svg .adaptive-focus-active')).toHaveCount(1, {
+  await expect(page.locator('.coach-guidance')).toContainText(/kit|input/i, {
     timeout: 60_000,
   });
-  const guidedEntryTempo = Number.parseFloat(
+  await expect(page.locator('#notation svg .adaptive-focus-active')).toHaveCount(0);
+  const recoveryTempo = Number.parseFloat(
     (await page.locator('.visual-metronome-label').textContent()) ?? '',
   );
+  expect(recoveryTempo).toBeLessThanOrEqual(fullSheetTempo);
 
-  // Guided bar attempt with the same wrong kick accompaniment: the bar must
-  // never be reported as passed and the tempo never rises while the
-  // wrong-instrument hits keep failing it.
-  await page.evaluate(() => ((window as unknown as { __hitMode: string }).__hitMode = 'kicks'));
-  await page.waitForTimeout(10_000);
-  const guidedTempo = Number.parseFloat(
-    (await page.locator('.visual-metronome-label').textContent()) ?? '',
-  );
-  expect(guidedTempo).toBeLessThanOrEqual(guidedEntryTempo);
+  // The wrong-instrument hits never turn into a passed result or a tempo
+  // increase, whether the coach is assessing the full sheet or recovering
+  // from missing input.
   for (const status of await statusSeen(page)) {
     expect(status, `unexpected adaptive status: ${status}`).not.toContain('advancing to');
     expect(status, `unexpected adaptive status: ${status}`).not.toContain('increasing');

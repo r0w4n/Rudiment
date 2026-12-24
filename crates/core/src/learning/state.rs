@@ -339,10 +339,15 @@ impl LearningState {
         if !familiarisation
             && observation.outcome.is_settled()
             && observation.canonical.expected > 0
+            && observation.canonical.matched() > 0
         {
             // An attempt with no required notes (a rest-only or empty
-            // selection) carries no performance evidence. Its nominal 100%
-            // accuracy must never count as success or acceptance evidence.
+            // selection) carries no performance evidence. An attempt with
+            // required notes but no attributable match at all (no input, or
+            // only extra/wrong-instrument hits) is never success or acceptance
+            // evidence either: its nominal 100% or 0% accuracy must not claim
+            // progress, and repeating the absence must never become difficulty
+            // evidence for a later usable pass.
             self.evidence.push(EvidenceSample {
                 attempt: observation.attempt,
                 accuracy_pct: observation.canonical.accuracy_pct(),
@@ -581,6 +586,20 @@ mod tests {
             state.invalidation_reason(),
             Some(InvalidationReason::MaterialChanged)
         );
+    }
+
+    #[test]
+    fn repeated_no_match_attempts_never_enter_the_evidence_window() {
+        let mut state = LearningState::new(8);
+        for attempt in 1..=4 {
+            state.record(&observation(attempt, 0, 4), 0);
+        }
+        assert!(
+            state.evidence().is_empty(),
+            "repeated missing input is not difficulty evidence"
+        );
+        state.record(&observation(5, 4, 4), 0);
+        assert_eq!(state.evidence().samples().len(), 1);
     }
 
     #[test]

@@ -16,6 +16,12 @@
 .coach-plan-headline{color:#d7e2dc;font:800 11px var(--font-ui);overflow-wrap:anywhere}
 .coach-plan-detail{display:block;color:#94a19a}
 @media(max-width:700px){.coach-plan{font-size:10px}.coach-plan-headline{font-size:10px}}
+/* Coach C04: typed first-result guidance. It states the observed counts and
+   the one next action, then the success measure more quietly. Both are plain
+   text (no colour-only meaning) and occupy the same transport column. */
+.coach-guidance{display:block;min-width:0;margin:0;align-self:center;color:#cbd6d0;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.coach-guidance-success{display:block;min-width:0;margin:0;align-self:center;color:#94a19a;font-size:10px;line-height:1.35;overflow-wrap:anywhere}
+@media(max-width:700px) and (orientation:portrait){.coach-guidance,.coach-guidance-success{grid-column:1/-1}}
 /* The adaptive transition announcement (issue 208): a brief, restrained,
    centrally positioned factual splash shown only during the count-in before
    the upcoming attempt. It is non-interactive (pointer-events:none), never

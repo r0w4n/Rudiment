@@ -3,11 +3,11 @@
     }
 
     #[test]
-    fn adaptive_session_applies_learning_decision_at_attempt_boundary() {
-        // The Adaptive toggle path uses the composable policy: each completed
-        // attempt becomes an observation, and the returned decision changes at
-        // most one difficulty dimension, eventually lowering tempo after
-        // support has been tried.
+    fn adaptive_session_recovers_from_missing_input_without_progressing() {
+        // Coach C04: an attempt with required notes but no input is not
+        // difficulty evidence. It never adds support, lowers tempo, moves
+        // precision or claims success; the same conditions repeat with a
+        // recovery action until the player can produce a hit.
         let expected = two_note_bar();
         let failed = score_session_with_tempo_map(
             &expected,
@@ -30,16 +30,122 @@
             "the adaptive session cuts precision over to the learning policy"
         );
 
+        let conditions = adaptive_conditions(60.0, MetronomeSupport::Off);
+        let mut tolerance = conditions.practice_tolerance_ms;
+        for _ in 0..12 {
+            let step = session.observe(
+                &AdaptiveAttempt {
+                    summary: failed.clone(),
+                    performed_bars: vec![0],
+                },
+                PracticeConditions {
+                    practice_tolerance_ms: tolerance,
+                    ..conditions
+                },
+            );
+            assert_eq!(
+                step.decision.action,
+                AdaptiveAction::Repeat,
+                "missing input repeats the same run"
+            );
+            assert_eq!(step.decision.bpm, 60.0, "missing input never changes tempo");
+            assert_eq!(
+                step.metronome,
+                MetronomeRequest::Hold,
+                "missing input never adds metronome support"
+            );
+            assert_eq!(
+                step.precision.tolerance_ms, tolerance,
+                "missing input never moves the practice window"
+            );
+            tolerance = step.precision.tolerance_ms;
+            let guidance = step.decision.guidance.expect("typed recovery guidance");
+            assert_eq!(
+                guidance.missing,
+                Some(MissingPrerequisite::NoHits),
+                "the reason is missing input, not a timing problem"
+            );
+            assert_eq!(guidance.outcome, GuidanceOutcome::Recover);
+            assert_eq!(guidance.action, GuidanceAction::RetryAfterInputCheck);
+            assert!(
+                guidance.success_text().contains("No progress"),
+                "a recovery pass never claims success: {}",
+                guidance.success_text()
+            );
+        }
+    }
+
+    #[test]
+    fn adaptive_session_first_pass_reports_a_count_through_start() {
+        // Coach C04: a real first pass driven through the ordinary start path
+        // gets a factual count and a specific check, not a generic "not enough
+        // evidence" line.
+        let expected = two_note_bar();
+        let clean = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(0.0), observed_at(1_000.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        session.identify("exercise", "hash", 0);
+        session.start();
+        let step = session.observe(
+            &AdaptiveAttempt {
+                summary: clean,
+                performed_bars: vec![0],
+            },
+            adaptive_conditions(60.0, MetronomeSupport::Off),
+        );
+        let guidance = step.decision.guidance.expect("typed guidance");
+        assert_eq!(guidance.observation_text(), "2 of 2 on time.");
+        assert!(guidance.missing.is_none());
+        assert_eq!(guidance.action, GuidanceAction::RepeatSame);
+        assert!(
+            guidance.success_text().contains("Next checkpoint: attempt"),
+            "the first pass states when the next decision is due: {}",
+            guidance.success_text()
+        );
+        assert!(
+            !guidance.success_text().contains("No progress"),
+            "a usable first pass is not a recovery"
+        );
+    }
+
+    #[test]
+    fn adaptive_session_applies_difficulty_decision_at_attempt_boundary() {
+        // A comparable attempt with attributable late hits is difficulty
+        // evidence: the boundary changes at most one dimension, eventually
+        // lowering tempo after support and precision have been tried.
+        let expected = two_note_bar();
+        let difficult = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(1_080.0), observed_at(2_080.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        session.identify("exercise", "hash", 0);
+        session.start();
+
         let mut bpm = 60.0;
         let mut metronome = MetronomeSupport::Off;
         let mut metronome_added = false;
         let mut tempo_reduced = false;
-        for _ in 0..12 {
+        for _ in 0..20 {
             let previous_bpm = bpm;
             let previous_metronome = metronome;
             let step = session.observe(
                 &AdaptiveAttempt {
-                    summary: failed.clone(),
+                    summary: difficult.clone(),
                     performed_bars: vec![0],
                 },
                 adaptive_conditions(bpm, metronome),
@@ -178,9 +284,12 @@
     #[test]
     fn adaptive_session_count_in_preserves_entry_and_seamless_repeats() {
         let expected = two_note_bar();
-        let empty = score_session_with_tempo_map(
+        // Attributable late hits are usable difficulty evidence; an attempt
+        // with no input would now stay in recovery and never enter bar
+        // practice.
+        let difficult = score_session_with_tempo_map(
             &expected,
-            &[],
+            &[observed_at(1_080.0), observed_at(2_080.0)],
             60.0,
             0.0,
             0.0,
@@ -203,7 +312,7 @@
             let previous_phase = session.phase();
             let step = session.observe(
                 &AdaptiveAttempt {
-                    summary: empty.clone(),
+                    summary: difficult.clone(),
                     performed_bars: vec![0],
                 },
                 adaptive_conditions(bpm, metronome),
@@ -312,6 +421,7 @@
             bpm: 30.0,
             bars: vec![2],
             explanation: String::new(),
+            guidance: None,
             attempt_accuracy: None,
             attempt_bpm: 30.0,
             improvement_points: None,
@@ -354,6 +464,7 @@
             bpm: 60.0,
             bars: vec![2],
             explanation: String::new(),
+            guidance: None,
             attempt_accuracy: None,
             attempt_bpm: 60.0,
             improvement_points: None,
@@ -388,6 +499,7 @@
             bpm: 72.0,
             bars: vec![2],
             explanation: reason.into(),
+            guidance: None,
             attempt_accuracy: Some(65.0),
             attempt_bpm: 80.0,
             improvement_points: Some(4.0),
@@ -435,6 +547,7 @@
             bpm: 72.0,
             bars: vec![0],
             explanation: reason.into(),
+            guidance: None,
             attempt_accuracy: Some(65.0),
             attempt_bpm: 80.0,
             improvement_points: Some(4.0),
@@ -530,6 +643,7 @@
                 bpm: 90.0,
                 bars: vec![0],
                 explanation: "The policy's own reason.".into(),
+                guidance: None,
                 attempt_accuracy: None,
                 attempt_bpm: 90.0,
                 improvement_points: None,
@@ -569,6 +683,7 @@
             bpm: 100.0,
             bars: vec![0, 1, 2, 3],
             explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
+            guidance: None,
             attempt_accuracy: Some(99.0),
             attempt_bpm: 70.0,
             improvement_points: None,
@@ -606,6 +721,7 @@
             attempt_bpm: 100.0,
             improvement_points: Some(18.0),
             baseline_accuracy: Some(12.0),
+            guidance: None,
         };
         assert_eq!(
             AdaptiveSplash::from_status(&status).heading,
@@ -652,6 +768,7 @@
             bpm: 100.0,
             bars: vec![0, 1, 2, 3],
             explanation: "Let's check your progress at the target tempo: 100 BPM.".into(),
+            guidance: None,
             attempt_accuracy: Some(99.0),
             attempt_bpm: 70.0,
             improvement_points: None,
@@ -676,5 +793,153 @@
         assert_eq!(
             adaptive_count_in_bars(&resumed, AdaptivePhase::Diagnostic, 2),
             2
+        );
+    }
+
+    /// Coach C04: every preview decision carries the typed guidance the status
+    /// renderer shows, and its stated successor conditions agree with the
+    /// decision itself instead of being reconstructed from prose.
+    #[test]
+    fn coach_preview_carries_typed_guidance_for_every_code() {
+        for code in ExplanationCode::ALL {
+            let decision = coach_preview_decision(*code)
+                .unwrap_or_else(|| panic!("no preview decision for {code:?}"));
+            let status = coach_preview_status(*code)
+                .unwrap_or_else(|| panic!("no preview status for {code:?}"));
+            let guidance = status.guidance.as_ref().expect("typed guidance");
+            assert_eq!(
+                guidance.next.scope, decision.scope,
+                "guidance scope drifted for {code:?}"
+            );
+            assert_eq!(
+                status.guidance.as_ref(),
+                Some(&decision.guidance),
+                "the status must carry the decision's guidance unchanged for {code:?}"
+            );
+            assert!(
+                guidance.next.bpm > 0.0,
+                "the successor tempo must be concrete for {code:?}"
+            );
+            let text = status.guidance_text().expect("rendered guidance");
+            assert!(!text.is_empty(), "empty guidance for {code:?}");
+            assert!(
+                !text.contains("guarantee"),
+                "a pass never promises promotion: {text}"
+            );
+            assert!(
+                !status.guidance_success().unwrap_or_default().is_empty(),
+                "missing success measure for {code:?}"
+            );
+        }
+    }
+
+    /// Coach C04: the error fallback shows what happened, the single next
+    /// action and the actual conditions, through the same typed guidance the
+    /// live application renders.
+    #[test]
+    fn coach_preview_fallback_shows_what_happened_and_the_actual_conditions() {
+        let status = crate::coach_preview::coach_preview_fallback()
+            .expect("the fallback preview builds from the real session fallback");
+        assert_eq!(status.bpm, 60.0);
+        let guidance = status.guidance.as_ref().expect("typed fallback guidance");
+        assert_eq!(
+            guidance.outcome,
+            rudiment_core::learning::GuidanceOutcome::Recover
+        );
+        assert_eq!(guidance.action, GuidanceAction::RetryAfterInputCheck);
+        assert!(
+            guidance.observation_text().contains("No hits received"),
+            "what happened: {}",
+            guidance.observation_text()
+        );
+        assert!(
+            guidance.next_text().contains("Check the kit"),
+            "the next action: {}",
+            guidance.next_text()
+        );
+        assert!(
+            guidance.conditions_text().contains("the full selection"),
+            "the actual scope: {}",
+            guidance.conditions_text()
+        );
+        assert!(
+            guidance.conditions_text().contains("60 BPM"),
+            "the actual tempo: {}",
+            guidance.conditions_text()
+        );
+        assert!(guidance.success_text().contains("No progress"));
+        let rendered = status.guidance_success().expect("rendered fallback");
+        assert!(rendered.contains("Recovery:"));
+        assert!(!rendered.starts_with(' '), "no empty successor line: {rendered:?}");
+    }
+
+    /// A finished lesson queues nothing, so the quieter line is the success
+    /// measure alone and never a trailing empty successor.
+    #[test]
+    fn finished_guidance_renders_no_successor_line() {
+        let mut observation = rudiment_core::learning::AttemptObservation::new(
+            1,
+            "exercise",
+            vec![0],
+            PracticeConditions::new(60.0, MetronomeSupport::Off, 60.0, 100.0),
+        );
+        observation.canonical = rudiment_core::learning::CanonicalAttemptResult {
+            expected: 4,
+            perfect: 4,
+            ..rudiment_core::learning::CanonicalAttemptResult::default()
+        };
+        let status = AdaptiveStatus {
+            phase: AdaptivePhase::Consolidation,
+            bpm: 60.0,
+            bars: vec![0],
+            explanation: "Competence demonstrated under the current conditions.".into(),
+            guidance: Some(DecisionGuidance::from_attempt(
+                &LearningState::new(8),
+                &observation,
+                &rudiment_core::learning::LearningPolicyConfig::default(),
+                rudiment_core::learning::PracticeIntent::Complete,
+                rudiment_core::learning::PracticeScope::FullSelection,
+                rudiment_core::learning::TempoRequest::Hold,
+                rudiment_core::learning::MetronomeRequest::Hold,
+                rudiment_core::learning::PrecisionRequest::Hold,
+            )),
+            attempt_accuracy: None,
+            attempt_bpm: 60.0,
+            improvement_points: None,
+            baseline_accuracy: None,
+        };
+        assert_eq!(
+            status.guidance_success().as_deref(),
+            Some("Lesson complete.")
+        );
+    }
+
+    #[test]
+    fn coach_guidance_reports_counts_and_recovers_from_missing_input() {
+        let status = coach_preview_status(ExplanationCode::EvidenceInsufficient).unwrap();
+        assert_eq!(
+            status.guidance_text().as_deref(),
+            Some("4 of 4 on time. Try the same run.")
+        );
+
+        let conditions = PracticeConditions::new(60.0, MetronomeSupport::Off, 60.0, 100.0);
+        let observation =
+            rudiment_core::learning::AttemptObservation::new(1, "empty", vec![0], conditions);
+        let guidance = DecisionGuidance::from_attempt(
+            &LearningState::new(8),
+            &observation,
+            &rudiment_core::learning::LearningPolicyConfig::default(),
+            rudiment_core::learning::PracticeIntent::Repeat,
+            rudiment_core::learning::PracticeScope::FullSelection,
+            rudiment_core::learning::TempoRequest::Hold,
+            rudiment_core::learning::MetronomeRequest::Hold,
+            rudiment_core::learning::PrecisionRequest::Hold,
+        );
+        assert_eq!(guidance.counts.expected, 0);
+        assert!(guidance.observation_text().contains("No required notes"));
+        assert!(guidance.next_text().contains("Choose a bar with notes"));
+        assert_eq!(
+            guidance.outcome,
+            rudiment_core::learning::GuidanceOutcome::Recover
         );
     }

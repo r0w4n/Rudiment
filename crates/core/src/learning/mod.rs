@@ -25,6 +25,7 @@
 //! without changing any practice setting.
 
 pub mod diagnosis;
+pub mod guidance;
 pub mod mechanisms;
 pub mod observation;
 pub mod patterns;
@@ -38,6 +39,10 @@ pub use diagnosis::{
     DiagnosisChoice, DiagnosisConfigError, DiagnosisEvidence, DiagnosisOutcome, DiagnosisPolicy,
     DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, DiagnosisSuppression,
     PracticeMode,
+};
+pub use guidance::{
+    BarHitCount, ConditionChange, DecisionGuidance, GuidanceAction, GuidanceOutcome,
+    MissingPrerequisite, NextConditions, ObservedCounts, SuccessMeasure,
 };
 pub use mechanisms::{
     Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PersistentPracticeArea,
@@ -185,6 +190,23 @@ impl<P: LearningPolicy> LearningSession<P> {
             );
         }
         Ok(decision)
+    }
+
+    /// Typed guidance for a boundary where the policy's decision could not be
+    /// validated. It keeps what actually happened and the current conditions,
+    /// and asks for no difficulty movement, so the presentation layer never
+    /// has to invent prose or leave the player without a next action.
+    pub fn fallback_guidance(&self, observation: &AttemptObservation) -> DecisionGuidance {
+        DecisionGuidance::from_attempt(
+            &self.state,
+            observation,
+            &self.config,
+            policy::PracticeIntent::Hold,
+            policy::PracticeScope::FullSelection,
+            policy::TempoRequest::Hold,
+            policy::MetronomeRequest::Hold,
+            policy::PrecisionRequest::Hold,
+        )
     }
 
     /// Explicitly invalidate conclusions without discarding observation history.
@@ -365,6 +387,16 @@ mod tests {
                     familiarisation_remaining: 0,
                     mastery_under_conditions: false,
                 },
+                guidance: crate::learning::guidance::DecisionGuidance::from_attempt(
+                    state,
+                    observation,
+                    config,
+                    PracticeIntent::Consolidate,
+                    PracticeScope::FullSelection,
+                    TempoRequest::Hold,
+                    MetronomeRequest::Hold,
+                    PrecisionRequest::SetToleranceMs(52.0),
+                ),
             }
         }
     }

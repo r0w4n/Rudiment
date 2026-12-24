@@ -5,10 +5,10 @@ use crate::{
 };
 use rudiment_core::SessionSummary;
 use rudiment_core::learning::{
-    AdaptiveLearningPolicy, AttemptObservation, AttemptQuality, BarRange, LearningPolicyConfig,
-    LearningSession, MetronomeRequest, MetronomeSupport, PracticeConditions, PracticeIntent,
-    PracticeScope, PrecisionCommand, PrecisionMechanism, PrecisionRequest, TempoPolicyConfig,
-    TempoRequest,
+    AdaptiveLearningPolicy, AttemptObservation, AttemptQuality, BarRange, DecisionGuidance,
+    LearningPolicyConfig, LearningSession, MetronomeRequest, MetronomeSupport, PracticeConditions,
+    PracticeIntent, PracticeScope, PrecisionCommand, PrecisionMechanism, PrecisionRequest,
+    TempoPolicyConfig, TempoRequest,
 };
 
 /// Count-in bars for an automatic adaptive attempt transition.
@@ -250,6 +250,7 @@ impl AdaptiveSession {
                 "Coach ready at {} BPM: play the whole selection; the first decision follows your attempt.",
                 splash_bpm(self.target_bpm)
             ),
+            None,
         )
     }
 
@@ -293,6 +294,7 @@ impl AdaptiveSession {
             .previous_attempt_bpm
             .is_some_and(|previous| (previous - conditions.bpm).abs() > 0.000_001);
         self.previous_attempt_bpm = Some(conditions.bpm);
+        let learning_result = self.learning.observe(&observation);
         let (
             intent,
             requested_scope,
@@ -300,7 +302,8 @@ impl AdaptiveSession {
             metronome_request,
             precision_request,
             explanation,
-        ) = match self.learning.observe(&observation) {
+            guidance,
+        ) = match learning_result {
             Ok(decision) => (
                 decision.intent,
                 decision.scope,
@@ -308,6 +311,7 @@ impl AdaptiveSession {
                 decision.metronome,
                 decision.precision,
                 decision.explanation.summary,
+                Some(decision.guidance),
             ),
             Err(_) => (
                 PracticeIntent::Hold,
@@ -316,6 +320,7 @@ impl AdaptiveSession {
                 MetronomeRequest::Hold,
                 PrecisionRequest::Hold,
                 "Holding the current practice conditions at this boundary.".to_string(),
+                Some(self.learning.fallback_guidance(&observation)),
             ),
         };
         // The policy is the only precision authority after cutover; the
@@ -354,7 +359,7 @@ impl AdaptiveSession {
             &previous_scope,
         );
         AdaptiveStep {
-            decision: self.decision(action, bpm, bars, explanation),
+            decision: self.decision(action, bpm, bars, explanation, guidance),
             metronome: metronome_request,
             precision,
         }
@@ -406,6 +411,7 @@ impl AdaptiveSession {
         bpm: f64,
         bars: Vec<usize>,
         explanation: String,
+        guidance: Option<DecisionGuidance>,
     ) -> AdaptiveDecision {
         AdaptiveDecision {
             phase: self.phase,
@@ -413,6 +419,7 @@ impl AdaptiveSession {
             bpm,
             bars,
             explanation,
+            guidance,
             attempt_accuracy: self.last_attempt_accuracy,
             attempt_bpm: self.last_attempt_bpm,
             improvement_points: self.last_improvement,

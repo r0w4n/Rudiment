@@ -1,6 +1,7 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
 import { BUILTIN_EXERCISE_COUNT, test, expect, setCountIn } from './fixtures';
 import { setTempo } from './rudiment-helpers';
+import { startIncompleteHitter } from './adaptive-input';
 import type { Page } from '@playwright/test';
 
 test('score header actions fit and preserve control order at mobile and desktop widths', async ({ page }) => {
@@ -150,11 +151,13 @@ test('Restart after adaptive training keeps the adapted tempo (issue 248)', asyn
   // the first applied tempo change instead of a policy-specific reduction.
   await setTempo(page, '240');
 
-  // Run an adaptive session and let the engine lower the tempo: play nothing
-  // so the assessment evidence drives a reduction.
+  // Run an adaptive session and let the engine lower the tempo: play usable
+  // but difficult evidence. A silent run is missing input, which Coach C04
+  // never turns into a tempo reduction.
   await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await startIncompleteHitter(page);
   await expect
     .poll(async () => page.locator('.visual-metronome-label').textContent(), {
       timeout: 120_000,

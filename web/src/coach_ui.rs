@@ -87,6 +87,8 @@ pub(super) fn coach_status_view(inputs: CoachStatusInputs) -> impl IntoView {
     } = inputs;
     view! {
       {move || if adaptive_session_active.get() || coach_preview_active {adaptive_status.get().map(|status|view!{<p class="adaptive-status" role="status">{status.reason()}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
+      {move || if adaptive_session_active.get() || coach_preview_active {adaptive_status.get().and_then(|status| status.guidance_text()).map(|text| view!{<p class="coach-guidance" role="status">{text}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
+      {move || if adaptive_session_active.get() || coach_preview_active {adaptive_status.get().and_then(|status| status.guidance_success()).map(|text| view!{<p class="coach-guidance-success" role="status" aria-atomic="true">{text}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
       {coach_preview_active.then(|| view!{<span class="sr-only" data-coach-preview-codes=coach_preview_codes.clone()>{coach_preview_codes.clone()}</span>})}
       {move || coach_plan.get().map(|plan| view!{
         <p class="coach-plan" role="status" aria-atomic="true">

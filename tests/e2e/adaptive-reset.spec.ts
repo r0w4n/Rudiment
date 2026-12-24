@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect, setCountIn} from './fixtures';
+import { startIncompleteHitter } from './adaptive-input';
 
 // Issue 130: Reset during Adaptive Training must restart the current adaptive
 // activity instead of initialising a new adaptive session. The active
@@ -90,6 +91,10 @@ test('single-bar reset keeps the guided bar and the adjusted tempo', async ({ pa
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
   await expect(tempoLabel(page)).toHaveText('240 BPM');
+  // Play a usable but difficult attempt stream (half the notes missed). A
+  // silent run is missing input, which Coach C04 never turns into a tempo
+  // reduction or a focused-bar decision.
+  await startIncompleteHitter(page);
 
   // Play nothing: sustained difficulty eventually lowers the tempo to the
   // supported floor and enters guided bar practice.
