@@ -529,6 +529,7 @@ pub(super) fn live_judgement_for_hit(
             note_score: context.config.note_score(error_ms),
             event_id: Some(format!("{:.3}", observed.timestamp_ms)),
             confirmed: false,
+            suppressed: false,
         };
     }
 
@@ -557,5 +558,6 @@ pub(super) fn live_judgement_for_hit(
         note_score: 0.0,
         event_id: Some(format!("{:.3}", observed.timestamp_ms)),
         confirmed: false,
+        suppressed: false,
     }
 }

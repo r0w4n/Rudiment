@@ -11,6 +11,7 @@
     "tests/unit/count-in-origin.test.mjs",
     "tests/unit/metronome-lights.test.mjs",
     "tests/unit/click-mix.test.mjs",
+    "tests/unit/gap-click.test.mjs",
     "tests/unit/test-coverage-policy.test.mjs",
     "tests/unit/browser-sharding.test.mjs",
     "tests/unit/browser-evidence.test.mjs",

@@ -43,6 +43,7 @@
     "tests/e2e/kit-mapping.spec.ts",
     "tests/e2e/library-search-favourites.spec.ts",
     "tests/e2e/metronome-header-layout.spec.ts",
+    "tests/e2e/metronome-gap.spec.ts",
     "tests/e2e/midi-diagnostics-gating.spec.ts",
     "tests/e2e/playhead-projection.spec.ts",
     "tests/e2e/playhead-system-bounds.spec.ts",

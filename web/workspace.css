@@ -216,6 +216,17 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .visual-metronome:not(.count-in) .visual-metronome-beat-group.muted .visual-metronome-subdivision .visual-metronome-highlight{background:transparent;border:1px dashed #98a39d;box-shadow:none}
 .visual-metronome:not(.count-in) .visual-metronome-beat-group.muted .visual-metronome-subdivision .visual-metronome-glow{display:none}
 .visual-metronome-beats i.current::before{opacity:1}
+/* D5: during a quiet bar with hidden visual support the bridge releases the
+   lit indicator exactly at the bar boundary and skips per-step arming, so no
+   pulse cue reveals the beat. The strip keeps its static geometry (essential
+   exercise information) and the dimmed treatment states that the cycle is in
+   its quiet span; fully unsupported timing (silent quiet bars) dims further
+   so quiet-audio practice and no-support practice stay visually distinct. */
+.visual-metronome.gap-quiet .visual-metronome-beats i::before{opacity:.35}
+.visual-metronome.gap-quiet .visual-metronome-beats i.current::before{opacity:.35}
+.visual-metronome.gap-quiet .visual-metronome-glow{display:none}
+.visual-metronome.gap-quiet.gap-unsupported .visual-metronome-beats i::before{opacity:.18;border:1px dashed #98a39d66}
+.visual-metronome.gap-quiet.gap-unsupported .visual-metronome-beats i.current::before{opacity:.18}
 /* Responsive tiers change the reserved geometry by viewport only - never by
    subdivision - so anchors stay put while resizing or changing clicks. */
 /* Below 761px the centred header leaves the metronome less room, so the light
@@ -454,8 +465,8 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-popover .metronome-scheduling-help{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .metronome-popover .inline-select button{padding:0 10px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:transparent;color:var(--accent-raised);font:700 10px Manrope}
 .metronome-popover input[type=range]{width:100%;accent-color:var(--accent-raised)}
-.metronome-mix,.metronome-pattern{grid-column:1/-1;border-top:1px solid var(--border-raised-soft);padding-top:5px}
-.metronome-mix summary,.metronome-pattern summary{display:flex;align-items:center;min-height:24px;padding:0 2px;cursor:pointer;font:700 9px var(--font-ui);color:var(--muted-raised)}
+.metronome-mix,.metronome-pattern,.metronome-gap{grid-column:1/-1;border-top:1px solid var(--border-raised-soft);padding-top:5px}
+.metronome-mix summary,.metronome-pattern summary,.metronome-gap summary{display:flex;align-items:center;min-height:24px;padding:0 2px;cursor:pointer;font:700 9px var(--font-ui);color:var(--muted-raised)}
 .metronome-mix-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;margin-top:5px}
 .metronome-mix-grid label{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:1px;min-width:0;font-size:9px;font-weight:700;color:var(--muted-raised)}
 .metronome-mix-grid input[type=range]{grid-column:1/-1}
@@ -475,6 +486,22 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-pattern-presets button{min-height:22px;padding:0 7px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:transparent;color:var(--ink-raised);font:700 8px var(--font-ui)}
 .metronome-pattern-presets button:disabled{opacity:.4}
 .metronome-pattern-body>small{font-size:9px;line-height:1.3;color:var(--muted-raised)}
+/* D5: gap practice reuses the disclosure and preset-row idioms of the click
+   mix and beat pattern, so the popover stays one interaction model. The
+   wrapper is transparent (display:contents) in the full-size layout and only
+   becomes a real grid in the compact layout, where the three summary rows
+   must share one line to keep the closed popover within its height budget. */
+.metronome-disclosures{display:contents}
+.metronome-gap-body{display:grid;gap:5px;margin-top:5px}
+.metronome-gap-presets{display:flex;flex-wrap:wrap;gap:4px}
+.metronome-gap-presets button{min-height:22px;padding:0 7px;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:transparent;color:var(--ink-raised);font:700 8px var(--font-ui)}
+.metronome-gap-presets button.selected{border-color:#43ad91;color:#43ad91}
+.metronome-gap-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 10px}
+.metronome-gap-grid label{display:grid;gap:1px;min-width:0;font-size:9px;font-weight:700;color:var(--muted-raised)}
+.metronome-gap-grid input[type=number]{min-height:24px;width:100%;border:1px solid var(--border-raised-input);border-radius:var(--radius-control);background:var(--surface-raised-input);color:var(--ink-raised);font:700 10px var(--font-ui);padding:0 6px}
+.metronome-gap-grid input[type=range]{width:100%;accent-color:var(--accent-raised)}
+.metronome-gap-grid output{font-variant-numeric:tabular-nums;color:var(--ink-raised)}
+.metronome-gap-body>small{font-size:9px;line-height:1.3;color:var(--muted-raised)}
 /* #54: the metronome pop-up gives tempo a dedicated full-width section.
    Issue 295 approves tempo-first ordering: the section is lifted to the top
    of the grid with `order:-1` (markup unchanged) and the divider moves to
@@ -513,9 +540,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
   /* Keep the advanced disclosures reachable on short landscape screens:
      their summary rows share one 20px line below the volume row, and an
      opened disclosure scrolls inside the popover rather than overflowing it. */
-  .metronome-popover .metronome-mix,.metronome-popover .metronome-pattern{grid-column:span 1;padding-top:2px}
-  .metronome-popover .metronome-mix summary,.metronome-popover .metronome-pattern summary{min-height:18px}
-  .metronome-popover .metronome-mix[open],.metronome-popover .metronome-pattern[open]{grid-column:1/-1}
+  .metronome-disclosures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-column:1/-1;gap:0 6px}
+  .metronome-popover .metronome-mix,.metronome-popover .metronome-pattern,.metronome-popover .metronome-gap{grid-column:span 1;padding-top:2px}
+  .metronome-popover .metronome-mix summary,.metronome-popover .metronome-pattern summary,.metronome-popover .metronome-gap summary{min-height:18px}
+  .metronome-popover .metronome-mix[open],.metronome-popover .metronome-pattern[open],.metronome-popover .metronome-gap[open]{grid-column:1/-1}
   .metronome-popover:has(details[open]){max-height:calc(100dvh - 64px);overflow-y:auto}
 }
 /* Media queries cannot observe CSS zoom: at 200% zoom a 720px-tall window
@@ -530,9 +558,10 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .metronome-compact .metronome-count-in,.metronome-compact .metronome-subdivision,.metronome-compact .metronome-timbre,.metronome-compact .metronome-volume{gap:1px}
 /* Keep the advanced disclosures reachable on short landscape screens (see
    the matching media-query rules above): one summary row, scroll when open. */
-.metronome-popover.metronome-compact .metronome-mix,.metronome-popover.metronome-compact .metronome-pattern{grid-column:span 1;padding-top:2px}
-.metronome-popover.metronome-compact .metronome-mix summary,.metronome-popover.metronome-compact .metronome-pattern summary{min-height:18px}
-.metronome-popover.metronome-compact .metronome-mix[open],.metronome-popover.metronome-compact .metronome-pattern[open]{grid-column:1/-1}
+.metronome-popover.metronome-compact .metronome-disclosures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-column:1/-1;gap:0 6px}
+.metronome-popover.metronome-compact .metronome-mix,.metronome-popover.metronome-compact .metronome-pattern,.metronome-popover.metronome-compact .metronome-gap{grid-column:span 1;padding-top:2px}
+.metronome-popover.metronome-compact .metronome-mix summary,.metronome-popover.metronome-compact .metronome-pattern summary,.metronome-popover.metronome-compact .metronome-gap summary{min-height:18px}
+.metronome-popover.metronome-compact .metronome-mix[open],.metronome-popover.metronome-compact .metronome-pattern[open],.metronome-popover.metronome-compact .metronome-gap[open]{grid-column:1/-1}
 .metronome-popover.metronome-compact:has(details[open]){max-height:calc(100dvh - 64px);overflow-y:auto}
 .metronome-compact select{height:26px}
 .metronome-compact .metronome-enabled{min-height:26px}

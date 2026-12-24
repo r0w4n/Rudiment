@@ -6,7 +6,7 @@
 //! frame scheduling that feed it.
 
 use leptos::prelude::*;
-use rudiment_core::practice::BarSequence;
+use rudiment_core::practice::{BarSequence, GapCycle};
 use rudiment_core::precision::project_judgement;
 use rudiment_core::{
     DEFAULT_MATCH_MS, Instrument, Judgement, ScoringFeedback, TempoChange, beat_at_elapsed_ms,
@@ -36,6 +36,13 @@ pub(super) struct LiveJudgement {
     pub(super) event_id: Option<String>,
     #[serde(default)]
     pub(super) confirmed: bool,
+    /// Whether the owning attempt's gap cycle withholds visual timing
+    /// feedback at this judgement's notated position (D5). Classified by
+    /// the attempt that produced the judgement at creation time, so a
+    /// successor launch can never re-label an outgoing attempt's drained
+    /// tail. Display-only: canonical scoring and history are untouched.
+    #[serde(default)]
+    pub(super) suppressed: bool,
 }
 
 pub(super) fn display_expected_id(id: &str) -> String {
@@ -45,6 +52,16 @@ pub(super) fn display_expected_id(id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
+/// The owning attempt's frozen gap classification context (D5): the cycle
+/// plus the executed bars performed before the attempt's timeline. Bound at
+/// creation so drained handoff feedback can never be re-labelled by a
+/// successor with a different scope or carry.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct GapFeedbackContext {
+    pub(super) cycle: GapCycle,
+    pub(super) bar_origin: usize,
+}
+
 pub(super) fn live_feedback_from_scoring(
     feedback: &[ScoringFeedback],
     sequence: &BarSequence,
@@ -52,6 +69,7 @@ pub(super) fn live_feedback_from_scoring(
     tempo_map: &[TempoChange],
     origin_ms: f64,
     latency_ms: f64,
+    gap: GapFeedbackContext,
 ) -> Vec<LiveJudgement> {
     feedback
         .iter()
@@ -62,18 +80,28 @@ pub(super) fn live_feedback_from_scoring(
             let actual_timeline_beat = result.actual_timestamp_ms.map(|timestamp| {
                 beat_at_elapsed_ms(timestamp - latency_ms - origin_ms, bpm, tempo_map)
             });
+            let iteration = expanded_id
+                .and_then(|id| id.rsplit_once("-loop"))
+                .and_then(|(_, suffix)| suffix.parse::<usize>().ok())
+                .and_then(|value| value.checked_sub(1))
+                .or_else(|| {
+                    actual_timeline_beat.map(|beat| {
+                        ((beat - sequence.origin()).max(0.0) / sequence.length()).floor() as usize
+                    })
+                });
+            // The suppression preference matches where the feedback paints:
+            // the expected position, falling back to the actual one for
+            // unmatched strikes. Unmappable positions stay visible.
+            let display_beat = result
+                .expected_beat
+                .map(|beat| sequence.display_beat(beat))
+                .or_else(|| {
+                    actual_timeline_beat
+                        .map(|beat| sequence.display_beat(beat.max(sequence.origin())))
+                });
             LiveJudgement {
                 expected_id: expanded_id.map(display_expected_id),
-                iteration: expanded_id
-                    .and_then(|id| id.rsplit_once("-loop"))
-                    .and_then(|(_, suffix)| suffix.parse::<usize>().ok())
-                    .and_then(|value| value.checked_sub(1))
-                    .or_else(|| {
-                        actual_timeline_beat.map(|beat| {
-                            ((beat - sequence.origin()).max(0.0) / sequence.length()).floor()
-                                as usize
-                        })
-                    }),
+                iteration,
                 expected_beat: result.expected_beat.map(|beat| sequence.display_beat(beat)),
                 actual_beat: actual_timeline_beat
                     .map(|beat| sequence.display_beat(beat.max(sequence.origin()))),
@@ -92,6 +120,15 @@ pub(super) fn live_feedback_from_scoring(
                     index
                 )),
                 confirmed: feedback.confirmed,
+                suppressed: display_beat.is_some_and(|display_beat| {
+                    gap.cycle.suppresses_display_beat(
+                        gap.bar_origin,
+                        sequence.bars(),
+                        sequence.bar_beats(),
+                        iteration.unwrap_or(0),
+                        display_beat,
+                    )
+                }),
             }
         })
         .collect()
@@ -332,5 +369,139 @@ impl FeedbackPresenter {
     fn bump(&self) {
         self.revision.set(self.revision.get() + 1);
         self.dirty.set(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rudiment_core::{Articulation, Exercise, ExpectedHit, Hand, Instrument, Judgement};
+
+    fn exercise_with_bars(bars: usize) -> Exercise {
+        let hits = (0..bars)
+            .map(|bar| ExpectedHit {
+                id: format!("h{bar}"),
+                tick: (bar as f64 * 4.0 * 480.0) as u64,
+                beat: bar as f64 * 4.0,
+                notation_beat: bar as f64 * 4.0,
+                raw_duration_ticks: None,
+                notation_duration_beats: 0.25,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Unspecified,
+                velocity: 100,
+                accent: false,
+                grace: false,
+                hand: Hand::R,
+                channel: 9,
+                note: 38,
+            })
+            .collect();
+        Exercise {
+            id: "test".into(),
+            title: "Test".into(),
+            content_hash: "hash".into(),
+            schema_version: 1,
+            ticks_per_beat: 480,
+            tempo_bpm: 60.0,
+            tempo_map: Vec::new(),
+            end_tick: 0,
+            meter_numerator: 4,
+            meter_denominator: 4,
+            hits,
+            track_names: vec![],
+            playable_tracks: vec![],
+            selected_track: 0,
+            warnings: vec![],
+        }
+    }
+
+    fn matched_hit(expected_beat: f64) -> ScoringFeedback {
+        ScoringFeedback {
+            result: rudiment_core::HitResult {
+                expected_id: Some("note-1".into()),
+                expected_beat: Some(expected_beat),
+                expected_timestamp_ms: Some(expected_beat * 1000.0),
+                observed_ms: Some(expected_beat * 1000.0),
+                actual_timestamp_ms: Some(expected_beat * 1000.0),
+                error_ms: Some(0.0),
+                window_ms: 100.0,
+                instrument: Instrument::Snare,
+                midi_note: Some(38),
+                judgement: Judgement::Perfect,
+                excellent: true,
+                note_score: 100.0,
+                missed: false,
+            },
+            confirmed: true,
+        }
+    }
+
+    #[test]
+    fn live_feedback_classification_binds_to_the_owning_attempt() {
+        // Selected bars 2 and 5 of a 6-bar exercise in 4/4 at 60 BPM. The
+        // cycle is 2/2 with hidden visual support.
+        let exercise = exercise_with_bars(6);
+        let sequence = BarSequence::new(&exercise, &[2, 5]);
+        let gap = GapCycle {
+            audible_bars: 2,
+            quiet_bars: 2,
+            enabled: true,
+            ever_active: true,
+            quiet_volume: 0.0,
+            hide_visual: true,
+        };
+        // Expected beat 8.5 paints in source bar 2 (executed bar 0 -> audible);
+        // 20.5 paints in source bar 5 (iteration 1 -> executed 3 -> quiet).
+        let update = live_feedback_from_scoring(
+            &[matched_hit(8.5), matched_hit(20.5)],
+            &sequence,
+            60.0,
+            &[],
+            0.0,
+            0.0,
+            GapFeedbackContext {
+                cycle: gap,
+                bar_origin: 0,
+            },
+        );
+        assert_eq!(update.len(), 2);
+        assert!(!update[0].suppressed);
+        assert!(update[1].suppressed);
+        // The classification is per entry and stable: quiet-audio practice
+        // (hide option off) keeps the same position visible.
+        let quiet_audio = GapCycle {
+            hide_visual: false,
+            ..gap
+        };
+        let update = live_feedback_from_scoring(
+            &[matched_hit(20.5)],
+            &sequence,
+            60.0,
+            &[],
+            0.0,
+            0.0,
+            GapFeedbackContext {
+                cycle: quiet_audio,
+                bar_origin: 0,
+            },
+        );
+        assert!(!update[0].suppressed);
+        // A carried origin (resume after a chunk relaunch) shifts the
+        // classification exactly like the click scheduler: with 3 executed
+        // bars already performed in a 2/2 cycle, the position that was
+        // audible at origin 0 is quiet now.
+        let update = live_feedback_from_scoring(
+            &[matched_hit(8.5)],
+            &sequence,
+            60.0,
+            &[],
+            0.0,
+            0.0,
+            GapFeedbackContext {
+                cycle: gap,
+                bar_origin: 3,
+            },
+        );
+        assert!(update[0].suppressed);
     }
 }
