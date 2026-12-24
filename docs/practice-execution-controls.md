@@ -34,6 +34,7 @@ a settled summary, never a playback-completion event alone.
 | Subdivision | `subdivision` signal (persisted as `subdivision`) | next start or resume, passed to the bridge in the launch options |
 | Click mix | `click_mix` signal (`rudiment_core::practice::ClickMix`, persisted as `clickMix`) | immediately for later clicks through the bridge's `setClickMix`; the launch options carry the current mix |
 | Beat pattern | `beat_pattern` signal (`rudiment_core::practice::BeatPattern`, persisted as `beatPattern`) | immediately for later clicks through the bridge's `setBeatPattern`; the launch options carry the per-beat codes. Count-in clicks are exempt and always use the standard pattern text and levels |
+| Gap cycle | `gap_cycle` signal (`rudiment_core::practice::GapCycle`, persisted as `gap`) | next start: the launch options freeze the cycle and its resume shift (`barOrigin`). Quiet bars scale the resolved click level, keep the click on the grid, exempt the count-in, and — with the hide-visual option — release the metronome light, rest the playhead at the quiet bar's first beat and withhold live timing feedback whose notated position lies in a quiet bar |
 | Count-in | `count_in` signal (persisted as `countInBars`) | next start: `ExecutionStart` decides whether preparation is scheduled |
 | Selection | `selected_bars` plus the adaptive scope, projected through `bar_sequence` | exercise load, bar picker, launch, presentation |
 | Repetition | `loops` signal, projected through `Repetition` | loop readout, transport chunking, completion/drain |
@@ -107,8 +108,11 @@ bridge responsibilities, not a second scheduler.
   out-of-range selections, non-contiguous ordering, legacy range migration,
   fixed/continuous repetition, bounded transport chunking, completion versus
   settled scoring, timeline mapping, per-bar tempo rebasing, loop-tagged hit
-  expansion, repeat segments, tempo/subdivision/count-in values, shared tempo
+  expansion, repeat segments, tempo/subdivision/count-in values, gap cycle
+  validation/phase/scale/lenient storage (D5), shared tempo
   scaling and seamless transition boundaries.
+- `web/js/gap-click.mjs` mirrors the gap phase, click scale and
+  feedback-bar mapping for the browser (`tests/unit/gap-click.test.mjs`).
 - `web/src/main.rs` tests: score ordering, repeated-bar feedback, selected-bar
   scoring time, tempo retiming, seamless transition preparation, restart versus
   continuation, deferred-handoff revalidation, loop identity and presentation

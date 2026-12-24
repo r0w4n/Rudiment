@@ -1,7 +1,7 @@
 //! Persisted player profiles and settings.
 
 use leptos::prelude::*;
-use rudiment_core::practice::{BeatPattern, ClickMix};
+use rudiment_core::practice::{BeatPattern, ClickMix, GapCycle};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -54,6 +54,9 @@ pub(super) struct Settings {
     pub(super) click_mix: Option<ClickMix>,
     /// Per-main-beat accent/mute pattern (D4). Absent means the standard one.
     pub(super) beat_pattern: Option<BeatPattern>,
+    /// Repeating audible/quiet bar cycle for manual practice (D5). Absent or
+    /// with no quiet bars means today's continuous click.
+    pub(super) gap: Option<GapCycle>,
     pub(super) snare_volume: Option<f64>,
     pub(super) snare_muted: Option<bool>,
     pub(super) snare_reference_mode: Option<String>,
@@ -141,6 +144,7 @@ pub(super) fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSet
     field!("clickVolume", click_volume, f64);
     field!("clickMix", click_mix, ClickMix);
     field!("beatPattern", beat_pattern, BeatPattern);
+    field!("gap", gap, GapCycle);
     field!("snareVolume", snare_volume, f64);
     field!("snareMuted", snare_muted, bool);
     field!("snareReferenceMode", snare_reference_mode, String);

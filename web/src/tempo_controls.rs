@@ -4,8 +4,8 @@
 use leptos::prelude::*;
 use rudiment_core::Exercise;
 use rudiment_core::practice::{
-    BeatPattern, BeatPreset, BeatState, ClickMix, CountIn, Subdivision, TEMPO_MAX_BPM as TEMPO_MAX,
-    TEMPO_MIN_BPM as TEMPO_MIN, Tempo,
+    BeatPattern, BeatPreset, BeatState, ClickMix, CountIn, GapCycle, GapPreset, Subdivision,
+    TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, Tempo,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -268,6 +268,7 @@ fn MetronomeSharedFields(
     click_mix: RwSignal<ClickMix>,
     beat_pattern: RwSignal<BeatPattern>,
     beat_cells: Memo<usize>,
+    gap_cycle: RwSignal<GapCycle>,
     snare_volume: RwSignal<f64>,
     snare_muted: RwSignal<bool>,
     save: Rc<dyn Fn()>,
@@ -280,6 +281,7 @@ fn MetronomeSharedFields(
     // local stored value.
     let save_mix_positions = StoredValue::new_local(save.clone());
     let save_pattern = StoredValue::new_local(save.clone());
+    let save_gap = StoredValue::new_local(save.clone());
     view! {
       <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_stored(event_target_value(&event).parse().unwrap_or(1)).stored());save_count();}><option value="0">"Off"</option><option value="3">"Half bar"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
       <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(Subdivision::from_stored(event_target_value(&event).parse().unwrap_or(1)).steps());save_subdivision();}>{Subdivision::ALL.into_iter().map(|grid| view!{<option value=grid.steps().to_string()>{grid.label()}</option>}).collect_view()}</select></label>
@@ -295,6 +297,7 @@ fn MetronomeSharedFields(
       }>"Preview"</button></div></label>
       <small role="alert" class=move || if error.get().is_some(){"metronome-preview-error"}else{"metronome-preview-error hidden"}>{move || error.get().unwrap_or_default()}</small>
       <label class="metronome-volume">"Metronome volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || click_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);click_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},value);save();}/></label>
+      <div class="metronome-disclosures">
       <details class="metronome-mix">
         <summary>"Click mix"</summary>
         <div class="metronome-mix-grid">
@@ -345,6 +348,71 @@ fn MetronomeSharedFields(
           <small>"Muted beats stay on the click grid but sound nothing, including their subdivisions."</small>
         </div>
       </details>
+      <details class="metronome-gap">
+        <summary>"Gap practice"</summary>
+        <div class="metronome-gap-body">
+          <label class="toggle-row metronome-gap-enabled"><span>"Repeating quiet bars"</span><input type="checkbox" prop:checked=move || gap_cycle.get().is_active() on:change=move |event|{
+            let enabled=event_target_checked(&event);
+            gap_cycle.update(move |gap| {
+              if enabled {
+                // Enabling offers a reduced-volume cycle as the starting
+                // point; a player who wants fully silent quiet bars sets the
+                // volume slider to zero. Disabling keeps the counts and
+                // volume so re-enabling restores the previous cycle.
+                if gap.quiet_bars == 0 {
+                    gap.quiet_bars = 2;
+                }
+                if gap.quiet_volume <= 0.0 {
+                    gap.quiet_volume = 0.25;
+                }
+                gap.audible_bars = gap.audible_bars.max(1);
+              } else {
+                gap.quiet_bars = 0;
+              }
+            });
+            save_gap.get_value()();
+          }/></label>
+          <div class="metronome-gap-presets" role="group" aria-label="Gap practice presets">
+            {move || GapPreset::ALL.into_iter().map(|preset| {
+              let (audible, quiet)=preset.bars();
+              let selected=move || {
+                let gap=gap_cycle.get();
+                gap.is_active() && gap.audible_bars==audible && gap.quiet_bars==quiet
+              };
+              view!{
+                <button type="button" class=move || if selected(){"gap-option selected"}else{"gap-option"} title=format!("Cycle of {audible} audible bars and {quiet} quiet bars") on:click=move |_|{
+                  gap_cycle.update(move |gap|{ gap.audible_bars=audible; gap.quiet_bars=quiet; });
+                  save_gap.get_value()();
+                }>{preset.label()}</button>
+              }
+            }).collect_view()}
+          </div>
+          <div class="metronome-gap-grid">
+            <label>"Audible bars"<input aria-label="Audible bars in the gap cycle" type="number" min="1" max="8" step="1" prop:value=move || gap_cycle.get().audible_bars.to_string() on:change=move |event|{
+              let value=event_target::<web_sys::HtmlInputElement>(&event).value().parse::<u8>().unwrap_or(gap_cycle.get_untracked().audible_bars).clamp(1,GapCycle::MAX_BARS);
+              gap_cycle.update(move |gap|{gap.audible_bars=value;});
+              save_gap.get_value()();
+            }/></label>
+            <label>"Quiet bars"<input aria-label="Quiet bars in the gap cycle" type="number" min="1" max="8" step="1" prop:value=move || gap_cycle.get().quiet_bars.max(1).to_string() on:change=move |event|{
+              let value=event_target::<web_sys::HtmlInputElement>(&event).value().parse::<u8>().unwrap_or(gap_cycle.get_untracked().quiet_bars.max(1)).clamp(1,GapCycle::MAX_BARS);
+              gap_cycle.update(move |gap|{gap.quiet_bars=value;});
+              save_gap.get_value()();
+            }/></label>
+            <label>"Quiet volume"<input aria-label="Quiet bar click volume" type="range" min="0" max="1" step="0.05" prop:value=move || gap_cycle.get().quiet_volume on:input=move |event|{
+              let value=event_target_value(&event).parse().unwrap_or(0.0);
+              gap_cycle.update(move |gap|{gap.quiet_volume=value;});
+              save_gap.get_value()();
+            }/><output>{move || format!("{:.0}%",gap_cycle.get().quiet_volume*100.0)}</output></label>
+          </div>
+          <label class="toggle-row metronome-gap-visual"><span>"Hide visual timing in quiet bars"</span><input type="checkbox" prop:checked=move || gap_cycle.get().hide_visual on:change=move |event|{
+            let hide=event_target_checked(&event);
+            gap_cycle.update(move |gap|{gap.hide_visual=hide;});
+            save_gap.get_value()();
+          }/></label>
+          <small>"The cycle follows the bars you actually play, repeats across loops and restarts when you start or reset. The count-in always sounds normally. Changes apply on the next start."</small>
+        </div>
+      </details>
+      </div>
     }
 }
 
@@ -359,6 +427,7 @@ pub(super) fn MetronomeSettings(
     click_mix: RwSignal<ClickMix>,
     beat_pattern: RwSignal<BeatPattern>,
     beat_cells: Memo<usize>,
+    gap_cycle: RwSignal<GapCycle>,
     snare_volume: RwSignal<f64>,
     snare_muted: RwSignal<bool>,
     error: RwSignal<Option<String>>,
@@ -374,8 +443,8 @@ pub(super) fn MetronomeSettings(
     if popup {
         view! {
           <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
-          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=beat_cells snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
-          <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
+          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=beat_cells gap_cycle=gap_cycle snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
+          <small class="metronome-scheduling-help">"Count-in and gap practice apply on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
           <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() default_bpm=default_bpm popup=true/>
         }
         .into_any()
@@ -383,8 +452,8 @@ pub(super) fn MetronomeSettings(
         view! {
           <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
           <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() default_bpm=default_bpm popup=false/>
-          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=beat_cells snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
-          <small class="metronome-scheduling-help">"Count-in applies on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
+          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=beat_cells gap_cycle=gap_cycle snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
+          <small class="metronome-scheduling-help">"Count-in and gap practice apply on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
         }
         .into_any()
     }

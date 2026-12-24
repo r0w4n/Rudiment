@@ -17,10 +17,10 @@ use rudiment_core::learning::{
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
-    ExecutionStart, Repetition, ScoringHit, Subdivision, Tempo, beats_per_bar, exercise_beats,
-    expanded_sequence_scoring_hits, expanded_sequence_tempo_map, expected_notes_per_bar,
-    legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_sequence_tempo_map,
-    scaled_tempo_map, scoring_hits_in_bar, total_bars,
+    ExecutionStart, GapCycle, Repetition, ScoringHit, Subdivision, Tempo, beats_per_bar,
+    exercise_beats, expanded_sequence_scoring_hits, expanded_sequence_tempo_map,
+    expected_notes_per_bar, legacy_selected_bars, repeat_bar_segment, retime_tempo_map,
+    scaled_sequence_tempo_map, scaled_tempo_map, scoring_hits_in_bar, total_bars,
 };
 #[cfg(test)]
 use rudiment_core::practice::{
@@ -863,6 +863,10 @@ fn App() -> impl IntoView {
     let click_mix = RwSignal::new(ClickMix::default());
     // D4: per-main-beat accent/mute pattern; empty = standard.
     let beat_pattern = RwSignal::new(BeatPattern::default());
+    // D5: repeating audible/quiet bar cycle for manual practice. Disabled by
+    // default; a launch freezes its copy so a mid-run edit applies on the
+    // next start, exactly like the count-in.
+    let gap_cycle = RwSignal::new(GapCycle::default());
     let snare_volume = RwSignal::new(0.72);
     let snare_muted = RwSignal::new(false);
     let snare_reference_mode = RwSignal::new("hits".to_string());
@@ -1650,6 +1654,7 @@ fn App() -> impl IntoView {
         click_volume: Some(click_volume.get()),
         click_mix: Some(click_mix.get()),
         beat_pattern: Some(beat_pattern.get()),
+        gap: Some(gap_cycle.get()),
         snare_volume: Some(snare_volume.get()),
         snare_muted: Some(snare_muted.get()),
         snare_reference_mode: Some(snare_reference_mode.get()),
@@ -2267,7 +2272,33 @@ fn App() -> impl IntoView {
             };
             let continuous_diagnosis_for_frame = continuous_diagnosis.clone();
             let continuous_diagnosis_for_done = continuous_diagnosis.clone();
-            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"clickMix":serde_json::to_value(click_mix.get_untracked()).unwrap_or(serde_json::Value::Null),"beatPattern":beat_pattern.get_untracked().codes(),"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
+            // D5: the gap cycle is frozen per launch with its bar shift. The
+            // cycle is a function of executed bars, so a launch that begins
+            // later in the timeline (a resume, or a repeat relaunch of a
+            // segment) continues the cycle from the bar it begins in, while a
+            // fresh start at the sequence origin begins the cycle at its
+            // first bar. A seamless continuation adopts the running transport
+            // at a musical boundary and starts its cycle at its own first
+            // bar, so the boundary click always sounds and the seam stays
+            // safe. The exercise-axis beat the run's practice resumes at is
+            // `offset - count_beats`; a fresh start begins before the first
+            // practice bar (negative, clamped to zero).
+            let gap = gap_cycle.get_untracked().clamped();
+            let gap_bar_origin = if continuation {
+                0
+            } else {
+                ((offset - count_beats - range_start) / bar_beats)
+                    .floor()
+                    .max(0.0) as usize
+            };
+            let gap_launch = serde_json::json!({
+                "audibleBars": gap.audible_bars,
+                "quietBars": gap.quiet_bars,
+                "quietVolume": gap.quiet_volume,
+                "hideVisual": gap.hide_visual,
+                "barOrigin": gap_bar_origin,
+            });
+            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"clickMix":serde_json::to_value(click_mix.get_untracked()).unwrap_or(serde_json::Value::Null),"beatPattern":beat_pattern.get_untracked().codes(),"gap":gap_launch,"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
             let initial_visible_loop = sequence.repetition_at(offset);
@@ -5229,6 +5260,11 @@ fn App() -> impl IntoView {
                     beat_pattern.set(v.clone());
                     set_beat_pattern(&v.codes());
                 }
+                if let Some(v) = saved.gap {
+                    // The cycle is launch-frozen, so restoring the signal is
+                    // enough; the next start picks it up like the count-in.
+                    gap_cycle.set(v.clamped());
+                }
                 if let Some(v) = saved.snare_volume {
                     snare_volume.set(v);
                 }
@@ -5998,7 +6034,7 @@ fn App() -> impl IntoView {
                     </button>
                     <div id="metronome-popover" class=move || if context_popup.get()==Some(ContextPopup::Metronome){"bar-selection-popover metronome-popover"}else{"bar-selection-popover metronome-popover hidden"} role="dialog" aria-label="Metronome">
                       <div class="bar-selection-popover-head"><strong>"Metronome"</strong><button class="bar-selection-close" type="button" aria-label="Close metronome settings" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Metronome);}><X size=15/></button></div>
-                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=metronome_beats snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=true/>
+                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=metronome_beats gap_cycle=gap_cycle snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=true/>
                     </div>
                   </div>
                 </div>
@@ -6368,7 +6404,7 @@ fn App() -> impl IntoView {
                            pending_reset_settings.set(false);
                            let promise=reset_local_setup();
                            app_mode.set(AppMode::Practice);
-                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);click_mix.set(ClickMix::default());apply_click_mix(ClickMix::default());beat_pattern.set(BeatPattern::default());set_beat_pattern("");snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();trial_prompt.set(None);trial_precision_hold.set(None);trial_session_view.get_value().borrow_mut().take();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
+                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);click_mix.set(ClickMix::default());apply_click_mix(ClickMix::default());beat_pattern.set(BeatPattern::default());set_beat_pattern("");gap_cycle.set(GapCycle::default());snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();trial_prompt.set(None);trial_precision_hold.set(None);trial_session_view.get_value().borrow_mut().take();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
                            spawn_local(async move{if let Err(error)=JsFuture::from(promise).await{settings_error.set(Some(format!("Local setup could not be reset: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});
                          }>"Reset"</button>
                        </div>

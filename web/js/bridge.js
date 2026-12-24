@@ -4,6 +4,13 @@ import { createHighwaySvg } from './highway-svg.mjs';
 import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-in-origin.mjs';
 import { isMetronomeMainBeat, metronomeIndicator } from './metronome-lights.mjs';
 import { clickAccented, clickLevel, normaliseClickMix } from './click-mix.mjs';
+import {
+  executedBarOf,
+  gapPhase,
+  gapSuppressesJudgement,
+  gapUnsupported,
+  normaliseGap,
+} from './gap-click.mjs';
 import { createExerciseLoad } from './exercise-load.mjs';
 import { createMidiInput } from './midi-input.mjs';
 import { createStorage } from './storage.mjs';
@@ -426,6 +433,19 @@ const visualMetronome = {
     }
     dot.lightAnimation.startTime=startTime;
   },
+  // Turn every lit indicator off at an exact audio-timeline moment. Gap
+  // cycles release the visual timing reference precisely when a quiet bar
+  // begins, instead of holding the last audible bar's highlight while the
+  // per-step arming is suppressed.
+  release(performanceTime){
+    if(!diagnostics.metronomeVisual)return;
+    const root=this.metronomeRoot();if(!root)return;
+    // One explicit query per release (once per quiet-bar boundary): the
+    // cached dots may belong to a replaced markup group, and the release
+    // must never leave a stale dot lit.
+    const dots=root.querySelectorAll('.visual-metronome-beats i');
+    for(const dot of dots)if(dot.classList.contains('current'))this.lightTransition(dot,false,performanceTime);
+  },
   // The trigger's accessible name keeps the current tempo (the visible BPM
   // label is reactive) and adds the live transport state. During the count-in
   // it says "count-in" rather than an unexplained uppercase "COUNT IN".
@@ -440,7 +460,7 @@ const visualMetronome = {
     // Publish scheduled and observed timing for profiling and browser tests.
     root.dataset.pulse=String(event.step);root.dataset.scheduledAt=String(event.performanceTime);
   },
-  render(beat,meter,subdivision,now){
+  render(beat,meter,subdivision,now,gapQuiet=false,gapUnsupported=false){
     if(diagnostics.metronomeVisual){
       const root=this.metronomeRoot();if(!root)return;
       // The label follows the bar, not a rounded beat count: a 3/8 bar is 1.5
@@ -452,11 +472,17 @@ const visualMetronome = {
       const count=beat<0;
       const beatInBar=Math.min(meterCells-1,Math.floor(((beat%meter)+meter)%meter));
       const last=this.lastDisplayBeat;
-      if(!last||last.count!==count||last.beatInBar!==beatInBar||last.meter!==meter){
-        this.lastDisplayBeat={count,beatInBar,meter};
+      // The gap phase joins the change detection: a 1-beat bar always shows
+      // beatInBar 0, so the quiet transition must not depend on it.
+      if(!last||last.count!==count||last.beatInBar!==beatInBar||last.meter!==meter||last.gapQuiet!==gapQuiet){
+        this.lastDisplayBeat={count,beatInBar,meter,gapQuiet};
         if(!last)root.classList.add('active');
         if(!last||last.count!==count)root.classList.toggle('count-in',count);
-        root.setAttribute('aria-label',this.accessibleLabel(`${count?'count-in':'PLAY'}, beat ${beatInBar+1} of ${meterCells}`));
+        root.classList.toggle('gap-quiet',gapQuiet);
+        // The quiet state is announced, and fully unsupported timing (silent
+        // quiet bars with hidden cues) is distinguished from quiet-audio
+        // practice so the player knows which conditions they are playing in.
+        root.setAttribute('aria-label',this.accessibleLabel(`${count?'count-in':'PLAY'}, beat ${beatInBar+1} of ${meterCells}${gapQuiet?' — quiet bar'+(gapUnsupported?', no timing support':''):''}`));
       }
       if(performanceProfile.enabled){
         const step=Math.floor(beat*Math.max(1,subdivision));
@@ -475,6 +501,8 @@ const visualMetronome = {
   clearLabels(){
     const root=this.metronomeRoot();if(!root)return;
     root.classList.remove('count-in');
+    root.classList.remove('gap-quiet');
+    root.classList.remove('gap-unsupported');
     root.classList.remove('active');
     this.lastDisplayBeat=null;this.lastDiagnosticStep=null;
     delete root.dataset.beat;delete root.dataset.step;
@@ -668,7 +696,12 @@ function scoreBeatForDisplay(musicalBeat, offset, options){
 
 // Tone.Transport is the single musical transport; source nodes use callback audio time.
 const audio = {
-  raw: null, snareGain: null, clickGain: null, master: null, clickMix: normaliseClickMix(null), beatPattern: '', buffers: [], buffersPromise: null, drumBuffers: {}, drumBuffersPromise: null, drumSampleErrors: {}, drumStarts: {kick:0,closed_hat:0,pedal_hat:0,open_hat:0}, openHatVoices:new Set(), metronomeBuffers: {}, metronomeBuffersPromise: null, metronomeSampleErrors: {}, layerGains: [], layerPeaks: [], sampleErrors: [], snareStarts: 0, lastSnareError: null, lastMetronomeError:null, voices:new Set(), scheduledVoices:new Set(), raf: 0, generation: 0, state: 'locked', activeRun:null, lastBeat:0,
+  raw: null, snareGain: null, clickGain: null, master: null, clickMix: normaliseClickMix(null), beatPattern: '',
+  // Gap-cycle launch state (D5). Frozen per launch like the count-in, and
+  // kept after the run ends so the pause-flush's final feedback commit still
+  // filters against the same cycle the run used.
+  gap: normaliseGap(null), gapContext: null,
+  buffers: [], buffersPromise: null, drumBuffers: {}, drumBuffersPromise: null, drumSampleErrors: {}, drumStarts: {kick:0,closed_hat:0,pedal_hat:0,open_hat:0}, openHatVoices:new Set(), metronomeBuffers: {}, metronomeBuffersPromise: null, metronomeSampleErrors: {}, layerGains: [], layerPeaks: [], sampleErrors: [], snareStarts: 0, lastSnareError: null, lastMetronomeError:null, voices:new Set(), scheduledVoices:new Set(), raf: 0, generation: 0, state: 'locked', activeRun:null, lastBeat:0,
   // Continuous adaptive attempts (issue 127): the transport click repeat's
   // event id (cleared when a successor adopts the still-running clock), how
   // many successor attempts adopted the running transport, and a bounded log
@@ -912,6 +945,20 @@ const audio = {
   setBeatPattern(codes) {
     this.beatPattern = typeof codes === 'string' ? codes : '';
   },
+  // The launch supplies the frozen gap cycle and the context the feedback
+  // filter needs (selected bars on the display axis and the resume shift).
+  // The context survives the run's teardown so the pause-flush's final
+  // commit filters against the same cycle the run scheduled with.
+  setGap(gap, context = null) {
+    this.gap = normaliseGap(gap);
+    this.gapContext = this.gap.quietBars > 0
+      ? {
+          bars: Array.isArray(context?.bars) ? context.bars.map(bar => Number(bar)).filter(Number.isFinite) : null,
+          barBeats: Number(context?.barBeats),
+          barOrigin: this.gap.barOrigin,
+        }
+      : null;
+  },
   click(time, accent = false, timbre = 'woodblock', sink = null, level = 1) {
     const profileStart=performanceProfile.enabled?performance.now():0;
     const samplePath=metronomeSampleFiles[timbre]?.[accent?'accent':'regular'];
@@ -1017,6 +1064,9 @@ const audio = {
     // changes then reach the scheduler through setClickMix.
     if(options.clickMix)this.setClickMix(options.clickMix);
     if(options.beatPattern!==undefined)this.setBeatPattern(options.beatPattern);
+    // D5: the launch's gap cycle is frozen for the attempt, exactly like the
+    // count-in configuration; changing it applies on the next start.
+    if(options.gap!==undefined)this.setGap(options.gap,{bars:options.displayBars,barBeats:options.meter});
     const previousRun=this.activeRun;
     let adopt=null;
     if(options.continuation&&previousRun&&!previousRun.superseded&&Tone.getTransport().state==='started'
@@ -1152,11 +1202,25 @@ const audio = {
       // Count-in is the timing reference, so the beat pattern applies to the
       // exercise grid only; the mix still controls its relative levels.
       const pattern=countIn?'':this.beatPattern;
-      const level=clickLevel(this.clickMix,position,barAccent,beatIndex,pattern);
+      // D5 gap cycle: quiet bars scale the resolved mix level by the quiet
+      // volume (fully silent at zero) while the click stays on the grid, so
+      // scheduling, the light sequence and scoring evidence are untouched.
+      // Count-in beats project before the exercise axis and never enter the
+      // cycle: the count-in remains the normal timing reference.
+      const gapBar=countIn?null:executedBarOf(beat,offset,options.meter);
+      const gapQuiet=gapBar!=null&&gapPhase(this.gap,this.gap.barOrigin+gapBar)==='quiet';
+      const gapScale=gapQuiet?this.gap.quietVolume:1;
+      const level=clickLevel(this.clickMix,position,barAccent,beatIndex,pattern)*gapScale;
       const accented=clickAccented(position,barAccent,beatIndex,pattern);
       if(this.clickLog.length>=64)this.clickLog.shift();
-      this.clickLog.push({performanceTime:clickPerformance,beat,level,accented});
-      visualMetronome.schedule(clickPerformance,beat,options.meter,subdivision);
+      this.clickLog.push({performanceTime:clickPerformance,beat,level,accented,quiet:gapQuiet});
+      if(gapQuiet&&this.gap.hideVisual){
+        // The quiet bar hides its visual timing reference. The release is
+        // scheduled on the quiet bar's downbeat so the lit indicator turns
+        // off exactly when the click goes quiet, and the per-step arming
+        // (which would reveal the pulse) is skipped for the whole bar.
+        if(stepInBar===0)visualMetronome.release(clickPerformance);
+      }else visualMetronome.schedule(clickPerformance,beat,options.meter,subdivision);
       if(options.metronome)this.click(time,accented,options.timbre,null,level);
     };
     // Count-in uses its own grid. Practice resumes on the original exercise
@@ -1227,10 +1291,16 @@ const audio = {
       const firstAccent=firstStepInBar===0;
       const firstPosition=((firstStep%subdivision)+subdivision)%subdivision;
       const firstBeatIndex=Math.floor(firstStepInBar/subdivision);
-      const firstLevel=clickLevel(this.clickMix,firstPosition,firstAccent,firstBeatIndex,this.beatPattern);
+      // A resumed run can open inside a quiet bar (the cycle continues from
+      // the bar it paused in), so the pre-scheduled first step applies the
+      // same gap scale and visual decision as the repeat path.
+      const firstGapBar=executedBarOf(firstStepBeat,offset,options.meter);
+      const firstGapQuiet=firstGapBar!=null&&gapPhase(this.gap,this.gap.barOrigin+firstGapBar)==='quiet';
+      const firstGapScale=firstGapQuiet?this.gap.quietVolume:1;
+      const firstLevel=clickLevel(this.clickMix,firstPosition,firstAccent,firstBeatIndex,this.beatPattern)*firstGapScale;
       const firstAccented=clickAccented(firstPosition,firstAccent,firstBeatIndex,this.beatPattern);
       if(this.clickLog.length>=64)this.clickLog.shift();
-      this.clickLog.push({performanceTime:clickPerformance,beat:firstStepBeat,level:firstLevel,accented:firstAccented});
+      this.clickLog.push({performanceTime:clickPerformance,beat:firstStepBeat,level:firstLevel,accented:firstAccented,quiet:firstGapQuiet});
       // Each beat dot re-uses ONE WAAPI animation for its lit and unlit
       // highlight transitions, so per-dot arms must arrive in chronological
       // order - the pending transition is always that dot's next event. With a
@@ -1245,7 +1315,10 @@ const audio = {
       // from the transport at the first practice beat instead, after every
       // count-in arm, and keep the direct pre-arm only where no count-in grid
       // (including an adopted boundary) precedes it.
-      const firstStepArm=performanceTime=>visualMetronome.schedule(performanceTime,firstStepBeat,options.meter,subdivision);
+      const firstStepArm=performanceTime=>{
+        if(firstGapQuiet&&this.gap.hideVisual)visualMetronome.release(performanceTime);
+        else visualMetronome.schedule(performanceTime,firstStepBeat,options.meter,subdivision);
+      };
       if(!adopt&&countBeats>0){
         transport.scheduleOnce(time=>{
           if(generation!==this.generation)return;
@@ -1352,7 +1425,16 @@ const audio = {
       // those negative-axis beats onto the previous bar's tail so the
       // playhead continues through the bar end and wraps at the boundary
       // instead of jumping back or freezing at the seam (issue 127).
-      const displayBeat=displayBeatOf(musicalBeat);
+      // D5 gap cycle: a quiet bar with hidden visual support rests the
+      // presented position on the quiet bar's first beat, so the moving
+      // playhead/highway timing reference reveals no within-bar pulse. The
+      // callback-time beat that drives scoring is untouched, and the next
+      // audible bar begins exactly where the quiet one ended, so the
+      // playhead resumes without a rewind.
+      const gapBar=musicalBeat>=offset-.000001?executedBarOf(musicalBeat,offset,options.meter):null;
+      const gapQuiet=gapBar!=null&&gapPhase(this.gap,this.gap.barOrigin+gapBar)==='quiet';
+      const presentedBeat=gapQuiet&&this.gap.hideVisual?offset+gapBar*options.meter:musicalBeat;
+      const displayBeat=displayBeatOf(presentedBeat);
       const scoreBeat=scoreBeatForDisplay(displayBeat,offset,options);
       const bars=options.displayBars;
       if(displayBeat>=0&&Array.isArray(bars)&&bars.length){
@@ -1370,7 +1452,7 @@ const audio = {
       }
       updateScore(scoreBeat,undefined,true);
       if(presentation.isActive())presentation.position(displayBeat,transport.bpm.value);
-      visualMetronome.render(Math.min(displayBeat,options.totalBeats-.000001),options.meter,subdivision,now);
+      visualMetronome.render(Math.min(displayBeat,options.totalBeats-.000001),options.meter,subdivision,now,gapQuiet,gapQuiet&&gapUnsupported(this.gap));
       // UI counters and scoring state do not need 60 updates per second. Keep
       // the playhead on every display frame, independent of the WASM work.
       // The scoring/UI tick is also a diagnostic switch: with it off, the
@@ -1494,7 +1576,18 @@ try { audio.preload(); }
 catch(error) { audio.state='unavailable';audio.lastSnareError=audioErrorMessage(error); }
 
 const notation=createNotation({diagnosticsDefault,diagnostics,performanceProfile,audio,audibleBeat,tempoAtBeat,visualMetronome,playheadHud,setHighwayMode,savedHighwayMode,downloadText});
-const {positionAtBeat,playheadDebug,setDiagnostic,resetDiagnostics,renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport}=notation;
+const {positionAtBeat,playheadDebug,setDiagnostic,resetDiagnostics,renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback:queueNotationFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport}=notation;
+// D5: live timing feedback inside a quiet bar reveals the pulse, so when the
+// gap cycle hides visual support, feedback whose notated position lies in a
+// quiet bar is dropped from the display payloads only. Canonical scoring,
+// history and the authoritative `live` projection are untouched: the filter
+// is stateless per entry and evaluates the bar the feedback paints at, so
+// support returning never floods the notation with withheld judgements.
+const gapFilteredFeedback=judgements=>{
+  const context=audio.gapContext;
+  if(!context||!Array.isArray(judgements))return judgements;
+  return judgements.filter(entry=>!gapSuppressesJudgement(audio.gap,context,entry));
+};
 
 const midiInput=createMidiInput({performanceProfile});
 const {MIDI_INPUT_ID_KEY,MIDI_INPUT_IDENTITY_KEY,initiallyConfiguredMidiInputId,connectMidi,autoConnectMidi,selectMidi}=midiInput;
@@ -1512,10 +1605,10 @@ function downloadText(value,name,type){const anchor=document.createElement('a');
 function downloadJson(value,name){downloadText(value,name,'application/json');}
 
 window.rudiment={
-  bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(value),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,savedLibraryFilters,saveLibraryFilters,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
-  ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,originProvisional:audio.activeRun?.originProvisional??false,originSource:audio.activeRun?.originSource??null,originPerformanceMs:audio.activeRun?.runPerformance??null,originAudioTime:audio.activeRun?.originAudioTime??null,originCorrectionMs:audio.activeRun?.originCorrectionMs??0,originCorrectionResidualMs:audio.activeRun?.originCorrectionResidualMs??null,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,level:entry.level,accented:entry.accented})),clickMix:{...audio.clickMix,subdivisions:[...audio.clickMix.subdivisions]},beatPattern:audio.beatPattern,referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre,null,clickLevel(audio.clickMix,0,accent,accent?0:1,''));},
+  bindPresentationSnapshot:provider=>presentation.bind(provider),unbindPresentation:()=>{setHighwayMode(false);presentation.unbind();},presentationActive:()=>presentation.isActive(),mountPresentationRenderer:(renderer,lanes)=>presentation.mount(renderer,lanes),presentationExerciseChanged:highwayExerciseChanged,presentationConfiguration:value=>presentation.configure(value),presentationJudgements:value=>presentation.judgements(gapFilteredFeedback(value)),savedHighwayMode,saveHighwayMode,setHighwayMode,savedNotationTheme,saveNotationTheme,savedOnboardingSkip,saveOnboardingSkip,savedLibraryFilters,saveLibraryFilters,configuredMidiInputId:()=>initiallyConfiguredMidiInputId,
+  ensureAudio:()=>audio.ensure(),audioState:()=>audio.state,audioDiagnostics:()=>({state:audio.state,contextState:audio.raw?.state??'uninitialised',activeRun:Boolean(audio.activeRun),currentBeat:audio.activeRun?audibleBeat(audio.activeRun):audio.lastBeat,referenceNoteCount:audio.activeRun?.referenceNoteCount??0,runMetronome:audio.activeRun?.metronome??false,runTimbre:audio.activeRun?.timbre??null,activeVoices:audio.voices.size,scheduledVoices:audio.scheduledVoices.size,openHatVoices:audio.openHatVoices.size,snareGain:audio.snareGain?.gain.value??0,clickGain:audio.clickGain?.gain.value??0,sampleLayers:audio.buffers.filter(Boolean).length,drumSampleCount:Object.values(audio.drumBuffers).filter(layers=>layers?.some(Boolean)).length,drumLayerCount:Object.values(audio.drumBuffers).reduce((sum,layers)=>sum+(layers?.filter(Boolean).length??0),0),drumSampleErrors:{...audio.drumSampleErrors},drumStarts:{...audio.drumStarts},missingDrumSamples:[...unsupportedDrumSamples],metronomeSampleCount:Object.values(audio.metronomeBuffers).filter(Boolean).length,metronomeSampleNames:Object.keys(audio.metronomeBuffers),metronomeSampleErrors:{...audio.metronomeSampleErrors},sampleErrors:[...audio.sampleErrors],snareStarts:audio.snareStarts,lastSnareError:audio.lastSnareError,lastMetronomeError:audio.lastMetronomeError,transportBpm:Tone.getTransport().bpm.value,transportTicks:Tone.getTransport().ticks,continuationAdoptions:audio.continuationAdoptions,originProvisional:audio.activeRun?.originProvisional??false,originSource:audio.activeRun?.originSource??null,originPerformanceMs:audio.activeRun?.runPerformance??null,originAudioTime:audio.activeRun?.originAudioTime??null,originCorrectionMs:audio.activeRun?.originCorrectionMs??0,originCorrectionResidualMs:audio.activeRun?.originCorrectionResidualMs??null,metronomeClickSchedule:audio.clickLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,level:entry.level,accented:entry.accented,quiet:entry.quiet??false})),clickMix:{...audio.clickMix,subdivisions:[...audio.clickMix.subdivisions]},beatPattern:audio.beatPattern,gap:{...audio.gap},referenceSchedule:audio.referenceLog.map(entry=>({performanceTime:entry.performanceTime,beat:entry.beat,instrument:entry.instrument})),layerPeaks:[...audio.layerPeaks],layerGains:[...audio.layerGains],velocityGains:Array.from({length:127},(_,index)=>velocityGain(index+1)),velocityLayers:Array.from({length:127},(_,index)=>velocityLayers(index+1))}),identifyMetronomeBuffer:buffer=>Object.entries(audio.metronomeBuffers).find(([,sample])=>sample===buffer)?.[0]??null,playSnare:velocity=>audio.monitorSnare(velocity),playDrum:(instrument,articulation,velocity)=>audio.monitorDrum(instrument,articulation,velocity),previewClick:async(timbre,accent=true)=>{await audio.ensure();await audio.waitForMetronome(timbre);audio.click(audio.raw.currentTime+.03,accent,timbre,null,clickLevel(audio.clickMix,0,accent,accent?0:1,''));},
   setVolumes:(snare,click)=>{if(audio.snareGain)audio.snareGain.gain.value=snare;if(audio.clickGain)audio.clickGain.gain.value=click*1.5;},setClickMix:(accent,main,...subdivisions)=>audio.setClickMix({accent,main,subdivisions}),setBeatPattern:codes=>audio.setBeatPattern(codes),startAudio:(options,frame,done,handoff)=>audio.start(options,frame,done,handoff),setAudioTempo:bpm=>audio.setTempo(bpm),currentAudioBeat:(now)=>audio.activeRun?audibleBeat(audio.activeRun,now):Number.NaN,settledAudioBeat:()=>audio.lastBeat,audioOutputRunning:()=>!!audio.raw&&audio.raw.state==='running',stopAudio:()=>audio.stop(),pauseAudio:()=>audio.stop(true),startCalibration:()=>audio.calibration(),stopCalibration:()=>audio.stopCalibration(),
-  renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,fetchBundledMidi,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
+  renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback:judgements=>queueNotationFeedback(gapFilteredFeedback(judgements)),flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport,connectMidi,autoConnectMidi,selectMidi,chooseMidi,loadBundled,loadBundledFromLibrary,fetchBundledMidi,bindDrop,trapDialogTab,performanceDiagnostics:()=>performanceProfile.snapshot(),resetPerformanceDiagnostics:()=>performanceProfile.reset(),playheadDebugSnapshot:()=>playheadDebug.snapshot(),resetPlayheadDebug:()=>playheadDebug.reset(),playheadDebugCsv:()=>playheadDebug.csv(),exportPlayheadDebugCsv:()=>playheadDebug.export(),diagnosticsSnapshot:()=>({...diagnostics}),setDiagnostic:(name,value)=>setDiagnostic(name,value),resetDiagnostics:()=>resetDiagnostics(),bridgeBuild:()=>BRIDGE_BUILD,playheadHudSnapshot:()=>playheadHud.snapshot(),
   saveSession,loadSessions,loadSessionPage,sessionLoadStats:()=>({...sessionLoadStats}),loadSessionDetail,saveWarmUpSession,loadWarmUpSessions,clearHistory,setPracticeActive,setWakeLockActive:active=>wakeLock.setActive(Boolean(active)),loadPracticeTime,saveSettings,loadSettings,saveProfile,loadProfiles,loadProfileRegistry,selectProfile,switchUser,enableMultiUser,addProfile,renameProfile,deleteProfile,
   resetLocalSetup,
   saveImport,loadImports,loadImport,loadSavedImport,deleteImport,saveLastImport,loadFavourites,saveFavourites,exportHistory,importHistory
