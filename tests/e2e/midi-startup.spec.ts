@@ -86,6 +86,7 @@ const BRIDGE_SURFACE: Record<string, string> = {
   sessionLoadStats: 'function',
   setAdaptiveFocusBar: 'function',
   setAudioTempo: 'function',
+  setBeatPattern: 'function',
   setClickMix: 'function',
   setDiagnostic: 'function',
   setHighwayMode: 'function',

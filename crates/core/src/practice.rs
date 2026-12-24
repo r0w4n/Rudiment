@@ -1040,6 +1040,175 @@ impl ClickMix {
     }
 }
 
+/// One main beat's click role in the beat pattern.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BeatState {
+    Accent,
+    #[default]
+    Normal,
+    Muted,
+}
+
+impl BeatState {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Accent => "Accent",
+            Self::Normal => "Normal",
+            Self::Muted => "Muted",
+        }
+    }
+
+    /// Compact code for the bridge's launch options (`A`/`N`/`M`).
+    pub fn code(self) -> char {
+        match self {
+            Self::Accent => 'A',
+            Self::Normal => 'N',
+            Self::Muted => 'M',
+        }
+    }
+
+    pub fn from_code(code: char) -> Self {
+        match code {
+            'A' => Self::Accent,
+            'M' => Self::Muted,
+            _ => Self::Normal,
+        }
+    }
+
+    /// The next state when a beat button is activated.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Accent => Self::Normal,
+            Self::Normal => Self::Muted,
+            Self::Muted => Self::Accent,
+        }
+    }
+}
+
+/// Per-main-beat click pattern, indexed from the bar's first beat.
+///
+/// An empty pattern is the standard sound (first beat accented, the rest
+/// normal), so a saved record without one keeps today's behaviour. Indexes
+/// beyond the stored beats are normal.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BeatPattern {
+    pub beats: Vec<BeatState>,
+}
+
+impl BeatPattern {
+    pub fn state(&self, beat: usize) -> BeatState {
+        if self.beats.is_empty() {
+            return if beat == 0 {
+                BeatState::Accent
+            } else {
+                BeatState::Normal
+            };
+        }
+        self.beats.get(beat).copied().unwrap_or_default()
+    }
+
+    /// Set one beat, padding with the standard state first so a later beat can
+    /// be edited without losing the earlier ones.
+    pub fn set(&mut self, beat: usize, state: BeatState) {
+        while self.beats.len() <= beat {
+            let index = self.beats.len();
+            self.beats.push(if index == 0 {
+                BeatState::Accent
+            } else {
+                BeatState::Normal
+            });
+        }
+        self.beats[beat] = state;
+    }
+
+    pub fn cycle(&mut self, beat: usize) {
+        self.set(beat, self.state(beat).next());
+    }
+
+    /// Bridge launch option: one code per stored beat.
+    pub fn codes(&self) -> String {
+        self.beats.iter().map(|state| state.code()).collect()
+    }
+}
+
+/// Quick patterns for the beat editor. Meter-specific ones report when they
+/// do not make sense for the current bar instead of being offered blindly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BeatPreset {
+    Standard,
+    QuarterPulse,
+    Backbeat,
+    HalfTime,
+    DownbeatOnly,
+    Displaced,
+}
+
+impl BeatPreset {
+    pub const ALL: [Self; 6] = [
+        Self::Standard,
+        Self::QuarterPulse,
+        Self::Backbeat,
+        Self::HalfTime,
+        Self::DownbeatOnly,
+        Self::Displaced,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::QuarterPulse => "Quarter pulse",
+            Self::Backbeat => "Backbeat",
+            Self::HalfTime => "Half-time",
+            Self::DownbeatOnly => "Downbeat only",
+            Self::Displaced => "Displaced",
+        }
+    }
+
+    pub fn available(self, beats: usize) -> bool {
+        match self {
+            Self::Backbeat | Self::Displaced | Self::HalfTime => beats >= 2,
+            _ => beats >= 1,
+        }
+    }
+
+    pub fn pattern(self, beats: usize) -> BeatPattern {
+        let beats = beats.max(1);
+        let mut states = vec![BeatState::Normal; beats];
+        match self {
+            Self::Standard => states[0] = BeatState::Accent,
+            Self::QuarterPulse => {}
+            Self::Backbeat => {
+                for index in (1..beats).step_by(2) {
+                    states[index] = BeatState::Accent;
+                }
+            }
+            Self::HalfTime => {
+                // Keep the downbeat audible and accented: without an accent
+                // the half-time pulse (beats 1 and 3) has no temporal anchor.
+                states[0] = BeatState::Accent;
+                for state in states.iter_mut().skip(1) {
+                    *state = BeatState::Muted;
+                }
+                if beats > 2 {
+                    states[2] = BeatState::Normal;
+                }
+            }
+            Self::DownbeatOnly => {
+                states[0] = BeatState::Accent;
+                for state in states.iter_mut().skip(1) {
+                    *state = BeatState::Muted;
+                }
+            }
+            Self::Displaced => {
+                states[beats - 1] = BeatState::Accent;
+            }
+        }
+        BeatPattern { beats: states }
+    }
+}
+
 /// Maximum supported count-in length in bars.
 pub const MAX_COUNT_IN_BARS: u8 = 2;
 
@@ -1613,6 +1782,100 @@ mod tests {
         let long: ClickMix =
             serde_json::from_str(r#"{"subdivisions":[0.1,0.2,0.3,0.4,0.5,0.6,0.7]}"#).unwrap();
         assert_eq!(long.subdivisions, [0.1, 0.2, 0.3, 0.4, 0.5]);
+    }
+
+    #[test]
+    fn beat_pattern_defaults_to_standard_and_cycles_one_beat() {
+        let pattern = BeatPattern::default();
+        assert_eq!(pattern.state(0), BeatState::Accent);
+        assert_eq!(pattern.state(3), BeatState::Normal);
+        let mut pattern = BeatPattern::default();
+        pattern.cycle(2);
+        // Padding keeps the standard accent on beat 1.
+        assert_eq!(
+            pattern.beats,
+            vec![BeatState::Accent, BeatState::Normal, BeatState::Muted]
+        );
+        pattern.cycle(2);
+        assert_eq!(pattern.state(2), BeatState::Accent);
+        pattern.cycle(2);
+        assert_eq!(pattern.state(2), BeatState::Normal);
+        assert_eq!(pattern.codes(), "ANN");
+        assert_eq!(BeatState::from_code('M'), BeatState::Muted);
+    }
+
+    #[test]
+    fn beat_presets_follow_the_meter_and_decline_when_meaningless() {
+        assert_eq!(
+            BeatPreset::Standard.pattern(4).beats,
+            vec![
+                BeatState::Accent,
+                BeatState::Normal,
+                BeatState::Normal,
+                BeatState::Normal
+            ]
+        );
+        assert_eq!(
+            BeatPreset::Backbeat.pattern(4).beats,
+            vec![
+                BeatState::Normal,
+                BeatState::Accent,
+                BeatState::Normal,
+                BeatState::Accent
+            ]
+        );
+        assert_eq!(
+            BeatPreset::QuarterPulse.pattern(3).beats,
+            vec![BeatState::Normal; 3]
+        );
+        assert_eq!(
+            BeatPreset::DownbeatOnly.pattern(4).beats,
+            vec![
+                BeatState::Accent,
+                BeatState::Muted,
+                BeatState::Muted,
+                BeatState::Muted
+            ]
+        );
+        assert_eq!(
+            BeatPreset::Displaced.pattern(4).beats,
+            vec![
+                BeatState::Normal,
+                BeatState::Normal,
+                BeatState::Normal,
+                BeatState::Accent
+            ]
+        );
+        assert_eq!(
+            BeatPreset::HalfTime.pattern(4).beats,
+            vec![
+                BeatState::Accent,
+                BeatState::Muted,
+                BeatState::Normal,
+                BeatState::Muted
+            ]
+        );
+        assert_eq!(
+            BeatPreset::HalfTime.pattern(2).beats,
+            vec![BeatState::Accent, BeatState::Muted]
+        );
+        assert!(BeatPreset::Backbeat.available(4));
+        assert!(!BeatPreset::Backbeat.available(1));
+        assert!(!BeatPreset::Displaced.available(1));
+        assert!(!BeatPreset::HalfTime.available(1));
+        assert!(BeatPreset::HalfTime.available(2));
+        assert!(BeatPreset::Standard.available(1));
+    }
+
+    #[test]
+    fn beat_pattern_persists_and_defaults_leniently() {
+        let pattern = BeatPattern {
+            beats: vec![BeatState::Accent, BeatState::Muted],
+        };
+        let json = serde_json::to_string(&pattern).unwrap();
+        assert_eq!(serde_json::from_str::<BeatPattern>(&json).unwrap(), pattern);
+        let partial: BeatPattern = serde_json::from_str("{}").unwrap();
+        assert_eq!(partial, BeatPattern::default());
     }
 
     #[test]
