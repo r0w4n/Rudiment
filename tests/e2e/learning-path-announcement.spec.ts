@@ -389,11 +389,18 @@ test('a manual Next just before the countdown expires advances exactly once with
   await context.getByLabel('Resume automatic advancement').click();
   const armedSeconds = await countdownSeconds();
   expect(Number.isFinite(armedSeconds)).toBe(true);
+  // A slow run could let the five-second countdown expire before the pause
+  // click landed; fail clearly here instead of fast-forwarding a negative span.
+  expect(armedSeconds, 'the countdown must still be pending after pause').toBeGreaterThanOrEqual(1);
   await page.clock.fastForward((armedSeconds - 1) * 1000);
 
   // The countdown is still pending immediately before expiry, and the manual
-  // action is still available.
-  await expect(context.locator('.learning-path-advance-countdown')).toBeVisible();
+  // action is still available. Asserting the rendered second proves the fake
+  // clock actually moved to the final second instead of leaving the countdown
+  // at its original value.
+  await expect(context.locator('.learning-path-advance-countdown')).toHaveText(
+    'Advancing automatically in 1 s',
+  );
   await expect(nextButton).toBeVisible();
 
   // Manual Next wins the race: it fires the shared advancement while the old
