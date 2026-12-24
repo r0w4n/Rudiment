@@ -364,28 +364,37 @@ test('a manual Next just before the countdown expires advances exactly once with
   await expect(nextButton).toBeVisible();
   const loadedBefore = await page.evaluate(() => (window as any).__pathStepLoads.slice() as string[]);
 
-  // Freeze time and jump to just before the armed deadline. Installing the
-  // clock restarts performance.now() at zero, so the old deadline is the
-  // real elapsed time plus the visible remaining seconds in fake ticks.
-  const snapshot = await page.evaluate(() => ({
-    now: performance.now(),
-    seconds: Number(
-      (document.querySelector('.learning-path-advance-countdown')?.textContent ?? '').match(/(\d+) s/)?.[1] ?? NaN,
-    ),
-  }));
-  expect(Number.isFinite(snapshot.seconds)).toBe(true);
+  // Freeze the countdown first, so the browser clock is controlled before the
+  // countdown is armed again. Resuming re-arms the tick chain from the frozen
+  // remaining time on the fake clock; a real timer is never mixed with a
+  // newly installed one, and no host wait is needed for a scheduled tick to
+  // re-enter the chain.
+  await context.getByLabel('Pause automatic advancement').click();
+  const countdownSeconds = async () =>
+    Number(
+      ((await context.locator('.learning-path-advance-countdown').textContent()) ?? '').match(/(\d+) s/)?.[1] ??
+        NaN,
+    );
+  expect(Number.isFinite(await countdownSeconds())).toBe(true);
+
   await page.clock.install();
-  // Pause at an instant the controlled clock has not reached yet. Passing the
-  // host's Date can be milliseconds behind the browser clock the fake timer
-  // just took over, which makes pauseAt fail with "Cannot fast-forward to the
-  // past" (Quality assurance run 51020492002 and local repeats). The pause
-  // offset is subtracted from the fast-forward below so the "just before the
-  // deadline" margin is unchanged.
-  const pauseOffsetMs = 50;
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + pauseOffsetMs);
-  // Let the already-scheduled real tick re-enter the now-controlled chain.
-  await page.waitForTimeout(250);
-  await page.clock.fastForward(snapshot.now + (snapshot.seconds - 1) * 1000 - pauseOffsetMs);
+  // Margin for the read-then-pause command boundary. The countdown is paused,
+  // so nothing can expire in this window and no assertion depends on it.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+
+  // Re-arm on the controlled clock and read the remaining seconds it publishes
+  // synchronously. Fast-forwarding to one second before that value can never
+  // cross the deadline: the displayed seconds are the ceiling of the exact
+  // remaining milliseconds held in application state.
+  await context.getByLabel('Resume automatic advancement').click();
+  const armedSeconds = await countdownSeconds();
+  expect(Number.isFinite(armedSeconds)).toBe(true);
+  await page.clock.fastForward((armedSeconds - 1) * 1000);
+
+  // The countdown is still pending immediately before expiry, and the manual
+  // action is still available.
+  await expect(context.locator('.learning-path-advance-countdown')).toBeVisible();
+  await expect(nextButton).toBeVisible();
 
   // Manual Next wins the race: it fires the shared advancement while the old
   // countdown is still pending, just before its deadline. A DOM click keeps the
