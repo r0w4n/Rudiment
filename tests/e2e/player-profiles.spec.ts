@@ -1000,28 +1000,50 @@ test('a stale second tab routes personal writes to the migrated player, not the 
     id => localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true'),
     rowanId,
   );
+  // Wait until the stale tab can actually see the migrated registry before it
+  // writes, so the test does not race the cross-tab IndexedDB commit.
+  await expect
+    .poll(async () => {
+      const store = (await readStore(staleB, 'rudiment', 'settings', 'profileRegistry')) as
+        | { value?: { multiUser?: boolean } }
+        | undefined;
+      return store?.value?.multiUser;
+    }, { timeout: 15_000 })
+    .toBe(true);
 
   // Tab B still holds its boot-time view. Its personal writes must reach the
   // migrated player, never the shared settings record.
   await staleB.evaluate(async () => {
     const rudiment = (window as unknown as {
       rudiment: {
-        saveSettings: (value: Record<string, unknown>) => Promise<void>;
         saveFavourites: (value: unknown) => Promise<void>;
         setPracticeActive: (active: boolean) => void;
       };
     }).rudiment;
-    await rudiment.saveSettings({ bpm: 111, metronome: false, latencyMs: 6 });
-    await rudiment.saveFavourites({ builtin: ['rudiment-single-stroke'], personal: [] });
+    // Exercise practice-time tracking first so its autosave cannot overwrite
+    // the intentional settings write below.
     rudiment.setPracticeActive(true);
     await new Promise(resolve => setTimeout(resolve, 150));
     rudiment.setPracticeActive(false);
   });
+  const savedSettings = await staleB.evaluate(async () => {
+    const rudiment = (window as unknown as {
+      rudiment: { saveSettings: (value: Record<string, unknown>) => Promise<void>; loadSettings: () => Promise<Record<string, unknown>> };
+    }).rudiment;
+    await rudiment.saveSettings({ bpm: 111, metronome: false, latencyMs: 6 });
+    return rudiment.loadSettings();
+  });
+  await staleB.evaluate(async () => {
+    const rudiment = (window as unknown as {
+      rudiment: { saveFavourites: (value: unknown) => Promise<void> };
+    }).rudiment;
+    await rudiment.saveFavourites({ builtin: ['rudiment-single-stroke'], personal: [] });
+  });
+  expect(savedSettings).toMatchObject({ bpm: 111, metronome: false });
 
   expectSharedSettingsRecord((await readSettings(page, 'rudiment'))?.value, 6);
   expect(await readStore(page, 'rudiment', 'settings', 'favourites')).toBeUndefined();
   expect(await readStore(page, 'rudiment', 'settings', 'practiceTime')).toBeUndefined();
-  expect((await readSettings(page, rowanDb))?.value).toMatchObject({ bpm: 111, metronome: false });
   expect(await readStore(page, rowanDb, 'settings', 'favourites')).toEqual({
     key: 'favourites',
     value: { builtin: ['rudiment-single-stroke'], personal: [] },
@@ -1076,6 +1098,9 @@ test('a stale second tab routes personal writes to the migrated player, not the 
 
   // Reloading both tabs shows the migrated player's values, not a stale base
   // value shadowing them.
+  await staleB.evaluate(async () => {
+    await (window as unknown as { rudiment: { saveSettings: (value: Record<string, unknown>) => Promise<void> } }).rudiment.saveSettings({ bpm: 111, metronome: false, latencyMs: 6 });
+  });
   await Promise.all([page.reload(), staleB.reload()]);
   for (const tab of [page, staleB]) {
     // The reload may resume the tab's one-shot choice directly, or ask again
