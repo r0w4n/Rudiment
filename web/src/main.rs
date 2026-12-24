@@ -847,6 +847,10 @@ fn App() -> impl IntoView {
     // when the subdivision changes and leaves an empty trailing cell instead.
     let metronome_cells =
         Memo::new(move |_| beats_per_bar(&exercise.get()).ceil().max(1.0) as usize);
+    // The pattern editor edits the beats that actually have a light group and
+    // therefore a main click; fractional metres (5/16) can reserve a trailing
+    // strip cell without a group, which must not become an edit-only beat.
+    let metronome_beats = Memo::new(move |_| metronome_groups.get().len().max(1));
     let timbre = RwSignal::new("woodblock".to_string());
     let metronome = RwSignal::new(true);
     let click_volume = RwSignal::new(0.72);
@@ -5984,7 +5988,7 @@ fn App() -> impl IntoView {
                     </button>
                     <div id="metronome-popover" class=move || if context_popup.get()==Some(ContextPopup::Metronome){"bar-selection-popover metronome-popover"}else{"bar-selection-popover metronome-popover hidden"} role="dialog" aria-label="Metronome">
                       <div class="bar-selection-popover-head"><strong>"Metronome"</strong><button class="bar-selection-close" type="button" aria-label="Close metronome settings" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Metronome);}><X size=15/></button></div>
-                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=metronome_cells snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=true/>
+                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=metronome_beats snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=true/>
                     </div>
                   </div>
                 </div>

@@ -326,6 +326,32 @@ test('compact metronome popover fits short landscape viewports without covering 
   await expect(popover).toBeHidden();
 });
 
+test('compact metronome popover keeps the click mix and beat pattern reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto('/');
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  await expect(popover).toHaveClass(/metronome-compact/);
+  const mixSummary = popover.locator('.metronome-mix > summary');
+  const patternSummary = popover.locator('.metronome-pattern > summary');
+  await expect(mixSummary).toBeVisible();
+  await expect(patternSummary).toBeVisible();
+  await patternSummary.click();
+  await popover.getByRole('button', { name: 'Backbeat', exact: true }).click();
+  await expect(popover.getByRole('button', { name: /2\s*Accent/ })).toBeVisible();
+  const bounds = await popover.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return {
+      fits: box.top >= 0 && box.bottom <= window.innerHeight,
+      scrolls: element.scrollHeight > element.clientHeight,
+    };
+  });
+  expect(bounds.fits, 'expanded pattern stays inside the viewport').toBe(true);
+  expect(bounds.scrolls, 'expanded pattern scrolls inside the popover').toBe(true);
+  await mixSummary.click();
+  await expect(popover.locator('.metronome-mix-grid')).toBeVisible();
+});
+
 // PR #296 revision feedback: media queries cannot observe CSS zoom, so at
 // 200% zoom the full-size popover overflowed the effectively halved viewport.
 // positionMetronomePopover mirrors the compact layout when the zoom-adjusted

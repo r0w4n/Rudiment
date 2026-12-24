@@ -819,6 +819,7 @@ test('beat pattern mutes and accents clicks and persists', async ({ page }) => {
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.locator('#visual-metronome').click();
   const popover = page.locator('#metronome-popover');
+  await popover.locator('.metronome-pattern > summary').click();
   // Backbeat accents 2 and 4; then cycle beat 4 to muted (accent -> normal -> muted).
   await popover.getByRole('button', { name: 'Backbeat', exact: true }).click();
   await expect(popover.getByRole('button', { name: /2\s*Accent/ })).toBeVisible();
@@ -836,6 +837,8 @@ test('beat pattern mutes and accents clicks and persists', async ({ page }) => {
     (window as any).rudiment.audioDiagnostics().metronomeClickSchedule.filter((entry: any) => entry.level !== undefined).length,
   ), { timeout: 8000 }).toBeGreaterThan(8);
   const entries = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().metronomeClickSchedule);
+  // The default exercise is 4/4 with one click per quarter, so beat * 4 is
+  // the step index used to derive the bar position here.
   for (const entry of entries) {
     const step = Math.round(entry.beat * 4);
     const inBar = ((step % 16) + 16) % 16;
@@ -853,6 +856,32 @@ test('beat pattern mutes and accents clicks and persists', async ({ page }) => {
   await page.evaluate(() => (window as any).rudiment.stopAudio());
   await page.reload();
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().beatPattern)).toBe('NANM');
+});
+
+test('beat pattern visuals defer to the standard count-in and return for the exercise', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '1');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  await popover.locator('.metronome-pattern > summary').click();
+  await popover.getByRole('button', { name: 'Downbeat only', exact: true }).click();
+  await popover.getByLabel('Tempo in BPM').fill('60');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  const root = page.locator('#visual-metronome');
+  await expect(root).toHaveClass(/count-in/, { timeout: 8000 });
+  const beat2Highlight = page.locator('.visual-metronome-beat-group').nth(1)
+    .locator('.visual-metronome-beat .visual-metronome-highlight');
+  // Count-in uses the standard pattern even though beat 2 is muted in the exercise pattern.
+  await expect.poll(() => beat2Highlight.evaluate(el => getComputedStyle(el).backgroundColor))
+    .not.toBe('rgba(0, 0, 0, 0)');
+  await expect(root).not.toHaveClass(/count-in/, { timeout: 9000 });
+  // The muted-pattern styling takes over as soon as the exercise grid starts.
+  await expect.poll(() => beat2Highlight.evaluate(el => getComputedStyle(el).backgroundColor))
+    .toBe('rgba(0, 0, 0, 0)');
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
 });
 
 test('subdivision lights advance one click at a time and a reset restarts them', async ({ page }) => {

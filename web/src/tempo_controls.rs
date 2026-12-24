@@ -311,37 +311,40 @@ fn MetronomeSharedFields(
         </div>
         <small>"Each level scales the metronome volume for that click; zero mutes it."</small>
       </details>
-      <section class="metronome-pattern">
-        <div class="metronome-pattern-head"><strong>"Beat pattern"</strong><button type="button" on:click=move |_|{beat_pattern.set(BeatPattern::default());set_beat_pattern("");save_pattern.get_value()();}>"Standard"</button></div>
-        <div class="metronome-pattern-beats" role="group" aria-label="Beat pattern">
-          {move || (0..beat_cells.get()).map(|beat| {
-            let state=beat_pattern.get().state(beat);
-            let class=match state{BeatState::Accent=>"beat-option accented",BeatState::Muted=>"beat-option muted",BeatState::Normal=>"beat-option"};
-            view!{
-              <button type="button" class=class title=format!("Beat {}: {}. Activate to change.",beat+1,state.label()) on:click=move |_|{
-                beat_pattern.update(|pattern| pattern.cycle(beat));
-                set_beat_pattern(&beat_pattern.get_untracked().codes());
-                save_pattern.get_value()();
-              }>
-                <span>{beat+1}</span><small>{state.label()}</small>
-              </button>
-            }
-          }).collect_view()}
+      <details class="metronome-pattern">
+        <summary>"Beat pattern"</summary>
+        <div class="metronome-pattern-body">
+          <div class="metronome-pattern-head"><button type="button" title="Reset beat pattern to standard" on:click=move |_|{beat_pattern.set(BeatPattern::default());set_beat_pattern("");save_pattern.get_value()();}>"Reset to standard"</button></div>
+          <div class="metronome-pattern-beats" role="group" aria-label="Beat pattern">
+            {move || (0..beat_cells.get()).map(|beat| {
+              let state=beat_pattern.get().state(beat);
+              let class=match state{BeatState::Accent=>"beat-option accented",BeatState::Muted=>"beat-option muted",BeatState::Normal=>"beat-option"};
+              view!{
+                <button type="button" class=class title=format!("Beat {}: {}. Activate to change.",beat+1,state.label()) on:click=move |_|{
+                  beat_pattern.update(|pattern| pattern.cycle(beat));
+                  set_beat_pattern(&beat_pattern.get_untracked().codes());
+                  save_pattern.get_value()();
+                }>
+                  <span>{beat+1}</span><small>{state.label()}</small>
+                </button>
+              }
+            }).collect_view()}
+          </div>
+          <div class="metronome-pattern-presets" role="group" aria-label="Beat pattern presets">
+            {move || {
+              let beats=beat_cells.get();
+              BeatPreset::ALL.into_iter().map(|preset| view!{
+                <button type="button" disabled=!preset.available(beats) on:click=move |_|{
+                  beat_pattern.set(preset.pattern(beat_cells.get_untracked()));
+                  set_beat_pattern(&beat_pattern.get_untracked().codes());
+                  save_pattern.get_value()();
+                }>{preset.label()}</button>
+              }).collect_view()
+            }}
+          </div>
+          <small>"Muted beats stay on the click grid but sound nothing, including their subdivisions."</small>
         </div>
-        <div class="metronome-pattern-presets" role="group" aria-label="Beat pattern presets">
-          {move || {
-            let beats=beat_cells.get();
-            BeatPreset::ALL.into_iter().map(|preset| view!{
-              <button type="button" disabled=!preset.available(beats) on:click=move |_|{
-                beat_pattern.set(preset.pattern(beat_cells.get_untracked()));
-                set_beat_pattern(&beat_pattern.get_untracked().codes());
-                save_pattern.get_value()();
-              }>{preset.label()}</button>
-            }).collect_view()
-          }}
-        </div>
-        <small>"Muted beats stay on the click grid but sound nothing, including their subdivisions."</small>
-      </section>
+      </details>
     }
 }
 

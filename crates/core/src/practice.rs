@@ -1185,6 +1185,9 @@ impl BeatPreset {
                 }
             }
             Self::HalfTime => {
+                // Keep the downbeat audible and accented: without an accent
+                // the half-time pulse (beats 1 and 3) has no temporal anchor.
+                states[0] = BeatState::Accent;
                 for state in states.iter_mut().skip(1) {
                     *state = BeatState::Muted;
                 }
@@ -1842,6 +1845,19 @@ mod tests {
                 BeatState::Normal,
                 BeatState::Accent
             ]
+        );
+        assert_eq!(
+            BeatPreset::HalfTime.pattern(4).beats,
+            vec![
+                BeatState::Accent,
+                BeatState::Muted,
+                BeatState::Normal,
+                BeatState::Muted
+            ]
+        );
+        assert_eq!(
+            BeatPreset::HalfTime.pattern(2).beats,
+            vec![BeatState::Accent, BeatState::Muted]
         );
         assert!(BeatPreset::Backbeat.available(4));
         assert!(!BeatPreset::Backbeat.available(1));

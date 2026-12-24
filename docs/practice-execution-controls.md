@@ -33,7 +33,7 @@ a settled summary, never a playback-completion event alone.
 | Tempo | `web/src/main.rs` `bpm` signal (persisted as the settings `bpm`) | immediately: the running scorer and Tone transport are retimed; a new run uses the value at launch |
 | Subdivision | `subdivision` signal (persisted as `subdivision`) | next start or resume, passed to the bridge in the launch options |
 | Click mix | `click_mix` signal (`rudiment_core::practice::ClickMix`, persisted as `clickMix`) | immediately for later clicks through the bridge's `setClickMix`; the launch options carry the current mix |
-| Beat pattern | `beat_pattern` signal (`rudiment_core::practice::BeatPattern`, persisted as `beatPattern`) | immediately for later clicks through the bridge's `setBeatPattern`; the launch options carry the per-beat codes |
+| Beat pattern | `beat_pattern` signal (`rudiment_core::practice::BeatPattern`, persisted as `beatPattern`) | immediately for later clicks through the bridge's `setBeatPattern`; the launch options carry the per-beat codes. Count-in clicks are exempt and always use the standard pattern text and levels |
 | Count-in | `count_in` signal (persisted as `countInBars`) | next start: `ExecutionStart` decides whether preparation is scheduled |
 | Selection | `selected_bars` plus the adaptive scope, projected through `bar_sequence` | exercise load, bar picker, launch, presentation |
 | Repetition | `loops` signal, projected through `Repetition` | loop readout, transport chunking, completion/drain |
