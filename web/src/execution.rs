@@ -7,19 +7,20 @@
 //! practice modes.
 
 use rudiment_core::learning::{
-    AttemptObservation, BarObservation, CanonicalAttemptResult, PracticeConditions,
+    AttemptObservation, BarObservation, CanonicalAttemptResult, NoteTimingOutcome,
+    NoteTimingRecord, PracticeConditions,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionStart, SeamlessTransition, Tempo,
 };
 use rudiment_core::{
-    DEFAULT_MATCH_MS, Exercise, Judgement, ObservedHit, SCORING_INVALID_HIT_PENALTY,
+    DEFAULT_MATCH_MS, Exercise, Instrument, Judgement, ObservedHit, SCORING_INVALID_HIT_PENALTY,
     SCORING_VERSION, SessionSummary, TempoChange, elapsed_ms_at_beat,
     performance_rating_with_perfect,
 };
 #[cfg(test)]
 use rudiment_core::{
-    ExpectedHit, HitResult, Instrument, ScoringConfig, beat_at_elapsed_ms, summary_from_results,
+    ExpectedHit, HitResult, ScoringConfig, beat_at_elapsed_ms, summary_from_results,
 };
 use std::collections::BTreeMap;
 #[cfg(test)]
@@ -281,6 +282,10 @@ pub(super) struct RepeatAttemptAggregate {
     /// it grows with attempts, `LearningState` stores only the counts, and the
     /// precision tracker receives the live attempt's errors separately.
     pub(super) bars: BTreeMap<usize, BarObservation>,
+    /// Per-note matched timing outcomes keyed by expected note identity
+    /// (#677). Bounded by the selection's note positions and outcomes, not by
+    /// attempts: repeated notes aggregate their counts.
+    note_timing: BTreeMap<(usize, i64, Instrument, NoteTimingOutcome), u32>,
 }
 
 impl RepeatAttemptAggregate {
@@ -300,6 +305,24 @@ impl RepeatAttemptAggregate {
         self.attempts += 1;
         self.expected += summary.expected;
         let bar_map = DiagnosisBarMap::new(bar_beats, performed_bars);
+        // Per-note timing identity folds with the same bar mapping the bar
+        // grouping uses, so a looped run's observation keeps the expected
+        // note identity the single-attempt path records (#677).
+        for record in crate::coach_observation::diagnosis_note_timing(
+            &summary.results,
+            bar_beats,
+            performed_bars,
+        ) {
+            *self
+                .note_timing
+                .entry((
+                    record.bar,
+                    record.offset_micro_beats,
+                    record.instrument,
+                    record.outcome,
+                ))
+                .or_insert(0) += record.count;
+        }
         for result in &summary.results {
             self.canonical.record(result.judgement);
             if let Some(bar_map) = &bar_map
@@ -418,6 +441,19 @@ impl RepeatAttemptAggregate {
         canonical.expected = self.expected;
         observation.canonical = canonical;
         observation.bars = self.bars.values().cloned().collect();
+        observation.note_timing = self
+            .note_timing
+            .iter()
+            .map(
+                |((bar, offset_micro_beats, instrument, outcome), count)| NoteTimingRecord {
+                    bar: *bar,
+                    offset_micro_beats: *offset_micro_beats,
+                    instrument: *instrument,
+                    outcome: *outcome,
+                    count: *count,
+                },
+            )
+            .collect();
         observation
     }
 }

@@ -62,6 +62,8 @@ pub struct AttemptRecord {
     pub bar_failures: Vec<BarFailureRecord>,
     /// Per-bar timing summary for bars that produced matched timing evidence.
     pub bar_timing: Vec<BarTimingRecord>,
+    /// Per-note matched timing outcomes with expected note identity (#677).
+    pub note_timing: Vec<super::observation::NoteTimingRecord>,
     pub patterns: Vec<BarPattern>,
     pub outcome: AttemptOutcome,
 }
@@ -332,6 +334,7 @@ impl LearningState {
             progression_eligible: !familiarisation,
             bar_failures,
             bar_timing,
+            note_timing: observation.note_timing.clone(),
             patterns: observation.patterns.clone(),
             outcome: observation.outcome,
         };
