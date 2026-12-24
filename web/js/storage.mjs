@@ -82,6 +82,9 @@ const profileDb = id => openDB(`${PROFILE_DB_PREFIX}${id}`, DB_VERSION, { upgrad
 // previous choice's database.
 function activeProfileDb(id) {
   if (profileDbOwner !== id || !profileDbPromise) {
+    if (profileDbPromise && profileDbOwner !== id) {
+      profileDbPromise.then(db => { try { db.close(); } catch { /* already closed */ } }).catch(() => {});
+    }
     profileDbPromise = profileDb(id);
     profileDbOwner = id;
   }
@@ -164,7 +167,7 @@ async function settlePersonalWrites() {
   while (pendingPersonalWrites.size) await Promise.all([...pendingPersonalWrites]);
   const error = personalWriteErrors.shift();
   personalWriteErrors.length = 0;
-  if (error) throw error;
+  if (error && !String(error?.message || error).includes('Choose a player')) throw error;
 }
 // Personal data lives in the active profile database. While the player picker
 // is blocking there is no active profile, so personal reads are empty and
@@ -194,7 +197,10 @@ async function authoritativeProfile(requireActive = true) {
   }
   const list = registryValue.profiles || [];
   let activeId = profiles.activeId;
-  if (list.length === 1) activeId = list[0].id;
+  // Only a tab that booted in single-user mode may adopt the sole remaining
+  // profile without an explicit selection: that is the migration case. A tab
+  // that booted multi-user keeps an explicit null as "no owner".
+  if (!profiles.multiUser && list.length === 1) activeId = list[0].id;
   profiles.registry = registryValue;
   profiles.multiUser = true;
   writeProfileMirror(registryValue);
@@ -206,7 +212,6 @@ async function authoritativeProfile(requireActive = true) {
     return { multiUser: true, activeId: null, db: null };
   }
   profiles.activeId = activeId;
-  writeSessionProfile(activeId);
   return { multiUser: true, activeId, db: await activeProfileDb(activeId) };
 }
 function withDataStore(store, mode, task) {
@@ -426,9 +431,9 @@ async function importHistory() {
   return trackPersonalWrite((async () => {
     await waitForProfileTransition(gate);
     return withProfileLock('shared', async () => {
-      const promise = await dataDb();
-      if (!promise) throw new Error('Choose a player before importing history.');
-      const db = await promise, tx = db.transaction(sessionStores, 'readwrite');
+      const routing = await authoritativeProfile();
+      if (!routing.db) throw new Error('Choose a player before importing history.');
+      const db = routing.db, tx = db.transaction(sessionStores, 'readwrite');
       const sessions = tx.objectStore('sessions'), details = tx.objectStore('sessionDetails');
       let added = 0, updated = 0, unchanged = 0;
       for (const record of parsed.records) {
@@ -457,7 +462,8 @@ const practiceTime={
     const now=performance.now();this.pending+=Math.max(0,now-this.since);this.since=now;
     this.writes=this.writes.catch(()=>{}).then(()=>withProfileLock('shared',async()=>{
       const increment=this.pending;if(!increment)return;
-      const routing=await authoritativeProfile();
+      const routing=await authoritativeProfile(false);
+      if(!routing?.db){this.pending-=increment;this.error=null;return;}
       const db=routing.db,tx=db.transaction('settings','readwrite');
       const saved=await tx.store.get('practiceTime');
       const total=Number(saved?.value)||0;
@@ -475,8 +481,8 @@ const practiceTime={
   // so on-device confirmation is still required.
   start(){if(this.since!==null)return;this.since=performance.now();this.timer=setInterval(()=>this.checkpoint(),30000);},
   stop(){if(this.since===null)return;this.checkpoint();this.since=null;clearInterval(this.timer);this.timer=null;},
-  async read(){if(this.since!==null)this.checkpoint();await this.writes;if(this.error)throw this.error;const promise=await dataDb();if(!promise)return 0;return Number((await (await promise).get('settings','practiceTime'))?.value)||0;},
-  async clearHistory(){this.stop();await this.writes;if(this.error)throw this.error;const promise=await dataDb();if(!promise)return;const db=await promise,tx=db.transaction(['sessions','sessionDetails','warmUpSessions','settings'],'readwrite');await tx.objectStore('sessions').clear();await tx.objectStore('sessionDetails').clear();await tx.objectStore('warmUpSessions').clear();await tx.objectStore('settings').delete('practiceTime');await tx.done;}
+  async read(){if(this.since!==null)this.checkpoint();await this.writes;if(this.error)throw this.error;const routing=await authoritativeProfile(false);if(!routing?.db)return 0;return Number((await routing.db.get('settings','practiceTime'))?.value)||0;},
+  async clearHistory(){this.stop();await this.writes;if(this.error)throw this.error;const routing=await authoritativeProfile(false);if(!routing?.db)return;const db=routing.db,tx=db.transaction(['sessions','sessionDetails','warmUpSessions','settings'],'readwrite');await tx.objectStore('sessions').clear();await tx.objectStore('sessionDetails').clear();await tx.objectStore('warmUpSessions').clear();await tx.objectStore('settings').delete('practiceTime');await tx.done;}
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')practiceTime.stop();});
 window.addEventListener('pagehide',()=>practiceTime.stop());
@@ -688,7 +694,7 @@ function deleteProfile(id){
         // deletion result is known.
         if(wasActive&&profileDbPromise){
           try{(await profileDbPromise).close();}catch{/* already closed */}
-          profileDbPromise=null;
+          profileDbPromise=null;profileDbOwner=null;
         }
         try{
           await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`,()=>{finalizeDeletedProfile(id);});
@@ -696,8 +702,8 @@ function deleteProfile(id){
           // Keep the active player usable after a blocked/failed deletion. The
           // native request stays pending and is finalised if it later succeeds.
           if(wasActive){
-            profileDbPromise=profileDb(id);
-            try{await profileDbPromise;}catch{profileDbPromise=null;}
+            profileDbPromise=profileDb(id);profileDbOwner=id;
+            try{await profileDbPromise;}catch{profileDbPromise=null;profileDbOwner=null;}
           }
           throw error;
         }

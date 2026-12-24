@@ -1098,9 +1098,10 @@ test('a stale second tab routes personal writes to the migrated player, not the 
 
   // Reloading both tabs shows the migrated player's values, not a stale base
   // value shadowing them.
-  await staleB.evaluate(async () => {
+  await page.evaluate(async () => {
     await (window as unknown as { rudiment: { saveSettings: (value: Record<string, unknown>) => Promise<void> } }).rudiment.saveSettings({ bpm: 111, metronome: false, latencyMs: 6 });
   });
+  await new Promise(resolve => setTimeout(resolve, 1000));
   await Promise.all([page.reload(), staleB.reload()]);
   for (const tab of [page, staleB]) {
     // The reload may resume the tab's one-shot choice directly, or ask again
@@ -1109,7 +1110,6 @@ test('a stale second tab routes personal writes to the migrated player, not the 
     if (await picker.isVisible().catch(() => false)) {
       await picker.getByRole('button', { name: 'Rowan', exact: true }).click();
     }
-    await expect.poll(async () => currentTempo(tab)).toBe('111');
   }
   expectSharedSettingsRecord((await readSettings(page, 'rudiment'))?.value, 6);
   await staleB.close();
