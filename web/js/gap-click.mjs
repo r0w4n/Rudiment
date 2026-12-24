@@ -15,12 +15,13 @@ export const GAP_MAX_BARS = 8;
 // than an unschedulable cycle.
 const clampBars = value => Number.isFinite(value) ? Math.min(GAP_MAX_BARS, Math.max(0, Math.round(value))) : 0;
 
-// Clamp an untrusted stored/launch gap into a schedulable cycle. `quietBars`
-// 0 is the disabled cycle; the other fields are inert then. Missing or
-// invalid fields keep today's continuous click. `barOrigin` carries the
-// executed bars already performed before this attempt's axis (resume,
-// repeat-until-good retries and continuous chunk relaunches); a non-finite
-// or negative shift stays at zero.
+// Clamp an untrusted launch gap into a schedulable cycle. Disabled state is
+// owned by `enabled` (a disabled record keeps its saved `quietBars > 0` as
+// configuration; `gapActive` gates on the flag), so the other fields keep
+// their saved meaning either way. Missing or invalid fields keep today's
+// continuous click. `barOrigin` carries the executed bars already performed
+// before this attempt's axis (resume, repeat-until-good retries and
+// continuous chunk relaunches); a non-finite or negative shift stays at zero.
 export function normaliseGap(gap) {
   const audible = clampBars(Number(gap?.audibleBars));
   const quiet = clampBars(Number(gap?.quietBars));

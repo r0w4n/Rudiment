@@ -446,6 +446,7 @@ mod tests {
             audible_bars: 2,
             quiet_bars: 2,
             enabled: true,
+            ever_active: true,
             quiet_volume: 0.0,
             hide_visual: true,
         };

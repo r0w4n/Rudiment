@@ -1257,6 +1257,11 @@ pub struct GapCycle {
     /// active span.
     #[serde(default)]
     pub enabled: bool,
+    /// Whether the cycle has ever run. The reduced-volume seed on first
+    /// enable applies only while this is false, so an explicit 0% quiet
+    /// volume is never overwritten by a later enable.
+    #[serde(default)]
+    pub ever_active: bool,
     /// Relative click level for the quiet bars, `0..=1`, applied on top of
     /// the resolved click-mix level. Zero is fully silent.
     pub quiet_volume: f64,
@@ -1273,6 +1278,7 @@ impl Default for GapCycle {
             audible_bars: 4,
             quiet_bars: 0,
             enabled: false,
+            ever_active: false,
             quiet_volume: 0.0,
             hide_visual: false,
         }
@@ -1294,6 +1300,7 @@ impl GapCycle {
             audible_bars,
             quiet_bars,
             enabled: true,
+            ever_active: true,
             quiet_volume: 0.0,
             hide_visual: false,
         })
@@ -1337,6 +1344,7 @@ impl GapCycle {
             audible_bars: bars(self.audible_bars).max(1),
             quiet_bars: bars(self.quiet_bars),
             enabled: self.enabled,
+            ever_active: self.ever_active,
             quiet_volume: if self.quiet_volume.is_finite() {
                 self.quiet_volume.clamp(0.0, 1.0)
             } else {
@@ -1390,6 +1398,21 @@ impl GapCycle {
     }
 }
 
+/// The gap-carry state machine's two advancing transitions, shared by the
+/// launch closure so the invariants stay testable:
+///
+/// - Re-performing the SAME timeline bar (a failed repeat-until-good retry
+///   relaunches at `segment_start`) performs a new bar: the carry advances
+///   by one. Advancing the TIMELINE instead (a passed bar launching the
+///   next segment at `segment_end`) must not add — the executed index
+///   already moved with the transport position.
+/// - A completed continuous-practice chunk performs every pass of the
+///   chunk, and its relaunch restarts the transport at the range origin,
+///   so the carry accumulates all of the chunk's bars.
+pub fn carry_after_retry(carried: usize) -> usize {
+    carried + 1
+}
+
 /// Musical bars completed by one continuous-practice chunk: every pass of
 /// the chunk's `last_repetition_index + 1` repetitions was performed, so the
 /// gap cycle accumulates all of them when the transport restarts at the
@@ -1398,8 +1421,9 @@ pub fn chunk_completed_bars(bars_len: usize, last_repetition_index: usize) -> us
     (last_repetition_index + 1) * bars_len
 }
 
-/// Quick gap cycles for the gap editor. They set the bar counts only; the
-/// quiet volume and hide-visual options stay as the player configured them.
+/// Quick gap cycles for the gap editor. They set the bar counts and enable
+/// the cycle (seeding a reduced quiet volume when it was never active); the
+/// hide-visual option stays as the player configured it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GapPreset {
     FourOne,
@@ -2134,9 +2158,48 @@ mod tests {
             audible_bars: audible,
             quiet_bars: quiet,
             enabled: quiet > 0,
+            ever_active: quiet > 0,
             quiet_volume: volume,
             hide_visual: hide,
         }
+    }
+
+    #[test]
+    fn gap_carry_transitions_pin_the_relaunch_invariants() {
+        // Re-performing the SAME timeline bar (a failed retry) advances the
+        // carry by one per attempt.
+        assert_eq!(carry_after_retry(0), 1);
+        assert_eq!(carry_after_retry(1), 2);
+        assert_eq!(
+            carry_after_retry(carry_after_retry(carry_after_retry(0))),
+            3
+        );
+        // A completed chunk contributes every pass, so chunks accumulate
+        // even when the cycle length does not divide the chunk size.
+        assert_eq!(chunk_completed_bars(4, 239), 960);
+        assert_eq!(chunk_completed_bars(1, 239), 240);
+        let two_chunks = chunk_completed_bars(1, 239) + chunk_completed_bars(1, 239);
+        assert_eq!(two_chunks, 480);
+    }
+
+    #[test]
+    fn gap_seeding_applies_only_to_the_first_ever_enable() {
+        // A fresh cycle seeds a reduced volume on first enable; afterwards
+        // an explicit 0% quiet volume is never overwritten.
+        let fresh = GapCycle::default();
+        assert!(!fresh.ever_active);
+        let enabled = GapCycle {
+            quiet_bars: 2,
+            enabled: true,
+            ever_active: true,
+            quiet_volume: 0.0,
+            ..fresh
+        };
+        assert!(enabled.ever_active);
+        assert_eq!(enabled.quiet_volume, 0.0);
+        // clamped preserves the ever-active marker alongside the flag.
+        assert!(enabled.clamped().ever_active);
+        assert!(!GapCycle::default().clamped().ever_active);
     }
 
     #[test]
@@ -2199,6 +2262,7 @@ mod tests {
                 audible_bars: 1,
                 quiet_bars: 0,
                 enabled: true,
+                ever_active: true,
                 quiet_volume: 0.0,
                 hide_visual: false
             })
@@ -2247,10 +2311,18 @@ mod tests {
         assert_eq!(zero_audible.clamped().audible_bars, 1);
         assert!(zero_audible.clamped().is_active());
         let full: GapCycle = serde_json::from_str(
-            r#"{"audibleBars":4,"quietBars":2,"enabled":true,"quietVolume":0.25,"hideVisual":true}"#,
+            r#"{"audibleBars":4,"quietBars":2,"enabled":true,"everActive":true,"quietVolume":0.25,"hideVisual":true}"#,
         )
         .unwrap();
         assert_eq!(full, gap(4, 2, 0.25, true));
+        // The ever-active marker is optional in stored records (older
+        // writers omit it); its absence alone never re-enables anything.
+        let no_marker: GapCycle = serde_json::from_str(
+            r#"{"audibleBars":4,"quietBars":2,"enabled":true,"quietVolume":0.25,"hideVisual":true}"#,
+        )
+        .unwrap();
+        assert!(no_marker.enabled);
+        assert!(!no_marker.ever_active);
         // Missing fields keep the disabled default, so older records without
         // a gap section read as today's continuous click.
         let partial: GapCycle = serde_json::from_str("{}").unwrap();

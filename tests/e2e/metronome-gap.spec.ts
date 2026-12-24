@@ -511,6 +511,78 @@ test('a malformed saved gap field keeps valid settings beside it', async ({ page
   }))?.bpm).toBe(111);
 });
 
+test('repeat-until-good advances the gap cycle across passed bars and retries', async ({ page }) => {
+  // Review finding: the passed-bar advance must not add to the carry (the
+  // timeline already advanced), while every failed retry re-performs the
+  // same timeline bar and must. With a 1/1 gap the phases alternate per
+  // executed bar, so each branch is observable: bar 1 TRY 1 fails (executed
+  // 0, audible); its retry (executed 1) is quiet and is struck through; bar
+  // 2 then launches at timeline bar 1 with carry 1 -> executed 2, AUDIBLE
+  // (with the blocking bug the extra increment made it executed 3, quiet);
+  // its own retry accumulates to executed 3 -> quiet.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByLabel('Repeat bar until Good').check();
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  const popover = page.locator('#metronome-popover');
+  await popover.locator('.metronome-gap > summary').click();
+  // A 1/1 cycle (alternating phases) via the custom counts: check first
+  // (seeds the audible default), then set both counts to 1.
+  await popover.getByLabel('Repeating quiet bars').check();
+  await popover.getByLabel('Audible bars in the gap cycle').fill('1');
+  await popover.getByLabel('Quiet bars in the gap cycle').fill('1');
+  await popover.getByLabel('Quiet bar click volume').fill('0.25');
+  await closePopover(page);
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
+  await closePopover(page);
+
+  // Let bar 1 TRY 1 fail, then pass it on the retry with real hits (same
+  // pattern as the repeat-until-good spec).
+  await page.evaluate(() => {
+    let started = false;
+    const label = document.querySelector('#bar-selection-current')!;
+    new MutationObserver(() => {
+      if (started || !label.textContent?.includes('TRY 2')) return;
+      started = true;
+      void (async () => {
+        while (!Number.isFinite((window as any).rudiment.currentAudioBeat())
+          || (window as any).rudiment.currentAudioBeat() < 0.04) {
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        }
+        const firstHit = performance.now();
+        for (let index = 0; index < 8; index += 1) {
+          const delay = Math.max(0, firstHit + index * 125 - performance.now());
+          await new Promise(resolve => setTimeout(resolve, delay));
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+        }
+      })();
+    }).observe(label, { childList: true, subtree: true, characterData: true });
+  });
+  await page.getByRole('button', { name: /Start practice/ }).click();
+
+  // Bar 2 begins at timeline bar 1 with carry 1: executed 2 -> AUDIBLE.
+  // With the blocking bug the pass incremented the carry again, making
+  // bar 2 quiet (executed 3).
+  await expect(page.getByText(/BAR 2 \/ 4 · TRY 1/)).toBeVisible({ timeout: 6_000 });
+  await expect.poll(() => page.evaluate(() => {
+    const d = (window as any).rudiment.audioDiagnostics();
+    const bar2 = d.metronomeClickSchedule.filter((entry: any) => entry.beat >= 4 && entry.beat < 8);
+    return bar2.length >= 4 ? bar2.every((entry: any) => !entry.quiet) : null;
+  }), { timeout: 6_000 }).toBe(true);
+  // Let bar 2 fail (no hits): its retry re-performs the same timeline bar,
+  // so the carry accumulates to executed 3 -> quiet.
+  await expect(page.getByText(/BAR 2 \/ 4 · TRY 2/)).toBeVisible({ timeout: 4_000 });
+  await expect.poll(() => page.evaluate(() => {
+    const d = (window as any).rudiment.audioDiagnostics();
+    const bar2 = d.metronomeClickSchedule.filter((entry: any) => entry.beat >= 4 && entry.beat < 8);
+    return bar2.length >= 8 ? bar2.slice(4).every((entry: any) => entry.quiet) : null;
+  }), { timeout: 6_000 }).toBe(true);
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+});
+
 test('the gap section stays reachable in the compact popover', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.goto('/');

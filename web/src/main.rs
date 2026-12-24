@@ -18,7 +18,7 @@ use rudiment_core::learning::{
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
     ExecutionStart, GapCycle, Repetition, ScoringHit, Subdivision, Tempo, beats_per_bar,
-    chunk_completed_bars, exercise_beats, expanded_sequence_scoring_hits,
+    carry_after_retry, chunk_completed_bars, exercise_beats, expanded_sequence_scoring_hits,
     expanded_sequence_tempo_map, expected_notes_per_bar, legacy_selected_bars, repeat_bar_segment,
     retime_tempo_map, scaled_sequence_tempo_map, scaled_tempo_map, scoring_hits_in_bar, total_bars,
 };
@@ -1044,10 +1044,14 @@ fn App() -> impl IntoView {
     let run_start_ms = RwSignal::new(0.0);
     let paused_run_start_ms = RwSignal::new(None::<f64>);
     // D5: executed bars already performed by this session before the current
-    // attempt's timeline (resume bars carried across a pause, and completed
-    // musical bars carried across repeat-until-good relaunches and continuous
-    // chunk relaunches). The launch closure consumes it and always resets it
-    // to zero, so a stale value can never leak into an unrelated launch.
+    // attempt's timeline. Re-performing the same timeline bar (a failed
+    // repeat-until-good retry) and completed continuous chunks accumulate
+    // into it; timeline-advancing launches (a passed bar, a fresh start, a
+    // reset, navigation) leave it unchanged or zero it; a resume keeps it.
+    // The launch READS it without consuming, so accumulated history survives
+    // across attempts. A seamless continuation adopts the transport with its
+    // own range beginning at the boundary and restarts its cycle there by
+    // design (its first bar is audible, keeping the seam safe).
     let carried_gap_bars = RwSignal::new(0usize);
     // Metronome conditions captured when the current run was launched. The
     // click is scheduled at launch, so an attempt must be observed with what
@@ -3066,9 +3070,10 @@ fn App() -> impl IntoView {
                     } else {
                         presenter_done.replace(vec![]);
                         clear_score_feedback_preserve_viewport();
-                        // The passed bar was performed: it advances the gap
-                        // cycle exactly like a failed retry would.
-                        carried_gap_bars_for_repeat.update(|carried| *carried += 1);
+                        // Advancing to `segment_end` moves the timeline bar
+                        // index itself, so the executed index already
+                        // advanced — the carry must NOT add here (a passed
+                        // bar is counted once, by the timeline move).
                         let next = repeat_launch.borrow().as_ref().cloned();
                         if let Some(launch) = next {
                             spawn_local(async move { launch(segment_end, 0.0, true, false) });
@@ -3081,10 +3086,13 @@ fn App() -> impl IntoView {
                     scoring_for_done.borrow_mut().take();
                     bar_attempt.update(|attempt| *attempt += 1);
                     clear_score_feedback_preserve_viewport();
-                    // A repeat-until-good retry is another performed bar:
-                    // accumulate it so the gap phase advances across attempts
-                    // instead of every retry landing on the same bar index.
-                    carried_gap_bars_for_repeat.update(|carried| *carried += 1);
+                    // A repeat-until-good retry re-performs the SAME
+                    // timeline bar: the carry advances by one so the gap
+                    // phase moves across attempts instead of every retry
+                    // landing on the same executed index.
+                    carried_gap_bars_for_repeat.update(|carried| {
+                        *carried = carry_after_retry(*carried);
+                    });
                     let next = repeat_launch.borrow().as_ref().cloned();
                     if let Some(launch) = next {
                         spawn_local(async move { launch(segment_start, 0.0, true, false) });

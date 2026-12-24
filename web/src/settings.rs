@@ -158,6 +158,7 @@ pub(super) fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSet
             .is_none()
     {
         gap.enabled = true;
+        gap.ever_active = true;
     }
     field!("snareVolume", snare_volume, f64);
     field!("snareMuted", snare_muted, bool);

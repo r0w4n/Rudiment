@@ -356,17 +356,20 @@ fn MetronomeSharedFields(
             gap_cycle.update(move |gap| {
               if enabled {
                 // Enabling restores the saved configuration exactly —
-                // including an explicit 0% quiet volume for fully silent
-                // quiet bars — and seeds a reduced-volume 2-bar cycle only
-                // when nothing was configured before.
+                // including an explicit 0% quiet volume — and seeds a
+                // reduced-volume 2-bar cycle only on the FIRST ever enable
+                // (or when nothing is configured): an untouched 0% volume on
+                // a never-active cycle is a default, not a deliberate mute.
+                let first_enable = !gap.ever_active;
                 if gap.quiet_bars == 0 {
                     gap.quiet_bars = 2;
-                    if gap.quiet_volume <= 0.0 {
-                        gap.quiet_volume = 0.25;
-                    }
+                }
+                if first_enable && gap.quiet_volume <= 0.0 {
+                    gap.quiet_volume = 0.25;
                 }
                 gap.audible_bars = gap.audible_bars.max(1);
                 gap.enabled = true;
+                gap.ever_active = true;
               } else {
                 // Disabling keeps the configured counts and volume, so
                 // re-enabling restores the same cycle.
@@ -385,17 +388,18 @@ fn MetronomeSharedFields(
               view!{
                 <button type="button" class=move || if selected(){"gap-option selected"}else{"gap-option"} aria-pressed=move || selected().to_string() title=format!("Cycle of {audible} audible bars and {quiet} quiet bars") on:click=move |_|{
                   gap_cycle.update(move |gap|{
-                    // A configured-but-disabled cycle keeps its saved volume
-                    // (including an explicit 0%); a never-configured one
-                    // seeds an audible default so the first quiet span sounds.
-                    let was_configured = gap.quiet_bars > 0;
+                    // A cycle that has run before keeps its saved volume
+                    // (including an explicit 0%); a never-active one seeds an
+                    // audible default so the first quiet span sounds.
+                    let first_enable = !gap.ever_active;
                     gap.audible_bars=audible; gap.quiet_bars=quiet;
                     if !gap.is_active() {
-                        if !was_configured && gap.quiet_volume <= 0.0 {
+                        if first_enable && gap.quiet_volume <= 0.0 {
                             gap.quiet_volume = 0.25;
                         }
                         gap.audible_bars = gap.audible_bars.max(1);
                         gap.enabled = true;
+                        gap.ever_active = true;
                     }
                   });
                   save_gap.get_value()();
