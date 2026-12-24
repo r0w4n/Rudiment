@@ -26,10 +26,6 @@ export function normaliseGap(gap) {
     quietBars: quiet,
     quietVolume: Number.isFinite(rawVolume) ? Math.min(1, Math.max(0, rawVolume)) : 0,
     hideVisual: gap?.hideVisual === true,
-    // Executed bars already performed before this attempt's axis (resume
-    // carries the cycle across a pause; a fresh or adopted attempt starts
-    // its cycle at its own first bar).
-    barOrigin: Math.max(0, Math.round(Number(gap?.barOrigin)) || 0),
   };
 }
 
@@ -74,12 +70,15 @@ export function executedBarOf(beat, offset, meter) {
 // Whether a display-projected live judgement (notation feedback or the
 // highway's judgement lanes) belongs to a quiet bar and must be suppressed.
 // `bars` is the selected source-bar list (display axis), `barBeats` the bar
-// length on that axis; `iteration` is the zero-based repetition. Preference
-// follows where the feedback paints: the expected position, falling back to
-// the actual one for unmatched strikes. Unknown positions stay visible.
+// length on that axis; `iteration` is the zero-based repetition. The
+// executed bar is counted from the first pass, which is the session's first
+// bar: the scorer's expected beats stay on that expanded timeline across a
+// resume, so the mapping needs no per-attempt shift. Preference follows
+// where the feedback paints: the expected position, falling back to the
+// actual one for unmatched strikes. Unknown positions stay visible.
 export function gapSuppressesJudgement(gap, context, entry) {
   if (!gap?.hideVisual || !gapActive(gap)) return false;
-  const { bars, barBeats, barOrigin } = context;
+  const { bars, barBeats } = context;
   if (!Array.isArray(bars) || !bars.length || !(Number.isFinite(barBeats) && barBeats > 0)) {
     return false;
   }
@@ -91,5 +90,5 @@ export function gapSuppressesJudgement(gap, context, entry) {
   });
   if (local < 0) return false;
   const iteration = Number.isFinite(entry?.iteration) ? Math.max(0, Math.floor(entry.iteration)) : 0;
-  return gapPhase(gap, barOrigin + iteration * bars.length + local) === 'quiet';
+  return gapPhase(gap, iteration * bars.length + local) === 'quiet';
 }

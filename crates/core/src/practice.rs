@@ -1293,8 +1293,8 @@ impl GapCycle {
         (self.audible_bars + self.quiet_bars) as usize
     }
 
-    /// The phase of the cycle at an executed bar index. The first bar of an
-    /// attempt is always the first audible bar, so a fresh run begins with
+    /// The phase of the cycle at an executed bar index. The first executed
+    /// bar of a session is the first audible bar, so a fresh run begins with
     /// support and a resumed run continues from the bar it paused in.
     pub fn phase(self, executed_bar: usize) -> GapPhase {
         if !self.is_active() {
@@ -1358,11 +1358,12 @@ impl GapCycle {
     /// lies inside a quiet bar. `iteration` is the zero-based repetition and
     /// `display_beat` the judgement's position on the source notation
     /// timeline; the source bar is the selected bar whose notation span
-    /// contains that position. Returns `None` when the position is unusable
-    /// (the caller then shows the feedback rather than guessing).
+    /// contains that position. Executed bars are counted from the first
+    /// pass, which is the session's first bar. Returns `false` when the
+    /// position is unusable (the caller then shows the feedback rather than
+    /// guessing).
     pub fn suppressed_beat(
         self,
-        bar_origin: usize,
         bars: &[usize],
         bar_beats: f64,
         iteration: Option<usize>,
@@ -1380,7 +1381,7 @@ impl GapCycle {
         }) else {
             return false;
         };
-        let executed = bar_origin + iteration.unwrap_or(0) * bars.len() + local;
+        let executed = iteration.unwrap_or(0) * bars.len() + local;
         self.suppresses_visual(executed)
     }
 }
@@ -2218,27 +2219,18 @@ mod tests {
         let cycle = gap(2, 2, 0.0, true);
         // Display position inside bar 2's span with no iteration: executed
         // bar 0 of the pass -> audible.
-        assert!(!cycle.suppressed_beat(0, &bars, bar_beats, Some(0), Some(2.0 * 4.0 + 0.5)));
+        assert!(!cycle.suppressed_beat(&bars, bar_beats, Some(0), Some(2.0 * 4.0 + 0.5)));
         // Bar 5's span, second pass: executed 1*2+1 = 3 -> quiet.
-        assert!(cycle.suppressed_beat(0, &bars, bar_beats, Some(1), Some(5.0 * 4.0 + 0.5)));
-        // A resume shift moves the whole cycle: bar 2's span in the first pass
-        // of a run that resumed two executed bars in -> executed 2+0 = 2.
-        assert!(cycle.suppressed_beat(2, &bars, bar_beats, Some(0), Some(2.0 * 4.0 + 0.5)));
+        assert!(cycle.suppressed_beat(&bars, bar_beats, Some(1), Some(5.0 * 4.0 + 0.5)));
         // The same display position on the fourth executed bar (third pass)
         // is audible again: the cycle continues across repetitions.
-        assert!(!cycle.suppressed_beat(0, &bars, bar_beats, Some(2), Some(2.0 * 4.0 + 0.5)));
+        assert!(!cycle.suppressed_beat(&bars, bar_beats, Some(2), Some(2.0 * 4.0 + 0.5)));
         // Positions between selected bars' spans (they cannot occur in valid
         // projections) and missing positions stay visible rather than guessed.
-        assert!(!cycle.suppressed_beat(0, &bars, bar_beats, Some(0), Some(3.5 * 4.0)));
-        assert!(!cycle.suppressed_beat(0, &bars, bar_beats, Some(0), None));
+        assert!(!cycle.suppressed_beat(&bars, bar_beats, Some(0), Some(3.5 * 4.0)));
+        assert!(!cycle.suppressed_beat(&bars, bar_beats, Some(0), None));
         // A disabled cycle never suppresses.
-        assert!(!gap(2, 0, 0.0, true).suppressed_beat(
-            0,
-            &bars,
-            bar_beats,
-            Some(2),
-            Some(5.0 * 4.0)
-        ));
+        assert!(!gap(2, 0, 0.0, true).suppressed_beat(&bars, bar_beats, Some(2), Some(5.0 * 4.0)));
     }
 
     #[test]

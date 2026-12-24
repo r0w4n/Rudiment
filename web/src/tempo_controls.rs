@@ -355,10 +355,10 @@ fn MetronomeSharedFields(
             let enabled=event_target_checked(&event);
             gap_cycle.update(move |gap| {
               if enabled {
-                // Enabling offers a reduced-volume cycle as the starting
-                // point; a player who wants fully silent quiet bars sets the
-                // volume slider to zero. Disabling keeps the counts and
-                // volume so re-enabling restores the previous cycle.
+                // Enabling starts the quiet bars at a reduced volume so the
+                // first cycle is audible; a player who wants fully silent
+                // quiet bars sets the slider to zero (and re-enabling keeps
+                // whatever volume was last configured, including zero).
                 if gap.quiet_bars == 0 {
                     gap.quiet_bars = 2;
                 }
@@ -409,7 +409,7 @@ fn MetronomeSharedFields(
             gap_cycle.update(move |gap|{gap.hide_visual=hide;});
             save_gap.get_value()();
           }/></label>
-          <small>"The cycle follows the bars you actually play, repeats across loops and restarts when you start or reset. The count-in always sounds normally. Changes apply on the next start."</small>
+          <small>"Enabling starts the quiet bars at a reduced volume; set the slider to zero for fully silent quiet bars. The cycle follows the bars you actually play, repeats across loops and continues after a resume; it restarts when you start or reset. The count-in always sounds normally. Changes apply on the next start."</small>
         </div>
       </details>
       </div>

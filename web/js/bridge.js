@@ -479,9 +479,10 @@ const visualMetronome = {
         if(!last)root.classList.add('active');
         if(!last||last.count!==count)root.classList.toggle('count-in',count);
         root.classList.toggle('gap-quiet',gapQuiet);
-        // The quiet state is announced, and fully unsupported timing (silent
-        // quiet bars with hidden cues) is distinguished from quiet-audio
-        // practice so the player knows which conditions they are playing in.
+        // Fully unsupported timing (silent quiet bars with hidden cues) is
+        // styled more strongly than quiet-audio practice so the two
+        // conditions stay visually distinct, in the label and on the strip.
+        root.classList.toggle('gap-unsupported',gapQuiet&&gapUnsupported);
         root.setAttribute('aria-label',this.accessibleLabel(`${count?'count-in':'PLAY'}, beat ${beatInBar+1} of ${meterCells}${gapQuiet?' — quiet bar'+(gapUnsupported?', no timing support':''):''}`));
       }
       if(performanceProfile.enabled){
@@ -945,17 +946,16 @@ const audio = {
   setBeatPattern(codes) {
     this.beatPattern = typeof codes === 'string' ? codes : '';
   },
-  // The launch supplies the frozen gap cycle and the context the feedback
-  // filter needs (selected bars on the display axis and the resume shift).
-  // The context survives the run's teardown so the pause-flush's final
-  // commit filters against the same cycle the run scheduled with.
+  // The launch supplies the frozen gap cycle plus the context the feedback
+  // filter needs (the selected bars on the display axis). The context
+  // survives the run's teardown so the pause-flush's final commit filters
+  // against the same cycle the run scheduled with.
   setGap(gap, context = null) {
     this.gap = normaliseGap(gap);
     this.gapContext = this.gap.quietBars > 0
       ? {
           bars: Array.isArray(context?.bars) ? context.bars.map(bar => Number(bar)).filter(Number.isFinite) : null,
           barBeats: Number(context?.barBeats),
-          barOrigin: this.gap.barOrigin,
         }
       : null;
   },
@@ -1184,6 +1184,13 @@ const audio = {
     // scoring decision is still draining; the adopted successor clears this
     // repeat before scheduling its own continuation of the same grid.
     const clickLimit=options.continuationCandidate?countBeats+remaining+options.meter:options.totalBeats;
+    // D5: executed bars are counted from the session's first bar
+    // (displayRangeStart), not from this attempt's axis start. The resumed
+    // axis keeps absolute timeline positions (beat = offset + elapsed −
+    // countBeats), so this is the true executed bar for every launch shape:
+    // fresh starts, mid-bar resumes, repeat relaunches and adopted
+    // continuations (whose own range begins at the boundary) alike.
+    const gapAnchor=Number(options.displayRangeStart)||0;
     const scheduleClick=(time,countIn=false)=>{
       if(generation!==this.generation)return;
       const transportBeat=transport.getTicksAtTime(time)/transport.PPQ;
@@ -1207,8 +1214,8 @@ const audio = {
       // scheduling, the light sequence and scoring evidence are untouched.
       // Count-in beats project before the exercise axis and never enter the
       // cycle: the count-in remains the normal timing reference.
-      const gapBar=countIn?null:executedBarOf(beat,offset,options.meter);
-      const gapQuiet=gapBar!=null&&gapPhase(this.gap,this.gap.barOrigin+gapBar)==='quiet';
+      const gapBar=countIn?null:executedBarOf(beat,gapAnchor,options.meter);
+      const gapQuiet=gapBar!=null&&gapPhase(this.gap,gapBar)==='quiet';
       const gapScale=gapQuiet?this.gap.quietVolume:1;
       const level=clickLevel(this.clickMix,position,barAccent,beatIndex,pattern)*gapScale;
       const accented=clickAccented(position,barAccent,beatIndex,pattern);
@@ -1294,8 +1301,8 @@ const audio = {
       // A resumed run can open inside a quiet bar (the cycle continues from
       // the bar it paused in), so the pre-scheduled first step applies the
       // same gap scale and visual decision as the repeat path.
-      const firstGapBar=executedBarOf(firstStepBeat,offset,options.meter);
-      const firstGapQuiet=firstGapBar!=null&&gapPhase(this.gap,this.gap.barOrigin+firstGapBar)==='quiet';
+      const firstGapBar=executedBarOf(firstStepBeat,gapAnchor,options.meter);
+      const firstGapQuiet=firstGapBar!=null&&gapPhase(this.gap,firstGapBar)==='quiet';
       const firstGapScale=firstGapQuiet?this.gap.quietVolume:1;
       const firstLevel=clickLevel(this.clickMix,firstPosition,firstAccent,firstBeatIndex,this.beatPattern)*firstGapScale;
       const firstAccented=clickAccented(firstPosition,firstAccent,firstBeatIndex,this.beatPattern);
@@ -1431,9 +1438,9 @@ const audio = {
       // callback-time beat that drives scoring is untouched, and the next
       // audible bar begins exactly where the quiet one ended, so the
       // playhead resumes without a rewind.
-      const gapBar=musicalBeat>=offset-.000001?executedBarOf(musicalBeat,offset,options.meter):null;
-      const gapQuiet=gapBar!=null&&gapPhase(this.gap,this.gap.barOrigin+gapBar)==='quiet';
-      const presentedBeat=gapQuiet&&this.gap.hideVisual?offset+gapBar*options.meter:musicalBeat;
+      const gapBar=musicalBeat>=gapAnchor-.000001?executedBarOf(musicalBeat,gapAnchor,options.meter):null;
+      const gapQuiet=gapBar!=null&&gapPhase(this.gap,gapBar)==='quiet';
+      const presentedBeat=gapQuiet&&this.gap.hideVisual?gapAnchor+gapBar*options.meter:musicalBeat;
       const displayBeat=displayBeatOf(presentedBeat);
       const scoreBeat=scoreBeatForDisplay(displayBeat,offset,options);
       const bars=options.displayBars;

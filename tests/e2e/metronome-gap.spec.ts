@@ -108,7 +108,7 @@ test('quiet bars hide the visual timing reference when the option asks for it', 
   const result = await page.evaluate(() => new Promise(resolve => {
     const root = document.querySelector('#visual-metronome') as HTMLElement;
     const pulses: number[] = [];
-    const samples: Array<{ quiet: boolean; label: string }> = [];
+    const samples: Array<{ quiet: boolean; unsupported: boolean; label: string }> = [];
     new MutationObserver(() => {
       const scheduled = root.getAttribute('data-scheduled-at');
       if (scheduled) pulses.push(Number(scheduled));
@@ -116,11 +116,12 @@ test('quiet bars hide the visual timing reference when the option asks for it', 
     const sampler = setInterval(() => {
       samples.push({
         quiet: root.classList.contains('gap-quiet'),
+        unsupported: root.classList.contains('gap-unsupported'),
         label: root.getAttribute('aria-label') ?? '',
       });
     }, 50);
     setTimeout(() => { clearInterval(sampler); resolve({ pulses, samples }); }, 9500);
-  })) as { pulses: number[]; samples: Array<{ quiet: boolean; label: string }> };
+  })) as { pulses: number[]; samples: Array<{ quiet: boolean; unsupported: boolean; label: string }> };
   const diagnostics = await page.evaluate(() => (window as any).rudiment.audioDiagnostics());
   const clicks = (diagnostics.metronomeClickSchedule as Array<any>).filter(entry => entry.beat >= 0);
   const quietClicks = clicks.filter(entry => entry.quiet);
@@ -133,8 +134,44 @@ test('quiet bars hide the visual timing reference when the option asks for it', 
     const intruder = (result.pulses as number[]).find(pulse => pulse >= start - 0.002 && pulse <= end + 0.002);
     expect(intruder, `pulse at ${intruder} inside quiet span ${start}..${end}`).toBeUndefined();
   }
-  // The quiet state was announced while it ran.
+  // The quiet state was announced while it ran, and quiet-audio practice
+  // (reduced volume) is NOT presented as fully unsupported.
   expect(result.samples.some(sample => sample.quiet && /quiet bar/.test(sample.label))).toBe(true);
+  expect(result.samples.every(sample => !(sample.quiet && sample.unsupported))).toBe(true);
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+});
+
+test('fully silent quiet bars are presented as unsupported timing', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  const popover = await openGapSection(page);
+  await popover.getByLabel('Repeating quiet bars').check();
+  await popover.getByRole('button', { name: '2/2', exact: true }).click();
+  await popover.getByLabel('Hide visual timing in quiet bars').check();
+  await popover.getByLabel('Quiet bar click volume').fill('0');
+  await closePopover(page);
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
+  await closePopover(page);
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  const seen = await page.evaluate(() => new Promise(resolve => {
+    const root = document.querySelector('#visual-metronome') as HTMLElement;
+    const unsupportedSamples: Array<{ unsupported: boolean; label: string }> = [];
+    const sampler = setInterval(() => {
+      if (root.classList.contains('gap-quiet')) {
+        unsupportedSamples.push({
+          unsupported: root.classList.contains('gap-unsupported'),
+          label: root.getAttribute('aria-label') ?? '',
+        });
+      }
+    }, 50);
+    setTimeout(() => { clearInterval(sampler); resolve(unsupportedSamples); }, 6500);
+  })) as Array<{ unsupported: boolean; label: string }>;
+  expect(seen.length, 'quiet spans were observed').toBeGreaterThan(4);
+  expect(seen.every(sample => sample.unsupported), 'unsupported styling during silent quiet bars').toBe(true);
+  expect(seen.some(sample => /no timing support/.test(sample.label))).toBe(true);
   await page.evaluate(() => (window as any).rudiment.stopAudio());
 });
 
@@ -190,6 +227,61 @@ test('the moving playhead rests during suppressed quiet bars and resumes with su
   // single adjacent pair may differ per quiet span; more means the playhead
   // kept moving through the bar.
   expect(moved.length).toBeLessThanOrEqual(2);
+  await page.evaluate(() => (window as any).rudiment.stopAudio());
+});
+
+test('a mid-bar resume continues the cycle on the musical bar grid', async ({ page }) => {
+  // The reviewer-verified defect this pins: resuming from a mid-bar pause
+  // must not re-anchor the cycle at the resume point — phase switches stay
+  // on real bar lines for the rest of the run.
+  await startWithGap(page, { bpm: '240', preset: '2/2' });
+  // Anchor the pause inside the second half of bar 1 (beats 4-7), so the
+  // resume point is deliberately off the bar grid. A 2/2 cycle makes bar 1
+  // audible and bar 2 quiet, so any phase misalignment would show up as a
+  // mid-bar quiet/audible switch after the resume. The pause is triggered
+  // from the page's own animation frames (expect.poll's matured interval is
+  // longer than the 0.4s window at 240 BPM).
+  await page
+    .evaluate(
+      () =>
+        new Promise<boolean>((resolve, reject) => {
+          const attemptPause = () => {
+            const beat = (window as unknown as { rudiment: { audioDiagnostics(): { currentBeat: number } } }).rudiment.audioDiagnostics().currentBeat;
+            if (beat >= 6.8) {
+              reject(new Error(`missed the mid-bar window at beat ${beat}`));
+              return;
+            }
+            if (beat > 5.2) {
+              const pauseButton = document.querySelector<HTMLButtonElement>('button[aria-label="Pause"]');
+              if (!pauseButton) {
+                reject(new Error('Pause button missing'));
+                return;
+              }
+              pauseButton.click();
+              resolve(true);
+              return;
+            }
+            requestAnimationFrame(attemptPause);
+          };
+          requestAnimationFrame(attemptPause);
+        }),
+    )
+    .then((anchored) => {
+      if (!anchored) throw new Error('The pause could not anchor in the mid-bar window');
+    });
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
+  await expect.poll(() => page.evaluate(() => {
+    const beats = (window as any).rudiment.audioDiagnostics().metronomeClickSchedule
+      .filter((entry: any) => entry.beat >= 12).map((entry: any) => entry.beat);
+    return beats.length ? Math.max(...beats) : -1;
+  }), { timeout: 15_000 }).toBeGreaterThanOrEqual(12);
+  const entries = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().metronomeClickSchedule);
+  for (const entry of entries.filter((entry: any) => entry.beat >= 4)) {
+    const quiet = Math.floor(entry.beat / 4) % 4 >= 2;
+    expect(entry.quiet, `beat ${entry.beat} quiet flag`).toBe(quiet);
+  }
   await page.evaluate(() => (window as any).rudiment.stopAudio());
 });
 

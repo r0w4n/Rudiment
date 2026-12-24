@@ -2272,31 +2272,22 @@ fn App() -> impl IntoView {
             };
             let continuous_diagnosis_for_frame = continuous_diagnosis.clone();
             let continuous_diagnosis_for_done = continuous_diagnosis.clone();
-            // D5: the gap cycle is frozen per launch with its bar shift. The
-            // cycle is a function of executed bars, so a launch that begins
-            // later in the timeline (a resume, or a repeat relaunch of a
-            // segment) continues the cycle from the bar it begins in, while a
-            // fresh start at the sequence origin begins the cycle at its
-            // first bar. A seamless continuation adopts the running transport
-            // at a musical boundary and starts its cycle at its own first
-            // bar, so the boundary click always sounds and the seam stays
-            // safe. The exercise-axis beat the run's practice resumes at is
-            // `offset - count_beats`; a fresh start begins before the first
-            // practice bar (negative, clamped to zero).
+            // D5: the gap cycle is frozen per launch. The cycle is a function
+            // of executed bars counted from the session's first bar
+            // (displayRangeStart), which the bridge derives itself from the
+            // launch options: fresh starts and resets begin at the first
+            // bar, resumes and repeat relaunches continue from the bar they
+            // begin in (a mid-bar resume keeps the paused bar's phase), and
+            // a seamless continuation adopts the running transport at a
+            // musical boundary with its own range beginning there, so its
+            // cycle restarts at its first bar and the boundary click always
+            // sounds.
             let gap = gap_cycle.get_untracked().clamped();
-            let gap_bar_origin = if continuation {
-                0
-            } else {
-                ((offset - count_beats - range_start) / bar_beats)
-                    .floor()
-                    .max(0.0) as usize
-            };
             let gap_launch = serde_json::json!({
                 "audibleBars": gap.audible_bars,
                 "quietBars": gap.quiet_bars,
                 "quietVolume": gap.quiet_volume,
                 "hideVisual": gap.hide_visual,
-                "barOrigin": gap_bar_origin,
             });
             let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"clickMix":serde_json::to_value(click_mix.get_untracked()).unwrap_or(serde_json::Value::Null),"beatPattern":beat_pattern.get_untracked().codes(),"gap":gap_launch,"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));

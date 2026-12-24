@@ -10,13 +10,13 @@ import {
   normaliseGap,
 } from '../../web/js/gap-click.mjs';
 
-const gap = (audible, quiet, volume = 0.25, hideVisual = false, barOrigin = 0) =>
-  normaliseGap({ audibleBars: audible, quietBars: quiet, quietVolume: volume, hideVisual, barOrigin });
+const gap = (audible, quiet, volume = 0.25, hideVisual = false) =>
+  normaliseGap({ audibleBars: audible, quietBars: quiet, quietVolume: volume, hideVisual });
 
 test('normalising a stored or launch gap clamps it into a schedulable cycle', () => {
   // Missing fields keep today's continuous click (disabled cycle).
   assert.deepEqual(normaliseGap(null), {
-    audibleBars: 1, quietBars: 0, quietVolume: 0, hideVisual: false, barOrigin: 0,
+    audibleBars: 1, quietBars: 0, quietVolume: 0, hideVisual: false,
   });
   assert.deepEqual(normaliseGap({}), normaliseGap(null));
   assert.deepEqual(normaliseGap({ quietBars: 0 }), normaliseGap(null));
@@ -28,10 +28,8 @@ test('normalising a stored or launch gap clamps it into a schedulable cycle', ()
   assert.equal(gap(4, 2, -1).quietVolume, 0);
   assert.equal(gap(4, 2).audibleBars, 4);
   assert.equal(gap(0, 2).audibleBars, 1);
-  // A negative or non-finite resume shift stays at zero.
-  assert.equal(gap(4, 2, 0.25, false, -3).barOrigin, 0);
-  assert.equal(gap(4, 2, 0.25, false, Number.NaN).barOrigin, 0);
-  assert.equal(gap(4, 2, 0.25, false, 6).barOrigin, 6);
+  // Unknown launch fields (older callers, extra data) are ignored.
+  assert.deepEqual(normaliseGap({ audibleBars: 2, quietBars: 2, barOrigin: 7 }), normaliseGap({ audibleBars: 2, quietBars: 2 }));
 });
 
 test('the cycle phase is a function of executed bars, not wall clock', () => {
@@ -88,10 +86,13 @@ test('executed bars count transport-axis bars from the first practice beat', () 
 });
 
 test('quiet-bar feedback suppression maps display positions to executed bars', () => {
-  const context = { bars: [2, 5], barBeats: 4, barOrigin: 0 };
+  // A non-contiguous selection of bars 2 and 5 in 4/4. Display positions
+  // live on the notation axis (bar index times bar length); executed bars
+  // are counted from the first pass, which is the session's first bar.
+  const context = { bars: [2, 5], barBeats: 4 };
   const cycle = gap(2, 2, 0, true);
   const entry = (iteration, expected, actual) => ({ iteration, expected_beat: expected, actual_beat: actual });
-  // Bar 2's span, first pass: executed bar 0 -> audible, kept.
+  // Bar 2's span with no iteration: executed bar 0 of the pass -> audible.
   assert.equal(gapSuppressesJudgement(cycle, context, entry(0, 8.5, 8.5)), false);
   // Bar 5's span, second pass: executed 1*2+1 = 3 -> quiet, suppressed.
   assert.equal(gapSuppressesJudgement(cycle, context, entry(1, 20.5, 20.5)), true);
@@ -106,12 +107,6 @@ test('quiet-bar feedback suppression maps display positions to executed bars', (
   // keeps its feedback, and a disabled cycle never suppresses.
   assert.equal(gapSuppressesJudgement(gap(2, 2, 0, false), context, entry(1, 20.5, 20.5)), false);
   assert.equal(gapSuppressesJudgement(gap(2, 0, 0, true), context, entry(1, 20.5, 20.5)), false);
-  // A resume shift moves the whole cycle: bar 2's span in a run that resumed
-  // two executed bars in -> executed 2 -> quiet.
-  assert.equal(
-    gapSuppressesJudgement(cycle, { ...context, barOrigin: 2 }, entry(0, 8.5, 8.5)),
-    true,
-  );
   // Missing context (a run without the gap context) keeps everything.
   assert.equal(gapSuppressesJudgement(cycle, { bars: null, barBeats: 4 }, entry(1, 20.5, 20.5)), false);
 });
