@@ -16,7 +16,7 @@ const gap = (audible, quiet, volume = 0.25, hideVisual = false) =>
 test('normalising a stored or launch gap clamps it into a schedulable cycle', () => {
   // Missing fields keep today's continuous click (disabled cycle).
   assert.deepEqual(normaliseGap(null), {
-    audibleBars: 1, quietBars: 0, quietVolume: 0, hideVisual: false,
+    audibleBars: 1, quietBars: 0, quietVolume: 0, hideVisual: false, barOrigin: 0,
   });
   assert.deepEqual(normaliseGap({}), normaliseGap(null));
   assert.deepEqual(normaliseGap({ quietBars: 0 }), normaliseGap(null));
@@ -28,8 +28,12 @@ test('normalising a stored or launch gap clamps it into a schedulable cycle', ()
   assert.equal(gap(4, 2, -1).quietVolume, 0);
   assert.equal(gap(4, 2).audibleBars, 4);
   assert.equal(gap(0, 2).audibleBars, 1);
-  // Unknown launch fields (older callers, extra data) are ignored.
-  assert.deepEqual(normaliseGap({ audibleBars: 2, quietBars: 2, barOrigin: 7 }), normaliseGap({ audibleBars: 2, quietBars: 2 }));
+  // A resume/relaunch shift is carried, not discarded; non-finite and
+  // negative shifts stay at zero.
+  assert.equal(normaliseGap({ audibleBars: 2, quietBars: 2, barOrigin: 7 }).barOrigin, 7);
+  assert.equal(normaliseGap({ audibleBars: 2, quietBars: 2, barOrigin: Number.POSITIVE_INFINITY }).barOrigin, 0);
+  assert.equal(normaliseGap({ audibleBars: 2, quietBars: 2, barOrigin: -3 }).barOrigin, 0);
+  assert.equal(normaliseGap({ audibleBars: 2, quietBars: 2, barOrigin: 2.7 }).barOrigin, 3);
 });
 
 test('the cycle phase is a function of executed bars, not wall clock', () => {
@@ -41,13 +45,20 @@ test('the cycle phase is a function of executed bars, not wall clock', () => {
   // Loop repetitions and non-contiguous selections continue the cycle.
   assert.equal(gapPhase(cycle, 6), 'audible');
   assert.equal(gapPhase(cycle, 12), 'audible');
+  // A carried origin (resume, repeat retries, continuous chunks) shifts the
+  // phase: with 6 bars already performed in a 4/2 cycle, the new attempt's
+  // timeline bar 4 is the 11th executed bar (10 % 6 = 4) -> quiet, and bar 6
+  // is the 13th (12 % 6 = 0) -> audible again.
+  assert.equal(gapPhase(normaliseGap({ audibleBars: 4, quietBars: 2, barOrigin: 6 }), 0), 'audible');
+  assert.equal(gapPhase(normaliseGap({ audibleBars: 4, quietBars: 2, barOrigin: 6 }), 4), 'quiet');
+  assert.equal(gapPhase(normaliseGap({ audibleBars: 4, quietBars: 2, barOrigin: 6 }), 6), 'audible');
+  // A disabled cycle and an inactive gap are always audible.
+  assert.equal(gapPhase(gap(4, 0), 5), null);
+  assert.equal(gapPhase(null, 5), null);
   // Count-in beats project before the exercise axis and never enter the
   // cycle: the count-in remains the normal timing reference.
   assert.equal(gapPhase(cycle, -1), null);
   assert.equal(gapPhase(cycle, -8), null);
-  // A disabled cycle and an inactive gap are always audible.
-  assert.equal(gapPhase(gap(4, 0), 5), null);
-  assert.equal(gapPhase(null, 5), null);
 });
 
 test('the click scale applies only inside quiet bars', () => {

@@ -949,9 +949,10 @@ const audio = {
     this.beatPattern = typeof codes === 'string' ? codes : '';
   },
   // The launch supplies the frozen gap cycle plus the context the feedback
-  // filter needs (the selected bars on the display axis). The context
-  // survives the run's teardown so the pause-flush's final commit filters
-  // against the same cycle the run scheduled with.
+  // filter needs (the selected bars on the display axis). The context is
+  // snapshotted onto the run object, so a successor launch's own setGap can
+  // never re-label the outgoing attempt's drained feedback: each batch is
+  // filtered against the cycle and bars it was scheduled with.
   setGap(gap, context = null) {
     this.gap = normaliseGap(gap);
     this.gapContext = this.gap.quietBars > 0
@@ -1110,7 +1111,13 @@ const audio = {
     const remaining = Math.max(0, options.totalBeats - offset), scoringTailBeats=Math.max(0,Number(options.scoringTailBeats)||0);
     const countInSeconds=countBeats*60/initialBpm,subdivision = Math.max(1, options.subdivision || 1), interval = `${4*subdivision}n`;
     const referenceNotes=(options.referenceNotes||[]).filter(note=>Number.isFinite(Number(note.beat))&&Number(note.beat)>=offset-.000001&&Number(note.beat)<options.totalBeats-.000001&&Number(note.velocity)>0);
-    this.activeRun={tempoMap,sourceBpm,tempoScale,offset,countBeats,totalBeats:options.totalBeats,runPerformance:0,referenceNoteCount:referenceNotes.length,metronome:options.metronome,timbre:options.timbre,boundaryBeats:countBeats+remaining,boundaryPerf:0,superseded:false,handoffFired:false,handoffMarginBeats:0,adoptTail:0,tempoSegments:[],originAudioTime:null,originProvisional:false,originSource:adopt?'adopted':null,adopted:Boolean(adopt),originCorrectionMs:0,originCorrectionResidualMs:Number.NaN};
+    this.activeRun={tempoMap,sourceBpm,tempoScale,offset,countBeats,totalBeats:options.totalBeats,runPerformance:0,referenceNoteCount:referenceNotes.length,metronome:options.metronome,timbre:options.timbre,boundaryBeats:countBeats+remaining,boundaryPerf:0,superseded:false,handoffFired:false,handoffMarginBeats:0,adoptTail:0,tempoSegments:[],originAudioTime:null,originProvisional:false,originSource:adopt?'adopted':null,adopted:Boolean(adopt),originCorrectionMs:0,originCorrectionResidualMs:Number.NaN,
+      // Frozen per-attempt gap state (D5): the cycle and the display-bar
+      // context this attempt scheduled with. The feedback filter reads the
+      // batch's run, not the mutable audio.gapContext, so drained feedback
+      // from an outgoing attempt is evaluated against its own cycle even
+      // after a successor launched with a different scope.
+      gap:this.gap,gapContext:this.gapContext};
     if(adopt)this.activeRun.adoptTail=Math.max(0,previousRun.totalBeats-previousRun.offset);
     transport.timeSignature = options.meter;
     // Establish the scheduled clock start before content scheduling so the
@@ -1187,11 +1194,14 @@ const audio = {
     // repeat before scheduling its own continuation of the same grid.
     const clickLimit=options.continuationCandidate?countBeats+remaining+options.meter:options.totalBeats;
     // D5: executed bars are counted from the session's first bar
-    // (displayRangeStart), not from this attempt's axis start. The resumed
-    // axis keeps absolute timeline positions (beat = offset + elapsed −
-    // countBeats), so this is the true executed bar for every launch shape:
-    // fresh starts, mid-bar resumes, repeat relaunches and adopted
-    // continuations (whose own range begins at the boundary) alike.
+    // (displayRangeStart), which every attempt shape shares: a fresh start
+    // and a resume keep absolute timeline positions, so the count is the
+    // true executed bar. Relaunches that reuse a bar-aligned start (repeat
+    // retries at segment_start, continuous chunks at range_start) would
+    // restart the count, so the launch carries their completed musical bars
+    // as barOrigin and gapPhase shifts by it in one place. An adopted
+    // continuation begins its own range at the boundary and restarts the
+    // cycle there by design (its first bar is audible, keeping the seam safe).
     const gapAnchor=Number(options.displayRangeStart)||0;
     const scheduleClick=(time,countIn=false)=>{
       if(generation!==this.generation)return;
@@ -1217,6 +1227,8 @@ const audio = {
       // Count-in beats project before the exercise axis and never enter the
       // cycle: the count-in remains the normal timing reference.
       const gapBar=countIn?null:executedBarOf(beat,gapAnchor,options.meter);
+      // The gap bar is a timeline index; gapPhase applies the carried
+      // executed-bar origin internally, so the shift is applied in one place.
       const gapQuiet=gapBar!=null&&gapPhase(this.gap,gapBar)==='quiet';
       const gapScale=gapClickScale(this.gap,gapBar);
       const level=clickLevel(this.clickMix,position,barAccent,beatIndex,pattern)*gapScale;
@@ -1594,9 +1606,15 @@ const {positionAtBeat,playheadDebug,setDiagnostic,resetDiagnostics,renderScore,s
 // is stateless per entry and evaluates the bar the feedback paints at, so
 // support returning never floods the notation with withheld judgements.
 const gapFilteredFeedback=judgements=>{
-  const context=audio.gapContext;
+  // The batch is filtered against the gap state of the attempt that produced
+  // it: the active run's frozen snapshot. After a successor launch the active
+  // run IS the successor, whose own snapshot then governs its batches — an
+  // outgoing attempt's drained tail keeps its own context because the
+  // snapshot lives on the run object that was current when it was scheduled.
+  const run=audio.activeRun;
+  const gap=run?.gap??audio.gap, context=run?.gapContext??audio.gapContext;
   if(!context||!Array.isArray(judgements))return judgements;
-  return judgements.filter(entry=>!gapSuppressesJudgement(audio.gap,context,entry));
+  return judgements.filter(entry=>!gapSuppressesJudgement(gap,context,entry));
 };
 
 const midiInput=createMidiInput({performanceProfile});

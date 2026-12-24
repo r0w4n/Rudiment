@@ -1233,6 +1233,12 @@ impl BeatPreset {
 pub struct GapCycle {
     pub audible_bars: u8,
     pub quiet_bars: u8,
+    /// Whether the cycle is switched on. Disabling preserves the configured
+    /// counts and volume so re-enabling restores the same cycle; the stored
+    /// `quiet_bars` of a disabled record are its saved configuration, not an
+    /// active span.
+    #[serde(default)]
+    pub enabled: bool,
     /// Relative click level for the quiet bars, `0..=1`, applied on top of
     /// the resolved click-mix level. Zero is fully silent.
     pub quiet_volume: f64,
@@ -1248,6 +1254,7 @@ impl Default for GapCycle {
         Self {
             audible_bars: 4,
             quiet_bars: 0,
+            enabled: false,
             quiet_volume: 0.0,
             hide_visual: false,
         }
@@ -1258,9 +1265,9 @@ impl GapCycle {
     /// Supported bound for each bar count.
     pub const MAX_BARS: u8 = 8;
 
-    /// Strict constructor. `audible_bars` must be at least one (a cycle of
-    /// only quiet bars would never establish the pulse); `quiet_bars` may be
-    /// zero, which disables the cycle.
+    /// Strict constructor for an enabled cycle. `audible_bars` must be at
+    /// least one (a cycle of only quiet bars would never establish the
+    /// pulse); `quiet_bars` may be zero, which disables the cycle.
     pub fn new(audible_bars: u8, quiet_bars: u8) -> Option<Self> {
         if !(1..=Self::MAX_BARS).contains(&audible_bars) || quiet_bars > Self::MAX_BARS {
             return None;
@@ -1268,29 +1275,37 @@ impl GapCycle {
         Some(Self {
             audible_bars,
             quiet_bars,
+            enabled: true,
             quiet_volume: 0.0,
             hide_visual: false,
         })
     }
 
+    /// Whether the cycle actually runs. The stored counts survive a disable,
+    /// so `quiet_bars > 0` alone cannot mean active.
     pub fn is_active(self) -> bool {
-        self.quiet_bars > 0
+        self.enabled && self.quiet_bars > 0
     }
 
     /// Lenient migration of a stored record: bars are clamped into the
     /// supported range (an empty cycle stays disabled) and the quiet volume
-    /// is clamped into the audible range.
+    /// is clamped into the audible range. A disabled record keeps its saved
+    /// counts so re-enabling restores the same cycle.
     pub fn clamped(self) -> Self {
         let bars = |value: u8| value.min(Self::MAX_BARS);
         let audible = bars(self.audible_bars).max(if self.is_active() { 1 } else { 0 });
-        let quiet = if self.quiet_bars == 0 {
-            0
-        } else {
+        let quiet = if self.is_active() {
             bars(self.quiet_bars).max(1)
+        } else {
+            bars(self.quiet_bars)
         };
         Self {
             audible_bars: audible,
             quiet_bars: quiet,
+            // A pre-`enabled` legacy record with quiet bars was necessarily
+            // an active cycle; adopting the flag keeps old saved settings
+            // running instead of silently switching them off.
+            enabled: self.enabled || (!self.enabled && self.quiet_bars > 0),
             quiet_volume: if self.quiet_volume.is_finite() {
                 self.quiet_volume.clamp(0.0, 1.0)
             } else {
@@ -2036,6 +2051,7 @@ mod tests {
         GapCycle {
             audible_bars: audible,
             quiet_bars: quiet,
+            enabled: quiet > 0,
             quiet_volume: volume,
             hide_visual: hide,
         }
@@ -2046,7 +2062,16 @@ mod tests {
         assert_eq!(GapCycle::new(0, 2), None);
         assert_eq!(GapCycle::new(9, 1), None);
         assert_eq!(GapCycle::new(4, 9), None);
-        assert_eq!(GapCycle::new(1, 0), Some(gap(1, 0, 0.0, false)));
+        assert_eq!(
+            GapCycle::new(1, 0),
+            Some(GapCycle {
+                audible_bars: 1,
+                quiet_bars: 0,
+                enabled: true,
+                quiet_volume: 0.0,
+                hide_visual: false
+            })
+        );
         assert!(GapCycle::new(4, 2).is_some_and(|cycle| cycle.is_active()));
         assert!(!GapCycle::default().is_active());
         // Every preset's counts are constructible and inside the bound.
@@ -2063,8 +2088,17 @@ mod tests {
 
     #[test]
     fn gap_stored_records_migrate_leniently() {
-        let full: GapCycle = serde_json::from_str(
+        // A pre-`enabled` legacy record with quiet bars was necessarily an
+        // active cycle; clamping adopts that so old saved settings keep
+        // running instead of silently switching off.
+        let legacy: GapCycle = serde_json::from_str(
             r#"{"audibleBars":4,"quietBars":2,"quietVolume":0.25,"hideVisual":true}"#,
+        )
+        .unwrap();
+        assert!(!legacy.enabled);
+        assert!(legacy.clamped().is_active());
+        let full: GapCycle = serde_json::from_str(
+            r#"{"audibleBars":4,"quietBars":2,"enabled":true,"quietVolume":0.25,"hideVisual":true}"#,
         )
         .unwrap();
         assert_eq!(full, gap(4, 2, 0.25, true));

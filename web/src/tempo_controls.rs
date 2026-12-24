@@ -30,20 +30,6 @@ pub(super) fn default_tempo_of(exercise: &Exercise) -> f64 {
     Tempo::clamped(exercise.tempo_bpm).bpm().round()
 }
 
-/// Shared enable transition for the gap cycle: enabling by checkbox or by
-/// choosing a preset while disabled starts with a reduced-volume cycle so the
-/// first quiet span is still audible. Setting the volume to zero is an
-/// explicit choice made after enabling for fully silent quiet bars.
-fn enable_gap_cycle(gap: &mut GapCycle) {
-    if gap.quiet_bars == 0 {
-        gap.quiet_bars = 2;
-    }
-    if gap.quiet_volume <= 0.0 {
-        gap.quiet_volume = 0.25;
-    }
-    gap.audible_bars = gap.audible_bars.max(1);
-}
-
 #[component]
 fn TempoNumberInput(
     bpm: RwSignal<f64>,
@@ -369,9 +355,20 @@ fn MetronomeSharedFields(
             let enabled=event_target_checked(&event);
             gap_cycle.update(move |gap| {
               if enabled {
-                enable_gap_cycle(gap);
+                // Enabling restores the saved configuration, or starts a
+                // reduced-volume 2-quiet-bar cycle when none was saved.
+                if gap.quiet_bars == 0 {
+                    gap.quiet_bars = 2;
+                }
+                if gap.quiet_volume <= 0.0 {
+                    gap.quiet_volume = 0.25;
+                }
+                gap.audible_bars = gap.audible_bars.max(1);
+                gap.enabled = true;
               } else {
-                gap.quiet_bars = 0;
+                // Disabling keeps the configured counts and volume, so
+                // re-enabling restores the same cycle.
+                gap.enabled = false;
               }
             });
             save_gap.get_value()();
@@ -386,10 +383,17 @@ fn MetronomeSharedFields(
               view!{
                 <button type="button" class=move || if selected(){"gap-option selected"}else{"gap-option"} aria-pressed=move || selected().to_string() title=format!("Cycle of {audible} audible bars and {quiet} quiet bars") on:click=move |_|{
                   gap_cycle.update(move |gap|{
-                    if !gap.is_active() {
-                        enable_gap_cycle(gap);
-                    }
                     gap.audible_bars=audible; gap.quiet_bars=quiet;
+                    if !gap.is_active() {
+                        // Selecting a preset on a disabled cycle turns it on
+                        // with the shared reduced-volume seed, so the first
+                        // quiet span is audible.
+                        if gap.quiet_volume <= 0.0 {
+                            gap.quiet_volume = 0.25;
+                        }
+                        gap.audible_bars = gap.audible_bars.max(1);
+                        gap.enabled = true;
+                    }
                   });
                   save_gap.get_value()();
                 }>{preset.label()}</button>
@@ -397,7 +401,7 @@ fn MetronomeSharedFields(
             }).collect_view()}
           </div>
           <div class="metronome-gap-grid">
-            <label>"Audible bars"<input aria-label="Audible bars in the gap cycle" type="number" min="1" max="8" step="1" prop:value=move || gap_cycle.get().audible_bars.to_string() on:change=move |event|{
+            <label>"Audible bars"<input aria-label="Audible bars in the gap cycle" type="number" min="1" max="8" step="1" prop:value=move || gap_cycle.get().audible_bars.max(1).to_string() on:change=move |event|{
               let value=event_target::<web_sys::HtmlInputElement>(&event).value().parse::<u8>().unwrap_or(gap_cycle.get_untracked().audible_bars).clamp(1,GapCycle::MAX_BARS);
               gap_cycle.update(move |gap|{gap.audible_bars=value;});
               save_gap.get_value()();
@@ -418,7 +422,7 @@ fn MetronomeSharedFields(
             gap_cycle.update(move |gap|{gap.hide_visual=hide;});
             save_gap.get_value()();
           }/></label>
-          <small>"Enabling starts the quiet bars at a reduced volume; set the slider to zero for fully silent quiet bars. The cycle follows the bars you actually play, repeats across loops and continues after a resume; it restarts when you start or reset. The count-in always sounds normally. Changes apply on the next start."</small>
+          <small>"Enabling starts the quiet bars at a reduced volume; set the slider to zero for fully silent quiet bars. Disabling keeps the configured counts and volume so re-enabling restores the same cycle. The cycle follows the bars you actually play, repeats across loops and continues after a resume; it restarts when you start or reset. The count-in always sounds normally. Changes apply on the next start."</small>
         </div>
       </details>
       </div>
