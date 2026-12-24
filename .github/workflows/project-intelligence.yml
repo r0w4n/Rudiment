@@ -31,7 +31,7 @@ jobs:
       contents: read
       issues: write
       pull-requests: read
-    uses: r0w4n/central-ai-workflow/.github/workflows/project-intelligence.yml@b57b0de0bbae2cf113403f2d5f6d846811b4be7a
+    uses: r0w4n/central-ai-workflow/.github/workflows/project-intelligence.yml@main
     secrets:
       OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
