@@ -1,8 +1,7 @@
 name: OpenCode AI task
 run-name: "${{ (github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && inputs.task_mode == 'implementation')) && format('AI task issue #{0}', github.event.issue.number || inputs.issue_number) || format('AI task PR #{0}', github.event.issue.number || inputs.pr_number) }}"
 
-# Follow the central workflow's protected main branch so approved updates
-# are picked up by new runs without changing this caller.
+# Pin the reviewed OpenRouter integration. Promote only after Central release approval.
 
 on:
   issues:
@@ -89,8 +88,8 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && github.event.label.name == 'ai-task') ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request)
-    # Follow reviewed changes merged to central-ai-workflow main.
-    uses: r0w4n/central-ai-workflow/.github/workflows/opencode-ai-task.yml@main
+    # Immutable Central revision for the coordinated OpenRouter rollout.
+    uses: r0w4n/central-ai-workflow/.github/workflows/opencode-ai-task.yml@b57b0de0bbae2cf113403f2d5f6d846811b4be7a
     with:
       task_mode: ${{ github.event_name == 'issue_comment' && 'revision' || inputs.task_mode || 'implementation' }}
       issue_number: ${{ format('{0}', github.event_name == 'issues' && github.event.issue.number || inputs.issue_number) }}
@@ -120,6 +119,7 @@ jobs:
       # Central owns the draft-to-ready lifecycle after verified independent review.
     secrets:
       OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       # Optional: only used when the source issue has ai-model:codex.
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       # GitHub App publication credentials. Pull requests created with the
