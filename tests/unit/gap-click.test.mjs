@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   GAP_MAX_BARS,
   executedBarOf,
+  gapClickScale,
   gapPhase,
   gapSuppressesJudgement,
   gapUnsupported,
