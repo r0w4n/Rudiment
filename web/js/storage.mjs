@@ -167,7 +167,7 @@ async function settlePersonalWrites() {
   while (pendingPersonalWrites.size) await Promise.all([...pendingPersonalWrites]);
   const error = personalWriteErrors.shift();
   personalWriteErrors.length = 0;
-  if (error && !String(error?.message || error).includes('Choose a player')) throw error;
+  if (error && error.name !== 'ProfileRequiredError') throw error;
 }
 // Personal data lives in the active profile database. While the player picker
 // is blocking there is no active profile, so personal reads are empty and
@@ -208,7 +208,11 @@ async function authoritativeProfile(requireActive = true) {
     // Pre-selection setup may still persist installation-wide settings, but a
     // personal write has no owner: callers that write personal data report
     // this instead of falling back to the shared record.
-    if (requireActive) throw new Error('Choose a player before saving.');
+    if (requireActive) {
+      const error = new Error('Choose a player before saving.');
+      error.name = 'ProfileRequiredError';
+      throw error;
+    }
     return { multiUser: true, activeId: null, db: null };
   }
   profiles.activeId = activeId;
@@ -431,8 +435,12 @@ async function importHistory() {
   return trackPersonalWrite((async () => {
     await waitForProfileTransition(gate);
     return withProfileLock('shared', async () => {
-      const routing = await authoritativeProfile();
-      if (!routing.db) throw new Error('Choose a player before importing history.');
+      const routing = await authoritativeProfile(false);
+      if (!routing.db) {
+        const error = new Error('Choose a player before importing history.');
+        error.name = 'ProfileRequiredError';
+        throw error;
+      }
       const db = routing.db, tx = db.transaction(sessionStores, 'readwrite');
       const sessions = tx.objectStore('sessions'), details = tx.objectStore('sessionDetails');
       let added = 0, updated = 0, unchanged = 0;

@@ -1104,8 +1104,6 @@ test('a stale second tab routes personal writes to the migrated player, not the 
   await new Promise(resolve => setTimeout(resolve, 1000));
   await Promise.all([page.reload(), staleB.reload()]);
   for (const tab of [page, staleB]) {
-    // The reload may resume the tab's one-shot choice directly, or ask again
-    // when the choice did not survive.
     const picker = tab.locator('#profile-picker');
     if (await picker.isVisible().catch(() => false)) {
       await picker.getByRole('button', { name: 'Rowan', exact: true }).click();
