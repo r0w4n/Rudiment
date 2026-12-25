@@ -12055,6 +12055,526 @@
           "equipment"
         ]
       }
+    },
+    {
+      "id": "g04_fill_transition_1bar",
+      "title": "One-bar fill transition",
+      "description": "The ghost-note backbeat with a one-bar descending snare-and-tom fill closing each four-bar phrase while the kick keeps the pulse.",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "fills",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g04_fill_transition_1bar.mid",
+      "provenance": "Issue #480, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat",
+        "floor tom",
+        "mid tom",
+        "high tom"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42,
+        43,
+        47,
+        50
+      ],
+      "sha256": "05868d0d86537aa550bfe15ae789e3d5d742594e11ff625d690a27bb731bcf31",
+      "note_count": 108,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g04_fill_transition_1bar",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          },
+          {
+            "tag": "fills",
+            "weight": 100
+          }
+        ],
+        "style_tags": [
+          "rock",
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "fills",
+          "coordination"
+        ],
+        "prerequisites": [
+          "g03_ghost_groove_1and_3and"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.75,
+            "peak_density": 8.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.407407,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.777778,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.703297,
+            "longest_same_hand_run": 3,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.354331,
+            "accent_ghost_contrast": 0.288714,
+            "pattern_entropy": 0.811278,
+            "repetition_share": 0.75,
+            "phrase_length": 4,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.25
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum",
+            "tom"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor. Use distinct pad zones or pitches for the tom strokes."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #480, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "g04_transition_two_bar_phrase",
+      "title": "Two-bar phrase transition",
+      "description": "An eight-bar through-composed phrase in which a snare pickup in bar 7 leads into a descending tom fill in bar 8 before resolving to the groove.",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "fills",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g04_transition_two_bar_phrase.mid",
+      "provenance": "Issue #480, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat",
+        "floor tom",
+        "mid tom",
+        "high tom"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42,
+        43,
+        47,
+        50
+      ],
+      "sha256": "92dcbe55b88ee4f311b9450cccd3c4b5d3544619f6f4393dff9248fe01bf3754",
+      "note_count": 108,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g04_transition_two_bar_phrase",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          },
+          {
+            "tag": "fills",
+            "weight": 100
+          }
+        ],
+        "style_tags": [
+          "rock",
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "fills",
+          "coordination"
+        ],
+        "prerequisites": [
+          "g04_fill_transition_1bar"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.75,
+            "peak_density": 9.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.407407,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.777778,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.703297,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.354331,
+            "accent_ghost_contrast": 0.288446,
+            "pattern_entropy": 1.548795,
+            "repetition_share": 0.5,
+            "phrase_length": 8,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.5
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum",
+            "tom"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor. Use distinct pad zones or pitches for the tom strokes."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #480, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "g05_sixteenth_funk_groove",
+      "title": "Sixteenth-note closed-hat groove",
+      "description": "The moving-kick backbeat carried on a continuous sixteenth-note closed-hat grid, a straight sixteenth feel tagged styles:funk.",
+      "difficulty": "Intermediate",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g05_sixteenth_funk_groove.mid",
+      "provenance": "Issue #480, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "c5703c7a5eb5a02d99cf5976e1a2e50a0a2a0a435e3ce8c4ac762a249489fe5a",
+      "note_count": 176,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g05_sixteenth_funk_groove",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "funk"
+        ],
+        "technique_tags": [
+          "grooves",
+          "coordination"
+        ],
+        "prerequisites": [
+          "f16_basic_groove_moving_kick"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 90,
+          "stretch": 120
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 11.0,
+            "peak_density": 11.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.636364,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.545455,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.223776,
+            "longest_same_hand_run": 8,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #480, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
+    },
+    {
+      "id": "g05_shuffle_groove_jazz",
+      "title": "Triplet shuffle groove",
+      "description": "The steady backbeat with swung dotted-eighth closed hats on the triplet grid, a simple shuffle feel tagged styles:jazz.",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": [
+        "grooves",
+        "coordination"
+      ],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g05_shuffle_groove_jazz.mid",
+      "provenance": "Issue #480, original practice arrangement",
+      "instruments": [
+        "kick",
+        "snare",
+        "closed hi-hat"
+      ],
+      "gm_notes": [
+        36,
+        38,
+        42
+      ],
+      "sha256": "eda900a7dd94ccbd482c3907295529a6e5934139f2bd723e0dfbdf2d8440b731",
+      "note_count": 96,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g05_shuffle_groove_jazz",
+        "skill_tags": [
+          {
+            "tag": "syncopation",
+            "weight": 20
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 70
+          },
+          {
+            "tag": "groove",
+            "weight": 100
+          },
+          {
+            "tag": "reading",
+            "weight": 20
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          }
+        ],
+        "style_tags": [
+          "jazz"
+        ],
+        "technique_tags": [
+          "grooves",
+          "coordination"
+        ],
+        "prerequisites": [
+          "f15_basic_groove_eighths"
+        ],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 7.0,
+            "subdivision_depth": 3,
+            "odd_groupings": 1,
+            "offbeat_onset_share": 0.333333,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.666667,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.405063,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.0,
+            "repetition_share": 0.875,
+            "phrase_length": 1,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.125
+          }
+        },
+        "equipment": {
+          "required": [
+            "bass-drum",
+            "bass-drum-pedal",
+            "hi-hat",
+            "snare-drum"
+          ],
+          "fallback": {
+            "equipment": [
+              "practice-pad"
+            ],
+            "note": "Play the hand pattern on a pad and tap the foot pattern on the floor."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #480, original practice arrangement"
+        },
+        "overrides": [
+          "skill-tags",
+          "style-tags",
+          "technique-tags",
+          "prerequisites",
+          "tempo-benchmarks",
+          "equipment"
+        ]
+      }
     }
   ]
 }

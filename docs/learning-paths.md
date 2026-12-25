@@ -294,39 +294,59 @@ even though it is harder; the composite weights simultaneous hits as
 difficulty. The pedal-coordination stage clears the earlier stages' composite
 without an exception.
 
-### `groove` — "Groove" (issue #478 stages 1–2, issue #479 stages 3–4)
+### `groove` — "Groove" (issues #478, #479 and #480)
 
 Groove is **musical application**, not a preparatory drill: it consumes the
 limb-independence and syncopation foundations and reuses their exercise IDs
-rather than duplicating them. The pathway shell is a metadata view over the
-shared pool: selection is every non-PAS entry weighted at least 20 for the
-`groove` skill tag, ordering is that skill's composite, and stages are grouped
-by content.
+rather than duplicating them. The pathway is a metadata view over the shared
+pool: selection is every non-PAS entry weighted at least 20 for the `groove`
+skill tag, ordering is that skill's composite within authored family blocks,
+and stages are grouped by content.
 
 | Stage ID | Title | Content |
 | --- | --- | --- |
 | `groove-backbeat` | Backbeat foundation | Quarter-note hi-hat with kick and snare stating the backbeat; all limbs land together (subdivision depth ≤ 1, simultaneous hits ≥ 0.5). |
-| `groove-steady-hat` | Steady hi-hat | Continuous eighth-note hi-hat with the kick still on the beat (subdivision depth ≥ 2, offbeat share ≤ 0.35, at most three limbs). |
-| `groove-kick-variation` | Kick placement variation | The kick leaves the downbeat while the hat keeps moving across three limbs (offbeat share ≥ 0.35), with no dynamic accents yet (accent/ghost contrast ≤ 0.1). |
-| `groove-dynamics` | Snare accents and ghost notes | Accent and ghost-note material (accent/ghost contrast ≥ 0.2), the stage where MIDI velocity is assessed. |
+| `groove-steady-hat` | Steady hi-hat | Continuous eighth-note hi-hat with the kick still on the beat (subdivision depth ≥ 2, offbeat share ≤ 0.35, at most three limbs, no odd groupings). |
+| `groove-kick-variation` | Kick placement variation | The kick leaves the downbeat while the coincident straight-eighth hat keeps moving across three limbs (offbeat share ≥ 0.35, simultaneous hits ≥ 0.7, subdivision depth ≤ 2), with no dynamic accents yet (accent/ghost contrast ≤ 0.1). |
+| `groove-dynamics` | Snare accents and ghost notes | One-bar accent and ghost-note material (accent/ghost contrast ≥ 0.2, phrase length ≤ 1), the stage where MIDI velocity is assessed. |
+| `groove-fills-and-phrases` | Fills and multi-bar phrases | Straight-grid fills and multi-bar phrases that resolve into the groove without losing the kick pulse (phrase length ≥ 2, no odd groupings). |
+| `groove-contrasting-feels` | Contrasting feels | Sixteenth, triplet-shuffle and four-limb concert feels (subdivision depth ≥ 3), distinguished by canonical `styles:*` tags. |
 
 Each stage adds one principal dimension: backbeat, then hat independence, then
-kick placement, then snare dynamics. The kick family is listed in
-`family_order` so its entries keep the authored order even if the composite
-scores tie or run backwards: the addition entry stays ahead of its displacement
-entry, and the two phrase studies follow with the two-bar ABAB period before
-the four-bar AABB period. The phrase studies reuse only the two G01 kick bars,
-so the second one doubles the measured kick period without adding a new
-position. The ghost family follows the kick family in the same order: the
-eight-ghost 1& study before the sixteen-ghost 1&/3& study, each built on the
-unchanged f15 hat, kick and backbeat. The accent/ghost contrast measures
-dynamic layers by velocity, so a tap/ghost groove registers contrast without an
-accent stroke and cannot be claimed by the earlier kick-placement stage. The
-accent/ghost control exercise keeps
-its rudiment/syncopation ownership and gains a weighted `groove` tag instead of
-being duplicated under a new ID; the fill exercise and the advanced warm-up are
-reused rather than excluded, so fill vocabulary and four-limb accents join the
-later stages.
+kick placement, then snare dynamics, then fill/phrase structure, then
+subdivision and feel. Each authored family is a block in `family_order`,
+anchored at its head's groove composite so an extended variant cannot overtake
+the entry it extends:
+
+- G01/G02/G03: the kick addition before its displacement, the two-bar ABAB
+  phrase before the four-bar AABB phrase, then the eight-ghost 1& study before
+  the sixteen-ghost 1&/3& study (both built on the unchanged f15 hat, kick and
+  backbeat).
+- G04 (fills and phrases): `g04_fill_transition_1bar` replaces the groove bar
+  at the end of each four-bar phrase with a descending snare-and-tom eighth
+  fill while keeping the kick on 1 and 3; `g04_transition_two_bar_phrase`
+  extends the structure into an eight-bar phrase with a bar-7 snare pickup
+  leading through the bar-8 fill. `f17_groove_and_fill` is reused from
+  Foundations/Syncopation rather than duplicated.
+- G05 (contrasting feels): `g05_sixteenth_funk_groove` carries `f16`'s moving
+  kick and backbeat on continuous sixteenth hats (`styles:funk`);
+  `g05_shuffle_groove_jazz` carries `f15`'s kick and backbeat on swung
+  dotted-eighth triplet hats (`styles:jazz`); `w12_advanced_warmup` remains
+  the four-limb advanced capstone (`styles:concert`). The straight-eighth
+  foundation keeps `styles:rock`, so the stage contrasts straight eighths,
+  straight sixteenths, triplet shuffle and advanced concert feels.
+
+The `styles:*` idiom lives in canonical `metadata.style_tags` (`StyleTag`),
+separate from weighted skill tags. The accent/ghost contrast measures
+dynamic layers by velocity, so a tap/ghost groove registers contrast without
+an accent stroke and cannot be claimed by the earlier kick-placement stage.
+The fills stage declares one explicit `focus_exception`: fills and phrases add
+phrase structure and fill density rather than another rise in the groove
+composite's per-onset density and dynamic axes, so its groove composite dips
+while its fills composite and calibration index rise; the contrasting-feels
+composite rises again afterwards. The accent/ghost control exercise keeps its
+rudiment/syncopation ownership and gains a weighted `groove` tag instead of
+being duplicated under a new ID.
 
 Every delivered exercise keeps its canonical metadata, weighted skill tags,
 prerequisites, tempo benchmarks and computed difficulty vector. The dynamics
@@ -334,7 +354,9 @@ stage's velocity-assessment position is recorded in that metadata, not only in
 prose: both `velocity-spread` and `accent-ghost-contrast` are non-zero and
 contribute to the groove composite, and the technique tags name accents and
 ghost notes. Mastery is shared: the same saved result completes a reused
-exercise in Foundations, Syncopation and Groove alike.
+exercise in Foundations, Syncopation and Groove alike, and the cross-pathway
+reuse audit proves no groove exercise duplicates a preparatory exercise under
+a new ID.
 
 ## Completion rule and recommendation
 
