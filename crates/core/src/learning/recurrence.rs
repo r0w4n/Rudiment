@@ -670,4 +670,23 @@ mod tests {
         let attempts = state_with(&[first, other.clone()]);
         assert!(select_repeated_timing_target(&attempts, &other).is_none());
     }
+
+    #[test]
+    fn canonical_judgements_remain_authoritative_over_practice_tolerance() {
+        // Even when the practice tolerance widens, the canonical match window
+        // is unchanged: a pass with the same canonical judgements remains
+        // comparable only under the same practice tolerance, and canonical
+        // evidence is never manufactured by projected support.
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let wider = pass(
+            2,
+            conditions(80.0, MetronomeSupport::Click, 80.0),
+            &[(2, 3.0)],
+            &[],
+        );
+        let attempts = state_with(&[first, wider.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &wider).is_none());
+        // Canonical match window stays at 100ms regardless of practice tolerance.
+        assert_eq!(SAME.canonical.match_ms, 100.0);
+    }
 }
