@@ -109,6 +109,10 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 good_ms: on_time_for_advance.get_untracked(),
                 match_ms: DEFAULT_MATCH_MS,
             },
+            tempo_map_hash: 0,
+            click_subdivision: 1,
+            input_revision: 0,
+            scoring_version: "v3",
         };
         // The controller phase before `observe` is the phase the completed
         // attempt was performed in; it distinguishes a full-sheet attempt

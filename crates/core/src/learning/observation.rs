@@ -135,6 +135,15 @@ pub struct PracticeConditions {
     /// [`crate::precision::context_cap_ms`] or an equivalent mechanism.
     pub context_cap_ms: f64,
     pub canonical: CanonicalWindows,
+    /// Hash of the actual tempo map used for the attempt, so a changed
+    /// tempo map is never treated as comparable.
+    pub tempo_map_hash: u64,
+    /// Exact click subdivision used, beyond the coarse metronome category.
+    pub click_subdivision: u8,
+    /// Revision of the input/setup used for the attempt.
+    pub input_revision: u64,
+    /// Scoring version the attempt was judged against.
+    pub scoring_version: &'static str,
 }
 
 impl PracticeConditions {
@@ -150,6 +159,10 @@ impl PracticeConditions {
             practice_tolerance_ms,
             context_cap_ms,
             canonical: CanonicalWindows::default(),
+            tempo_map_hash: 0,
+            click_subdivision: 1,
+            input_revision: 0,
+            scoring_version: "v3",
         }
     }
 
@@ -169,6 +182,10 @@ impl PracticeConditions {
                 <= TOLERANCE_EPSILON_MS
             && (self.context_cap_ms - other.context_cap_ms).abs() <= TOLERANCE_EPSILON_MS
             && self.canonical == other.canonical
+            && self.tempo_map_hash == other.tempo_map_hash
+            && self.click_subdivision == other.click_subdivision
+            && self.input_revision == other.input_revision
+            && self.scoring_version == other.scoring_version
     }
 }
 

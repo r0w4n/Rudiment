@@ -315,6 +315,10 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
                 good_ms: on_time_ms.get_untracked(),
                 match_ms: DEFAULT_MATCH_MS,
             },
+            tempo_map_hash: 0,
+            click_subdivision: 1,
+            input_revision: 0,
+            scoring_version: "v3",
         };
         let attempt = diagnosis_attempt.get() + 1;
         diagnosis_attempt.set(attempt);
@@ -442,6 +446,10 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
                 good_ms: on_time_ms.get_untracked(),
                 match_ms: DEFAULT_MATCH_MS,
             },
+            tempo_map_hash: 0,
+            click_subdivision: 1,
+            input_revision: 0,
+            scoring_version: "v3",
         };
         // An empty selection is "all bars"; expand it so the baseline and
         // reassessment compare against the actual full context instead of

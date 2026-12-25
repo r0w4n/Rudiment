@@ -363,6 +363,10 @@ mod tests {
             good_ms: 60.0,
             match_ms: 100.0,
         },
+        tempo_map_hash: 0,
+        click_subdivision: 1,
+        input_revision: 0,
+        scoring_version: "v3",
     };
 
     #[test]

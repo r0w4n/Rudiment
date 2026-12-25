@@ -1873,6 +1873,10 @@ fn App() -> impl IntoView {
                         good_ms: on_time_ms.get_untracked(),
                         match_ms: DEFAULT_MATCH_MS,
                     },
+                    tempo_map_hash: 0,
+                    click_subdivision: 1,
+                    input_revision: 0,
+                    scoring_version: "v3",
                 };
                 // #444: one run may contain several musical repetitions.
                 // Ordinary practice observes each repetition as its own
@@ -2278,6 +2282,10 @@ fn App() -> impl IntoView {
                                 good_ms: on_time_ms.get_untracked(),
                                 match_ms: DEFAULT_MATCH_MS,
                             },
+                            tempo_map_hash: 0,
+                            click_subdivision: 1,
+                            input_revision: 0,
+                            scoring_version: "v3",
                         },
                         bar_beats,
                         sequence_origin: sequence.origin(),
