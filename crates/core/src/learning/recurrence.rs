@@ -106,7 +106,7 @@ type NoteKey = (usize, i64, Instrument, NoteTimingOutcome);
 /// C05a: comparable-pass evidence contract (material/hash, track, ordered
 /// source bars, conditions) is enforced below; a section pass cannot promote
 /// a full-selection recurrence.
-/// C05b4: mark selected expected note in notation over repeated timing errors (slice 2).
+/// C05b5: mark same expected note in highway view over repeated timing errors (slice 2).
 pub fn select_repeated_timing_target(
     attempts: &[AttemptRecord],
     current: &AttemptObservation,
