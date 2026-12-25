@@ -720,7 +720,7 @@ mod tests {
         // judgements regardless of the practice tolerance projected onto
         // feedback, because canonical windows are fixed by ScoringConfig,
         // not by practice tolerance.
-        use crate::scoring::{ObservedHit, ScoringConfig, score_session_with_config};
+        use crate::scoring::{ScoringConfig, score_session_with_config};
         use crate::{Articulation, ExpectedHit, InputSource, Instrument};
 
         let expected: Vec<ExpectedHit> = (0..2)
