@@ -106,7 +106,7 @@ type NoteKey = (usize, i64, Instrument, NoteTimingOutcome);
 /// C05a: comparable-pass evidence contract (material/hash, track, ordered
 /// source bars, conditions) is enforced below; a section pass cannot promote
 /// a full-selection recurrence.
-/// C05b2: prioritise recurring misses over repeated timing errors (slice 2).
+/// C05b3: localise conflicting timing advice over repeated timing errors (slice 2).
 pub fn select_repeated_timing_target(
     attempts: &[AttemptRecord],
     current: &AttemptObservation,
@@ -626,6 +626,14 @@ mod tests {
     }
 
     #[test]
+    fn localised_timing_advice_placeholder() {
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let second = pass(2, SAME, &[(2, 3.0)], &[]);
+        let attempts = state_with(&[first.clone(), second.clone()]);
+        let target = select_repeated_timing_target(&attempts, &second).unwrap();
+        assert_eq!(target.direction, NoteTimingOutcome::Late);
+    }
+
     #[test]
     fn recurring_miss_prioritisation_placeholder() {
         let first = pass(1, SAME, &[(2, 3.0)], &[]);
