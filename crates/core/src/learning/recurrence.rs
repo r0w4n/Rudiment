@@ -156,7 +156,7 @@ pub fn select_repeated_timing_target(
         for record in records.iter() {
             let position = (record.bar, record.offset_micro_beats, record.instrument);
             *opportunities.entry(position).or_insert(0) += record.count;
-            if record.outcome.is_timing_error() {
+            if record.outcome.is_timing_error() || record.outcome.is_miss() {
                 let entry = errors
                     .entry((
                         record.bar,
