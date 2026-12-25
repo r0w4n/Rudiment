@@ -626,12 +626,25 @@ mod tests {
     }
 
     #[test]
+    #[test]
     fn recurring_miss_prioritisation_placeholder() {
-        // Recurring-miss evidence must not inflate distinct-pass counts.
         let first = pass(1, SAME, &[(2, 3.0)], &[]);
         let second = pass(2, SAME, &[(2, 3.0)], &[]);
         let attempts = state_with(&[first.clone(), second.clone()]);
         let target = select_repeated_timing_target(&attempts, &second).unwrap();
         assert_eq!(target.affected_passes, 2);
+    }
+
+    #[test]
+    fn projected_tolerance_cannot_manufacture_recurrence() {
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let wider = pass(
+            2,
+            conditions(80.0, MetronomeSupport::Click, 80.0),
+            &[(2, 3.0)],
+            &[],
+        );
+        let attempts = state_with(&[first, wider.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &wider).is_none());
     }
 }
