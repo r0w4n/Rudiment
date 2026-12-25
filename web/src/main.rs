@@ -1874,11 +1874,16 @@ fn App() -> impl IntoView {
                         match_ms: DEFAULT_MATCH_MS,
                     },
                     tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
-                        h.wrapping_mul(31).wrapping_add(c.bpm.to_bits())
+                        h.wrapping_mul(31)
+                            .wrapping_add(c.tick)
+                            .wrapping_mul(31)
+                            .wrapping_add(c.beat.to_bits())
+                            .wrapping_mul(31)
+                            .wrapping_add(c.bpm.to_bits())
                     }),
                     click_subdivision: subdivision.get_untracked(),
                     input_revision: 0,
-                    scoring_version: "v4",
+                    scoring_version: SCORING_VERSION,
                 };
                 // #444: one run may contain several musical repetitions.
                 // Ordinary practice observes each repetition as its own
@@ -2285,11 +2290,16 @@ fn App() -> impl IntoView {
                                 match_ms: DEFAULT_MATCH_MS,
                             },
                             tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
-                                h.wrapping_mul(31).wrapping_add(c.bpm.to_bits())
+                                h.wrapping_mul(31)
+                                    .wrapping_add(c.tick)
+                                    .wrapping_mul(31)
+                                    .wrapping_add(c.beat.to_bits())
+                                    .wrapping_mul(31)
+                                    .wrapping_add(c.bpm.to_bits())
                             }),
                             click_subdivision: subdivision.get_untracked(),
                             input_revision: 0,
-                            scoring_version: "v4",
+                            scoring_version: SCORING_VERSION,
                         },
                         bar_beats,
                         sequence_origin: sequence.origin(),

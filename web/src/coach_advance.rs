@@ -10,7 +10,7 @@ use rudiment_core::learning::{
 };
 use rudiment_core::practice::{BarSequence, CountIn, ExecutionStart, Tempo};
 use rudiment_core::precision::context_cap_ms;
-use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SessionSummary};
+use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SCORING_VERSION, SessionSummary};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -110,11 +110,16 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 match_ms: DEFAULT_MATCH_MS,
             },
             tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
-                h.wrapping_mul(31).wrapping_add(c.bpm.to_bits())
+                h.wrapping_mul(31)
+                    .wrapping_add(c.tick)
+                    .wrapping_mul(31)
+                    .wrapping_add(c.beat.to_bits())
+                    .wrapping_mul(31)
+                    .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision_for_advance.get_untracked(),
             input_revision: 0,
-            scoring_version: "v4",
+            scoring_version: SCORING_VERSION,
         };
         // The controller phase before `observe` is the phase the completed
         // attempt was performed in; it distinguishes a full-sheet attempt

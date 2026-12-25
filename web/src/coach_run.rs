@@ -11,7 +11,7 @@ use rudiment_core::learning::{
 };
 use rudiment_core::practice::{CountIn, ExecutionStart, total_bars};
 use rudiment_core::precision::context_cap_ms;
-use rudiment_core::{DEFAULT_MATCH_MS, Exercise};
+use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SCORING_VERSION};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use wasm_bindgen_futures::spawn_local;
@@ -316,11 +316,16 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
                 match_ms: DEFAULT_MATCH_MS,
             },
             tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
-                h.wrapping_mul(31).wrapping_add(c.bpm.to_bits())
+                h.wrapping_mul(31)
+                    .wrapping_add(c.tick)
+                    .wrapping_mul(31)
+                    .wrapping_add(c.beat.to_bits())
+                    .wrapping_mul(31)
+                    .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: 1,
             input_revision: 0,
-            scoring_version: "v4",
+            scoring_version: SCORING_VERSION,
         };
         let attempt = diagnosis_attempt.get() + 1;
         diagnosis_attempt.set(attempt);
@@ -449,11 +454,16 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
                 match_ms: DEFAULT_MATCH_MS,
             },
             tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
-                h.wrapping_mul(31).wrapping_add(c.bpm.to_bits())
+                h.wrapping_mul(31)
+                    .wrapping_add(c.tick)
+                    .wrapping_mul(31)
+                    .wrapping_add(c.beat.to_bits())
+                    .wrapping_mul(31)
+                    .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision.get_untracked(),
             input_revision: 0,
-            scoring_version: "v4",
+            scoring_version: SCORING_VERSION,
         };
         // An empty selection is "all bars"; expand it so the baseline and
         // reassessment compare against the actual full context instead of
