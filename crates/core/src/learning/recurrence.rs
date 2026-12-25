@@ -750,4 +750,29 @@ mod tests {
         assert_eq!(target.direction, NoteTimingOutcome::Missed);
         assert_eq!(target.affected_passes, 2);
     }
+
+    #[test]
+    fn miss_recurrence_requires_distinct_passes_not_one() {
+        // Two missed occurrences inside a single pass are not recurrence.
+        let mut only = pass(1, SAME, &[], &[]);
+        only.note_timing = vec![NoteTimingRecord {
+            bar: 2,
+            offset_micro_beats: 0,
+            instrument: Instrument::Kick,
+            outcome: NoteTimingOutcome::Missed,
+            count: 2,
+        }];
+        let attempts = state_with(std::slice::from_ref(&only));
+        assert!(select_repeated_timing_target(&attempts, &only).is_none());
+    }
+
+    #[test]
+    fn unmatched_extras_do_not_supply_expected_location() {
+        // Extras carry no expected beat and never become a recurrence candidate.
+        let first = pass(1, SAME, &[], &[]);
+        let second = pass(2, SAME, &[], &[]);
+        let attempts = state_with(&[first.clone(), second.clone()]);
+        // No note_timing records => no candidate.
+        assert!(select_repeated_timing_target(&attempts, &second).is_none());
+    }
 }
