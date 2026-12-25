@@ -1882,7 +1882,10 @@ fn App() -> impl IntoView {
                             .wrapping_add(c.bpm.to_bits())
                     }),
                     click_subdivision: subdivision.get_untracked(),
-                    input_revision: 1,
+                    input_revision: current_exercise
+                        .content_hash
+                        .bytes()
+                        .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)),
                     scoring_version: SCORING_VERSION,
                 };
                 // #444: one run may contain several musical repetitions.
@@ -2298,7 +2301,10 @@ fn App() -> impl IntoView {
                                     .wrapping_add(c.bpm.to_bits())
                             }),
                             click_subdivision: subdivision.get_untracked(),
-                            input_revision: 1,
+                            input_revision: current_exercise
+                                .content_hash
+                                .bytes()
+                                .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)),
                             scoring_version: SCORING_VERSION,
                         },
                         bar_beats,
