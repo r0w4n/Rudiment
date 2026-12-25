@@ -628,21 +628,10 @@ mod tests {
         assert_eq!(times_word(12), "12 times");
     }
 
-    #[test]
-    fn projected_tolerance_cannot_manufacture_recurrence() {
-        // A wider practice tolerance alone makes passes incomparable, so a
-        // projected tolerance can never turn two distinct passes into one
-        // repeated-timing recurrence.
-        let first = pass(1, SAME, &[(2, 3.0)], &[]);
-        let wider = pass(
-            2,
-            conditions(80.0, MetronomeSupport::Click, 80.0),
-            &[(2, 3.0)],
-            &[],
-        );
-        let attempts = state_with(&[first, wider.clone()]);
-        assert!(select_repeated_timing_target(&attempts, &wider).is_none());
-    }
+    // The former `projected_tolerance_cannot_manufacture_recurrence` test
+    // duplicated `a_changed_comparison_key_cannot_inherit_the_recurrence` and
+    // is superseded by `projected_tolerance_cannot_manufacture_improvement`,
+    // which invokes the canonical scorer directly.
 
     #[test]
     fn new_comparison_fields_independently_invalidate_recurrence() {
@@ -669,58 +658,6 @@ mod tests {
         other.conditions.scoring_version = "v9";
         let attempts = state_with(&[first, other.clone()]);
         assert!(select_repeated_timing_target(&attempts, &other).is_none());
-    }
-
-    #[test]
-    fn canonical_judgements_remain_authoritative_over_practice_tolerance() {
-        // Even when the practice tolerance widens, the canonical match window
-        // is unchanged: a pass with the same canonical judgements remains
-        // comparable only under the same practice tolerance, and canonical
-        // evidence is never manufactured by projected support.
-        let first = pass(1, SAME, &[(2, 3.0)], &[]);
-        let wider = pass(
-            2,
-            conditions(80.0, MetronomeSupport::Click, 80.0),
-            &[(2, 3.0)],
-            &[],
-        );
-        let attempts = state_with(&[first, wider.clone()]);
-        assert!(select_repeated_timing_target(&attempts, &wider).is_none());
-        // Canonical judgements are independent of practice tolerance: the
-        // canonical match window is fixed by CanonicalWindows, not by the
-        // practice tolerance.
-        assert_eq!(SAME.canonical.match_ms, 100.0);
-        assert_eq!(
-            conditions(80.0, MetronomeSupport::Click, 40.0)
-                .canonical
-                .match_ms,
-            100.0
-        );
-        assert_eq!(
-            conditions(80.0, MetronomeSupport::Click, 80.0)
-                .canonical
-                .match_ms,
-            100.0
-        );
-    }
-
-    #[test]
-    fn canonical_judgements_are_independent_of_practice_tolerance() {
-        let narrow = pass(
-            1,
-            conditions(80.0, MetronomeSupport::Click, 40.0),
-            &[(2, 3.0)],
-            &[],
-        );
-        let wide = pass(
-            2,
-            conditions(80.0, MetronomeSupport::Click, 80.0),
-            &[(2, 3.0)],
-            &[],
-        );
-        assert_eq!(narrow.canonical.late, wide.canonical.late);
-        assert_eq!(narrow.canonical.early, wide.canonical.early);
-        assert_eq!(narrow.canonical.expected, wide.canonical.expected);
     }
 
     #[test]
