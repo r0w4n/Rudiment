@@ -237,3 +237,22 @@ pub(super) async fn reload_history(
     history.set(items);
     warm_up_history_ready.set(true);
 }
+
+/// Reads only the source observations needed by Coach C10. Missing, malformed
+/// or unreadable detail is deliberately returned as `None`, so the caller
+/// falls back to the ordinary plan instead of treating uncertainty as MIDI.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SessionDetailSource {
+    pub(super) id: String,
+    pub(super) ended_at: String,
+    pub(super) observed: Vec<ObservedHit>,
+}
+
+pub(super) async fn load_session_detail(id: &str) -> Option<SessionDetailSource> {
+    let value = JsFuture::from(crate::load_session_detail(id)).await.ok()?;
+    if value.is_null() || value.is_undefined() {
+        return None;
+    }
+    serde_wasm_bindgen::from_value(value).ok()
+}

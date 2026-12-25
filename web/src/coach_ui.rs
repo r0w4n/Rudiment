@@ -67,6 +67,7 @@ pub(super) struct CoachStatusInputs {
     pub(super) adaptive_session_active: RwSignal<bool>,
     pub(super) coach_preview_active: bool,
     pub(super) adaptive_status: RwSignal<Option<AdaptiveStatus>>,
+    pub(super) coach_clue: RwSignal<Option<String>>,
     pub(super) coach_preview_codes: String,
     /// The inline pre-start plan while Coach is on and no session owns the
     /// run. It reflects the selection and tempo the next Start would use.
@@ -82,6 +83,7 @@ pub(super) fn coach_status_view(inputs: CoachStatusInputs) -> impl IntoView {
         adaptive_session_active,
         coach_preview_active,
         adaptive_status,
+        coach_clue,
         coach_preview_codes,
         coach_plan,
     } = inputs;
@@ -90,12 +92,24 @@ pub(super) fn coach_status_view(inputs: CoachStatusInputs) -> impl IntoView {
       {move || if adaptive_session_active.get() || coach_preview_active {adaptive_status.get().and_then(|status| status.guidance_text()).map(|text| view!{<p class="coach-guidance" role="status">{text}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
       {move || if adaptive_session_active.get() || coach_preview_active {adaptive_status.get().and_then(|status| status.guidance_success()).map(|text| view!{<p class="coach-guidance-success" role="status" aria-atomic="true">{text}</p>}.into_any()).unwrap_or_else(||().into_any())}else{().into_any()}}
       {coach_preview_active.then(|| view!{<span class="sr-only" data-coach-preview-codes=coach_preview_codes.clone()>{coach_preview_codes.clone()}</span>})}
-      {move || coach_plan.get().map(|plan| view!{
-        <p class="coach-plan" role="status" aria-atomic="true">
-          <strong class="coach-plan-headline">{plan.headline()}</strong>
-          <span class="coach-plan-detail">{plan.detail()}</span>
-        </p>
-      }.into_any()).unwrap_or_else(||().into_any())}
+      {move || {
+        if adaptive_session_active.get() || coach_preview_active {
+          return ().into_any();
+        }
+        if let Some(clue) = coach_clue.get() {
+          return view!{
+            <p class="coach-plan coach-clue" role="status" aria-atomic="true">
+              <span class="coach-plan-detail">{clue}</span>
+            </p>
+          }.into_any();
+        }
+        coach_plan.get().map(|plan|view!{
+          <p class="coach-plan" role="status" aria-atomic="true">
+            <strong class="coach-plan-headline">{plan.headline()}</strong>
+            <span class="coach-plan-detail">{plan.detail()}</span>
+          </p>
+        }.into_any()).unwrap_or_else(||().into_any())
+      }}
       {move || if adaptive_session_active.get() || coach_plan.get().is_some(){().into_any()}else{view!{
         <aside class="timing-key" aria-label="Timing feedback key">
           <span class="perfect"><i aria-hidden="true"></i>"Perfect"</span>

@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Coach C10 (issue 589): the dated clue from the player's last eligible
 //! MIDI Performance of the complete exercise, shown on Coach entry.
 //!
@@ -127,6 +126,7 @@ pub(super) fn is_candidate(record: &SessionRecord, context: &CoachClueContext) -
         && record.input_mode == InputSource::Midi
         // Trustworthy identity: hash equality, never a title. An empty hash is
         // legacy data and earns no progression credit.
+        && !context.exercise_hash.is_empty()
         && !record.exercise_hash.is_empty()
         && record.exercise_hash == context.exercise_hash
         && record.scoring_version == context.scoring_version
@@ -155,7 +155,7 @@ pub(super) fn clue_text(record: &SessionRecord) -> String {
     let misses = record.summary.missed;
     let miss_noun = if misses == 1 { "miss" } else { "misses" };
     format!(
-        "Last MIDI performance at {} BPM \u{00b7} {} {}. Let's check the full run.",
+        "Last MIDI performance at {} BPM \u{00b7} {} {}. Let\u{2019}s check the full run.",
         splash_bpm(record.bpm),
         misses,
         miss_noun
@@ -209,11 +209,24 @@ pub(super) fn age_days(ended_at: &str, now_iso: &str) -> Option<i64> {
     Some(elapsed / 86_400_000)
 }
 
-/// Parse a UTC RFC 3339 stamp ("2026-12-25T12:34:56", optional ".mmm" and
-/// trailing "Z") into milliseconds since the Unix epoch, the two shapes the
-/// app itself writes (`Date::toISOString`) and the test fixtures use. Any
-/// other shape is `None`: an unparseable row is not trusted.
+/// Parse a UTC RFC 3339 stamp (for example
+/// `"2026-12-25T12:34:56.123Z"`) into milliseconds since the Unix epoch.
+/// Any other shape is `None`: an unparseable row is not trusted.
 fn epoch_millis(stamp: &str) -> Option<i64> {
+    let bytes = stamp.as_bytes();
+    if bytes.len() < 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+        || bytes.last() != Some(&b'Z')
+        || ![0..4, 5..7, 8..10, 11..13, 14..16, 17..19]
+            .into_iter()
+            .all(|range| bytes[range].iter().all(u8::is_ascii_digit))
+    {
+        return None;
+    }
     let year: i64 = stamp.get(0..4)?.parse().ok()?;
     let month: i64 = stamp.get(5..7)?.parse().ok()?;
     let day: i64 = stamp.get(8..10)?.parse().ok()?;
@@ -221,28 +234,35 @@ fn epoch_millis(stamp: &str) -> Option<i64> {
     let minute: i64 = stamp.get(14..16)?.parse().ok()?;
     let second: i64 = stamp.get(17..19)?.parse().ok()?;
     let mut millis = 0i64;
-    if let Some(rest) = stamp.get(19..)
-        && let Some(fraction) = rest.strip_prefix('.')
-    {
-        let digits: &str = &fraction[..fraction
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(fraction.len())];
-        // Pad or truncate to exactly three digits so ".5", ".50" and ".500"
-        // all resolve to 500 ms, and longer fractions are truncated.
-        let mut padded = String::from(digits);
-        if padded.len() < 3 {
-            padded.push_str(&"0".repeat(3 - padded.len()));
-        } else if padded.len() > 3 {
-            padded.truncate(3);
+    match bytes[19] {
+        b'Z' if bytes.len() == 20 => {}
+        b'.' if bytes.len() > 21 => {
+            let fraction = &bytes[20..bytes.len() - 1];
+            if !fraction.iter().all(u8::is_ascii_digit) {
+                return None;
+            }
+            // Decimal fractions are right-padded to milliseconds and longer
+            // fractions are truncated, matching Date::toISOString precision.
+            let mut value = 0i64;
+            for digit in fraction.iter().take(3) {
+                value = value * 10 + i64::from(digit - b'0');
+            }
+            for _ in fraction.len().min(3)..3 {
+                value *= 10;
+            }
+            millis = value;
         }
-        millis = padded.parse().unwrap_or(0);
+        _ => return None,
     }
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 59
-    {
+    let leap_year = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap_year => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1..=days_in_month).contains(&day) || hour > 23 || minute > 59 || second > 59 {
         return None;
     }
     // Days from a civil date (Howard Hinnant's era-free formulation), valid
@@ -260,9 +280,70 @@ fn epoch_millis(stamp: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rudiment_core::{Articulation, Instrument, SessionSummary};
+
+    fn summary(expected: usize, missed: usize) -> SessionSummary {
+        SessionSummary {
+            score: Some(90.0),
+            matched: expected.saturating_sub(missed),
+            expected,
+            missed,
+            extras: 0,
+            wrong_instrument: 0,
+            mean_abs_error_ms: Some(10.0),
+            signed_mean_error_ms: Some(-8.0),
+            timing_consistency_ms: Some(4.0),
+            scoring_version: "v4".into(),
+            results: vec![],
+        }
+    }
+
+    fn record(id: &str, ended_at: &str) -> SessionRecord {
+        SessionRecord {
+            id: id.into(),
+            ended_at: ended_at.into(),
+            exercise_id: "single-paradiddle".into(),
+            exercise_title: "Single Paradiddle".into(),
+            exercise_hash: "exercise-hash".into(),
+            bpm: 70.0,
+            input_mode: InputSource::Midi,
+            scoring_version: "v4".into(),
+            tolerance_ms: 60.0,
+            latency_ms: 0.0,
+            summary: summary(32, 2),
+            observed: vec![],
+            aggregates: None,
+            schema_version: 2,
+            mode: AppMode::Performance,
+        }
+    }
+
+    fn context() -> CoachClueContext {
+        CoachClueContext {
+            exercise_hash: "exercise-hash".into(),
+            expected_hits: 32,
+            bpm: 70.0,
+            scoring_version: "v4".into(),
+            tolerance_ms: 60.0,
+            latency_ms: 0.0,
+            now_iso: "2026-12-25T00:00:00.000Z".into(),
+        }
+    }
+
+    fn observed(source: InputSource) -> ObservedHit {
+        ObservedHit {
+            timestamp_ms: 1000.0,
+            instrument: Instrument::Snare,
+            articulation: Articulation::default(),
+            velocity: 100,
+            source,
+            raw_note: Some(38),
+            raw_channel: Some(9),
+        }
+    }
 
     #[test]
-    fn epoch_millis_matches_known_utc_dates() {
+    fn epoch_millis_matches_known_utc_dates_and_fraction_widths() {
         assert_eq!(epoch_millis("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(
             epoch_millis("2026-11-11T18:00:00Z"),
@@ -272,7 +353,143 @@ mod tests {
             epoch_millis("2026-11-11T18:00:00.500Z"),
             Some(1_794_420_000_500)
         );
+        assert_eq!(
+            epoch_millis("2026-11-11T18:00:00.5Z"),
+            Some(1_794_420_000_500)
+        );
+        assert_eq!(
+            epoch_millis("2026-11-11T18:00:00.12Z"),
+            Some(1_794_420_000_120)
+        );
+        assert_eq!(
+            epoch_millis("2026-11-11T18:00:00.05Z"),
+            Some(1_794_420_000_050)
+        );
+        assert_eq!(
+            epoch_millis("2026-11-11T18:00:00.1234Z"),
+            Some(1_794_420_000_123)
+        );
+        assert_eq!(epoch_millis("2026-02-29T00:00:00Z"), None);
+        assert!(epoch_millis("2024-02-29T00:00:00Z").is_some());
         assert_eq!(epoch_millis("not a stamp"), None);
         assert_eq!(epoch_millis("2026-13-01T00:00:00Z"), None);
+        assert_eq!(epoch_millis("2026/11/11T18:00:00Z"), None);
+        assert_eq!(epoch_millis("2026-02-31T00:00:00Z"), None);
+        assert_eq!(epoch_millis("2026-11-11T18:00:00garbage"), None);
+        assert_eq!(epoch_millis("2026-11-11T18:00:00.12garbageZ"), None);
+        assert_eq!(epoch_millis("2026-11-11T18:00:00.Z"), None);
+        assert_eq!(epoch_millis("2026-11-11T18:00:00"), None);
+    }
+
+    #[test]
+    fn age_days_rejects_future_and_enforces_the_exact_28_day_boundary() {
+        let now = "2026-12-25T00:00:00.000Z";
+        assert_eq!(age_days("2026-12-25T00:00:00.000Z", now), Some(0));
+        assert_eq!(age_days("2026-12-25T00:00:00.001Z", now), None);
+        assert_eq!(
+            age_days("2026-11-27T00:00:00.000Z", now),
+            Some(CLUE_MAX_AGE_DAYS)
+        );
+        assert_eq!(age_days("2026-11-26T23:59:59.999Z", now), None);
+    }
+
+    #[test]
+    fn detail_requires_nonempty_all_midi_observations_and_matches_the_record() {
+        let record = record("performance", "2026-12-24T00:00:00.000Z");
+        assert!(!SessionDetailCheck::from_detail(&record.id, &record.ended_at, &[]).all_midi);
+        assert!(
+            SessionDetailCheck::from_detail(
+                &record.id,
+                &record.ended_at,
+                &[observed(InputSource::Midi)]
+            )
+            .all_midi
+        );
+        assert!(
+            !SessionDetailCheck::from_detail(
+                &record.id,
+                &record.ended_at,
+                &[observed(InputSource::Midi), observed(InputSource::Demo)]
+            )
+            .all_midi
+        );
+        assert!(
+            !SessionDetailCheck::from_detail(
+                "different-id",
+                &record.ended_at,
+                &[observed(InputSource::Midi)]
+            )
+            .matches(&record)
+        );
+        assert!(
+            !SessionDetailCheck::from_detail(
+                &record.id,
+                "2026-12-23T00:00:00.000Z",
+                &[observed(InputSource::Midi)]
+            )
+            .matches(&record)
+        );
+    }
+
+    #[test]
+    fn candidates_need_matching_identity_conditions_full_run_and_recent_performance() {
+        let base = record("eligible", "2026-12-24T00:00:00.000Z");
+        let context = context();
+        assert!(is_candidate(&base, &context));
+
+        let mut changed = base.clone();
+        changed.exercise_hash.clear();
+        assert!(!is_candidate(&changed, &context));
+        changed = base.clone();
+        changed.exercise_title = "Same title, different content".into();
+        changed.exercise_hash = "different".into();
+        assert!(!is_candidate(&changed, &context));
+        changed = base.clone();
+        changed.input_mode = InputSource::Demo;
+        assert!(!is_candidate(&changed, &context));
+        changed = base.clone();
+        changed.mode = AppMode::Practice;
+        assert!(!is_candidate(&changed, &context));
+        changed = base.clone();
+        changed.scoring_version = "older".into();
+        assert!(!is_candidate(&changed, &context));
+        changed = base.clone();
+        changed.bpm += 1.0;
+        assert!(!is_candidate(&changed, &context));
+        changed = base.clone();
+        changed.tolerance_ms += 1.0;
+        assert!(!is_candidate(&changed, &context));
+        changed = base.clone();
+        changed.latency_ms += CLUE_LATENCY_MATCH_MS + 0.01;
+        assert!(!is_candidate(&changed, &context));
+        changed = base.clone();
+        changed.summary.expected -= 1;
+        assert!(!is_candidate(&changed, &context));
+        changed = base;
+        changed.ended_at = "2026-11-26T23:59:59.999Z".into();
+        assert!(!is_candidate(&changed, &context));
+    }
+
+    #[test]
+    fn latest_verified_comparable_performance_beats_the_exceptional_older_run() {
+        let older = record("best", "2026-12-20T00:00:00.000Z");
+        let mut latest = record("latest", "2026-12-24T00:00:00.000Z");
+        latest.summary.missed = 1;
+        let checks = [
+            SessionDetailCheck::from_detail(
+                &older.id,
+                &older.ended_at,
+                &[observed(InputSource::Midi)],
+            ),
+            SessionDetailCheck::from_detail(
+                &latest.id,
+                &latest.ended_at,
+                &[observed(InputSource::Midi)],
+            ),
+        ];
+        let text = clue([&older, &latest], &checks, &context()).unwrap();
+        assert!(text.contains("1 miss"));
+        assert!(!text.contains("2 misses"));
+        assert_eq!(clue([&older], &[], &context()), None);
     }
 }
