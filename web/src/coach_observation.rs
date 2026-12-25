@@ -327,9 +327,9 @@ pub(super) fn record_bar_judgement(entry: &mut BarObservation, judgement: Judgem
 /// expected note's instrument and timeline beat, so the source bar (through
 /// the same mapping the bar grouping uses) and the within-bar position are
 /// the original expected note identity, never the performer's strike. A
-/// missed, extra or wrong-instrument result has no usable expected location
-/// and is never asserted onto a beat. Ordered maps keep the output
-/// deterministic under any input enumeration order.
+/// canonically confirmed miss retains the expected note's location. Extras
+/// and wrong-instrument results never create note-location evidence. Ordered
+/// maps keep the output deterministic under any input enumeration order.
 pub(super) fn diagnosis_note_timing(
     results: &[rudiment_core::HitResult],
     bar_beats: f64,

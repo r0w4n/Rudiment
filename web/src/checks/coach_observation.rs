@@ -555,10 +555,87 @@
     use rudiment_core::learning::{NoteTimingOutcome, NoteTimingRecord};
 
     #[test]
+    fn canonical_scorer_attributes_misses_but_not_extras_or_wrong_instruments() {
+        use rudiment_core::scoring::{ScoringConfig, score_session_with_config};
+
+        let expected = vec![rudiment_core::ExpectedHit {
+            id: "snare-0".into(),
+            tick: 0,
+            beat: 0.0,
+            notation_beat: 0.0,
+            raw_duration_ticks: None,
+            notation_duration_beats: 0.25,
+            instrument: Instrument::Snare,
+            articulation: rudiment_core::Articulation::Unspecified,
+            velocity: 100,
+            accent: false,
+            grace: false,
+            hand: rudiment_core::Hand::Unknown,
+            channel: 10,
+            note: 38,
+        }];
+        let observed = vec![
+            rudiment_core::ObservedHit {
+                timestamp_ms: 0.0,
+                instrument: Instrument::Kick,
+                articulation: rudiment_core::Articulation::Unspecified,
+                velocity: 100,
+                source: rudiment_core::InputSource::Midi,
+                raw_note: Some(36),
+                raw_channel: Some(10),
+            },
+            rudiment_core::ObservedHit {
+                timestamp_ms: 500.0,
+                instrument: Instrument::Kick,
+                articulation: rudiment_core::Articulation::Unspecified,
+                velocity: 100,
+                source: rudiment_core::InputSource::Midi,
+                raw_note: Some(36),
+                raw_channel: Some(10),
+            },
+        ];
+        let summary = score_session_with_config(
+            &expected,
+            &observed,
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+        );
+        let observation = diagnosis_observation(
+            1,
+            "exercise",
+            &[0],
+            PracticeConditions::new(
+                60.0,
+                MetronomeSupport::Off,
+                DEFAULT_GOOD_MS,
+                100.0,
+            ),
+            4.0,
+            &summary,
+        );
+
+        assert_eq!(observation.canonical.missed, 1);
+        assert_eq!(observation.canonical.wrong_instrument, 1);
+        assert_eq!(observation.canonical.extra, 1);
+        assert_eq!(
+            observation.note_timing,
+            vec![NoteTimingRecord {
+                bar: 0,
+                offset_micro_beats: 0,
+                instrument: Instrument::Snare,
+                outcome: NoteTimingOutcome::Missed,
+                count: 1,
+            }],
+        );
+    }
+
+    #[test]
     fn note_timing_carries_expected_identity_from_matched_hits() {
         // Bar 3 beat 3 is timeline beat 10 in a 4/4 selection from bar 0; a
         // second late snare sits later in score order. Everything else on
-        // time, plus one missed note that must never be located on a beat.
+        // time, plus one confirmed miss attributed to its expected beat.
         let results = vec![
             diagnosis_hit(Some(10.0), Judgement::Late, Some(80.0)),
             diagnosis_hit(Some(13.0), Judgement::Late, Some(75.0)),
@@ -566,6 +643,9 @@
             diagnosis_hit(Some(5.0), Judgement::Missed, None),
             // Extra hits carry no expected beat and stay unlocated.
             diagnosis_hit(None, Judgement::Extra, None),
+            // Wrong-instrument events never become expected-note evidence,
+            // even when the scorer can associate the event with a time.
+            diagnosis_hit(Some(7.0), Judgement::WrongInstrument, None),
         ];
         let notes = diagnosis_note_timing(&results, 4.0, &[0, 1, 2, 3]);
         assert_eq!(

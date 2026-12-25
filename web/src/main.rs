@@ -168,8 +168,8 @@ use live_feedback::{merge_live_feedback, remove_drained_events};
 use midi::ReferenceDrumNote;
 use midi::{
     MidiConfigSection, MidiEnvelope, MidiPort, articulation_key, default_midi_bindings,
-    instrument_key, instrument_label, learned_articulation, midi_learn_disarmed_by_close,
-    reference_drum_notes,
+    input_setup_revision, instrument_key, instrument_label, learned_articulation,
+    midi_learn_disarmed_by_close, reference_drum_notes,
 };
 use pathway_ui::restore_learning_paths_focus;
 use presentation::{metronome_indicator_groups, presentation_exercise};
@@ -1882,12 +1882,10 @@ fn App() -> impl IntoView {
                             .wrapping_add(c.bpm.to_bits())
                     }),
                     click_subdivision: subdivision.get_untracked(),
-                    input_revision: configured_midi_input_id()
-                        .map(|id| {
-                            id.bytes()
-                                .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
-                        })
-                        .unwrap_or(0),
+                    input_revision: input_setup_revision(
+                        configured_midi_input_id().as_deref(),
+                        &midi_bindings.get_untracked(),
+                    ),
                     scoring_version: SCORING_VERSION,
                 };
                 // #444: one run may contain several musical repetitions.
@@ -2303,13 +2301,10 @@ fn App() -> impl IntoView {
                                     .wrapping_add(c.bpm.to_bits())
                             }),
                             click_subdivision: subdivision.get_untracked(),
-                            input_revision: configured_midi_input_id()
-                                .map(|id| {
-                                    id.bytes().fold(0u64, |h, b| {
-                                        h.wrapping_mul(31).wrapping_add(b as u64)
-                                    })
-                                })
-                                .unwrap_or(0),
+                            input_revision: input_setup_revision(
+                                configured_midi_input_id().as_deref(),
+                                &midi_bindings.get_untracked(),
+                            ),
                             scoring_version: SCORING_VERSION,
                         },
                         bar_beats,
@@ -3989,6 +3984,7 @@ fn App() -> impl IntoView {
         run_metronome: run_metronome.clone(),
         drained_metronome: drained_metronome.clone(),
         exercise,
+        midi_bindings,
         bar_sequence,
         bpm,
         precision_tolerance,
@@ -4011,6 +4007,7 @@ fn App() -> impl IntoView {
         loops,
         precision_tolerance,
         exercise,
+        midi_bindings,
         bpm,
         metronome,
         subdivision,
@@ -4228,6 +4225,7 @@ fn App() -> impl IntoView {
         excellent_for_advance: excellent_ms,
         on_time_for_advance: on_time_ms,
         exercise_for_advance: exercise,
+        midi_bindings_for_advance: midi_bindings,
         bar_sequence,
         count_in,
     });

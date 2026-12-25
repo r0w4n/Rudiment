@@ -22,6 +22,7 @@ use crate::coach_session::{
 };
 use crate::coach_status::AdaptiveStatus;
 use crate::configured_midi_input_id;
+use crate::midi::input_setup_revision;
 use crate::{
     AdaptiveAction, AdaptiveAdvance, AdaptiveAttempt, AdaptivePhase, AdaptiveSplash,
     PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, stop_audio,
@@ -45,6 +46,7 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) excellent_for_advance: RwSignal<f64>,
     pub(super) on_time_for_advance: RwSignal<f64>,
     pub(super) exercise_for_advance: RwSignal<Exercise>,
+    pub(super) midi_bindings_for_advance: RwSignal<Vec<rudiment_core::MidiBinding>>,
     pub(super) bar_sequence: Memo<Arc<BarSequence>>,
     pub(super) count_in: RwSignal<u8>,
 }
@@ -67,6 +69,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         excellent_for_advance,
         on_time_for_advance,
         exercise_for_advance,
+        midi_bindings_for_advance,
         bar_sequence,
         count_in,
     } = inputs;
@@ -119,12 +122,10 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision_for_advance.get_untracked(),
-            input_revision: configured_midi_input_id()
-                .map(|id| {
-                    id.bytes()
-                        .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
-                })
-                .unwrap_or(0),
+            input_revision: input_setup_revision(
+                configured_midi_input_id().as_deref(),
+                &midi_bindings_for_advance.get_untracked(),
+            ),
             scoring_version: SCORING_VERSION,
         };
         // The controller phase before `observe` is the phase the completed

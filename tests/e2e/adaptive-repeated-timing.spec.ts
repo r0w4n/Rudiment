@@ -86,7 +86,7 @@ async function enableWrittenNoteReference(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-type PassPlan = { lateBeats: number[] };
+type PassPlan = { lateBeats: number[]; missedBeats?: number[] };
 type DriveReport = { delivered: number; consumed: number };
 
 // Drives whole passes of scripted MIDI snare hits against the app's own
@@ -111,9 +111,13 @@ async function drivePasses(
       const raf = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const deadline = performance.now() + 240_000;
       const lateGlobals = new Set<number>();
+      const missedGlobals = new Set<number>();
       for (let pass = 0; pass < passes; pass += 1) {
         for (const beat of plans[pass].lateBeats) {
           lateGlobals.add(pass * beatsPerPass + beat);
+        }
+        for (const beat of plans[pass].missedBeats ?? []) {
+          missedGlobals.add(pass * beatsPerPass + beat);
         }
       }
       const total = passes * beatsPerPass;
@@ -125,7 +129,7 @@ async function drivePasses(
       const seen = new Set<string>();
       let passIndex = -1;
       let passStart = 0;
-      const pending: { time: number; beat: number; late: boolean }[] = [];
+      const pending: { time: number; beat: number; late: boolean; missed: boolean }[] = [];
       let delivered = 0;
       let consumed = 0;
       while (consumed < total && performance.now() < deadline) {
@@ -155,6 +159,7 @@ async function drivePasses(
                 time: note.time,
                 beat: note.beat,
                 late: lateGlobals.has(globalBeat),
+                missed: missedGlobals.has(globalBeat),
               });
             }
             passIndex = nextPass;
@@ -170,7 +175,7 @@ async function drivePasses(
         while (pending.length > 0 && now >= pending[0].time + (pending[0].late ? 75 : 0)) {
           const note = pending.shift()!;
           const latest = note.time + (note.late ? 95 : 55);
-          if (now <= latest) {
+          if (now <= latest && !note.missed) {
             input.dispatch([0x99, 38, 100]);
             delivered += 1;
           }
@@ -242,6 +247,72 @@ test('two comparable passes with the same late snare name it once in both views'
   await expect(page.locator('.coach-guidance')).toBeVisible();
   await expect(page.locator('.coach-guidance')).toContainText('landed late twice');
   await page.setViewportSize({ width: 1280, height: 720 });
+});
+
+test('comparison input identity follows a MIDI selection change during the session', async ({ page }) => {
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput', ['alternate-kit']);
+  await page.addInitScript(() => localStorage.setItem('rudiment-midi-input', 'adaptive-kit'));
+  await page.goto('/');
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment?.configuredMidiInputId?.()))
+    .toBe('adaptive-kit');
+
+  await startCoachedRun(page);
+  await page.evaluate(() => (window as any).rudiment.selectMidi('alternate-kit'));
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment?.configuredMidiInputId?.()))
+    .toBe('alternate-kit');
+  await pauseRun(page);
+});
+
+test('two canonically missed notes name the expected source note in both views', async ({ page }) => {
+  test.setTimeout(240_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page);
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+
+  const { consumed } = await drivePasses(page, {
+    passes: 2,
+    plans: [
+      { lateBeats: [], missedBeats: [10] },
+      { lateBeats: [], missedBeats: [10] },
+    ],
+  });
+  expect(consumed).toBe(32);
+  const guidance = page.locator('.coach-guidance');
+  const instruction = 'Bar 3: The snare on beat 3 was missed twice. Play it on beat 3.';
+  await expect(guidance).toContainText(instruction, { timeout: 15_000 });
+  await pauseRun(page);
+  const transportBeforeViewSwitch = await page.evaluate(() => {
+    const audio = (window as any).rudiment.audioDiagnostics();
+    return {
+      activeRun: audio.activeRun,
+      currentBeat: audio.currentBeat,
+      runMetronome: audio.runMetronome,
+      transportBpm: audio.transportBpm,
+    };
+  });
+
+  await selectDisplayMode(page, 'Highway');
+  await expect(guidance).toHaveCount(1);
+  await expect(guidance).toContainText(instruction);
+  await selectDisplayMode(page, 'Notation');
+  await expect(guidance).toHaveCount(1);
+  await expect(guidance).toContainText(instruction);
+  expect(
+    await page.evaluate(() => {
+      const audio = (window as any).rudiment.audioDiagnostics();
+      return {
+        activeRun: audio.activeRun,
+        currentBeat: audio.currentBeat,
+        runMetronome: audio.runMetronome,
+        transportBpm: audio.transportBpm,
+      };
+    }),
+  ).toEqual(transportBeforeViewSwitch);
 });
 
 test('with the click off the instruction refers to the pulse', async ({ page }) => {

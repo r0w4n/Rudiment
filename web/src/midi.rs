@@ -93,12 +93,66 @@ pub(super) fn default_midi_bindings() -> Vec<MidiBinding> {
     ]
 }
 
+/// Revision of the live MIDI setup used to interpret an attempt.
+///
+/// The port is read from the current selection (not the startup preference),
+/// and the ordered note/channel mappings are included because their order and
+/// contents affect classification. A changed kit or setup therefore makes
+/// otherwise identical passes incomparable.
+pub(super) fn input_setup_revision(
+    selected_input_id: Option<&str>,
+    bindings: &[MidiBinding],
+) -> u64 {
+    fn add(hash: &mut u64, bytes: impl IntoIterator<Item = u8>) {
+        for byte in bytes {
+            *hash = (*hash ^ byte as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+
+    let mut hash = 0xcbf2_9ce4_8422_2325;
+    add(&mut hash, [selected_input_id.is_some() as u8]);
+    if let Some(id) = selected_input_id {
+        add(&mut hash, id.bytes());
+    }
+    add(&mut hash, [0xff]);
+    for binding in bindings {
+        add(
+            &mut hash,
+            [
+                binding.note,
+                binding.channel,
+                binding.instrument as u8,
+                binding.articulation as u8,
+            ],
+        );
+    }
+    hash
+}
+
 pub(super) fn learned_articulation(instrument: Instrument) -> Articulation {
     match instrument {
         Instrument::Kick | Instrument::Snare => Articulation::Center,
         Instrument::ClosedHat | Instrument::PedalHat => Articulation::Closed,
         Instrument::OpenHat => Articulation::Open,
         _ => Articulation::Unspecified,
+    }
+}
+
+#[cfg(test)]
+mod input_setup_revision_tests {
+    use super::*;
+
+    #[test]
+    fn input_setup_revision_tracks_live_port_and_mapping_changes() {
+        let bindings = default_midi_bindings();
+        let base = input_setup_revision(Some("kit-a"), &bindings);
+        assert_ne!(base, input_setup_revision(Some("kit-b"), &bindings));
+        assert_ne!(base, input_setup_revision(None, &bindings));
+
+        let mut changed_mapping = bindings.clone();
+        changed_mapping[0].note = 35;
+        assert_ne!(base, input_setup_revision(Some("kit-a"), &changed_mapping));
+        assert_eq!(base, input_setup_revision(Some("kit-a"), &bindings));
     }
 }
 

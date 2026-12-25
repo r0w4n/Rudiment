@@ -23,6 +23,7 @@ use crate::coach_trial::{
     TrialBoundaryAction, TrialPrompt, apply_metronome_support, resolve_practice_tolerance,
     restore_metronome_support, trial_boundary_action,
 };
+use crate::midi::input_setup_revision;
 use crate::{AdaptiveAdvance, StartRun, TrialBegin, configured_midi_input_id, stop_audio};
 
 /// Free handles the focused-trial observer reads from `App`.
@@ -243,6 +244,7 @@ pub(super) struct TrialAdvanceInputs {
     pub(super) run_metronome: Rc<Cell<rudiment_core::learning::MetronomeSupport>>,
     pub(super) drained_metronome: Rc<Cell<Option<rudiment_core::learning::MetronomeSupport>>>,
     pub(super) exercise: RwSignal<Exercise>,
+    pub(super) midi_bindings: RwSignal<Vec<rudiment_core::MidiBinding>>,
     pub(super) bar_sequence: Memo<std::sync::Arc<rudiment_core::practice::BarSequence>>,
     pub(super) bpm: RwSignal<f64>,
     pub(super) precision_tolerance: RwSignal<f64>,
@@ -271,6 +273,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         run_metronome,
         drained_metronome,
         exercise,
+        midi_bindings,
         bar_sequence,
         bpm,
         precision_tolerance,
@@ -326,12 +329,10 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision.get_untracked(),
-            input_revision: configured_midi_input_id()
-                .map(|id| {
-                    id.bytes()
-                        .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
-                })
-                .unwrap_or(0),
+            input_revision: input_setup_revision(
+                configured_midi_input_id().as_deref(),
+                &midi_bindings.get_untracked(),
+            ),
             scoring_version: SCORING_VERSION,
         };
         let attempt = diagnosis_attempt.get() + 1;
@@ -394,6 +395,7 @@ pub(super) struct TrialBeginInputs {
     pub(super) loops: RwSignal<u8>,
     pub(super) precision_tolerance: RwSignal<f64>,
     pub(super) exercise: RwSignal<Exercise>,
+    pub(super) midi_bindings: RwSignal<Vec<rudiment_core::MidiBinding>>,
     pub(super) bpm: RwSignal<f64>,
     pub(super) metronome: RwSignal<bool>,
     pub(super) subdivision: RwSignal<u8>,
@@ -422,6 +424,7 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
         loops,
         precision_tolerance,
         exercise,
+        midi_bindings,
         bpm,
         metronome,
         subdivision,
@@ -469,12 +472,10 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision.get_untracked(),
-            input_revision: configured_midi_input_id()
-                .map(|id| {
-                    id.bytes()
-                        .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
-                })
-                .unwrap_or(0),
+            input_revision: input_setup_revision(
+                configured_midi_input_id().as_deref(),
+                &midi_bindings.get_untracked(),
+            ),
             scoring_version: SCORING_VERSION,
         };
         // An empty selection is "all bars"; expand it so the baseline and
