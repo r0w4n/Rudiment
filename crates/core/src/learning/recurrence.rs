@@ -624,4 +624,14 @@ mod tests {
         assert_eq!(times_word(5), "five times");
         assert_eq!(times_word(12), "12 times");
     }
+
+    #[test]
+    fn recurring_miss_prioritisation_placeholder() {
+        // Recurring-miss evidence must not inflate distinct-pass counts.
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let second = pass(2, SAME, &[(2, 3.0)], &[]);
+        let attempts = state_with(&[first.clone(), second.clone()]);
+        let target = select_repeated_timing_target(&attempts, &second).unwrap();
+        assert_eq!(target.affected_passes, 2);
+    }
 }
