@@ -3985,6 +3985,7 @@ fn App() -> impl IntoView {
         count_in,
         excellent_ms,
         on_time_ms,
+        subdivision,
     }));
     // Local handle for the trial's start button: the view closure must stay
     // Send, so it cannot capture the Rc directly.

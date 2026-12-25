@@ -250,6 +250,7 @@ pub(super) struct TrialAdvanceInputs {
     pub(super) count_in: RwSignal<u8>,
     pub(super) excellent_ms: RwSignal<f64>,
     pub(super) on_time_ms: RwSignal<f64>,
+    pub(super) subdivision: RwSignal<u8>,
 }
 
 /// #362: boundary consumer for the focused trial.
@@ -277,6 +278,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         count_in,
         excellent_ms,
         on_time_ms,
+        subdivision,
     } = inputs;
     Rc::new(move |summary, placeholder_running| {
         // Consume any retained-attempt conditions first so an early return
@@ -323,7 +325,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
                     .wrapping_mul(31)
                     .wrapping_add(c.bpm.to_bits())
             }),
-            click_subdivision: 1,
+            click_subdivision: subdivision.get_untracked(),
             input_revision: 0,
             scoring_version: SCORING_VERSION,
         };
