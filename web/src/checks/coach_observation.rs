@@ -578,6 +578,16 @@
                     outcome: NoteTimingOutcome::OnTime,
                     count: 1,
                 },
+                // The confirmed required miss is recorded at its expected
+                // location (C05a): a missed beat at timeline 5 maps to source
+                // bar 1 beat 2, in map-key (score) order.
+                NoteTimingRecord {
+                    bar: 1,
+                    offset_micro_beats: 1_000_000,
+                    instrument: Instrument::Snare,
+                    outcome: NoteTimingOutcome::Missed,
+                    count: 1,
+                },
                 NoteTimingRecord {
                     bar: 2,
                     offset_micro_beats: 2_000_000,
@@ -599,7 +609,7 @@
         let observation = diagnosis_observation(1, "exercise", &[0, 1, 2, 3],
             PracticeConditions::new(120.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 100.0),
             4.0, &summary);
-        assert_eq!(observation.note_timing.len(), 3);
+        assert_eq!(observation.note_timing.len(), 4);
     }
 
     #[test]
