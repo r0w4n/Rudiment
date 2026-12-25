@@ -103,6 +103,9 @@ type NoteKey = (usize, i64, Instrument, NoteTimingOutcome);
 /// recurrence. Selection is deterministic under any input enumeration order:
 /// candidates are collected into ordered maps and ranked by affected-pass
 /// count descending, affected-note rate descending, then original score order.
+/// C05a: comparable-pass evidence contract (material/hash, track, ordered
+/// source bars, conditions) is enforced below; a section pass cannot promote
+/// a full-selection recurrence.
 pub fn select_repeated_timing_target(
     attempts: &[AttemptRecord],
     current: &AttemptObservation,
