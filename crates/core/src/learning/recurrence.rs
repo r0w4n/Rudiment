@@ -365,7 +365,7 @@ mod tests {
         },
         tempo_map_hash: 0,
         click_subdivision: 1,
-        input_revision: 0,
+        input_revision: 1,
         scoring_version: "v4",
     };
 
@@ -660,7 +660,7 @@ mod tests {
 
         let first = pass(1, SAME, &[(2, 3.0)], &[]);
         let mut other = pass(2, SAME, &[(2, 3.0)], &[]);
-        other.conditions.input_revision = 1;
+        other.conditions.input_revision = 2;
         let attempts = state_with(&[first.clone(), other.clone()]);
         assert!(select_repeated_timing_target(&attempts, &other).is_none());
 

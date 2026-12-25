@@ -161,7 +161,7 @@ impl PracticeConditions {
             canonical: CanonicalWindows::default(),
             tempo_map_hash: 0,
             click_subdivision: 1,
-            input_revision: 0,
+            input_revision: 1,
             scoring_version: "v4",
         }
     }

@@ -118,7 +118,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision_for_advance.get_untracked(),
-            input_revision: 0,
+            input_revision: 1,
             scoring_version: SCORING_VERSION,
         };
         // The controller phase before `observe` is the phase the completed

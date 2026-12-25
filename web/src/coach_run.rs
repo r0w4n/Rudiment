@@ -326,7 +326,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision.get_untracked(),
-            input_revision: 0,
+            input_revision: 1,
             scoring_version: SCORING_VERSION,
         };
         let attempt = diagnosis_attempt.get() + 1;
@@ -464,7 +464,7 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision.get_untracked(),
-            input_revision: 0,
+            input_revision: 1,
             scoring_version: SCORING_VERSION,
         };
         // An empty selection is "all bars"; expand it so the baseline and
