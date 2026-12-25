@@ -643,4 +643,31 @@ mod tests {
         let attempts = state_with(&[first, wider.clone()]);
         assert!(select_repeated_timing_target(&attempts, &wider).is_none());
     }
+
+    #[test]
+    fn new_comparison_fields_independently_invalidate_recurrence() {
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let mut other = pass(2, SAME, &[(2, 3.0)], &[]);
+        other.conditions.tempo_map_hash = 1;
+        let attempts = state_with(&[first.clone(), other.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &other).is_none());
+
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let mut other = pass(2, SAME, &[(2, 3.0)], &[]);
+        other.conditions.click_subdivision = 2;
+        let attempts = state_with(&[first.clone(), other.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &other).is_none());
+
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let mut other = pass(2, SAME, &[(2, 3.0)], &[]);
+        other.conditions.input_revision = 1;
+        let attempts = state_with(&[first.clone(), other.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &other).is_none());
+
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let mut other = pass(2, SAME, &[(2, 3.0)], &[]);
+        other.conditions.scoring_version = "v9";
+        let attempts = state_with(&[first, other.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &other).is_none());
+    }
 }
