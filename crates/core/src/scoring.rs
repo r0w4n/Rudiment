@@ -1607,7 +1607,7 @@ pub fn score_session_v3_with_tempo_map(
         });
     }
     let mut summary = summary_from_results(expected.len(), results);
-    summary.scoring_version = "v3".into();
+    summary.scoring_version = "v4".into();
     summary
 }
 

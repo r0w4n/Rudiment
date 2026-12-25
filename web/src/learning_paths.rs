@@ -1754,7 +1754,7 @@ mod tests {
             "unscored sessions are excluded"
         );
         session.summary.score = Some(80.0);
-        session.scoring_version = "v3".into();
+        session.scoring_version = "v4".into();
         assert!(
             !eligible_for_best(&session),
             "retired scoring versions are not comparable"
@@ -2392,7 +2392,7 @@ mod tests {
         assert_eq!(step_status(&step, &[unscored]), StepStatus::Unattempted);
         // A foreign scoring version is excluded, mirroring the high-score rule.
         let mut stale = record("stale", exercise, 99.0);
-        stale.scoring_version = "v3".into();
+        stale.scoring_version = "v4".into();
         assert_eq!(best_gold_stars(exercise, &[stale]), 0);
         // A record for a personal import (hash-keyed, non-catalogued asset)
         // never leaks into built-in steps.

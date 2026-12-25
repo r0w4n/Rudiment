@@ -318,7 +318,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
             tempo_map_hash: 0,
             click_subdivision: 1,
             input_revision: 0,
-            scoring_version: "v3",
+            scoring_version: "v4",
         };
         let attempt = diagnosis_attempt.get() + 1;
         diagnosis_attempt.set(attempt);
@@ -449,7 +449,7 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
             tempo_map_hash: 0,
             click_subdivision: 1,
             input_revision: 0,
-            scoring_version: "v3",
+            scoring_version: "v4",
         };
         // An empty selection is "all bars"; expand it so the baseline and
         // reassessment compare against the actual full context instead of

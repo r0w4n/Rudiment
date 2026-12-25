@@ -366,7 +366,7 @@ mod tests {
         tempo_map_hash: 0,
         click_subdivision: 1,
         input_revision: 0,
-        scoring_version: "v3",
+        scoring_version: "v4",
     };
 
     #[test]
