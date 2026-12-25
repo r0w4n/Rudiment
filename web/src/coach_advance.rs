@@ -21,6 +21,7 @@ use crate::coach_session::{
     AdaptiveSession, PlaceholderChanges, adaptive_count_in_bars, placeholder_matches_decision,
 };
 use crate::coach_status::AdaptiveStatus;
+use crate::configured_midi_input_id;
 use crate::{
     AdaptiveAction, AdaptiveAdvance, AdaptiveAttempt, AdaptivePhase, AdaptiveSplash,
     PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, stop_audio,
@@ -118,10 +119,12 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision_for_advance.get_untracked(),
-            input_revision: current_exercise
-                .content_hash
-                .bytes()
-                .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)),
+            input_revision: configured_midi_input_id()
+                .map(|id| {
+                    id.bytes()
+                        .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
+                })
+                .unwrap_or(0),
             scoring_version: SCORING_VERSION,
         };
         // The controller phase before `observe` is the phase the completed

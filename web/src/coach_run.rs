@@ -23,7 +23,7 @@ use crate::coach_trial::{
     TrialBoundaryAction, TrialPrompt, apply_metronome_support, resolve_practice_tolerance,
     restore_metronome_support, trial_boundary_action,
 };
-use crate::{AdaptiveAdvance, StartRun, TrialBegin, stop_audio};
+use crate::{AdaptiveAdvance, StartRun, TrialBegin, configured_midi_input_id, stop_audio};
 
 /// Free handles the focused-trial observer reads from `App`.
 pub(super) struct TrialObserverInputs {
@@ -326,10 +326,12 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision.get_untracked(),
-            input_revision: current_exercise
-                .content_hash
-                .bytes()
-                .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)),
+            input_revision: configured_midi_input_id()
+                .map(|id| {
+                    id.bytes()
+                        .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
+                })
+                .unwrap_or(0),
             scoring_version: SCORING_VERSION,
         };
         let attempt = diagnosis_attempt.get() + 1;
@@ -467,10 +469,12 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision.get_untracked(),
-            input_revision: current_exercise
-                .content_hash
-                .bytes()
-                .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)),
+            input_revision: configured_midi_input_id()
+                .map(|id| {
+                    id.bytes()
+                        .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
+                })
+                .unwrap_or(0),
             scoring_version: SCORING_VERSION,
         };
         // An empty selection is "all bars"; expand it so the baseline and
