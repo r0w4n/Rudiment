@@ -344,7 +344,8 @@ pub(super) fn diagnosis_note_timing(
             Judgement::Late => NoteTimingOutcome::Late,
             Judgement::Early => NoteTimingOutcome::Early,
             Judgement::Perfect | Judgement::Good | Judgement::OnTime => NoteTimingOutcome::OnTime,
-            Judgement::Missed | Judgement::Extra | Judgement::WrongInstrument => continue,
+            Judgement::Missed => NoteTimingOutcome::Missed,
+            Judgement::Extra | Judgement::WrongInstrument => continue,
         };
         let Some((bar, offset_micro_beats)) = result.expected_beat.and_then(|beat| {
             let beat = beat.max(0.0);

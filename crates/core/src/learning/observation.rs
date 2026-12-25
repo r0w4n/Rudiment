@@ -210,6 +210,8 @@ pub enum NoteTimingOutcome {
     Early,
     /// Canonically matched after the beat.
     Late,
+    /// A confirmed required note that was missed (no matched hit).
+    Missed,
 }
 
 impl NoteTimingOutcome {
@@ -218,12 +220,18 @@ impl NoteTimingOutcome {
         matches!(self, Self::Early | Self::Late)
     }
 
+    /// Whether this outcome is a confirmed required miss.
+    pub fn is_miss(self) -> bool {
+        matches!(self, Self::Missed)
+    }
+
     /// The player-facing direction word.
     pub fn direction_word(self) -> &'static str {
         match self {
             Self::OnTime => "on time",
             Self::Early => "early",
             Self::Late => "late",
+            Self::Missed => "missed",
         }
     }
 }
