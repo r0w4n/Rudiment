@@ -113,12 +113,12 @@ pub struct PoolView {
     /// final ranking input for composite ordering. It orders the view; it does
     /// not decide membership.
     pub curated_order: Vec<&'static str>,
-    /// Authored relative order for one teaching family. Under composite
-    /// ordering the listed entries sort as a block at the first entry's
-    /// difficulty position, in this order, so an extended variant cannot
-    /// overtake the entry it extends when the composite scores them backwards.
-    /// It orders the view; it does not decide membership.
-    pub family_order: Vec<&'static str>,
+    /// Authored relative order for each teaching family. Under composite
+    /// ordering each listed block sorts at its first entry's difficulty
+    /// position, in block order, so an extended variant cannot overtake the
+    /// entry it extends when the composite scores them backwards. It orders
+    /// the view; it does not decide membership.
+    pub family_order: Vec<&'static [&'static str]>,
 }
 
 /// Restriction of the pool to a subset of its metadata.
@@ -576,32 +576,42 @@ fn view_entries_in(
             .any(|excluded| excluded.exercise_id == entry.id)
     });
 
-    // The authored family keeps its head entry's position and internal order,
-    // so an extended variant never overtakes the entry it extends. Every entry
-    // maps to one fixed key, which keeps the comparison a total order.
-    let family_anchor = match view.ordering {
+    // Each authored family keeps its head entry's position and internal
+    // order, so an extended variant never overtakes the entry it extends.
+    // Every entry maps to one fixed key, which keeps the comparison a total
+    // order even when two families share an anchor score.
+    let family_anchors: Vec<(u8, u8)> = match view.ordering {
         OrderingRule::Composite(skill) => view
             .family_order
-            .first()
-            .and_then(|id| catalogue_entry_in(catalogue, id))
-            .map(|entry| composite_key(entry, skill)),
-        OrderingRule::Curated => None,
+            .iter()
+            .map(|block| {
+                block
+                    .first()
+                    .and_then(|id| catalogue_entry_in(catalogue, id))
+                    .map(|entry| composite_key(entry, skill))
+                    .unwrap_or((1, 0))
+            })
+            .collect(),
+        OrderingRule::Curated => Vec::new(),
     };
     let family_rank = |id: &str| {
         view.family_order
             .iter()
-            .position(|candidate| *candidate == id)
+            .enumerate()
+            .find_map(|(block_index, block)| {
+                block
+                    .iter()
+                    .position(|candidate| *candidate == id)
+                    .map(|rank| (block_index, rank))
+            })
     };
     entries.sort_by(|left, right| {
         let primary = match view.ordering {
             OrderingRule::Curated => std::cmp::Ordering::Equal,
             OrderingRule::Composite(skill) => {
                 let key = |entry: &BuiltinRudiment| match family_rank(&entry.id) {
-                    Some(rank) => (
-                        family_anchor.unwrap_or_else(|| composite_key(entry, skill)),
-                        rank,
-                    ),
-                    None => (composite_key(entry, skill), usize::MAX),
+                    Some((block_index, rank)) => (family_anchors[block_index], block_index, rank),
+                    None => (composite_key(entry, skill), usize::MAX, usize::MAX),
                 };
                 key(left).cmp(&key(right))
             }
@@ -1083,25 +1093,27 @@ fn validate_pathway_in(
         }
 
         let mut family = std::collections::HashSet::new();
-        for exercise_id in &view.family_order {
-            if !family.insert(*exercise_id) {
-                errors.push(PathwayError::DuplicateFamilyExercise {
-                    path_id,
-                    exercise_id,
-                });
-            }
-            match catalogue_entry_in(catalogue, exercise_id) {
-                None => errors.push(PathwayError::UnknownFamilyExercise {
-                    path_id,
-                    exercise_id,
-                }),
-                Some(_) if !members.contains(*exercise_id) => {
-                    errors.push(PathwayError::FamilyExerciseNotSelected {
+        for block in &view.family_order {
+            for exercise_id in *block {
+                if !family.insert(*exercise_id) {
+                    errors.push(PathwayError::DuplicateFamilyExercise {
                         path_id,
                         exercise_id,
                     });
                 }
-                Some(_) => {}
+                match catalogue_entry_in(catalogue, exercise_id) {
+                    None => errors.push(PathwayError::UnknownFamilyExercise {
+                        path_id,
+                        exercise_id,
+                    }),
+                    Some(_) if !members.contains(*exercise_id) => {
+                        errors.push(PathwayError::FamilyExerciseNotSelected {
+                            path_id,
+                            exercise_id,
+                        });
+                    }
+                    Some(_) => {}
+                }
             }
         }
 
@@ -2063,9 +2075,10 @@ mod tests {
         let entries = view_entries(&view);
         // 43 two-limb entries, the two L03 three-limb systems (#575), the
         // two G01 kick-variation bridge entries, the two G02 kick-phrase
-        // studies (#576, #577) and the two G03 ghost-note groove studies
-        // (#578).
-        assert_eq!(entries.len(), 51);
+        // studies (#576, #577), the two G03 ghost-note groove studies (#578)
+        // and the four G04/G05 fill, phrase and contrasting-feel grooves
+        // (#480).
+        assert_eq!(entries.len(), 55);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2244,11 +2257,11 @@ mod tests {
                         reason: "conflicts with a pin",
                     },
                 ],
-                family_order: vec![
+                family_order: vec![&[
                     "not-in-the-pool",
                     "f01_singles_quarters",
                     "f01_singles_quarters",
-                ],
+                ]],
                 curated_order: vec![
                     "not-in-the-pool",
                     "f01_singles_quarters",
@@ -2540,14 +2553,18 @@ mod tests {
                 ("pas23_flamacue", 7),
                 ("f14_basic_groove_quarters", 8),
                 ("f15_basic_groove_eighths", 8),
+                ("g05_shuffle_groove_jazz", 8),
                 ("g01_kick_variation_bridge", 8),
                 ("g03_ghost_groove_1and", 8),
                 ("f17_groove_and_fill", 8),
                 ("f16_basic_groove_moving_kick", 8),
                 ("g03_ghost_groove_1and_3and", 8),
                 ("g01_kick_variation_bridge_displaced", 8),
+                ("g04_fill_transition_1bar", 8),
                 ("g02_kick_phrase_alternating", 8),
                 ("g02_kick_phrase_pairing", 8),
+                ("g04_transition_two_bar_phrase", 8),
+                ("g05_sixteenth_funk_groove", 8),
                 ("w11_intermediate_warmup", 8),
                 ("w12_advanced_warmup", 8),
             ],
@@ -2580,7 +2597,6 @@ mod tests {
             &[
                 ("f14_basic_groove_quarters", 0),
                 ("f15_basic_groove_eighths", 1),
-                ("f17_groove_and_fill", 2),
                 ("g01_kick_variation_bridge", 2),
                 ("g01_kick_variation_bridge_displaced", 2),
                 ("g02_kick_phrase_alternating", 2),
@@ -2588,8 +2604,13 @@ mod tests {
                 ("f16_basic_groove_moving_kick", 2),
                 ("g03_ghost_groove_1and", 3),
                 ("g03_ghost_groove_1and_3and", 3),
-                ("w12_advanced_warmup", 3),
                 ("f13_accent_ghost_control", 3),
+                ("f17_groove_and_fill", 4),
+                ("g04_fill_transition_1bar", 4),
+                ("g04_transition_two_bar_phrase", 4),
+                ("g05_sixteenth_funk_groove", 5),
+                ("g05_shuffle_groove_jazz", 5),
+                ("w12_advanced_warmup", 5),
             ],
         ),
     ];
@@ -2643,6 +2664,8 @@ mod tests {
                 "groove-steady-hat",
                 "groove-kick-variation",
                 "groove-dynamics",
+                "groove-fills-and-phrases",
+                "groove-contrasting-feels",
             ],
         ),
     ];

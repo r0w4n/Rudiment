@@ -169,11 +169,27 @@ pub(super) fn limb_independence_definition() -> LearningPathDefinition {
                     exercise_id: "g03_ghost_groove_1and_3and",
                     reason: "Groove application, not a preparatory limb-independence drill.",
                 },
+                PoolExclude {
+                    exercise_id: "g04_fill_transition_1bar",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "g04_transition_two_bar_phrase",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "g05_sixteenth_funk_groove",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
+                PoolExclude {
+                    exercise_id: "g05_shuffle_groove_jazz",
+                    reason: "Groove application, not a preparatory limb-independence drill.",
+                },
             ],
             // The offbeat variant lowers the simultaneous-hit share, so the
             // composite alone would show it before the entry it extends. Keep
             // the teaching family in its authored A-then-B order.
-            family_order: vec!["l03_three_limb_system", "l03_three_limb_system_offbeat"],
+            family_order: vec![&["l03_three_limb_system", "l03_three_limb_system_offbeat"]],
             curated_order: Vec::new(),
         },
         stages: vec![

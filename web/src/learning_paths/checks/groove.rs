@@ -1,8 +1,8 @@
 #[test]
-fn groove_view_is_tagged_pool_content_with_four_content_stages() {
+fn groove_view_is_tagged_pool_content_with_six_content_stages() {
     let definition = path(GROOVE_ID).expect("groove path exists");
     validate_pathway(definition).expect("committed groove view is valid");
-    assert_eq!(definition.stages.len(), 4);
+    assert_eq!(definition.stages.len(), 6);
     let steps = path_steps(GROOVE_ID).expect("steps resolve");
     assert!(!steps.is_empty());
 
@@ -39,8 +39,8 @@ fn groove_view_is_tagged_pool_content_with_four_content_stages() {
     }
 
     // Stages are grouped by content: quarter-note backbeat, steady eighth
-    // hat with the kick on the beat, kick placement variation, then snare
-    // dynamics.
+    // hat with the kick on the beat, kick placement variation, snare dynamics,
+    // fills and multi-bar phrases, then contrasting feels.
     let by_stage = |index: usize| -> Vec<&PathStep> {
         steps
             .iter()
@@ -51,7 +51,16 @@ fn groove_view_is_tagged_pool_content_with_four_content_stages() {
     let steady_hat = by_stage(1);
     let kick_variation = by_stage(2);
     let dynamics = by_stage(3);
-    for stage in [&backbeat, &steady_hat, &kick_variation, &dynamics] {
+    let fills = by_stage(4);
+    let feels = by_stage(5);
+    for stage in [
+        &backbeat,
+        &steady_hat,
+        &kick_variation,
+        &dynamics,
+        &fills,
+        &feels,
+    ] {
         assert!(!stage.is_empty(), "every groove stage has content");
     }
     for step in &backbeat {
@@ -78,6 +87,7 @@ fn groove_view_is_tagged_pool_content_with_four_content_stages() {
             step.exercise_id
         );
         assert!(features(step).limb_count <= 3, "{}", step.exercise_id);
+        assert_eq!(features(step).odd_groupings, 0, "{}", step.exercise_id);
     }
     for step in &kick_variation {
         assert!(
@@ -92,10 +102,28 @@ fn groove_view_is_tagged_pool_content_with_four_content_stages() {
             step.exercise_id
         );
         assert!(features(step).limb_count >= 3, "{}", step.exercise_id);
+        assert!(
+            features(step).simultaneous_hit_share >= 0.7,
+            "{}",
+            step.exercise_id
+        );
+        assert!(features(step).subdivision_depth <= 2, "{}", step.exercise_id);
     }
     for step in &dynamics {
         assert!(
             features(step).accent_ghost_contrast >= 0.2,
+            "{}",
+            step.exercise_id
+        );
+        assert!(features(step).phrase_length <= 1, "{}", step.exercise_id);
+    }
+    for step in &fills {
+        assert!(features(step).phrase_length >= 2, "{}", step.exercise_id);
+        assert_eq!(features(step).odd_groupings, 0, "{}", step.exercise_id);
+    }
+    for step in &feels {
+        assert!(
+            features(step).subdivision_depth >= 3,
             "{}",
             step.exercise_id
         );
@@ -119,10 +147,21 @@ fn groove_view_is_tagged_pool_content_with_four_content_stages() {
         mean(&dynamics, DifficultyFeature::AccentGhostContrast)
             > mean(&kick_variation, DifficultyFeature::AccentGhostContrast)
     );
+    assert!(
+        mean(&fills, DifficultyFeature::PhraseLength)
+            > mean(&dynamics, DifficultyFeature::PhraseLength)
+    );
+    assert!(
+        mean(&feels, DifficultyFeature::SubdivisionDepth)
+            > mean(&fills, DifficultyFeature::SubdivisionDepth)
+    );
 
-    // Stage ordering follows the groove composite; no stage needs a pinned
-    // exception because each mean exceeds the previous one.
-    let stage_mean = |stage: &[&PathStep]| -> f64 {
+    // Stage ordering follows the groove composite, with one explicit,
+    // reasoned exception: fills and phrases add phrase structure and fill
+    // density rather than another rise in the groove composite's per-onset
+    // axes. The fills composite and calibration index still rise there, and
+    // the contrasting-feels composite rises again afterwards.
+    let composite_mean = |stage: &[&PathStep], skill: SkillTag| -> f64 {
         stage
             .iter()
             .map(|step| {
@@ -133,7 +172,7 @@ fn groove_view_is_tagged_pool_content_with_four_content_stages() {
                         .difficulty
                         .as_ref()
                         .unwrap()
-                        .composite(SkillTag::Groove)
+                        .composite(skill)
                         .score,
                 )
             })
@@ -141,22 +180,39 @@ fn groove_view_is_tagged_pool_content_with_four_content_stages() {
             / stage.len() as f64
     };
     let means = [
-        stage_mean(&backbeat),
-        stage_mean(&steady_hat),
-        stage_mean(&kick_variation),
-        stage_mean(&dynamics),
+        composite_mean(&backbeat, SkillTag::Groove),
+        composite_mean(&steady_hat, SkillTag::Groove),
+        composite_mean(&kick_variation, SkillTag::Groove),
+        composite_mean(&dynamics, SkillTag::Groove),
+        composite_mean(&fills, SkillTag::Groove),
+        composite_mean(&feels, SkillTag::Groove),
     ];
+    let exceptions: Vec<_> = definition
+        .stages
+        .iter()
+        .map(|stage| stage.focus_exception)
+        .collect();
+    assert!(exceptions[4].is_some_and(|reason| !reason.trim().is_empty()));
     assert!(
-        means.windows(2).all(|pair| pair[0] < pair[1]),
-        "groove stage composites must rise: {means:?}"
-    );
-    assert!(
-        definition
-            .stages
+        exceptions
             .iter()
-            .all(|stage| stage.focus_exception.is_none()),
-        "no groove stage currently departs from its composite order"
+            .enumerate()
+            .all(|(index, reason)| index == 4 || reason.is_none()),
+        "only the fills stage departs from the groove composite: {exceptions:?}"
     );
+    assert!(
+        means
+            .windows(2)
+            .enumerate()
+            .all(|(index, pair)| index == 3 || pair[0] < pair[1]),
+        "groove stage composites must rise except at the declared fills exception: {means:?}"
+    );
+    assert!(
+        means[3] > means[4],
+        "the exception is specifically the fills dip: {means:?}"
+    );
+    assert!(composite_mean(&fills, SkillTag::Fills) > composite_mean(&dynamics, SkillTag::Fills));
+    assert!(means[5] > means[4], "contrasting feels rise over fills");
 }
 
 #[test]
@@ -381,5 +437,103 @@ fn groove_reuses_foundations_exercises_with_shared_mastery() {
             .find(|step| step.exercise_id == exercise)
             .expect("exercise is a step in every reusing path");
         assert_eq!(step_status(&step, &history), StepStatus::Completed);
+    }
+}
+
+/// Normalised onset/instrument/dynamic fingerprint of a tracked MIDI asset.
+fn onset_fingerprint(exercise_id: &str) -> std::collections::BTreeSet<(u64, u8, u8)> {
+    let path = format!(
+        "{}/public/exercises/rudiments/{}.mid",
+        env!("CARGO_MANIFEST_DIR"),
+        exercise_id
+    );
+    let bytes = std::fs::read(&path).expect("tracked built-in MIDI asset");
+    let parsed = rudiment_core::parse_midi(&bytes, exercise_id, None).expect("MIDI parses");
+    parsed
+        .hits
+        .iter()
+        .map(|hit| {
+            (
+                (hit.beat * 1000.0).round() as u64,
+                hit.instrument as u8,
+                hit.velocity,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn no_groove_exercise_duplicates_a_preparatory_exercise_under_a_new_id() {
+    // Every Groove exercise either reuses a preparatory ID verbatim or
+    // introduces a distinct musical fingerprint. A content copy filed under a
+    // new ID would split shared mastery and blur content ownership.
+    let preparatory: std::collections::BTreeSet<&str> = [FOUNDATIONS_ID, PAS_ID, SYNCOPATION_ID, LIMB_INDEPENDENCE_ID]
+        .into_iter()
+        .flat_map(|path_id| path_steps(path_id).expect("preparatory path resolves"))
+        .map(|step| step.exercise_id)
+        .collect();
+    let groove: Vec<&str> = path_steps(GROOVE_ID)
+        .expect("groove steps")
+        .into_iter()
+        .map(|step| step.exercise_id)
+        .collect();
+    let fingerprints: std::collections::BTreeMap<&str, std::collections::BTreeSet<(u64, u8, u8)>> =
+        groove
+            .iter()
+            .copied()
+            .chain(preparatory.iter().copied())
+            .map(|id| (id, onset_fingerprint(id)))
+            .collect();
+
+    for groove_id in &groove {
+        for prep_id in &preparatory {
+            if groove_id != prep_id {
+                assert_ne!(
+                    fingerprints[groove_id], fingerprints[prep_id],
+                    "{groove_id} duplicates preparatory {prep_id} under a new ID"
+                );
+            }
+        }
+    }
+    // Reuse is real: shared IDs appear in both the Groove view and the
+    // preparatory views, rather than being re-authored under new IDs.
+    assert!(
+        groove.iter().any(|id| preparatory.contains(id)),
+        "Groove reuses preparatory IDs"
+    );
+    // In particular, none of the new fill and contrasting-feel exercises
+    // belong to the preparatory limb-independence path.
+    let limb: std::collections::BTreeSet<&str> = path_steps(LIMB_INDEPENDENCE_ID)
+        .expect("limb steps")
+        .into_iter()
+        .map(|step| step.exercise_id)
+        .collect();
+    for id in [
+        "g04_fill_transition_1bar",
+        "g04_transition_two_bar_phrase",
+        "g05_sixteenth_funk_groove",
+        "g05_shuffle_groove_jazz",
+    ] {
+        assert!(!limb.contains(id), "{id} is groove application, not a drill");
+    }
+}
+
+#[test]
+fn new_groove_exercises_share_mastery_with_syncopation() {
+    for exercise in [
+        "g04_fill_transition_1bar",
+        "g04_transition_two_bar_phrase",
+        "g05_sixteenth_funk_groove",
+        "g05_shuffle_groove_jazz",
+    ] {
+        let history = vec![record("done", exercise, 99.0)];
+        for path_id in [SYNCOPATION_ID, GROOVE_ID] {
+            let step = path_steps(path_id)
+                .expect("steps")
+                .into_iter()
+                .find(|step| step.exercise_id == exercise)
+                .unwrap_or_else(|| panic!("{exercise} is a {path_id} step"));
+            assert_eq!(step_status(&step, &history), StepStatus::Completed);
+        }
     }
 }
