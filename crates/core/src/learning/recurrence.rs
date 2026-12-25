@@ -106,7 +106,7 @@ type NoteKey = (usize, i64, Instrument, NoteTimingOutcome);
 /// C05a: comparable-pass evidence contract (material/hash, track, ordered
 /// source bars, conditions) is enforced below; a section pass cannot promote
 /// a full-selection recurrence.
-/// C07: slowdown and speed controls at chosen tempo over repeated timing errors (slice 2).
+/// C09: speed work finite target at chosen tempo over repeated timing errors (slice 2).
 pub fn select_repeated_timing_target(
     attempts: &[AttemptRecord],
     current: &AttemptObservation,
