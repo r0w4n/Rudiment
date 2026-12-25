@@ -102,7 +102,8 @@ impl SessionDetailCheck {
         Self {
             session_id: session_id.into(),
             ended_at: ended_at.into(),
-            all_midi: observed.iter().all(|hit| hit.source == InputSource::Midi),
+            all_midi: !observed.is_empty()
+                && observed.iter().all(|hit| hit.source == InputSource::Midi),
         }
     }
 
@@ -196,8 +197,15 @@ pub(super) fn clue<'a>(
 /// cannot be parsed (treated as unknown, so never citable).
 pub(super) fn age_days(ended_at: &str, now_iso: &str) -> Option<i64> {
     let elapsed = epoch_millis(now_iso)? - epoch_millis(ended_at)?;
-    // Truncated toward zero: "28 days old" stays eligible for the whole of
-    // its 28th day; only a strictly older row is stale.
+    // A future stamp (device clock moved back) is not trustworthy evidence.
+    if elapsed < 0 {
+        return None;
+    }
+    // Stale if older than the full 28-day window; a row 28 days and one
+    // hour old is already stale, not "28 days old".
+    if elapsed > CLUE_MAX_AGE_DAYS * 86_400_000 {
+        return None;
+    }
     Some(elapsed / 86_400_000)
 }
 
@@ -219,16 +227,15 @@ fn epoch_millis(stamp: &str) -> Option<i64> {
         let digits: &str = &fraction[..fraction
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(fraction.len())];
-        let mut value = 0i64;
-        for (place, digit) in digits.as_bytes().iter().take(3).enumerate() {
-            value = value * 10 + i64::from(digit - b'0');
-            if place == 0 && digits.len() == 1 {
-                value *= 100;
-            } else if place <= 1 && digits.len() == 2 {
-                value *= if place == 0 { 10 } else { 1 };
-            }
+        // Pad or truncate to exactly three digits so ".5", ".50" and ".500"
+        // all resolve to 500 ms, and longer fractions are truncated.
+        let mut padded = String::from(digits);
+        if padded.len() < 3 {
+            padded.push_str(&"0".repeat(3 - padded.len()));
+        } else if padded.len() > 3 {
+            padded.truncate(3);
         }
-        millis = value;
+        millis = padded.parse().unwrap_or(0);
     }
     if !(1..=12).contains(&month)
         || !(1..=31).contains(&day)
