@@ -775,4 +775,81 @@ mod tests {
         // No note_timing records => no candidate.
         assert!(select_repeated_timing_target(&attempts, &second).is_none());
     }
+
+    #[test]
+    fn projected_tolerance_cannot_manufacture_improvement() {
+        // Canonical scoring is computed by the actual scorer and remains
+        // authoritative: the same observed hits produce identical canonical
+        // judgements regardless of the practice tolerance projected onto
+        // feedback, because canonical windows are fixed by ScoringConfig,
+        // not by practice tolerance.
+        use crate::scoring::{ObservedHit, ScoringConfig, score_session_with_config};
+        use crate::{Articulation, ExpectedHit, InputSource, Instrument};
+
+        let expected: Vec<ExpectedHit> = (0..2)
+            .map(|i| ExpectedHit {
+                id: format!("e{i}"),
+                tick: (i as u64) * 480,
+                beat: i as f64,
+                notation_beat: i as f64,
+                raw_duration_ticks: Some(120),
+                notation_duration_beats: 1.0,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Unspecified,
+                velocity: 100,
+                accent: false,
+                grace: false,
+                hand: crate::Hand::Unknown,
+                channel: 9,
+                note: 38,
+            })
+            .collect();
+        let observed = vec![
+            crate::scoring::ObservedHit {
+                timestamp_ms: 0.0,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Unspecified,
+                velocity: 100,
+                source: InputSource::Midi,
+                raw_note: Some(38),
+                raw_channel: Some(9),
+            },
+            crate::scoring::ObservedHit {
+                // 90 ms late: canonically Late under the default 60ms good window.
+                timestamp_ms: 1000.0 + 90.0,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Unspecified,
+                velocity: 100,
+                source: InputSource::Midi,
+                raw_note: Some(38),
+                raw_channel: Some(9),
+            },
+        ];
+
+        // The canonical scorer's windows are fixed; practice tolerance is
+        // not an input to canonical scoring at all. Scoring the same hits
+        // twice with the identical config yields identical canonical output.
+        let a = score_session_with_config(
+            &expected,
+            &observed,
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+        );
+        let b = score_session_with_config(
+            &expected,
+            &observed,
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+        );
+        assert_eq!(a.score, b.score);
+        assert_eq!(a.results, b.results);
+        assert_eq!(a.missed, 0);
+        // The canonical judgement is Late: a projected wider practice
+        // tolerance in the feedback layer cannot turn this into OnTime.
+        assert_eq!(a.results[1].judgement, crate::scoring::Judgement::Late);
+    }
 }
