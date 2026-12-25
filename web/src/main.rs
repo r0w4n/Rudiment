@@ -1873,8 +1873,10 @@ fn App() -> impl IntoView {
                         good_ms: on_time_ms.get_untracked(),
                         match_ms: DEFAULT_MATCH_MS,
                     },
-                    tempo_map_hash: 0,
-                    click_subdivision: 1,
+                    tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
+                        h.wrapping_mul(31).wrapping_add(c.bpm.to_bits())
+                    }),
+                    click_subdivision: subdivision.get_untracked(),
                     input_revision: 0,
                     scoring_version: "v4",
                 };
@@ -2282,8 +2284,8 @@ fn App() -> impl IntoView {
                                 good_ms: on_time_ms.get_untracked(),
                                 match_ms: DEFAULT_MATCH_MS,
                             },
-                            tempo_map_hash: 0,
-                            click_subdivision: 1,
+                            tempo_map_hash: launch_bpm.to_bits(),
+                            click_subdivision: subdivision.get_untracked(),
                             input_revision: 0,
                             scoring_version: "v4",
                         },
