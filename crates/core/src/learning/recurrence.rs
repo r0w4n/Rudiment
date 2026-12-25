@@ -623,4 +623,20 @@ mod tests {
         assert_eq!(times_word(5), "five times");
         assert_eq!(times_word(12), "12 times");
     }
+
+    #[test]
+    fn projected_tolerance_cannot_manufacture_recurrence() {
+        // A wider practice tolerance alone makes passes incomparable, so a
+        // projected tolerance can never turn two distinct passes into one
+        // repeated-timing recurrence.
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let wider = pass(
+            2,
+            conditions(80.0, MetronomeSupport::Click, 80.0),
+            &[(2, 3.0)],
+            &[],
+        );
+        let attempts = state_with(&[first, wider.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &wider).is_none());
+    }
 }
