@@ -722,4 +722,32 @@ mod tests {
         assert_eq!(narrow.canonical.early, wide.canonical.early);
         assert_eq!(narrow.canonical.expected, wide.canonical.expected);
     }
+
+    #[test]
+    fn confirmed_miss_recurrence_is_selectable() {
+        // A NoteTimingRecord with Missed outcome is tracked as evidence and
+        // can be selected as a repeated target across comparable passes.
+        let mut first = pass(1, SAME, &[], &[]);
+        first.note_timing = vec![NoteTimingRecord {
+            bar: 2,
+            offset_micro_beats: 0,
+            instrument: Instrument::Kick,
+            outcome: NoteTimingOutcome::Missed,
+            count: 1,
+        }];
+        let mut second = pass(2, SAME, &[], &[]);
+        second.note_timing = vec![NoteTimingRecord {
+            bar: 2,
+            offset_micro_beats: 0,
+            instrument: Instrument::Kick,
+            outcome: NoteTimingOutcome::Missed,
+            count: 1,
+        }];
+        let attempts = state_with(&[first.clone(), second.clone()]);
+        let target = select_repeated_timing_target(&attempts, &second).unwrap();
+        assert_eq!(target.bar, 2);
+        assert_eq!(target.instrument, Instrument::Kick);
+        assert_eq!(target.direction, NoteTimingOutcome::Missed);
+        assert_eq!(target.affected_passes, 2);
+    }
 }
