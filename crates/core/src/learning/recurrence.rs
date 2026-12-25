@@ -686,7 +686,40 @@ mod tests {
         );
         let attempts = state_with(&[first, wider.clone()]);
         assert!(select_repeated_timing_target(&attempts, &wider).is_none());
-        // Canonical match window stays at 100ms regardless of practice tolerance.
+        // Canonical judgements are independent of practice tolerance: the
+        // canonical match window is fixed by CanonicalWindows, not by the
+        // practice tolerance.
         assert_eq!(SAME.canonical.match_ms, 100.0);
+        assert_eq!(
+            conditions(80.0, MetronomeSupport::Click, 40.0)
+                .canonical
+                .match_ms,
+            100.0
+        );
+        assert_eq!(
+            conditions(80.0, MetronomeSupport::Click, 80.0)
+                .canonical
+                .match_ms,
+            100.0
+        );
+    }
+
+    #[test]
+    fn canonical_judgements_are_independent_of_practice_tolerance() {
+        let narrow = pass(
+            1,
+            conditions(80.0, MetronomeSupport::Click, 40.0),
+            &[(2, 3.0)],
+            &[],
+        );
+        let wide = pass(
+            2,
+            conditions(80.0, MetronomeSupport::Click, 80.0),
+            &[(2, 3.0)],
+            &[],
+        );
+        assert_eq!(narrow.canonical.late, wide.canonical.late);
+        assert_eq!(narrow.canonical.early, wide.canonical.early);
+        assert_eq!(narrow.canonical.expected, wide.canonical.expected);
     }
 }
