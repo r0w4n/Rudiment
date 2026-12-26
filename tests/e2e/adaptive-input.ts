@@ -106,25 +106,33 @@ export async function startKeyboardHitter(
 export async function installMidiDrumInput(
   page: Page,
   storageKey = '__adaptiveMidiInput',
+  additionalInputIds: string[] = [],
 ): Promise<void> {
-  await page.addInitScript((storageKey) => {
-    const input = {
-      id: 'adaptive-kit',
-      name: 'Adaptive Kit',
-      manufacturer: 'Rudiment',
-      type: 'input',
-      state: 'connected',
-      connection: 'open',
-      onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null,
-      onstatechange: null,
-      open: async () => input,
-      close: async () => input,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatch: (data: number[]) => input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+  await page.addInitScript(({ storageKey, additionalInputIds }) => {
+    const makeInput = (id: string, name: string) => {
+      const port = {
+        id,
+        name,
+        manufacturer: 'Rudiment',
+        type: 'input',
+        state: 'connected',
+        connection: 'open',
+        onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null,
+        onstatechange: null,
+        open: async () => port,
+        close: async () => port,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatch(data: number[], timestamp = performance.now()) {
+          port.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp });
+        },
+      };
+      return port;
     };
+    const input = makeInput('adaptive-kit', 'Adaptive Kit');
+    const inputs = [input, ...additionalInputIds.map((id) => makeInput(id, id))];
     const access = {
-      inputs: new Map([[input.id, input]]),
+      inputs: new Map(inputs.map((port) => [port.id, port])),
       outputs: new Map(),
       sysexEnabled: false,
       onstatechange: null,
@@ -139,8 +147,8 @@ export async function installMidiDrumInput(
       configurable: true,
       value: { query: async () => ({ state: 'granted', onchange: null }) },
     });
-    Object.assign(window, { [storageKey]: input });
-  }, storageKey);
+    Object.assign(window, { [storageKey]: input, [`${storageKey}Access`]: access });
+  }, { storageKey, additionalInputIds });
 }
 
 /** Delivers one scripted MIDI hit through {@link installMidiDrumInput}. */

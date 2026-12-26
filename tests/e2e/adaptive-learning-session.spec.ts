@@ -406,9 +406,12 @@ test('one matched note asks for a note-count check without a trend', async ({ pa
   await importMidi(page, 'one-bar.mid', oneBarMidi());
   const click = await setCountInOff(page);
   await page.getByRole('button', { name: 'Coach' }).click();
+  // Arm the bounded hitter before the transport starts. On a loaded runner,
+  // arming it after the Pause control appears can miss every on-beat window
+  // of this short, one-bar familiarisation pass.
+  await startKeyboardHitter(page, { key: 'j', limit: 1 });
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await startKeyboardHitter(page, { key: 'j', limit: 1 });
 
   // The first completed pass reports the short result; it is still inside
   // familiarisation, so tempo, support and precision must be untouched.

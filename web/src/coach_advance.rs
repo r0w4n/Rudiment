@@ -10,13 +10,14 @@ use rudiment_core::learning::{
 };
 use rudiment_core::practice::{BarSequence, CountIn, ExecutionStart, Tempo};
 use rudiment_core::precision::context_cap_ms;
-use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SessionSummary};
+use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SCORING_VERSION, SessionSummary};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::coach_observation::{attempt_metronome_support, diagnosis_metronome_support};
+use crate::coach_run::InputSetupEvidence;
 use crate::coach_session::{
     AdaptiveSession, PlaceholderChanges, adaptive_count_in_bars, placeholder_matches_decision,
 };
@@ -40,6 +41,8 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) subdivision_for_advance: RwSignal<u8>,
     pub(super) run_metronome_for_advance: Rc<Cell<MetronomeSupport>>,
     pub(super) drained_metronome_for_advance: Rc<Cell<Option<MetronomeSupport>>>,
+    pub(super) input_setup_evidence_for_advance: RwSignal<InputSetupEvidence>,
+    pub(super) drained_input_revision_for_advance: Rc<Cell<Option<Option<u64>>>>,
     pub(super) precision_for_advance: RwSignal<f64>,
     pub(super) excellent_for_advance: RwSignal<f64>,
     pub(super) on_time_for_advance: RwSignal<f64>,
@@ -62,6 +65,8 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         subdivision_for_advance,
         run_metronome_for_advance,
         drained_metronome_for_advance,
+        input_setup_evidence_for_advance,
+        drained_input_revision_for_advance,
         precision_for_advance,
         excellent_for_advance,
         on_time_for_advance,
@@ -73,6 +78,9 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         // Consume any retained-attempt conditions first so an early return
         // can never leave them to be attributed to a later attempt.
         let drained_metronome = drained_metronome_for_advance.take();
+        let input_revision = drained_input_revision_for_advance
+            .take()
+            .unwrap_or_else(|| input_setup_evidence_for_advance.get_untracked().revision());
         let mut controller_ref = controller.borrow_mut();
         let Some(controller) = controller_ref.as_mut() else {
             // No active session: nothing will launch a successor, so the
@@ -109,6 +117,17 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 good_ms: on_time_for_advance.get_untracked(),
                 match_ms: DEFAULT_MATCH_MS,
             },
+            tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
+                h.wrapping_mul(31)
+                    .wrapping_add(c.tick)
+                    .wrapping_mul(31)
+                    .wrapping_add(c.beat.to_bits())
+                    .wrapping_mul(31)
+                    .wrapping_add(c.bpm.to_bits())
+            }),
+            click_subdivision: subdivision_for_advance.get_untracked(),
+            input_revision,
+            scoring_version: SCORING_VERSION,
         };
         // The controller phase before `observe` is the phase the completed
         // attempt was performed in; it distinguishes a full-sheet attempt

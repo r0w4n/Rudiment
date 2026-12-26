@@ -11,7 +11,7 @@ use rudiment_core::learning::{
 };
 use rudiment_core::practice::{CountIn, ExecutionStart, total_bars};
 use rudiment_core::precision::context_cap_ms;
-use rudiment_core::{DEFAULT_MATCH_MS, Exercise};
+use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SCORING_VERSION};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use wasm_bindgen_futures::spawn_local;
@@ -23,7 +23,52 @@ use crate::coach_trial::{
     TrialBoundaryAction, TrialPrompt, apply_metronome_support, resolve_practice_tolerance,
     restore_metronome_support, trial_boundary_action,
 };
-use crate::{AdaptiveAdvance, StartRun, TrialBegin, stop_audio};
+use crate::midi::input_setup_revision;
+use crate::{AdaptiveAdvance, StartRun, TrialBegin, selected_midi_input_id, stop_audio};
+
+/// Input/setup identity associated with the scoring ledger currently in flight.
+/// A resumed transport keeps the same ledger, so its contamination must also
+/// survive resume; only a genuinely fresh attempt may clear it.
+#[derive(Clone, Copy, Default)]
+pub(super) struct InputSetupEvidence {
+    revision: u64,
+    contaminated: bool,
+}
+
+impl InputSetupEvidence {
+    pub(super) fn launch(mut self, revision: u64, resuming: bool) -> Self {
+        if !resuming {
+            self.revision = revision;
+            self.contaminated = false;
+        }
+        self
+    }
+
+    pub(super) fn mark_changed(mut self) -> Self {
+        self.contaminated = true;
+        self
+    }
+
+    pub(super) fn revision(self) -> Option<u64> {
+        (!self.contaminated).then_some(self.revision)
+    }
+}
+
+/// A setup change can affect both the running successor and an outgoing scorer
+/// still settling on its frames. Neither ledger may be treated as a clean pass.
+pub(super) fn invalidate_input_setup_ledgers(
+    active: &mut InputSetupEvidence,
+    draining: Option<&mut InputSetupEvidence>,
+) {
+    *active = active.mark_changed();
+    if let Some(draining) = draining {
+        *draining = draining.mark_changed();
+    }
+}
+
+pub(super) fn input_setup_change_invalidates_attempt(phase: &str) -> bool {
+    matches!(phase, "starting" | "count_in" | "running" | "paused")
+}
 
 /// Free handles the focused-trial observer reads from `App`.
 pub(super) struct TrialObserverInputs {
@@ -242,6 +287,8 @@ pub(super) struct TrialAdvanceInputs {
     pub(super) start: StartRun,
     pub(super) run_metronome: Rc<Cell<rudiment_core::learning::MetronomeSupport>>,
     pub(super) drained_metronome: Rc<Cell<Option<rudiment_core::learning::MetronomeSupport>>>,
+    pub(super) input_setup_evidence: RwSignal<InputSetupEvidence>,
+    pub(super) drained_input_revision: Rc<Cell<Option<Option<u64>>>>,
     pub(super) exercise: RwSignal<Exercise>,
     pub(super) bar_sequence: Memo<std::sync::Arc<rudiment_core::practice::BarSequence>>,
     pub(super) bpm: RwSignal<f64>,
@@ -250,6 +297,7 @@ pub(super) struct TrialAdvanceInputs {
     pub(super) count_in: RwSignal<u8>,
     pub(super) excellent_ms: RwSignal<f64>,
     pub(super) on_time_ms: RwSignal<f64>,
+    pub(super) subdivision: RwSignal<u8>,
 }
 
 /// #362: boundary consumer for the focused trial.
@@ -269,6 +317,8 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         start,
         run_metronome,
         drained_metronome,
+        input_setup_evidence,
+        drained_input_revision,
         exercise,
         bar_sequence,
         bpm,
@@ -277,11 +327,15 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         count_in,
         excellent_ms,
         on_time_ms,
+        subdivision,
     } = inputs;
     Rc::new(move |summary, placeholder_running| {
         // Consume any retained-attempt conditions first so an early return
         // can never leave them to be attributed to a later attempt.
         let drained_metronome = drained_metronome.take();
+        let input_revision = drained_input_revision
+            .take()
+            .unwrap_or_else(|| input_setup_evidence.get_untracked().revision());
         let current_exercise = exercise.get_untracked();
         let sequence = bar_sequence.get_untracked();
         let bars = sequence.bars();
@@ -315,6 +369,17 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
                 good_ms: on_time_ms.get_untracked(),
                 match_ms: DEFAULT_MATCH_MS,
             },
+            tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
+                h.wrapping_mul(31)
+                    .wrapping_add(c.tick)
+                    .wrapping_mul(31)
+                    .wrapping_add(c.beat.to_bits())
+                    .wrapping_mul(31)
+                    .wrapping_add(c.bpm.to_bits())
+            }),
+            click_subdivision: subdivision.get_untracked(),
+            input_revision,
+            scoring_version: SCORING_VERSION,
         };
         let attempt = diagnosis_attempt.get() + 1;
         diagnosis_attempt.set(attempt);
@@ -376,6 +441,7 @@ pub(super) struct TrialBeginInputs {
     pub(super) loops: RwSignal<u8>,
     pub(super) precision_tolerance: RwSignal<f64>,
     pub(super) exercise: RwSignal<Exercise>,
+    pub(super) midi_bindings: RwSignal<Vec<rudiment_core::MidiBinding>>,
     pub(super) bpm: RwSignal<f64>,
     pub(super) metronome: RwSignal<bool>,
     pub(super) subdivision: RwSignal<u8>,
@@ -404,6 +470,7 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
         loops,
         precision_tolerance,
         exercise,
+        midi_bindings,
         bpm,
         metronome,
         subdivision,
@@ -442,6 +509,20 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
                 good_ms: on_time_ms.get_untracked(),
                 match_ms: DEFAULT_MATCH_MS,
             },
+            tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
+                h.wrapping_mul(31)
+                    .wrapping_add(c.tick)
+                    .wrapping_mul(31)
+                    .wrapping_add(c.beat.to_bits())
+                    .wrapping_mul(31)
+                    .wrapping_add(c.bpm.to_bits())
+            }),
+            click_subdivision: subdivision.get_untracked(),
+            input_revision: Some(input_setup_revision(
+                selected_midi_input_id().as_deref(),
+                &midi_bindings.get_untracked(),
+            )),
+            scoring_version: SCORING_VERSION,
         };
         // An empty selection is "all bars"; expand it so the baseline and
         // reassessment compare against the actual full context instead of
@@ -514,4 +595,79 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
             ));
         }
     })
+}
+
+#[cfg(test)]
+mod input_setup_evidence_tests {
+    use super::{
+        InputSetupEvidence, PracticeConditions, input_setup_change_invalidates_attempt,
+        invalidate_input_setup_ledgers,
+    };
+    use rudiment_core::learning::MetronomeSupport;
+
+    #[test]
+    fn mixed_setup_evidence_survives_pause_and_resume_until_a_fresh_attempt() {
+        let mut evidence = InputSetupEvidence::default().launch(10, false);
+        assert_eq!(evidence.revision(), Some(10));
+
+        evidence = evidence.mark_changed();
+        assert_eq!(evidence.revision(), None);
+
+        // Resume uses the existing scorer/ledger. A new live setup cannot
+        // relabel its accumulated observations as a clean pass.
+        evidence = evidence.launch(20, true);
+        assert_eq!(evidence.revision(), None);
+        let mut resumed_conditions =
+            PracticeConditions::new(120.0, MetronomeSupport::Click, 60.0, 180.0);
+        resumed_conditions.input_revision = evidence.revision();
+        let mut clean_conditions =
+            PracticeConditions::new(120.0, MetronomeSupport::Click, 60.0, 180.0);
+        clean_conditions.input_revision = Some(20);
+        assert!(!resumed_conditions.comparable_with(clean_conditions));
+
+        // A port/mapping change made during the paused interval contaminates
+        // the same retained ledger too; resume must not clear either change.
+        evidence = evidence.mark_changed();
+        evidence = evidence.launch(30, true);
+        assert_eq!(evidence.revision(), None);
+        let mut later_clean_conditions =
+            PracticeConditions::new(120.0, MetronomeSupport::Click, 60.0, 180.0);
+        later_clean_conditions.input_revision = Some(30);
+        assert!(!resumed_conditions.comparable_with(later_clean_conditions));
+
+        // Only a new scorer may establish a fresh setup identity.
+        evidence = evidence.launch(30, false);
+        assert_eq!(evidence.revision(), Some(30));
+    }
+
+    #[test]
+    fn setup_changes_while_paused_invalidate_the_retained_attempt() {
+        assert!(input_setup_change_invalidates_attempt("paused"));
+        assert!(input_setup_change_invalidates_attempt("running"));
+        assert!(!input_setup_change_invalidates_attempt("finished"));
+    }
+
+    #[test]
+    fn setup_change_during_unsettled_handoff_invalidates_both_scoring_ledgers() {
+        let mut outgoing = InputSetupEvidence::default().launch(10, false);
+        // The outgoing scorer still has unsettled expected notes when its
+        // successor starts. Launching the successor must not overwrite A.
+        let mut successor = outgoing.launch(20, false);
+        assert_eq!(outgoing.revision(), Some(10));
+        assert_eq!(successor.revision(), Some(20));
+        invalidate_input_setup_ledgers(&mut successor, Some(&mut outgoing));
+        assert_eq!(outgoing.revision(), None);
+        assert_eq!(successor.revision(), None);
+        let mut drained_conditions =
+            PracticeConditions::new(120.0, MetronomeSupport::Click, 60.0, 180.0);
+        drained_conditions.input_revision = outgoing.revision();
+        let mut clean_a = drained_conditions;
+        clean_a.input_revision = Some(10);
+        assert!(!drained_conditions.comparable_with(clean_a));
+        // Switching back to A cannot restore the invalidated drain, but a
+        // genuinely fresh attempt can use A for later comparisons.
+        invalidate_input_setup_ledgers(&mut successor, Some(&mut outgoing));
+        assert_eq!(outgoing.revision(), None);
+        assert_eq!(successor.launch(10, false).revision(), Some(10));
+    }
 }
