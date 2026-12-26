@@ -380,6 +380,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .timing-diagnostics{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;padding-top:10px;border-top:1px solid #2a3932;color:#a8b6af;font:600 11px Manrope,sans-serif}
 .timing-diagnostics span{display:inline-flex;align-items:baseline;gap:6px}
 .timing-diagnostics strong{color:#8b9992;font:800 9px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.dynamics-result{margin:12px 0 0;padding-top:10px;border-top:1px solid #2a3932;color:#b7c3bd;font:600 12px/1.5 Manrope,sans-serif}
 .progress-card{padding:14px 20px 10px}
 .progress-card>p{margin:5px 0 4px;color:#829089;font-size:11px}
 .progress-chart{display:block;width:100%;height:170px;overflow:visible}

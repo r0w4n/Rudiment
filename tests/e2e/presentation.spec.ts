@@ -509,7 +509,11 @@ test('Highway colours only the scored repetition and disposes when switched away
   await page.getByRole('button', { name: /Start practice/ }).click();
   const hit = async (target: number) => page.evaluate(async (beat) => {
     const app = (window as any).rudiment;
-    while (app.audioDiagnostics().currentBeat < beat - 0.04) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    // Keep the intended 10 ms lead at 240 BPM; RAF polling can quantize the
+    // input past the target and make this repeated-note scoring proof flaky.
+    while (app.audioDiagnostics().currentBeat < beat - 0.04) {
+      await new Promise<void>(resolve => setTimeout(resolve, 1));
+    }
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
   }, target);
   await hit(1);

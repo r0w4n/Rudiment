@@ -2,9 +2,9 @@
 
 Assess drum dynamics: MIDI velocity feedback for accents, taps and ghost
 notes. This is a separate engine feature (`crates/core/src/dynamics.rs`), not
-a catalogue redesign; it is dormant until a caller opts in, so exercises
-without dynamic requirements and ordinary MIDI imports keep their previous
-behaviour exactly.
+a catalogue redesign. Issue #565 wires conservative, feedback-only attempt
+comparisons into the performance summary; exercises without authored dynamic
+intent and ordinary MIDI imports keep their previous behaviour exactly.
 
 ## 1. Competitor comparison (public documentation only)
 
@@ -62,6 +62,33 @@ used as data.
    within the calibrated range, not relative to a live moving baseline. No
    future strokes are used; there is no moving baseline to reward consistently
    incorrect playing.
+
+### Issue #565 attempt-summary integration
+
+The original `assess` API above remains available for callers that own a
+`PadCalibration`. The product's attempt-summary path uses the newer
+`assess_attempt` API and does not ask for a separate calibration step:
+
+1. Only catalogue-authored expected `accent` and `grace` flags are eligible.
+   Parsed MIDI velocity-derived flags are not treated as authored intent.
+2. Each scorer result is joined to its expected hit and one observed MIDI
+   event by exact event time and instrument. If either side is ambiguous, the
+   velocity is not used. Array order is never an association.
+3. A pad is identified by observed instrument, MIDI channel and raw note.
+   Each marked group is compared only with matched tap strokes on that same
+   pad. Missed and extra hits never supply velocity evidence.
+4. A comparison needs at least two matched marked strokes, two matched taps,
+   and six total matched pad strokes. The attempt's robust 10th-to-90th
+   percentile range must span at least 12 velocity units. Otherwise its result
+   is `Unavailable`, not a flat-playing verdict.
+5. With usable evidence, the median marked-to-tap difference is normalised to
+   that pad's observed range. A difference of at least 0.15 is clear contrast
+   in the intended direction; a value inside ±0.15 is reported as close. These
+   are relative contrast thresholds, not absolute MIDI velocity targets.
+6. Feedback is automatic but informational only: it is shown in the completed
+   performance summary, never changes timing judgements, score, stars,
+   progression or Coach decisions. Demo input, unsupported evidence, and
+   unmarked imports produce no line.
 
 ## 4. Alternatives considered and rejected
 
