@@ -17,14 +17,14 @@ use std::sync::Arc;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::coach_observation::{attempt_metronome_support, diagnosis_metronome_support};
+use crate::coach_run::InputSetupEvidence;
 use crate::coach_session::{
     AdaptiveSession, PlaceholderChanges, adaptive_count_in_bars, placeholder_matches_decision,
 };
 use crate::coach_status::AdaptiveStatus;
-use crate::midi::input_setup_revision;
 use crate::{
     AdaptiveAction, AdaptiveAdvance, AdaptiveAttempt, AdaptivePhase, AdaptiveSplash,
-    PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, selected_midi_input_id, stop_audio,
+    PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, stop_audio,
 };
 
 /// Free handles the adaptive boundary consumer reads from `App`.
@@ -41,11 +41,12 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) subdivision_for_advance: RwSignal<u8>,
     pub(super) run_metronome_for_advance: Rc<Cell<MetronomeSupport>>,
     pub(super) drained_metronome_for_advance: Rc<Cell<Option<MetronomeSupport>>>,
+    pub(super) input_setup_evidence_for_advance: RwSignal<InputSetupEvidence>,
+    pub(super) drained_input_revision_for_advance: Rc<Cell<Option<Option<u64>>>>,
     pub(super) precision_for_advance: RwSignal<f64>,
     pub(super) excellent_for_advance: RwSignal<f64>,
     pub(super) on_time_for_advance: RwSignal<f64>,
     pub(super) exercise_for_advance: RwSignal<Exercise>,
-    pub(super) midi_bindings_for_advance: RwSignal<Vec<rudiment_core::MidiBinding>>,
     pub(super) bar_sequence: Memo<Arc<BarSequence>>,
     pub(super) count_in: RwSignal<u8>,
 }
@@ -64,11 +65,12 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         subdivision_for_advance,
         run_metronome_for_advance,
         drained_metronome_for_advance,
+        input_setup_evidence_for_advance,
+        drained_input_revision_for_advance,
         precision_for_advance,
         excellent_for_advance,
         on_time_for_advance,
         exercise_for_advance,
-        midi_bindings_for_advance,
         bar_sequence,
         count_in,
     } = inputs;
@@ -76,6 +78,9 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         // Consume any retained-attempt conditions first so an early return
         // can never leave them to be attributed to a later attempt.
         let drained_metronome = drained_metronome_for_advance.take();
+        let input_revision = drained_input_revision_for_advance
+            .take()
+            .unwrap_or_else(|| input_setup_evidence_for_advance.get_untracked().revision());
         let mut controller_ref = controller.borrow_mut();
         let Some(controller) = controller_ref.as_mut() else {
             // No active session: nothing will launch a successor, so the
@@ -121,10 +126,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision_for_advance.get_untracked(),
-            input_revision: input_setup_revision(
-                selected_midi_input_id().as_deref(),
-                &midi_bindings_for_advance.get_untracked(),
-            ),
+            input_revision,
             scoring_version: SCORING_VERSION,
         };
         // The controller phase before `observe` is the phase the completed
