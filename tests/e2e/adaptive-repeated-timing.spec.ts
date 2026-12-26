@@ -642,6 +642,37 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');
+  // Observe actual successor starts and replay the exact transport frame that
+  // first publishes the drained advice. This exercises the real frame ->
+  // retained-scorer -> adaptive-advance path twice, rather than calling the
+  // once-only claim helper directly.
+  await page.evaluate(() => {
+    const runtime = window as any;
+    const app = runtime.rudiment;
+    const originalStartAudio = app.startAudio.bind(app);
+    runtime.__delayedHandoffProbe = {
+      continuationLaunches: 0,
+      duplicateDelivered: false,
+      duplicateQueued: false,
+    };
+    app.startAudio = (options: any, frame: (...args: any[]) => void, done: (...args: any[]) => void, handoff: (...args: any[]) => void) => {
+      const probe = runtime.__delayedHandoffProbe;
+      if (options.continuation) probe.continuationLaunches += 1;
+      const observedFrame = (...args: any[]) => {
+        frame(...args);
+        if (!options.continuation || probe.duplicateQueued || probe.duplicateDelivered) return;
+        probe.duplicateQueued = true;
+        queueMicrotask(() => {
+          probe.duplicateQueued = false;
+          const guidance = document.querySelector('.coach-guidance')?.textContent ?? '';
+          if (!guidance.includes('The kick is landing early. Place it with the pulse.')) return;
+          probe.duplicateDelivered = true;
+          frame(...args);
+        });
+      };
+      return originalStartAudio(options, observedFrame, done, handoff);
+    };
+  });
   // The exercise itself is authored at 240 BPM: a coach session launches at
   // the material's tempo, so the transport really runs at 240. One beat is
   // 250 ms there, so the last hat's decision frontier (target + 2×100 ms =
@@ -687,6 +718,14 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
   await expect(guidance).toHaveCount(1, { timeout: 20_000 });
   await expect(guidance).toContainText('The kick is landing early. Place it with the pulse.');
   expect(await guidance.textContent()).not.toContain('Overall timing');
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as any).__delayedHandoffProbe.duplicateDelivered as boolean),
+    )
+    .toBe(true);
+  expect(
+    await page.evaluate(() => (window as any).__delayedHandoffProbe.continuationLaunches as number),
+  ).toBe(1);
   await expect
     .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm))
     .toBe(bpmBefore);
