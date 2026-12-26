@@ -223,6 +223,10 @@ struct DrainLedger {
     /// Metronome conditions the owning attempt launched with. The successor may
     /// already play different support, so the drain must not borrow its state.
     metronome: MetronomeSupport,
+    /// MIDI setup identity captured when the owning attempt launched. The
+    /// successor may already use another setup by the time this ledger
+    /// settles, so the drain must not borrow its live selection.
+    input_revision: u64,
     /// The owning attempt's frozen gap classification context (D5). Drained
     /// tail feedback is classified by the attempt that scheduled it, never
     /// by the successor.
@@ -1064,9 +1068,15 @@ fn App() -> impl IntoView {
         metronome.get_untracked(),
         subdivision.get_untracked(),
     )));
+    // Input identity is an attempt condition just like the scheduled click:
+    // freeze it when the attempt launches, never when its scoring tail settles.
+    let run_input_revision = Rc::new(Cell::new(0u64));
     // A retained attempt's launch-time metronome, set just before its drained
     // summary is handed to the advance callback.
     let drained_metronome: Rc<Cell<Option<MetronomeSupport>>> = Rc::new(Cell::new(None));
+    // Consume the retained attempt's launch-time MIDI setup with its drained
+    // summary so a running successor cannot overwrite its context.
+    let drained_input_revision: Rc<Cell<Option<u64>>> = Rc::new(Cell::new(None));
     // Monotonic launch token for transport callbacks. Each launch owns a
     // generation, and a frame or done callback that outlives its run (a
     // deferred scoring tick flushed during teardown, or a transport callback
@@ -1796,6 +1806,7 @@ fn App() -> impl IntoView {
     });
     let trial_observe_for_finish = trial_observe_boundary.clone();
     let run_metronome_for_finish = run_metronome.clone();
+    let run_input_revision_for_finish = run_input_revision.clone();
     let timing_trend_for_finish = timing_trend.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
         // The attempt is over: clear the live drift cue and its trend before
@@ -1884,10 +1895,7 @@ fn App() -> impl IntoView {
                             .wrapping_add(c.bpm.to_bits())
                     }),
                     click_subdivision: subdivision.get_untracked(),
-                    input_revision: input_setup_revision(
-                        selected_midi_input_id().as_deref(),
-                        &midi_bindings.get_untracked(),
-                    ),
+                    input_revision: run_input_revision_for_finish.get(),
                     scoring_version: SCORING_VERSION,
                 };
                 // #444: one run may contain several musical repetitions.
@@ -2115,6 +2123,8 @@ fn App() -> impl IntoView {
     let filler_active_for_launch = placeholder_is_filler.clone();
     let run_metronome_for_launch = run_metronome.clone();
     let drained_metronome_for_launch = drained_metronome.clone();
+    let run_input_revision_for_launch = run_input_revision.clone();
+    let drained_input_revision_for_launch = drained_input_revision.clone();
     let launch_run: LaunchRun = {
         let finish_run = finish_run.clone();
         let frame_holder = frame_holder.clone();
@@ -2253,11 +2263,17 @@ fn App() -> impl IntoView {
                 .is_some_and(|session| session.stage() != TrialStage::Finished);
             let continuation_candidate =
                 adaptive_session_for_launch.get_untracked() || trial_owns_transport;
-            // The click for this run is scheduled from these values, so keep
-            // them with the run for honest attempt observations.
+            // The click for this run is scheduled from these values; keep it
+            // and the input identity with the run for honest attempt
+            // observations. Input is captured here, not at settlement,
+            // because the learner can change MIDI ports during playback.
             run_metronome_for_launch.set(diagnosis_metronome_support(
                 metronome.get_untracked(),
                 subdivision.get_untracked(),
+            ));
+            run_input_revision_for_launch.set(input_setup_revision(
+                selected_midi_input_id().as_deref(),
+                &midi_bindings.get_untracked(),
             ));
             // #444: ordinary continuous practice observes each musical
             // repetition as it settles. The tracker reads the authoritative
@@ -2303,10 +2319,7 @@ fn App() -> impl IntoView {
                                     .wrapping_add(c.bpm.to_bits())
                             }),
                             click_subdivision: subdivision.get_untracked(),
-                            input_revision: input_setup_revision(
-                                selected_midi_input_id().as_deref(),
-                                &midi_bindings.get_untracked(),
-                            ),
+                            input_revision: run_input_revision_for_launch.get(),
                             scoring_version: SCORING_VERSION,
                         },
                         bar_beats,
@@ -2380,6 +2393,7 @@ fn App() -> impl IntoView {
             let trial_for_drain = trial_session_for_launch.clone();
             let trial_advance_for_drain = trial_advance_holder_for_launch.clone();
             let drained_metronome_for_drain = drained_metronome_for_launch.clone();
+            let drained_input_revision_for_drain = drained_input_revision_for_launch.clone();
             // One presenter clone per run: the frame and done closures own it
             // for the lifetime of the run.
             let presenter_frame = presenter_frame.clone();
@@ -2490,6 +2504,7 @@ fn App() -> impl IntoView {
                                 Ok(summary) => {
                                     let drained_ids = std::mem::take(&mut ledger.settled_event_ids);
                                     let drained_metronome = ledger.metronome;
+                                    let drained_input_revision = ledger.input_revision;
                                     drop(ledger);
                                     let trial_owns_drain =
                                         trial_for_drain.borrow().as_ref().is_some_and(|session| {
@@ -2509,6 +2524,8 @@ fn App() -> impl IntoView {
                                         // observation attached to the right
                                         // attempt.
                                         drained_metronome_for_drain.set(Some(drained_metronome));
+                                        drained_input_revision_for_drain
+                                            .set(Some(drained_input_revision));
                                         advance(summary, true);
                                     }
                                     // A completed session stops the transport; no
@@ -3146,7 +3163,9 @@ fn App() -> impl IntoView {
             let launch_for_handoff = launch_holder.clone();
             let run_start_ms_for_handoff = run_start_ms;
             let run_metronome_for_handoff = run_metronome_for_launch.clone();
+            let run_input_revision_for_handoff = run_input_revision_for_launch.clone();
             let drained_metronome_for_handoff = drained_metronome_for_launch.clone();
+            let drained_input_revision_for_handoff = drained_input_revision_for_launch.clone();
             let adaptive_controller_for_handoff = adaptive_controller_for_handoff.clone();
             let pending_launch_for_handoff = pending_launch_for_handoff.clone();
             let start_holder_for_handoff = start_holder_for_handoff.clone();
@@ -3285,6 +3304,7 @@ fn App() -> impl IntoView {
                         if let Some(mut ledger) = stalled_ledger {
                             if ledger.scorer.unsettled_expected() == 0 {
                                 let drained_metronome = ledger.metronome;
+                                let drained_input_revision = ledger.input_revision;
                                 match ledger.scorer.finish() {
                                     Ok(summary) => {
                                         let advance = if trial_handoff {
@@ -3299,6 +3319,8 @@ fn App() -> impl IntoView {
                                             // any early return.
                                             drained_metronome_for_handoff
                                                 .set(Some(drained_metronome));
+                                            drained_input_revision_for_handoff
+                                                .set(Some(drained_input_revision));
                                             advance(summary, true);
                                         }
                                     }
@@ -3345,6 +3367,7 @@ fn App() -> impl IntoView {
                             scorer,
                             completion: repetition.completion(),
                             metronome: run_metronome_for_handoff.get(),
+                            input_revision: run_input_revision_for_handoff.get(),
                             gap: GapFeedbackContext {
                                 cycle: gap,
                                 bar_origin: gap_bar_origin,
@@ -3985,8 +4008,9 @@ fn App() -> impl IntoView {
         start: start_new_run.clone(),
         run_metronome: run_metronome.clone(),
         drained_metronome: drained_metronome.clone(),
+        run_input_revision: run_input_revision.clone(),
+        drained_input_revision: drained_input_revision.clone(),
         exercise,
-        midi_bindings,
         bar_sequence,
         bpm,
         precision_tolerance,
@@ -4223,11 +4247,12 @@ fn App() -> impl IntoView {
         subdivision_for_advance: subdivision,
         run_metronome_for_advance: run_metronome.clone(),
         drained_metronome_for_advance: drained_metronome.clone(),
+        run_input_revision_for_advance: run_input_revision.clone(),
+        drained_input_revision_for_advance: drained_input_revision.clone(),
         precision_for_advance: precision_tolerance,
         excellent_for_advance: excellent_ms,
         on_time_for_advance: on_time_ms,
         exercise_for_advance: exercise,
-        midi_bindings_for_advance: midi_bindings,
         bar_sequence,
         count_in,
     });

@@ -243,8 +243,9 @@ pub(super) struct TrialAdvanceInputs {
     pub(super) start: StartRun,
     pub(super) run_metronome: Rc<Cell<rudiment_core::learning::MetronomeSupport>>,
     pub(super) drained_metronome: Rc<Cell<Option<rudiment_core::learning::MetronomeSupport>>>,
+    pub(super) run_input_revision: Rc<Cell<u64>>,
+    pub(super) drained_input_revision: Rc<Cell<Option<u64>>>,
     pub(super) exercise: RwSignal<Exercise>,
-    pub(super) midi_bindings: RwSignal<Vec<rudiment_core::MidiBinding>>,
     pub(super) bar_sequence: Memo<std::sync::Arc<rudiment_core::practice::BarSequence>>,
     pub(super) bpm: RwSignal<f64>,
     pub(super) precision_tolerance: RwSignal<f64>,
@@ -272,8 +273,9 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         start,
         run_metronome,
         drained_metronome,
+        run_input_revision,
+        drained_input_revision,
         exercise,
-        midi_bindings,
         bar_sequence,
         bpm,
         precision_tolerance,
@@ -287,6 +289,9 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         // Consume any retained-attempt conditions first so an early return
         // can never leave them to be attributed to a later attempt.
         let drained_metronome = drained_metronome.take();
+        let input_revision = drained_input_revision
+            .take()
+            .unwrap_or_else(|| run_input_revision.get());
         let current_exercise = exercise.get_untracked();
         let sequence = bar_sequence.get_untracked();
         let bars = sequence.bars();
@@ -329,10 +334,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision.get_untracked(),
-            input_revision: input_setup_revision(
-                selected_midi_input_id().as_deref(),
-                &midi_bindings.get_untracked(),
-            ),
+            input_revision,
             scoring_version: SCORING_VERSION,
         };
         let attempt = diagnosis_attempt.get() + 1;

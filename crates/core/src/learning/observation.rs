@@ -189,11 +189,12 @@ impl PracticeConditions {
     }
 }
 
-/// Timing outcome of one canonically matched expected note.
+/// Outcome attached to one required expected note.
 ///
-/// Only canonically matched hits carry a timing outcome: a missed note has no
-/// observed time, and extra or wrong-instrument hits have no expected beat, so
-/// neither can ever be located on an expected note.
+/// Matched hits carry their canonical timing outcome. A confirmed required
+/// miss is also recorded against its expected-note identity, but has no
+/// observed hit time. Extra and wrong-instrument hits do not identify an
+/// expected note and therefore never produce a record here.
 ///
 /// Storage bound: one record per distinct (source bar, within-bar
 /// offset, instrument, outcome) for up to `ATTEMPT_HISTORY_CAPACITY`

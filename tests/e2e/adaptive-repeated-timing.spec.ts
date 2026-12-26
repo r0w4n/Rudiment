@@ -86,7 +86,11 @@ async function enableWrittenNoteReference(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-type PassPlan = { lateBeats: number[]; missedBeats?: number[] };
+type PassPlan = {
+  lateBeats: number[];
+  missedBeats?: number[];
+  switchInputAfterBeat?: { beat: number; inputId: string };
+};
 type DriveReport = { delivered: number; consumed: number };
 
 // Drives whole passes of scripted MIDI snare hits against the app's own
@@ -96,17 +100,28 @@ type DriveReport = { delivered: number; consumed: number };
 // corrects the run origin, so the driver waits for that correction and
 // re-anchors each pass before dispatching. The log refills on every launch (16 notes per pass),
 // so the driver snapshots any unseen entries each frame, sorts them, and
-// dispatches each once inside its judgement band: on-time beats inside
-// Perfect/Good (<= 55 ms), planned late beats inside (75, 95] ms — within
-// the 100 ms match window but outside the 60 ms Good band.
+// dispatches each once with its intended event timestamp: on-time beats at
+// onset, planned late beats 85 ms later — within the 100 ms match window but
+// outside the 60 ms Good band. The fake port may deliver after that timestamp
+// if a runner frame is delayed; that does not change the timestamp scored.
 async function drivePasses(
   page: Page,
   { passes, plans, beatsPerPass = 16 }: { passes: number; plans: PassPlan[]; beatsPerPass?: number },
 ): Promise<DriveReport> {
   return page.evaluate(
     async ({ passes, plans, beatsPerPass }) => {
-      const app = (window as any).rudiment;
-      const input = (window as any).__repeatedTimingMidiInput;
+      const runtime = window as unknown as {
+        rudiment: {
+          audioDiagnostics(): any;
+          selectedMidiInputId(): string | null;
+          selectMidi(id: string): void;
+        };
+        __repeatedTimingMidiInputAccess: {
+          inputs: Map<string, { dispatch(data: number[], timestamp?: number): void }>;
+        };
+      };
+      const app = runtime.rudiment;
+      const inputAccess = runtime.__repeatedTimingMidiInputAccess;
       const raf = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const deadline = performance.now() + 240_000;
       const lateGlobals = new Set<number>();
@@ -128,7 +143,13 @@ async function drivePasses(
       const seen = new Set<string>();
       let passIndex = -1;
       let passStart = 0;
-      const pending: { time: number; beat: number; late: boolean; missed: boolean }[] = [];
+      const pending: {
+        dispatchTime: number;
+        beat: number;
+        pass: number;
+        missed: boolean;
+      }[] = [];
+      const switchedInputs = new Set<number>();
       let delivered = 0;
       let consumed = 0;
       while (consumed < total && performance.now() < deadline) {
@@ -165,9 +186,12 @@ async function drivePasses(
             for (const note of fresh.slice(0, beatsPerPass)) {
               const globalBeat = nextPass * beatsPerPass + note.beat;
               pending.push({
-                time: diagnostics.originPerformanceMs + (note.time - referenceStart),
+                dispatchTime:
+                  diagnostics.originPerformanceMs +
+                  (note.time - referenceStart) +
+                  (lateGlobals.has(globalBeat) ? 85 : 0),
                 beat: note.beat,
-                late: lateGlobals.has(globalBeat),
+                pass: nextPass,
                 missed: missedGlobals.has(globalBeat),
               });
             }
@@ -175,18 +199,32 @@ async function drivePasses(
             passStart = Math.max(...fresh.slice(0, beatsPerPass).map((note) => note.time));
           }
         }
-        pending.sort((a, b) => a.time - b.time);
+        pending.sort((a, b) => a.dispatchTime - b.dispatchTime);
         const now = performance.now();
-        // Wait until a planned late offset before dispatching, then require
-        // every scripted hit to stay inside the judgement band.
-        while (pending.length > 0 && now >= pending[0].time + (pending[0].late ? 75 : 0)) {
+        // Deliver at/after the intended event time and carry that exact
+        // performance timestamp through the fake MIDI port. A busy CI frame
+        // can arrive after the narrow 95 ms late-hit band; dropping the
+        // scripted event would test runner scheduling rather than scoring.
+        // Timing is still judged from the event timestamp, and all
+        // non-missed events must reach the scorer.
+        while (pending.length > 0 && now >= pending[0].dispatchTime) {
           const note = pending.shift()!;
-          const latest = note.time + (note.late ? 95 : 55);
-          if (now <= latest && !note.missed) {
-            input.dispatch([0x99, 38, 100]);
+          if (!note.missed) {
+            const input = inputAccess.inputs.get(app.selectedMidiInputId() ?? '');
+            if (!input) throw new Error('No selected scripted MIDI input is available.');
+            input.dispatch([0x99, 38, 100], note.dispatchTime);
             delivered += 1;
           }
           consumed += 1;
+          const switchInput = plans[note.pass].switchInputAfterBeat;
+          if (
+            switchInput &&
+            note.beat >= switchInput.beat &&
+            !switchedInputs.has(note.pass)
+          ) {
+            app.selectMidi(switchInput.inputId);
+            switchedInputs.add(note.pass);
+          }
         }
         await raf();
       }
@@ -257,15 +295,38 @@ test('two comparable passes with the same late snare name it once in both views'
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
-test('comparison input identity follows a MIDI selection change during the session', async ({ page }) => {
+test('attempt comparison input identity is captured at launch, not at settlement', async ({ page }) => {
+  test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput', ['alternate-kit']);
   await page.addInitScript(() => localStorage.setItem('rudiment-midi-input', 'adaptive-kit'));
   await page.goto('/');
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.())).toBe('adaptive-kit');
-
+  await importExercise(page);
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
   await startCoachedRun(page);
-  await page.evaluate(() => (window as any).rudiment.selectMidi('alternate-kit'));
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.())).toBe('alternate-kit');
+
+  const { consumed, delivered } = await drivePasses(page, {
+    passes: 2,
+    plans: [
+      {
+        lateBeats: [10, 13],
+        switchInputAfterBeat: { beat: 1, inputId: 'alternate-kit' },
+      },
+      { lateBeats: [10, 13] },
+    ],
+  });
+  expect(consumed).toBe(32);
+  expect(delivered).toBe(32);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.()))
+    .toBe('alternate-kit');
+
+  const guidance = page.locator('.coach-guidance');
+  await expect(guidance).toContainText('14 of 16 on time', { timeout: 15_000 });
+  // The two passes used different launch-time MIDI identities, so matching
+  // errors must not be presented as recurring even though the live selection
+  // at both settlements is the alternate kit.
+  expect(await guidance.textContent()).not.toContain('landed late twice');
   await pauseRun(page);
 });
 
@@ -337,6 +398,7 @@ test('with the click off the instruction refers to the pulse', async ({ page }) 
   expect(delivered).toBe(32);
 
   const guidance = page.locator('.coach-guidance');
+  await expect(guidance).toContainText('14 of 16 on time', { timeout: 15_000 });
   await expect(guidance).toContainText('The snare on beat 3 landed late twice. Place it with the pulse.', {
     timeout: 15_000,
   });
