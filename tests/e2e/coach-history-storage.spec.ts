@@ -192,7 +192,7 @@ test('Coach forgetting is independent from Performance clear and blocks late cal
       afterPerformanceClear: afterPerformanceClear?.lesson_id,
       forgotten,
       late,
-      epoch: await api.getCoachHistoryEpoch(),
+      epoch: (await api.getCoachHistoryContext())?.history_epoch,
       latest: await api.loadLatestCoachLesson(current.material),
       performance: await api.loadSessions(),
     };
@@ -229,12 +229,12 @@ test('first-player migration moves Coach history and its epoch into the personal
       track: 2,
       source_bars: [0, 4, 1],
     });
-    return { latest, epoch: await api.getCoachHistoryEpoch() };
+    return { latest, epoch: await api.getCoachHistoryContext() };
   });
   const profileId = registry.activeId as string;
   expect(profileId).toBeTruthy();
   expect(result.latest).toMatchObject({ lesson_id: 'lesson-migrated', profile_id: profileId, history_epoch: 4 });
-  expect(result.epoch.history_epoch).toBe(4);
+  expect(result.epoch?.history_epoch).toBe(4);
   expect(await readStore(page, 'rudiment', 'coachLessons')).toEqual([]);
   expect(await readStore(page, `rudiment-profile-${profileId}`, 'coachLessons')).toHaveLength(1);
   expect(await readStore(page, 'rudiment', 'settings')).not.toContainEqual({ key: 'coachHistoryEpoch', value: 4 });
@@ -259,7 +259,12 @@ test('Coach lesson reads remain isolated when two players share one installation
   await seedDatabase(page, 'rudiment-profile-a', { coachLessons: [rowan] });
   await seedDatabase(page, 'rudiment-profile-b', { coachLessons: [sam] });
   await skipOnboarding(page, ['a', 'b']);
-  await page.addInitScript(() => sessionStorage.setItem('rudiment-active-profile', 'a'));
+  // Seed the session's active player only on the first load; selectProfile
+  // persists its own choice in sessionStorage, and a re-pinning init script
+  // would resurrect Rowan after the switch to Sam reloads the app.
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('rudiment-active-profile')) sessionStorage.setItem('rudiment-active-profile', 'a');
+  });
   await page.goto('/');
   const material = rowan.material;
   const loadedForRowan = await page.evaluate(async materialArg => {
