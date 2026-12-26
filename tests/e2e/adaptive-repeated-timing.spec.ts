@@ -90,7 +90,7 @@ function fourBarMixedDrumMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-function fourBarKickHatMidi(): Buffer {
+function fourBarKickHatMidi(bpm = 120): Buffer {
   const ppq = 480;
   const header = Buffer.alloc(14);
   header.write('MThd', 0);
@@ -108,7 +108,9 @@ function fourBarKickHatMidi(): Buffer {
     }
     return bytes;
   };
-  const track: number[] = [0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, 0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08];
+  const microsecondsPerBeat = Math.round(60_000_000 / bpm);
+  const tempo = [0x51, 0x03, (microsecondsPerBeat >> 16) & 0xff, (microsecondsPerBeat >> 8) & 0xff, microsecondsPerBeat & 0xff];
+  const track: number[] = [0x00, 0xff, ...tempo, 0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08];
   for (let beat = 0; beat < 16; beat += 1) {
     const midiNote = beat % 2 === 0 ? 36 : 42;
     track.push(...varLen(beat === 0 ? 0 : 240), 0x99, midiNote, 100);
@@ -122,7 +124,7 @@ function fourBarKickHatMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-async function importExercise(page: Page, mixedDrums = false, kickHatVoices = false): Promise<void> {
+async function importExercise(page: Page, mixedDrums = false, kickHatVoices = false, kickHatBpm = 120): Promise<void> {
   await page.locator('#midi-library-trigger').click();
   const library = page.getByRole('dialog', { name: 'MIDI library' });
   const chooser = page.waitForEvent('filechooser');
@@ -132,7 +134,7 @@ async function importExercise(page: Page, mixedDrums = false, kickHatVoices = fa
   ).setFiles({
     name: kickHatVoices ? 'four-bar-kick-hat.mid' : mixedDrums ? 'four-bar-mixed-drums.mid' : 'four-bar-snare.mid',
     mimeType: 'audio/midi',
-    buffer: kickHatVoices ? fourBarKickHatMidi() : mixedDrums ? fourBarMixedDrumMidi() : fourBarSnareMidi(),
+    buffer: kickHatVoices ? fourBarKickHatMidi(kickHatBpm) : mixedDrums ? fourBarMixedDrumMidi() : fourBarSnareMidi(),
   });
   await expect(library).toHaveCount(0);
 }
@@ -634,4 +636,62 @@ test('a kick-only offset is localized and survives both score views', async ({ p
   await selectDisplayMode(page, 'Notation');
   await expect(page.locator('.coach-guidance')).toHaveCount(1);
   await expect(page.locator('.coach-guidance')).toContainText('The kick is landing early. Place it with the click.');
+});
+
+test('a delayed handoff keeps kick advice and launches one successor after drain', async ({ page }) => {
+  test.setTimeout(240_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  // The exercise itself is authored at 240 BPM: a coach session launches at
+  // the material's tempo, so the transport really runs at 240. One beat is
+  // 250 ms there, so the last hat's decision frontier (target + 2×100 ms =
+  // +0.8 beats) sits past the handoff point (boundary − ~0.52 beats): its
+  // scorer is genuinely unsettled when the transport hands off to the
+  // seamless placeholder, and the retained ledger settles on the
+  // successor's frames — the real delayed drain.
+  await importExercise(page, false, true, 240);
+  // Click and count-in off: the boundary must hand off seamlessly, and the
+  // instruction refers to the pulse.
+  await setMetronome(page, false);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+  // The coach launches at the material's own 240 BPM; wait for the transport
+  // to actually reach it before capturing the unchanged-BPM baseline.
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm))
+    .toBe(240);
+  const bpmBefore = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm);
+  const barsBefore = await page.evaluate(() => document.querySelectorAll('.score-bar-highlight.selected').length);
+
+  // One pass: every kick 25 ms early, hats on time. The pass ends with the
+  // final hat still unsettled, so the boundary hands off before settlement.
+  const { consumed, delivered } = await drivePasses(page, {
+    passes: 1,
+    plans: [
+      {
+        lateBeats: [],
+        earlyBeats: [0, 2, 4, 6, 8, 10, 12],
+        kickBeats: [0, 2, 4, 6, 8, 10, 12, 14],
+        hatBeats: [1, 3, 5, 7, 9, 11, 13, 15],
+      },
+    ],
+  });
+  expect(consumed).toBe(16);
+  expect(delivered).toBe(16);
+
+  // The drained summary lands on a successor frame: exactly one guidance
+  // element names the kick placement with the pulse (click is off), the
+  // tempo and selection are unchanged, and the seamless successor is the
+  // only launch — the drain's duplicate settle path cannot relaunch.
+  const guidance = page.locator('.coach-guidance');
+  await expect(guidance).toHaveCount(1, { timeout: 20_000 });
+  await expect(guidance).toContainText('The kick is landing early. Place it with the pulse.');
+  expect(await guidance.textContent()).not.toContain('Overall timing');
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm))
+    .toBe(bpmBefore);
+  expect(
+    await page.evaluate(() => document.querySelectorAll('.score-bar-highlight.selected').length),
+  ).toBe(barsBefore);
+  await pauseRun(page);
 });
