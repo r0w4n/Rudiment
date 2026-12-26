@@ -1,10 +1,8 @@
 use leptos::prelude::*;
 use rudiment_core::ScoringFeedback;
 use rudiment_core::timing_cue::{TimingCue, TimingCueState};
-use rudiment_core::timing_trend::TimingTrendEstimator;
-#[cfg(test)]
-use rudiment_core::timing_trend::TimingTrendSnapshot;
-use std::cell::RefCell;
+use rudiment_core::timing_trend::{TimingTrendEstimator, TimingTrendSnapshot};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// Attempt-lifecycle boundaries that must discard the live timing trend
@@ -27,6 +25,17 @@ pub(super) enum TimingTrendBoundary {
     Navigation,
 }
 
+/// The one completed-pass trend snapshot consumed by boundary guidance. It is
+/// captured before the live estimator resets and contains no hit history.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct CompletedTimingTrend {
+    /// Monotonic attempt-boundary identity used to make a duplicated settle
+    /// callback idempotent without conflating two genuinely identical passes.
+    pub(super) boundary_id: u64,
+    pub(super) snapshot: TimingTrendSnapshot,
+    pub(super) cue: TimingCue,
+}
+
 /// Shared handle to the pure core [`TimingTrendEstimator`] and its hysteretic
 /// [`TimingCueState`] on the practice path. The estimator is fed exactly once
 /// per confirmed scoring result and reset at every attempt-lifecycle boundary.
@@ -38,6 +47,8 @@ pub(super) struct TimingTrendHandle {
     estimator: Rc<RefCell<TimingTrendEstimator>>,
     cue: Rc<RefCell<TimingCueState>>,
     cue_signal: Option<RwSignal<TimingCue>>,
+    completed: Rc<Cell<Option<CompletedTimingTrend>>>,
+    completed_boundary_id: Rc<Cell<u64>>,
 }
 
 impl TimingTrendHandle {
@@ -92,8 +103,27 @@ impl TimingTrendHandle {
     /// Discard all history at a lifecycle boundary. `boundary` documents the
     /// owner at the call site and keeps the reset rule in one place.
     pub(super) fn reset_for(&self, _boundary: TimingTrendBoundary) {
+        if _boundary == TimingTrendBoundary::AttemptComplete {
+            // A later completed pass may have been running as a seamless
+            // placeholder and therefore had no AttemptStart reset after this
+            // snapshot. Every completion creates its own identity.
+            let boundary_id = self.completed_boundary_id.get().wrapping_add(1);
+            self.completed_boundary_id.set(boundary_id);
+            self.completed.set(Some(CompletedTimingTrend {
+                boundary_id,
+                snapshot: self.estimator.borrow().snapshot(),
+                cue: self.cue.borrow().cue(),
+            }));
+        } else {
+            self.completed.set(None);
+        }
         self.estimator.borrow_mut().reset();
         self.reset_cue();
+    }
+
+    /// The completed attempt's last live trend, captured by `reset_for`.
+    pub(super) fn completed_context(&self) -> Option<CompletedTimingTrend> {
+        self.completed.get()
     }
 
     /// Clear only the visible cue, keeping the estimator history. Used when the

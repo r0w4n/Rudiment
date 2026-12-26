@@ -117,6 +117,41 @@
     }
 
     #[test]
+    fn adaptive_boundary_renders_the_captured_live_trend_guidance() {
+        let expected = two_note_bar();
+        let clean = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(0.0), observed_at(1_000.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        session.identify("exercise", "hash", 0);
+        session.start();
+        let step = session.observe_with_timing(
+            &AdaptiveAttempt {
+                summary: clean,
+                performed_bars: vec![0],
+            },
+            adaptive_conditions(60.0, MetronomeSupport::Click),
+            crate::coach_trend::CompletedTimingTrend {
+                boundary_id: 1,
+                snapshot: rudiment_core::timing_trend::TimingTrendSnapshot::default(),
+                cue: rudiment_core::timing_cue::TimingCue::Placement,
+            },
+        );
+        let guidance = step.decision.guidance.expect("typed boundary guidance");
+        assert_eq!(
+            guidance.observation_text(),
+            "2 of 2 on time. Overall placement is offset. Match the click."
+        );
+    }
+
+    #[test]
     fn adaptive_session_applies_difficulty_decision_at_attempt_boundary() {
         // A comparable attempt with attributable late hits is difficulty
         // evidence: the boundary changes at most one dimension, eventually

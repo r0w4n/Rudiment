@@ -1,4 +1,5 @@
 use crate::coach_status::splash_bpm;
+use crate::coach_trend::CompletedTimingTrend;
 use crate::{
     AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings,
     diagnosis_observation,
@@ -256,10 +257,22 @@ impl AdaptiveSession {
 
     /// Consume one completed attempt and apply the learning decision to the
     /// next attempt's scope, tempo and metronome support.
+    #[cfg(test)]
     pub(super) fn observe(
         &mut self,
         attempt: &AdaptiveAttempt,
         conditions: PracticeConditions,
+    ) -> AdaptiveStep {
+        self.observe_with_timing(attempt, conditions, CompletedTimingTrend::default())
+    }
+
+    /// Consume one completed attempt and attach the captured live timing trend
+    /// to its boundary guidance without creating another estimator.
+    pub(super) fn observe_with_timing(
+        &mut self,
+        attempt: &AdaptiveAttempt,
+        conditions: PracticeConditions,
+        timing: CompletedTimingTrend,
     ) -> AdaptiveStep {
         self.attempt += 1;
         self.last_attempt_bpm = conditions.bpm;
@@ -304,24 +317,35 @@ impl AdaptiveSession {
             explanation,
             guidance,
         ) = match learning_result {
-            Ok(decision) => (
-                decision.intent,
-                decision.scope,
-                decision.tempo,
-                decision.metronome,
-                decision.precision,
-                decision.explanation.summary,
-                Some(decision.guidance),
-            ),
-            Err(_) => (
-                PracticeIntent::Hold,
-                PracticeScope::FullSelection,
-                TempoRequest::Hold,
-                MetronomeRequest::Hold,
-                PrecisionRequest::Hold,
-                "Holding the current practice conditions at this boundary.".to_string(),
-                Some(self.learning.fallback_guidance(&observation)),
-            ),
+            Ok(mut decision) => {
+                decision.guidance = decision
+                    .guidance
+                    .with_timing_trend(timing.snapshot, timing.cue);
+                (
+                    decision.intent,
+                    decision.scope,
+                    decision.tempo,
+                    decision.metronome,
+                    decision.precision,
+                    decision.explanation.summary,
+                    Some(decision.guidance),
+                )
+            }
+            Err(_) => {
+                let guidance = self
+                    .learning
+                    .fallback_guidance(&observation)
+                    .with_timing_trend(timing.snapshot, timing.cue);
+                (
+                    PracticeIntent::Hold,
+                    PracticeScope::FullSelection,
+                    TempoRequest::Hold,
+                    MetronomeRequest::Hold,
+                    PrecisionRequest::Hold,
+                    "Holding the current practice conditions at this boundary.".to_string(),
+                    Some(guidance),
+                )
+            }
         };
         // The policy is the only precision authority after cutover; the
         // mechanism applies its request within the safety bounds, the material

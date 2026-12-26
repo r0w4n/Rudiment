@@ -327,9 +327,9 @@ pub(super) fn record_bar_judgement(entry: &mut BarObservation, judgement: Judgem
 /// expected note's instrument and timeline beat, so the source bar (through
 /// the same mapping the bar grouping uses) and the within-bar position are
 /// the original expected note identity, never the performer's strike. A
-/// missed, extra or wrong-instrument result has no usable expected location
-/// and is never asserted onto a beat. Ordered maps keep the output
-/// deterministic under any input enumeration order.
+/// canonically confirmed miss retains the expected note's location. Extras
+/// and wrong-instrument results never create note-location evidence. Ordered
+/// maps keep the output deterministic under any input enumeration order.
 pub(super) fn diagnosis_note_timing(
     results: &[rudiment_core::HitResult],
     bar_beats: f64,
@@ -338,13 +338,15 @@ pub(super) fn diagnosis_note_timing(
     let Some(bar_map) = DiagnosisBarMap::new(bar_beats, performed_bars) else {
         return Vec::new();
     };
-    let mut notes: BTreeMap<(usize, i64, Instrument, NoteTimingOutcome), u32> = BTreeMap::new();
-    for result in results {
+    let mut notes: BTreeMap<(usize, i64, Instrument, NoteTimingOutcome), (u32, usize)> =
+        BTreeMap::new();
+    for (authored_order, result) in results.iter().enumerate() {
         let outcome = match result.judgement {
             Judgement::Late => NoteTimingOutcome::Late,
             Judgement::Early => NoteTimingOutcome::Early,
             Judgement::Perfect | Judgement::Good | Judgement::OnTime => NoteTimingOutcome::OnTime,
-            Judgement::Missed | Judgement::Extra | Judgement::WrongInstrument => continue,
+            Judgement::Missed => NoteTimingOutcome::Missed,
+            Judgement::Extra | Judgement::WrongInstrument => continue,
         };
         let Some((bar, offset_micro_beats)) = result.expected_beat.and_then(|beat| {
             let beat = beat.max(0.0);
@@ -354,19 +356,24 @@ pub(super) fn diagnosis_note_timing(
         }) else {
             continue;
         };
-        *notes
+        let entry = notes
             .entry((bar, offset_micro_beats, result.instrument, outcome))
-            .or_insert(0) += 1;
+            .or_insert((0, authored_order));
+        entry.0 += 1;
+        entry.1 = entry.1.min(authored_order);
     }
     notes
         .into_iter()
         .map(
-            |((bar, offset_micro_beats, instrument, outcome), count)| NoteTimingRecord {
-                bar,
-                offset_micro_beats,
-                instrument,
-                outcome,
-                count,
+            |((bar, offset_micro_beats, instrument, outcome), (count, authored_order))| {
+                NoteTimingRecord {
+                    bar,
+                    offset_micro_beats,
+                    instrument,
+                    outcome,
+                    count,
+                    authored_order,
+                }
             },
         )
         .collect()
