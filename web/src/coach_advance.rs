@@ -10,7 +10,7 @@ use rudiment_core::learning::{
 };
 use rudiment_core::practice::{BarSequence, CountIn, ExecutionStart, Tempo};
 use rudiment_core::precision::context_cap_ms;
-use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SCORING_VERSION, SessionSummary};
+use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SCORING_VERSION};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,7 +22,6 @@ use crate::coach_session::{
     AdaptiveSession, PlaceholderChanges, adaptive_count_in_bars, placeholder_matches_decision,
 };
 use crate::coach_status::AdaptiveStatus;
-use crate::coach_trend::TimingTrendHandle;
 use crate::{
     AdaptiveAction, AdaptiveAdvance, AdaptiveAttempt, AdaptivePhase, AdaptiveSplash,
     PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, stop_audio,
@@ -50,7 +49,6 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) drained_input_revision_for_advance: Rc<Cell<Option<Option<u64>>>>,
     pub(super) bar_sequence: Memo<Arc<BarSequence>>,
     pub(super) count_in: RwSignal<u8>,
-    pub(super) timing_trend: TimingTrendHandle,
 }
 
 /// The browser completion path can deliver the same settled boundary twice
@@ -106,12 +104,13 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         drained_input_revision_for_advance,
         bar_sequence,
         count_in,
-        timing_trend,
     } = inputs;
     let completed_boundary_claim = Rc::new(CompletedBoundaryClaim::default());
     let completed_boundary_claim_for_advance = completed_boundary_claim.clone();
-    Rc::new(move |summary: SessionSummary, placeholder_running: bool| {
-        let completed_timing = timing_trend.completed_context();
+    let advance: AdaptiveAdvance = Rc::new(move |summary, placeholder_running, timing| {
+        let completed_timing = timing;
+        // The completion path passes the outgoing scorer's own snapshot.
+        // A seamless successor never supplies its live state to this decision.
         completed_boundary_claim_for_advance.run_once(completed_timing, |completed_timing| {
             // Consume any retained-attempt conditions first so an early return
             // can never leave them to be attributed to a later attempt.
@@ -313,13 +312,80 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 ));
             });
         });
-    })
+    });
+    advance
 }
 
 #[cfg(test)]
 mod tests {
     use super::CompletedBoundaryClaim;
-    use crate::coach_trend::CompletedTimingTrend;
+    use crate::coach_trend::{CompletedTimingTrend, TimingTrendBoundary, TimingTrendHandle};
+    use rudiment_core::timing_trend::TimingVoice;
+    use rudiment_core::{HitResult, Instrument, Judgement, ScoringFeedback};
+
+    fn confirmed(voice: Instrument, beat: f64, error_ms: f64) -> ScoringFeedback {
+        ScoringFeedback {
+            result: HitResult {
+                expected_id: Some(format!("{voice:?}-{beat}")),
+                expected_beat: Some(beat),
+                expected_timestamp_ms: Some(beat * 1000.0),
+                observed_ms: Some(beat * 1000.0 + error_ms),
+                actual_timestamp_ms: Some(beat * 1000.0 + error_ms),
+                error_ms: Some(error_ms),
+                window_ms: 100.0,
+                instrument: voice,
+                midi_note: Some(if voice == Instrument::Kick { 36 } else { 42 }),
+                judgement: Judgement::Perfect,
+                excellent: false,
+                note_score: 100.0,
+                missed: false,
+            },
+            confirmed: true,
+        }
+    }
+
+    #[test]
+    fn unsettled_handoff_owns_the_early_kick_trend_through_successor_start() {
+        // Count-in off: the placeholder starts at the handoff, *before* the
+        // outgoing scorer settles. The ledger carries its completed context.
+        let trend = TimingTrendHandle::new();
+        for beat in 0..8 {
+            trend.observe_update(
+                &[
+                    confirmed(Instrument::Kick, beat as f64 * 2.0, -24.0),
+                    confirmed(Instrument::ClosedHat, beat as f64 * 2.0 + 1.0, 1.0),
+                ],
+                false,
+            );
+        }
+        trend.reset_for(TimingTrendBoundary::AttemptComplete);
+        let outgoing = trend.completed_context().expect("outgoing context");
+        assert_eq!(outgoing.snapshot.voice_sample_count(TimingVoice::Kick), 8);
+        assert_eq!(outgoing.snapshot.voice_sample_count(TimingVoice::HiHat), 8);
+        assert!(outgoing.snapshot.voice_bias(TimingVoice::Kick) < -20.0);
+        assert!(outgoing.snapshot.voice_bias(TimingVoice::HiHat).abs() < 5.0);
+
+        // Exactly the production handoff/settlement order: AttemptStart clears
+        // the live handle, while the retained ledger still owns the snapshot.
+        let retained_ledger_timing = outgoing;
+        trend.reset_for(TimingTrendBoundary::AttemptStart);
+        assert_eq!(trend.completed_context(), None);
+        trend.observe_update(&[confirmed(Instrument::Snare, 0.0, 25.0)], false);
+        let claimed = retained_ledger_timing;
+        assert_eq!(claimed, outgoing);
+
+        let boundary = CompletedBoundaryClaim::default();
+        let mut launches = 0;
+        for _ in 0..2 {
+            boundary.run_once(Some(claimed), |context| {
+                let context = context.expect("voice advice must survive the drain");
+                assert!(context.snapshot.voice_bias(TimingVoice::Kick) < -20.0);
+                assert_eq!(context.snapshot.voice_sample_count(TimingVoice::Snare), 0);
+                launches += 1;
+            });
+        }
+        assert_eq!(launches, 1, "duplicate settle must not relaunch");
+    }
 
     #[test]
     fn production_boundary_dispatch_launches_only_once_for_duplicate_callbacks() {

@@ -329,7 +329,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         on_time_ms,
         subdivision,
     } = inputs;
-    Rc::new(move |summary, placeholder_running| {
+    Rc::new(move |summary, placeholder_running, _completed_timing| {
         // Consume any retained-attempt conditions first so an early return
         // can never leave them to be attributed to a later attempt.
         let drained_metronome = drained_metronome.take();

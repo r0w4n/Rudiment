@@ -134,7 +134,7 @@
         session.start();
         let step = session.observe_with_timing(
             &AdaptiveAttempt {
-                summary: clean,
+                summary: clean.clone(),
                 performed_bars: vec![0],
             },
             adaptive_conditions(60.0, MetronomeSupport::Click),
@@ -148,6 +148,45 @@
         assert_eq!(
             guidance.observation_text(),
             "2 of 2 on time. Overall placement is offset. Match the click."
+        );
+
+        let mut voice_session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        voice_session.identify("exercise", "hash", 0);
+        voice_session.start();
+        let mut snapshot = rudiment_core::timing_trend::TimingTrendSnapshot::default();
+        let kick = rudiment_core::timing_trend::TimingVoice::ALL
+            .iter()
+            .position(|voice| *voice == rudiment_core::timing_trend::TimingVoice::Kick)
+            .unwrap();
+        let hat = rudiment_core::timing_trend::TimingVoice::ALL
+            .iter()
+            .position(|voice| *voice == rudiment_core::timing_trend::TimingVoice::HiHat)
+            .unwrap();
+        snapshot.voice_samples[kick] = 8;
+        snapshot.voice_bias_ms[kick] = -24.0;
+        snapshot.voice_samples[hat] = 8;
+        snapshot.voice_bias_ms[hat] = 1.0;
+        let voiced = voice_session.observe_with_timing(
+            &AdaptiveAttempt {
+                summary: clean,
+                performed_bars: vec![0],
+            },
+            adaptive_conditions(60.0, MetronomeSupport::Off),
+            crate::coach_trend::CompletedTimingTrend {
+                boundary_id: 2,
+                snapshot,
+                cue: rudiment_core::timing_cue::TimingCue::Neutral,
+            },
+        );
+        assert!(
+            voiced
+                .decision
+                .guidance
+                .expect("voiced boundary guidance")
+                .observation_text()
+                .contains("The kick is landing early. Place it with the pulse."),
+            "the captured kick snapshot must survive through the session boundary"
         );
     }
 

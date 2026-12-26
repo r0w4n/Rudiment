@@ -203,7 +203,7 @@ type StartRun = Rc<dyn Fn(ExecutionStart)>;
 type StartSlot = CallbackSlot<StartRun>;
 /// Adaptive advance: consumes one completed attempt; the flag reports that a
 /// seamless placeholder successor is already running (issue 158 drain path).
-type AdaptiveAdvance = Rc<dyn Fn(SessionSummary, bool)>;
+type AdaptiveAdvance = Rc<dyn Fn(SessionSummary, bool, Option<coach_trend::CompletedTimingTrend>)>;
 type AdvanceSlot = Rc<RefCell<Option<AdaptiveAdvance>>>;
 /// Starts the existing focused-practice cycle for one surfaced
 /// recommendation. It is filled once the shared execution start exists.
@@ -220,6 +220,9 @@ struct DrainLedger {
     /// Musical completion of the attempt that owns this ledger. Scoring may
     /// settle after this boundary; the decision waits for both.
     completion: ExecutionCompletion,
+    /// The outgoing attempt's completed trend travels with its scorer until
+    /// that scorer settles, even if a seamless successor starts meanwhile.
+    completed_timing: Option<coach_trend::CompletedTimingTrend>,
     /// Metronome conditions the owning attempt launched with. The successor may
     /// already play different support, so the drain must not borrow its state.
     metronome: MetronomeSupport,
@@ -2530,6 +2533,7 @@ fn App() -> impl IntoView {
                                 Ok(summary) => {
                                     let drained_ids = std::mem::take(&mut ledger.settled_event_ids);
                                     let drained_metronome = ledger.metronome;
+                                    let completed_timing = ledger.completed_timing;
                                     let drained_input_revision =
                                         ledger.input_setup_evidence.revision();
                                     drop(ledger);
@@ -2553,7 +2557,7 @@ fn App() -> impl IntoView {
                                         drained_metronome_for_drain.set(Some(drained_metronome));
                                         drained_input_revision_for_drain
                                             .set(Some(drained_input_revision));
-                                        advance(summary, true);
+                                        advance(summary, true, completed_timing);
                                     }
                                     // A completed session stops the transport; no
                                     // closure of this superseded run may finish or
@@ -2949,7 +2953,11 @@ fn App() -> impl IntoView {
                     // authority; the legacy tracker is never advanced here.
                     let advance = value.borrow().as_ref().cloned();
                     if let Some(advance) = advance {
-                        advance(attempt_summary, false);
+                        advance(
+                            attempt_summary,
+                            false,
+                            timing_trend_for_done.completed_context(),
+                        );
                     }
                     save_adaptive_settings();
                     return;
@@ -3348,7 +3356,7 @@ fn App() -> impl IntoView {
                                                 .set(Some(drained_metronome));
                                             drained_input_revision_for_handoff
                                                 .set(Some(drained_input_revision));
-                                            advance(summary, true);
+                                            advance(summary, true, ledger.completed_timing);
                                         }
                                     }
                                     Err(error) => {
@@ -3393,6 +3401,7 @@ fn App() -> impl IntoView {
                             sequence: drain_sequence_for_handoff.clone(),
                             scorer,
                             completion: repetition.completion(),
+                            completed_timing: timing_trend_for_handoff.completed_context(),
                             metronome: run_metronome_for_handoff.get(),
                             input_setup_evidence: input_setup_evidence_for_handoff.get_untracked(),
                             gap: GapFeedbackContext {
@@ -3487,7 +3496,11 @@ fn App() -> impl IntoView {
                     advance_holder_for_handoff.borrow().as_ref().cloned()
                 };
                 if let Some(advance) = advance {
-                    advance(attempt_summary, false);
+                    advance(
+                        attempt_summary,
+                        false,
+                        timing_trend_for_handoff.completed_context(),
+                    );
                 }
             }) as Box<dyn FnMut()>);
             let promise = start_audio(
@@ -4282,7 +4295,6 @@ fn App() -> impl IntoView {
         exercise_for_advance: exercise,
         bar_sequence,
         count_in,
-        timing_trend: timing_trend.clone(),
     });
     *adaptive_advance_holder.borrow_mut() = Some(adaptive_advance);
 
@@ -7008,6 +7020,95 @@ mod tests {
     }
 
     #[test]
+    fn unsettled_scorer_carries_its_completed_trend_past_a_seamless_start() {
+        use rudiment_core::timing_trend::TimingVoice;
+
+        let trend = TimingTrendHandle::new();
+        for beat in 0..8 {
+            for (instrument, midi_note, offset, error) in [
+                (Instrument::Kick, 36, 0.0, -24.0),
+                (Instrument::ClosedHat, 42, 1.0, 1.0),
+            ] {
+                let note_beat = beat as f64 * 2.0 + offset;
+                trend.observe_update(
+                    &[ScoringFeedback {
+                        result: HitResult {
+                            expected_id: Some(format!("{midi_note}-{beat}")),
+                            expected_beat: Some(note_beat),
+                            expected_timestamp_ms: Some(note_beat * 1_000.0),
+                            observed_ms: Some(note_beat * 1_000.0 + error),
+                            actual_timestamp_ms: Some(note_beat * 1_000.0 + error),
+                            error_ms: Some(error),
+                            window_ms: 100.0,
+                            instrument,
+                            midi_note: Some(midi_note),
+                            judgement: Judgement::Perfect,
+                            excellent: false,
+                            note_score: 100.0,
+                            missed: false,
+                        },
+                        confirmed: true,
+                    }],
+                    false,
+                );
+            }
+        }
+        let expected = two_note_bar();
+        let tempo_map = [TempoChange {
+            tick: 0,
+            beat: 0.0,
+            bpm: 60.0,
+        }];
+        let origin = 1_000.0;
+        let mut scorer = IncrementalScorer::new(
+            &expected,
+            60.0,
+            origin,
+            ScoringConfig::default(),
+            &tempo_map,
+        );
+        scorer.observe(observed_at(origin), origin).unwrap();
+        assert!(
+            scorer.unsettled_expected() > 0,
+            "the outgoing result must drain"
+        );
+        trend.reset_for(TimingTrendBoundary::AttemptComplete);
+        let mut ledger = DrainLedger {
+            last_revision: Cell::new(scorer.revision()),
+            scorer,
+            origin_ms: origin,
+            sequence: Arc::new(BarSequence::new(&paradiddle(), &[0])),
+            completion: Repetition::Fixed(1).completion(),
+            completed_timing: trend.completed_context(),
+            metronome: MetronomeSupport::Off,
+            input_setup_evidence: coach_run::InputSetupEvidence::default().launch(10, false),
+            gap: GapFeedbackContext {
+                cycle: GapCycle::default(),
+                bar_origin: 0,
+            },
+            settled_event_ids: Vec::new(),
+        };
+        assert_eq!(
+            ExecutionStart::resolve(CountIn::Off, true),
+            ExecutionStart::Seamless
+        );
+        trend.reset_for(TimingTrendBoundary::AttemptStart);
+        assert_eq!(trend.completed_context(), None);
+        ledger
+            .scorer
+            .advance_event_time(origin + 1_000.0 + 2.0 * DEFAULT_MATCH_MS)
+            .unwrap();
+        assert_eq!(ledger.scorer.finish().unwrap().matched, 1);
+        let outgoing = ledger
+            .completed_timing
+            .expect("the scorer owns its voice trend");
+        assert_eq!(outgoing.snapshot.voice_sample_count(TimingVoice::Kick), 8);
+        assert_eq!(outgoing.snapshot.voice_sample_count(TimingVoice::HiHat), 8);
+        assert!(outgoing.snapshot.voice_bias(TimingVoice::Kick) < -20.0);
+        assert!(outgoing.snapshot.voice_bias(TimingVoice::HiHat).abs() < 5.0);
+    }
+
+    #[test]
     fn unsettled_drain_setup_change_cannot_recur_with_clean_original_input() {
         let expected = two_note_bar();
         let tempo_map = [TempoChange {
@@ -7032,6 +7133,7 @@ mod tests {
             origin_ms: origin,
             sequence: Arc::new(BarSequence::new(&paradiddle(), &[0])),
             completion: Repetition::Fixed(1).completion(),
+            completed_timing: None,
             metronome: MetronomeSupport::Click,
             input_setup_evidence: coach_run::InputSetupEvidence::default().launch(10, false),
             gap: GapFeedbackContext {
