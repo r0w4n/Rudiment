@@ -82,6 +82,7 @@ const BRIDGE_SURFACE: Record<string, string> = {
   savedOnboardingSkip: 'function',
   scrollScoreToBeat: 'function',
   selectMidi: 'function',
+  selectedMidiInputId: 'function',
   selectProfile: 'function',
   sessionLoadStats: 'function',
   setAdaptiveFocusBar: 'function',

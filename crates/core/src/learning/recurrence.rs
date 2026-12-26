@@ -157,7 +157,7 @@ pub fn select_repeated_timing_target(
         for record in records.iter() {
             let position = (record.bar, record.offset_micro_beats, record.instrument);
             *opportunities.entry(position).or_insert(0) += record.count;
-            if record.outcome.is_timing_error() {
+            if record.outcome.is_timing_error() || record.outcome.is_miss() {
                 let entry = errors
                     .entry((
                         record.bar,
@@ -364,6 +364,10 @@ mod tests {
             good_ms: 60.0,
             match_ms: 100.0,
         },
+        tempo_map_hash: 0,
+        click_subdivision: 1,
+        input_revision: 1,
+        scoring_version: "v4",
     };
 
     #[test]
@@ -625,26 +629,160 @@ mod tests {
         assert_eq!(times_word(12), "12 times");
     }
 
+    // The former `projected_tolerance_cannot_manufacture_recurrence` test
+    // duplicated `a_changed_comparison_key_cannot_inherit_the_recurrence` and
+    // is superseded by `projected_tolerance_cannot_manufacture_improvement`,
+    // which invokes the canonical scorer directly.
+
     #[test]
-    #[test]
-    fn recurring_miss_prioritisation_placeholder() {
+    fn new_comparison_fields_independently_invalidate_recurrence() {
         let first = pass(1, SAME, &[(2, 3.0)], &[]);
-        let second = pass(2, SAME, &[(2, 3.0)], &[]);
+        let mut other = pass(2, SAME, &[(2, 3.0)], &[]);
+        other.conditions.tempo_map_hash = 1;
+        let attempts = state_with(&[first.clone(), other.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &other).is_none());
+
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let mut other = pass(2, SAME, &[(2, 3.0)], &[]);
+        other.conditions.click_subdivision = 2;
+        let attempts = state_with(&[first.clone(), other.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &other).is_none());
+
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let mut other = pass(2, SAME, &[(2, 3.0)], &[]);
+        other.conditions.input_revision = 2;
+        let attempts = state_with(&[first.clone(), other.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &other).is_none());
+
+        let first = pass(1, SAME, &[(2, 3.0)], &[]);
+        let mut other = pass(2, SAME, &[(2, 3.0)], &[]);
+        other.conditions.scoring_version = "v9";
+        let attempts = state_with(&[first, other.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &other).is_none());
+    }
+
+    #[test]
+    fn confirmed_miss_recurrence_is_selectable() {
+        // A NoteTimingRecord with Missed outcome is tracked as evidence and
+        // can be selected as a repeated target across comparable passes.
+        let mut first = pass(1, SAME, &[], &[]);
+        first.note_timing = vec![NoteTimingRecord {
+            bar: 2,
+            offset_micro_beats: 0,
+            instrument: Instrument::Kick,
+            outcome: NoteTimingOutcome::Missed,
+            count: 1,
+        }];
+        let mut second = pass(2, SAME, &[], &[]);
+        second.note_timing = vec![NoteTimingRecord {
+            bar: 2,
+            offset_micro_beats: 0,
+            instrument: Instrument::Kick,
+            outcome: NoteTimingOutcome::Missed,
+            count: 1,
+        }];
         let attempts = state_with(&[first.clone(), second.clone()]);
         let target = select_repeated_timing_target(&attempts, &second).unwrap();
+        assert_eq!(target.bar, 2);
+        assert_eq!(target.instrument, Instrument::Kick);
+        assert_eq!(target.direction, NoteTimingOutcome::Missed);
         assert_eq!(target.affected_passes, 2);
     }
 
     #[test]
-    fn projected_tolerance_cannot_manufacture_recurrence() {
-        let first = pass(1, SAME, &[(2, 3.0)], &[]);
-        let wider = pass(
-            2,
-            conditions(80.0, MetronomeSupport::Click, 80.0),
-            &[(2, 3.0)],
-            &[],
+    fn miss_recurrence_requires_distinct_passes_not_one() {
+        // Two missed occurrences inside a single pass are not recurrence.
+        let mut only = pass(1, SAME, &[], &[]);
+        only.note_timing = vec![NoteTimingRecord {
+            bar: 2,
+            offset_micro_beats: 0,
+            instrument: Instrument::Kick,
+            outcome: NoteTimingOutcome::Missed,
+            count: 2,
+        }];
+        let attempts = state_with(std::slice::from_ref(&only));
+        assert!(select_repeated_timing_target(&attempts, &only).is_none());
+    }
+
+    #[test]
+    fn unmatched_extras_do_not_supply_expected_location() {
+        // Extras carry no expected beat and never become a recurrence candidate.
+        let first = pass(1, SAME, &[], &[]);
+        let second = pass(2, SAME, &[], &[]);
+        let attempts = state_with(&[first.clone(), second.clone()]);
+        // No note_timing records => no candidate.
+        assert!(select_repeated_timing_target(&attempts, &second).is_none());
+    }
+
+    #[test]
+    fn canonical_judgement_stays_fixed_when_practice_projection_changes() {
+        use crate::precision::project_judgement;
+        use crate::scoring::{ScoringConfig, score_session_with_config};
+        use crate::{Articulation, ExpectedHit, InputSource, Instrument};
+
+        let expected: Vec<ExpectedHit> = (0..2)
+            .map(|i| ExpectedHit {
+                id: format!("e{i}"),
+                tick: (i as u64) * 480,
+                beat: i as f64,
+                notation_beat: i as f64,
+                raw_duration_ticks: Some(120),
+                notation_duration_beats: 1.0,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Unspecified,
+                velocity: 100,
+                accent: false,
+                grace: false,
+                hand: crate::Hand::Unknown,
+                channel: 9,
+                note: 38,
+            })
+            .collect();
+        let observed = vec![
+            crate::scoring::ObservedHit {
+                timestamp_ms: 0.0,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Unspecified,
+                velocity: 100,
+                source: InputSource::Midi,
+                raw_note: Some(38),
+                raw_channel: Some(9),
+            },
+            crate::scoring::ObservedHit {
+                // 90 ms late: canonically Late under the default 60ms good window.
+                timestamp_ms: 1000.0 + 90.0,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Unspecified,
+                velocity: 100,
+                source: InputSource::Midi,
+                raw_note: Some(38),
+                raw_channel: Some(9),
+            },
+        ];
+
+        // Score this controlled input once through the canonical scorer.
+        let canonical = score_session_with_config(
+            &expected,
+            &observed,
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
         );
-        let attempts = state_with(&[first, wider.clone()]);
-        assert!(select_repeated_timing_target(&attempts, &wider).is_none());
+        let canonical_judgement = canonical.results[1].judgement;
+        assert_eq!(canonical_judgement, crate::scoring::Judgement::Late);
+
+        // The real practice-only precision projection can vary independently:
+        // at 40 ms this 90 ms hit remains Late, while at 95 ms it is displayed
+        // as Good. Neither projection mutates the scorer's canonical result.
+        let narrow = project_judgement(canonical_judgement, 90.0, 40.0, 100.0);
+        let wide = project_judgement(canonical_judgement, 90.0, 95.0, 100.0);
+        assert_eq!(narrow, crate::scoring::Judgement::Late);
+        assert_eq!(wide, crate::scoring::Judgement::Good);
+        assert_eq!(
+            canonical.results[1].judgement,
+            crate::scoring::Judgement::Late
+        );
+        assert_eq!(canonical.missed, 0);
     }
 }

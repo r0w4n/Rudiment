@@ -11,7 +11,7 @@ use rudiment_core::learning::{
 };
 use rudiment_core::practice::{CountIn, ExecutionStart, total_bars};
 use rudiment_core::precision::context_cap_ms;
-use rudiment_core::{DEFAULT_MATCH_MS, Exercise};
+use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SCORING_VERSION};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use wasm_bindgen_futures::spawn_local;
@@ -23,7 +23,8 @@ use crate::coach_trial::{
     TrialBoundaryAction, TrialPrompt, apply_metronome_support, resolve_practice_tolerance,
     restore_metronome_support, trial_boundary_action,
 };
-use crate::{AdaptiveAdvance, StartRun, TrialBegin, stop_audio};
+use crate::midi::input_setup_revision;
+use crate::{AdaptiveAdvance, StartRun, TrialBegin, selected_midi_input_id, stop_audio};
 
 /// Free handles the focused-trial observer reads from `App`.
 pub(super) struct TrialObserverInputs {
@@ -243,6 +244,7 @@ pub(super) struct TrialAdvanceInputs {
     pub(super) run_metronome: Rc<Cell<rudiment_core::learning::MetronomeSupport>>,
     pub(super) drained_metronome: Rc<Cell<Option<rudiment_core::learning::MetronomeSupport>>>,
     pub(super) exercise: RwSignal<Exercise>,
+    pub(super) midi_bindings: RwSignal<Vec<rudiment_core::MidiBinding>>,
     pub(super) bar_sequence: Memo<std::sync::Arc<rudiment_core::practice::BarSequence>>,
     pub(super) bpm: RwSignal<f64>,
     pub(super) precision_tolerance: RwSignal<f64>,
@@ -250,6 +252,7 @@ pub(super) struct TrialAdvanceInputs {
     pub(super) count_in: RwSignal<u8>,
     pub(super) excellent_ms: RwSignal<f64>,
     pub(super) on_time_ms: RwSignal<f64>,
+    pub(super) subdivision: RwSignal<u8>,
 }
 
 /// #362: boundary consumer for the focused trial.
@@ -270,6 +273,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         run_metronome,
         drained_metronome,
         exercise,
+        midi_bindings,
         bar_sequence,
         bpm,
         precision_tolerance,
@@ -277,6 +281,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         count_in,
         excellent_ms,
         on_time_ms,
+        subdivision,
     } = inputs;
     Rc::new(move |summary, placeholder_running| {
         // Consume any retained-attempt conditions first so an early return
@@ -315,6 +320,20 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
                 good_ms: on_time_ms.get_untracked(),
                 match_ms: DEFAULT_MATCH_MS,
             },
+            tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
+                h.wrapping_mul(31)
+                    .wrapping_add(c.tick)
+                    .wrapping_mul(31)
+                    .wrapping_add(c.beat.to_bits())
+                    .wrapping_mul(31)
+                    .wrapping_add(c.bpm.to_bits())
+            }),
+            click_subdivision: subdivision.get_untracked(),
+            input_revision: input_setup_revision(
+                selected_midi_input_id().as_deref(),
+                &midi_bindings.get_untracked(),
+            ),
+            scoring_version: SCORING_VERSION,
         };
         let attempt = diagnosis_attempt.get() + 1;
         diagnosis_attempt.set(attempt);
@@ -376,6 +395,7 @@ pub(super) struct TrialBeginInputs {
     pub(super) loops: RwSignal<u8>,
     pub(super) precision_tolerance: RwSignal<f64>,
     pub(super) exercise: RwSignal<Exercise>,
+    pub(super) midi_bindings: RwSignal<Vec<rudiment_core::MidiBinding>>,
     pub(super) bpm: RwSignal<f64>,
     pub(super) metronome: RwSignal<bool>,
     pub(super) subdivision: RwSignal<u8>,
@@ -404,6 +424,7 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
         loops,
         precision_tolerance,
         exercise,
+        midi_bindings,
         bpm,
         metronome,
         subdivision,
@@ -442,6 +463,20 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
                 good_ms: on_time_ms.get_untracked(),
                 match_ms: DEFAULT_MATCH_MS,
             },
+            tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
+                h.wrapping_mul(31)
+                    .wrapping_add(c.tick)
+                    .wrapping_mul(31)
+                    .wrapping_add(c.beat.to_bits())
+                    .wrapping_mul(31)
+                    .wrapping_add(c.bpm.to_bits())
+            }),
+            click_subdivision: subdivision.get_untracked(),
+            input_revision: input_setup_revision(
+                selected_midi_input_id().as_deref(),
+                &midi_bindings.get_untracked(),
+            ),
+            scoring_version: SCORING_VERSION,
         };
         // An empty selection is "all bars"; expand it so the baseline and
         // reassessment compare against the actual full context instead of
