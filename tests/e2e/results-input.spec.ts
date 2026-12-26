@@ -144,6 +144,93 @@ test('a completed performance keeps its note feedback until the next performance
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
 
+test('authored dynamics appear only from matched same-pad MIDI contrast', async ({ page }) => {
+  await page.addInitScript(() => {
+    const input = {
+      id: 'issue-565-kit',
+      name: 'Issue 565 Kit',
+      manufacturer: 'Rudiment',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null as null | ((event: { data: Uint8Array; timeStamp: number }) => void),
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+      addEventListener: (type: string, listener: (event: { data: Uint8Array; timeStamp: number }) => void) => {
+        if (type === 'midimessage') input.onmidimessage = listener;
+      },
+      removeEventListener: (type: string) => {
+        if (type === 'midimessage') input.onmidimessage = null;
+      },
+      dispatch: (data: number[]) =>
+        input.onmidimessage?.({
+          data: new Uint8Array(data),
+          timeStamp: performance.now(),
+        }),
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', {
+      configurable: true,
+      value: async () => access,
+    });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+    Object.assign(window, { __issue565Input: input });
+  });
+
+  await page.goto('/');
+  await expect(page.locator('#onboarding .midi-state')).toContainText('Issue 565 Kit · connected');
+  await setTempo(page, '240');
+  await page.locator('#visual-metronome').click();
+  await setCountIn(page, '0');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await page.evaluate(async () => {
+    const app = (window as any).rudiment;
+    const input = (window as any).__issue565Input;
+    const raf = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const deadline = performance.now() + 10_000;
+    while (
+      (!Number.isFinite(app.currentAudioBeat()) || app.currentAudioBeat() <= 0.05) &&
+      performance.now() < deadline
+    ) {
+      await raf();
+    }
+    if (!Number.isFinite(app.currentAudioBeat())) {
+      throw new Error('The authoritative audio beat was not available to the MIDI driver.');
+    }
+    // The first onset may already have passed when the start control settles.
+    // Later downbeats still provide more than the minimum matched accent and
+    // tap samples on the authored single-paradiddle snare pad.
+    const firstHalfBeat = Math.max(1, Math.ceil(app.currentAudioBeat() * 2));
+    let delivered = 0;
+    for (let halfBeat = firstHalfBeat; halfBeat < 32; halfBeat += 1) {
+      const target = halfBeat / 2;
+      while (app.currentAudioBeat() < target) await raf();
+      input.dispatch([0x99, 38, halfBeat % 4 === 0 ? 110 : 80]);
+      delivered += 1;
+    }
+    if (!delivered) throw new Error('The scripted MIDI driver did not deliver any strokes.');
+  });
+
+  const result = page.getByRole('dialog', { name: 'Session Complete' });
+  await expect(result).toBeVisible({ timeout: 15_000 });
+  await expect(result.locator('.dynamics-result')).toHaveText(
+    'Accents showed clear velocity contrast with taps.',
+  );
+});
+
 test('a drum hit starts practice from idle',async({page})=>{
   await page.goto('/');
   await page.getByRole('button',{name:'Open settings'}).click();
@@ -217,6 +304,7 @@ test('a run with no drum input never shows hit circles',async({page})=>{
   await expect(page.getByRole('dialog',{name:'Session Complete'})).toBeVisible({timeout:10000});
   await expect(page.locator('.judgement-halo')).toHaveCount(0);
   await expect(page.locator('.missed-note-marker')).toHaveCount(0);
+  await expect(page.locator('.dynamics-result')).toHaveCount(0);
 });
 
 // The catalogue-wide engraving walk performs real engraving work for the whole

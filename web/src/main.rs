@@ -18,13 +18,14 @@ use rudiment_core::learning::{
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
     ExecutionStart, GapCycle, Repetition, ScoringHit, Subdivision, Tempo, beats_per_bar,
-    carry_after_retry, chunk_completed_bars, exercise_beats, expanded_sequence_scoring_hits,
-    expanded_sequence_tempo_map, expected_notes_per_bar, legacy_selected_bars, repeat_bar_segment,
-    retime_tempo_map, scaled_sequence_tempo_map, scaled_tempo_map, scoring_hits_in_bar, total_bars,
+    carry_after_retry, chunk_completed_bars, exercise_beats, expanded_sequence_hits,
+    expanded_sequence_scoring_hits, expanded_sequence_tempo_map, expected_notes_per_bar,
+    legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_sequence_tempo_map,
+    scaled_tempo_map, scoring_hits_in_bar, total_bars,
 };
 #[cfg(test)]
 use rudiment_core::practice::{
-    TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, expanded_sequence_hits, hits_in_bar,
+    TEMPO_MAX_BPM as TEMPO_MAX, TEMPO_MIN_BPM as TEMPO_MIN, hits_in_bar,
 };
 use rudiment_core::precision::{PrecisionState, PrecisionTracker, context_cap_ms};
 #[cfg(test)]
@@ -64,6 +65,7 @@ mod coach_trend;
 mod coach_trial;
 mod coach_ui;
 mod diagnostics;
+mod dynamics_feedback;
 mod execution;
 /// Learning Paths domain/data layer (issue 165): pure path definitions and
 /// selectors over the canonical built-in catalogue and saved performance
@@ -1111,6 +1113,7 @@ fn App() -> impl IntoView {
     let input_mode = RwSignal::new(InputSource::Demo);
     let result = RwSignal::new(None::<SessionRecord>);
     let historical_result = RwSignal::new(None::<SessionRecord>);
+    let attempt_dynamics_feedback = RwSignal::new(None::<String>);
     let displayed_result = Signal::derive(move || historical_result.get().or_else(|| result.get()));
     let history = RwSignal::new(Vec::<SessionRecord>::new());
     let warm_up_active = RwSignal::new(false);
@@ -1835,6 +1838,24 @@ fn App() -> impl IntoView {
                 Some(attempt_aggregate.aggregates()),
             )
         };
+        let dynamics_line = if attempt_aggregate.is_empty() {
+            let current_exercise = exercise.get_untracked();
+            let expected = expanded_sequence_hits(
+                &current_exercise,
+                &bar_sequence.get_untracked(),
+                loops.get_untracked(),
+            );
+            dynamics_feedback::attempt_feedback_line(
+                &current_exercise.id,
+                input_mode.get_untracked(),
+                &expected,
+                &summary.results,
+                &observed.get_untracked(),
+            )
+        } else {
+            None
+        };
+        attempt_dynamics_feedback.set(dynamics_line);
         // #361: observe the settled attempt boundary. This only produces a
         // dismissible prompt from recorded evidence; it never changes the run,
         // tempo, metronome, precision or the adaptive controller. It is dormant
@@ -6235,6 +6256,9 @@ fn App() -> impl IntoView {
                         <span><strong>"Average timing"</strong>{diagnostic.average_label()}</span>
                         {diagnostic.consistency_label().map(|label|view!{<span><strong>"Consistency"</strong>{label}</span>})}
                       </div>
+                    })}
+                    {move || (historical_result.get().is_none() && displayed_result.get().is_some()).then(||attempt_dynamics_feedback.get()).flatten().map(|line|view!{
+                      <p class="dynamics-result" role="status">{line}</p>
                     })}
                   </section>
                 </div>
