@@ -24,7 +24,7 @@ use crate::coach_trial::{
     restore_metronome_support, trial_boundary_action,
 };
 use crate::midi::input_setup_revision;
-use crate::{AdaptiveAdvance, StartRun, TrialBegin, configured_midi_input_id, stop_audio};
+use crate::{AdaptiveAdvance, StartRun, TrialBegin, selected_midi_input_id, stop_audio};
 
 /// Free handles the focused-trial observer reads from `App`.
 pub(super) struct TrialObserverInputs {
@@ -330,7 +330,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
             }),
             click_subdivision: subdivision.get_untracked(),
             input_revision: input_setup_revision(
-                configured_midi_input_id().as_deref(),
+                selected_midi_input_id().as_deref(),
                 &midi_bindings.get_untracked(),
             ),
             scoring_version: SCORING_VERSION,
@@ -473,7 +473,7 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
             }),
             click_subdivision: subdivision.get_untracked(),
             input_revision: input_setup_revision(
-                configured_midi_input_id().as_deref(),
+                selected_midi_input_id().as_deref(),
                 &midi_bindings.get_untracked(),
             ),
             scoring_version: SCORING_VERSION,

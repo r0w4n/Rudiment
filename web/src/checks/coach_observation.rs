@@ -632,6 +632,189 @@
     }
 
     #[test]
+    fn real_scorer_miss_recurrence_keeps_expected_identity_and_ignores_extras() {
+        use rudiment_core::learning::{
+            NoteTimingOutcome, PracticeConditions, select_repeated_timing_target,
+        };
+        use rudiment_core::scoring::{ScoringConfig, score_session_with_config};
+
+        let expected = vec![rudiment_core::ExpectedHit {
+            id: "required-snare".into(),
+            tick: 480,
+            beat: 1.0,
+            notation_beat: 1.0,
+            raw_duration_ticks: None,
+            notation_duration_beats: 0.25,
+            instrument: Instrument::Snare,
+            articulation: rudiment_core::Articulation::Unspecified,
+            velocity: 100,
+            accent: false,
+            grace: false,
+            hand: rudiment_core::Hand::Unknown,
+            channel: 10,
+            note: 38,
+        }];
+        // Both actual events are kicks: one conflicts with the required snare,
+        // and one is unmatched. Neither has a legitimate expected-note identity.
+        let observed = vec![
+            rudiment_core::ObservedHit {
+                timestamp_ms: 1_000.0,
+                instrument: Instrument::Kick,
+                articulation: rudiment_core::Articulation::Unspecified,
+                velocity: 100,
+                source: rudiment_core::InputSource::Midi,
+                raw_note: Some(36),
+                raw_channel: Some(10),
+            },
+            rudiment_core::ObservedHit {
+                timestamp_ms: 3_000.0,
+                instrument: Instrument::Kick,
+                articulation: rudiment_core::Articulation::Unspecified,
+                velocity: 100,
+                source: rudiment_core::InputSource::Midi,
+                raw_note: Some(36),
+                raw_channel: Some(10),
+            },
+        ];
+        let conditions = PracticeConditions::new(
+            60.0,
+            MetronomeSupport::Off,
+            DEFAULT_GOOD_MS,
+            100.0,
+        );
+        let mut state = rudiment_core::learning::LearningState::new(4);
+        let mut final_observation = None;
+        for attempt in [40, 41] {
+            let summary = score_session_with_config(
+                &expected,
+                &observed,
+                60.0,
+                0.0,
+                0.0,
+                ScoringConfig::default(),
+            );
+            assert_eq!(summary.missed, 1);
+            assert_eq!(summary.wrong_instrument, 1);
+            assert_eq!(summary.extras, 1);
+            let observation = diagnosis_observation(
+                attempt,
+                "exercise",
+                &[0],
+                conditions,
+                4.0,
+                &summary,
+            );
+            assert_eq!(
+                observation.note_timing,
+                vec![NoteTimingRecord {
+                    bar: 0,
+                    offset_micro_beats: 1_000_000,
+                    instrument: Instrument::Snare,
+                    outcome: NoteTimingOutcome::Missed,
+                    count: 1,
+                }],
+            );
+            state.record(&observation, 0);
+            final_observation = Some(observation);
+        }
+
+        let current = final_observation.expect("two settled observations");
+        let target = select_repeated_timing_target(state.attempts(), &current)
+            .expect("the confirmed required miss recurs across two passes");
+        assert_eq!(target.direction, NoteTimingOutcome::Missed);
+        assert_eq!((target.bar, target.beat_label()), (0, "2".into()));
+        assert_eq!(target.instrument, Instrument::Snare);
+        assert_eq!(target.affected_passes, 2);
+        assert_eq!(target.observed_count, 2);
+    }
+
+    #[test]
+    fn practice_projection_changes_feedback_not_canonical_observation() {
+        use rudiment_core::precision::project_judgement;
+        use rudiment_core::scoring::{ScoringConfig, score_session_with_config};
+
+        let expected = [0u64, 1].map(|index| rudiment_core::ExpectedHit {
+            id: format!("snare-{index}"),
+            tick: index * 480,
+            beat: index as f64,
+            notation_beat: index as f64,
+            raw_duration_ticks: None,
+            notation_duration_beats: 0.25,
+            instrument: Instrument::Snare,
+            articulation: rudiment_core::Articulation::Unspecified,
+            velocity: 100,
+            accent: false,
+            grace: false,
+            hand: rudiment_core::Hand::Unknown,
+            channel: 10,
+            note: 38,
+        });
+        let observed = vec![
+            rudiment_core::ObservedHit {
+                timestamp_ms: 0.0,
+                instrument: Instrument::Snare,
+                articulation: rudiment_core::Articulation::Unspecified,
+                velocity: 100,
+                source: rudiment_core::InputSource::Midi,
+                raw_note: Some(38),
+                raw_channel: Some(10),
+            },
+            rudiment_core::ObservedHit {
+                timestamp_ms: 1_090.0,
+                instrument: Instrument::Snare,
+                articulation: rudiment_core::Articulation::Unspecified,
+                velocity: 100,
+                source: rudiment_core::InputSource::Midi,
+                raw_note: Some(38),
+                raw_channel: Some(10),
+            },
+        ];
+        let summary = score_session_with_config(
+            &expected,
+            &observed,
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+        );
+        let narrow_conditions = PracticeConditions::new(
+            60.0,
+            MetronomeSupport::Off,
+            40.0,
+            100.0,
+        );
+        let wide_conditions = PracticeConditions::new(
+            60.0,
+            MetronomeSupport::Off,
+            95.0,
+            100.0,
+        );
+        let narrow = diagnosis_observation(50, "exercise", &[0], narrow_conditions, 4.0, &summary);
+        let wide = diagnosis_observation(51, "exercise", &[0], wide_conditions, 4.0, &summary);
+
+        assert_eq!(summary.results[1].judgement, Judgement::Late);
+        assert_eq!(narrow.canonical, wide.canonical);
+        assert_eq!(narrow.note_timing, wide.note_timing);
+        assert_eq!(narrow.canonical.late, 1);
+
+        let narrow_feedback = project_judgement(
+            summary.results[1].judgement,
+            summary.results[1].error_ms.unwrap(),
+            narrow.conditions.practice_tolerance_ms,
+            ScoringConfig::default().match_ms,
+        );
+        let wide_feedback = project_judgement(
+            summary.results[1].judgement,
+            summary.results[1].error_ms.unwrap(),
+            wide.conditions.practice_tolerance_ms,
+            ScoringConfig::default().match_ms,
+        );
+        assert_eq!(narrow_feedback, Judgement::Late);
+        assert_eq!(wide_feedback, Judgement::Good);
+        assert_eq!(summary.results[1].judgement, Judgement::Late);
+    }
+
+    #[test]
     fn note_timing_carries_expected_identity_from_matched_hits() {
         // Bar 3 beat 3 is timeline beat 10 in a 4/4 selection from bar 0; a
         // second late snare sits later in score order. Everything else on

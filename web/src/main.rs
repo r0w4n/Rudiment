@@ -371,6 +371,8 @@ extern "C" {
     fn save_library_filters(value: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = configuredMidiInputId)]
     fn configured_midi_input_id() -> Option<String>;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = selectedMidiInputId)]
+    fn selected_midi_input_id() -> Option<String>;
     #[wasm_bindgen(js_namespace = rudiment, js_name = startCalibration)]
     fn start_calibration() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = stopCalibration)]
@@ -1883,7 +1885,7 @@ fn App() -> impl IntoView {
                     }),
                     click_subdivision: subdivision.get_untracked(),
                     input_revision: input_setup_revision(
-                        configured_midi_input_id().as_deref(),
+                        selected_midi_input_id().as_deref(),
                         &midi_bindings.get_untracked(),
                     ),
                     scoring_version: SCORING_VERSION,
@@ -2302,7 +2304,7 @@ fn App() -> impl IntoView {
                             }),
                             click_subdivision: subdivision.get_untracked(),
                             input_revision: input_setup_revision(
-                                configured_midi_input_id().as_deref(),
+                                selected_midi_input_id().as_deref(),
                                 &midi_bindings.get_untracked(),
                             ),
                             scoring_version: SCORING_VERSION,

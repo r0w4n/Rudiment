@@ -714,12 +714,8 @@ mod tests {
     }
 
     #[test]
-    fn projected_tolerance_cannot_manufacture_improvement() {
-        // Canonical scoring is computed by the actual scorer and remains
-        // authoritative: the same observed hits produce identical canonical
-        // judgements regardless of the practice tolerance projected onto
-        // feedback, because canonical windows are fixed by ScoringConfig,
-        // not by practice tolerance.
+    fn canonical_judgement_stays_fixed_when_practice_projection_changes() {
+        use crate::precision::project_judgement;
         use crate::scoring::{ScoringConfig, score_session_with_config};
         use crate::{Articulation, ExpectedHit, InputSource, Instrument};
 
@@ -763,10 +759,8 @@ mod tests {
             },
         ];
 
-        // The canonical scorer's windows are fixed; practice tolerance is
-        // not an input to canonical scoring at all. Scoring the same hits
-        // twice with the identical config yields identical canonical output.
-        let a = score_session_with_config(
+        // Score this controlled input once through the canonical scorer.
+        let canonical = score_session_with_config(
             &expected,
             &observed,
             60.0,
@@ -774,19 +768,20 @@ mod tests {
             0.0,
             ScoringConfig::default(),
         );
-        let b = score_session_with_config(
-            &expected,
-            &observed,
-            60.0,
-            0.0,
-            0.0,
-            ScoringConfig::default(),
+        let canonical_judgement = canonical.results[1].judgement;
+        assert_eq!(canonical_judgement, crate::scoring::Judgement::Late);
+
+        // The real practice-only precision projection can vary independently:
+        // at 40 ms this 90 ms hit remains Late, while at 95 ms it is displayed
+        // as Good. Neither projection mutates the scorer's canonical result.
+        let narrow = project_judgement(canonical_judgement, 90.0, 40.0, 100.0);
+        let wide = project_judgement(canonical_judgement, 90.0, 95.0, 100.0);
+        assert_eq!(narrow, crate::scoring::Judgement::Late);
+        assert_eq!(wide, crate::scoring::Judgement::Good);
+        assert_eq!(
+            canonical.results[1].judgement,
+            crate::scoring::Judgement::Late
         );
-        assert_eq!(a.score, b.score);
-        assert_eq!(a.results, b.results);
-        assert_eq!(a.missed, 0);
-        // The canonical judgement is Late: a projected wider practice
-        // tolerance in the feedback layer cannot turn this into OnTime.
-        assert_eq!(a.results[1].judgement, crate::scoring::Judgement::Late);
+        assert_eq!(canonical.missed, 0);
     }
 }

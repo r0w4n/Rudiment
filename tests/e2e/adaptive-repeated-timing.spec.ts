@@ -92,10 +92,9 @@ type DriveReport = { delivered: number; consumed: number };
 // Drives whole passes of scripted MIDI snare hits against the app's own
 // reference schedule. `audioDiagnostics().referenceSchedule` exposes the
 // exact `performanceTime` at which the transport expects each required
-// note, so dispatching at `performanceTime + lateness` is anchored to the
-// authoritative clock: no wall-clock drift, and no dependency on the
-// audible-beat axis, which caps at `totalBeats` and cannot express a
-// seamless successor. The log refills on every launch (16 notes per pass),
+// note. The schedule may be recorded before cold-start output correlation
+// corrects the run origin, so the driver waits for that correction and
+// re-anchors each pass before dispatching. The log refills on every launch (16 notes per pass),
 // so the driver snapshots any unseen entries each frame, sorts them, and
 // dispatches each once inside its judgement band: on-time beats inside
 // Perfect/Good (<= 55 ms), planned late beats inside (75, 95] ms — within
@@ -133,7 +132,16 @@ async function drivePasses(
       let delivered = 0;
       let consumed = 0;
       while (consumed < total && performance.now() < deadline) {
-        const schedule = app.audioDiagnostics().referenceSchedule as {
+        const diagnostics = app.audioDiagnostics();
+        // On cold start the bridge can initially use a provisional
+        // performance/audio-clock correlation. Rust rebases scoring when the
+        // correlated output arrives; don't consume reference entries until
+        // that correction is settled.
+        if (diagnostics.originProvisional || diagnostics.originPerformanceMs == null) {
+          await raf();
+          continue;
+        }
+        const schedule = diagnostics.referenceSchedule as {
           performanceTime: number;
           beat: number;
         }[];
@@ -153,25 +161,24 @@ async function drivePasses(
           const nextPass = passIndex + 1;
           const fresh = batch.filter((note) => note.time >= passStart);
           if (fresh.length >= beatsPerPass) {
+            const referenceStart = fresh[0].time;
             for (const note of fresh.slice(0, beatsPerPass)) {
               const globalBeat = nextPass * beatsPerPass + note.beat;
               pending.push({
-                time: note.time,
+                time: diagnostics.originPerformanceMs + (note.time - referenceStart),
                 beat: note.beat,
                 late: lateGlobals.has(globalBeat),
                 missed: missedGlobals.has(globalBeat),
               });
             }
             passIndex = nextPass;
-            passStart = pending.length ? Math.max(...pending.map((note) => note.time)) : 0;
+            passStart = Math.max(...fresh.slice(0, beatsPerPass).map((note) => note.time));
           }
         }
         pending.sort((a, b) => a.time - b.time);
         const now = performance.now();
-        // A note is only ripe once its due time (onset, or onset + lateness
-        // for a planned Late) has arrived; the raf loop waits otherwise, so a
-        // late placement is never popped before its offset or after its
-        // judgement band.
+        // Wait until a planned late offset before dispatching, then require
+        // every scripted hit to stay inside the judgement band.
         while (pending.length > 0 && now >= pending[0].time + (pending[0].late ? 75 : 0)) {
           const note = pending.shift()!;
           const latest = note.time + (note.late ? 95 : 55);
@@ -190,6 +197,7 @@ async function drivePasses(
 }
 
 async function startCoachedRun(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.())).toBe('adaptive-kit');
   await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
@@ -213,11 +221,12 @@ test('two comparable passes with the same late snare name it once in both views'
   // Two full passes with the same two late snare positions: source bar 3
   // beat 3 (timeline beat 10) first, and bar 4 beat 2 (timeline beat 13)
   // later in score order.
-  const { consumed } = await drivePasses(page, {
+  const { consumed, delivered } = await drivePasses(page, {
     passes: 2,
     plans: [{ lateBeats: [10, 13] }, { lateBeats: [10, 13] }],
   });
   expect(consumed).toBe(32);
+  expect(delivered).toBe(32);
 
   // The boundary names exactly one target with its source bar and the
   // playable instruction; the click is audible, so it may name the click.
@@ -229,7 +238,6 @@ test('two comparable passes with the same late snare name it once in both views'
   // Just that target: the second recurring position is not named.
   expect(await guidance.textContent()).not.toContain('beat 2 landed late');
   await pauseRun(page);
-
   // The same single line survives the view switch unchanged, in both score
   // views, with no duplicate.
   await selectDisplayMode(page, 'Highway');
@@ -253,15 +261,11 @@ test('comparison input identity follows a MIDI selection change during the sessi
   await installMidiDrumInput(page, '__repeatedTimingMidiInput', ['alternate-kit']);
   await page.addInitScript(() => localStorage.setItem('rudiment-midi-input', 'adaptive-kit'));
   await page.goto('/');
-  await expect
-    .poll(() => page.evaluate(() => (window as any).rudiment?.configuredMidiInputId?.()))
-    .toBe('adaptive-kit');
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.())).toBe('adaptive-kit');
 
   await startCoachedRun(page);
   await page.evaluate(() => (window as any).rudiment.selectMidi('alternate-kit'));
-  await expect
-    .poll(() => page.evaluate(() => (window as any).rudiment?.configuredMidiInputId?.()))
-    .toBe('alternate-kit');
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.())).toBe('alternate-kit');
   await pauseRun(page);
 });
 
@@ -274,7 +278,7 @@ test('two canonically missed notes name the expected source note in both views',
   await enableWrittenNoteReference(page);
   await startCoachedRun(page);
 
-  const { consumed } = await drivePasses(page, {
+  const { consumed, delivered } = await drivePasses(page, {
     passes: 2,
     plans: [
       { lateBeats: [], missedBeats: [10] },
@@ -282,6 +286,7 @@ test('two canonically missed notes name the expected source note in both views',
     ],
   });
   expect(consumed).toBe(32);
+  expect(delivered).toBe(30);
   const guidance = page.locator('.coach-guidance');
   const instruction = 'Bar 3: The snare on beat 3 was missed twice. Play it on beat 3.';
   await expect(guidance).toContainText(instruction, { timeout: 15_000 });
@@ -324,11 +329,12 @@ test('with the click off the instruction refers to the pulse', async ({ page }) 
   await enableWrittenNoteReference(page);
   await startCoachedRun(page);
 
-  const { consumed } = await drivePasses(page, {
+  const { consumed, delivered } = await drivePasses(page, {
     passes: 2,
     plans: [{ lateBeats: [10, 13] }, { lateBeats: [10, 13] }],
   });
   expect(consumed).toBe(32);
+  expect(delivered).toBe(32);
 
   const guidance = page.locator('.coach-guidance');
   await expect(guidance).toContainText('The snare on beat 3 landed late twice. Place it with the pulse.', {
@@ -350,14 +356,14 @@ test('one comparable pass alone is a fact and names no recurrence', async ({ pag
 
   const { consumed } = await drivePasses(page, {
     passes: 1,
-    plans: [{ lateBeats: [10, 13] }],
+    plans: [{ lateBeats: [13] }],
   });
   expect(consumed).toBe(16);
 
   const guidance = page.locator('.coach-guidance');
   // The ordinary factual result is present, but nothing is called repeated.
   await expect(guidance).toContainText('of 16 on time', { timeout: 15_000 });
-  await expect(guidance).toContainText('late in bar 3');
+  await expect(guidance).toContainText('late in bar 4');
   expect(await guidance.textContent()).not.toContain('landed late twice');
   await pauseRun(page);
 });

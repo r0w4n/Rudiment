@@ -21,11 +21,10 @@ use crate::coach_session::{
     AdaptiveSession, PlaceholderChanges, adaptive_count_in_bars, placeholder_matches_decision,
 };
 use crate::coach_status::AdaptiveStatus;
-use crate::configured_midi_input_id;
 use crate::midi::input_setup_revision;
 use crate::{
     AdaptiveAction, AdaptiveAdvance, AdaptiveAttempt, AdaptivePhase, AdaptiveSplash,
-    PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, stop_audio,
+    PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, selected_midi_input_id, stop_audio,
 };
 
 /// Free handles the adaptive boundary consumer reads from `App`.
@@ -123,7 +122,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
             }),
             click_subdivision: subdivision_for_advance.get_untracked(),
             input_revision: input_setup_revision(
-                configured_midi_input_id().as_deref(),
+                selected_midi_input_id().as_deref(),
                 &midi_bindings_for_advance.get_untracked(),
             ),
             scoring_version: SCORING_VERSION,

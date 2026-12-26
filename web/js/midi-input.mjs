@@ -8,6 +8,15 @@ const MIDI_INPUT_ID_KEY = 'rudiment-midi-input';
 const MIDI_INPUT_IDENTITY_KEY = 'rudiment-midi-input-identity';
 
 export function createMidiInput({ performanceProfile }) {
+  // Keep the saved preference snapshot for onboarding's missing-device
+  // detection. Runtime comparison evidence uses selectedMidiInputId below.
+  const initiallyConfiguredMidiInputId = (() => {
+    try {
+      return localStorage.getItem(MIDI_INPUT_ID_KEY);
+    } catch {
+      return null;
+    }
+  })();
   let selectedInput = null, midiCallback = null, midiBound = false;
   const portInfo = input => ({ id: input.id, name: input.name || 'Unnamed MIDI input', manufacturer: input.manufacturer || 'Unknown manufacturer', state: input.state, connection: input.connection });
   const connectedMidiInputs = () => WebMidi.inputs.filter(input => input.state === 'connected' && input.connection === 'open');
@@ -98,7 +107,8 @@ export function createMidiInput({ performanceProfile }) {
   return {
     MIDI_INPUT_ID_KEY,
     MIDI_INPUT_IDENTITY_KEY,
-    configuredMidiInputId: () => selectedInput?.id || null,
+    initiallyConfiguredMidiInputId,
+    selectedMidiInputId: () => selectedInput?.id || null,
     connectMidi,
     autoConnectMidi,
     selectMidi,
