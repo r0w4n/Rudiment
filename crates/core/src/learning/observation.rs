@@ -241,13 +241,14 @@ impl NoteTimingOutcome {
 }
 
 /// One expected note's aggregated timing outcome for one attempt, carrying the
-/// original expected note identity (#677).
+/// original expected note identity and authored sequence order (#677–#678).
 ///
 /// `bar` is the source bar (0-based) so a non-contiguous selection keeps its
 /// authored numbering, and `offset_micro_beats` is the note's position inside
 /// that bar as integer micro-beats, so identity is deterministic and free of
 /// floating-point ordering. Notes that repeat at the same bar position with the
-/// same instrument are aggregated in `count`.
+/// same instrument and outcome are aggregated in `count`; `authored_order`
+/// preserves the expected-note sequence for simultaneous-note tie breaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NoteTimingRecord {
     pub bar: usize,
@@ -255,6 +256,9 @@ pub struct NoteTimingRecord {
     pub instrument: Instrument,
     pub outcome: NoteTimingOutcome,
     pub count: u32,
+    /// Stable position in the authored expected-note sequence. Used only to
+    /// break ties between simultaneous source notes.
+    pub authored_order: usize,
 }
 
 impl NoteTimingRecord {

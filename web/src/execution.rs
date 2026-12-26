@@ -285,7 +285,7 @@ pub(super) struct RepeatAttemptAggregate {
     /// Per-note matched timing outcomes keyed by expected note identity
     /// (#677). Bounded by the selection's note positions and outcomes, not by
     /// attempts: repeated notes aggregate their counts.
-    note_timing: BTreeMap<(usize, i64, Instrument, NoteTimingOutcome), u32>,
+    note_timing: BTreeMap<(usize, i64, Instrument, NoteTimingOutcome), (u32, usize)>,
 }
 
 impl RepeatAttemptAggregate {
@@ -313,7 +313,7 @@ impl RepeatAttemptAggregate {
             bar_beats,
             performed_bars,
         ) {
-            *self
+            let entry = self
                 .note_timing
                 .entry((
                     record.bar,
@@ -321,7 +321,9 @@ impl RepeatAttemptAggregate {
                     record.instrument,
                     record.outcome,
                 ))
-                .or_insert(0) += record.count;
+                .or_insert((0, record.authored_order));
+            entry.0 += record.count;
+            entry.1 = entry.1.min(record.authored_order);
         }
         for result in &summary.results {
             self.canonical.record(result.judgement);
@@ -445,12 +447,15 @@ impl RepeatAttemptAggregate {
             .note_timing
             .iter()
             .map(
-                |((bar, offset_micro_beats, instrument, outcome), count)| NoteTimingRecord {
-                    bar: *bar,
-                    offset_micro_beats: *offset_micro_beats,
-                    instrument: *instrument,
-                    outcome: *outcome,
-                    count: *count,
+                |((bar, offset_micro_beats, instrument, outcome), (count, authored_order))| {
+                    NoteTimingRecord {
+                        bar: *bar,
+                        offset_micro_beats: *offset_micro_beats,
+                        instrument: *instrument,
+                        outcome: *outcome,
+                        count: *count,
+                        authored_order: *authored_order,
+                    }
                 },
             )
             .collect();

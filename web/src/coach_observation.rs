@@ -338,8 +338,9 @@ pub(super) fn diagnosis_note_timing(
     let Some(bar_map) = DiagnosisBarMap::new(bar_beats, performed_bars) else {
         return Vec::new();
     };
-    let mut notes: BTreeMap<(usize, i64, Instrument, NoteTimingOutcome), u32> = BTreeMap::new();
-    for result in results {
+    let mut notes: BTreeMap<(usize, i64, Instrument, NoteTimingOutcome), (u32, usize)> =
+        BTreeMap::new();
+    for (authored_order, result) in results.iter().enumerate() {
         let outcome = match result.judgement {
             Judgement::Late => NoteTimingOutcome::Late,
             Judgement::Early => NoteTimingOutcome::Early,
@@ -355,19 +356,24 @@ pub(super) fn diagnosis_note_timing(
         }) else {
             continue;
         };
-        *notes
+        let entry = notes
             .entry((bar, offset_micro_beats, result.instrument, outcome))
-            .or_insert(0) += 1;
+            .or_insert((0, authored_order));
+        entry.0 += 1;
+        entry.1 = entry.1.min(authored_order);
     }
     notes
         .into_iter()
         .map(
-            |((bar, offset_micro_beats, instrument, outcome), count)| NoteTimingRecord {
-                bar,
-                offset_micro_beats,
-                instrument,
-                outcome,
-                count,
+            |((bar, offset_micro_beats, instrument, outcome), (count, authored_order))| {
+                NoteTimingRecord {
+                    bar,
+                    offset_micro_beats,
+                    instrument,
+                    outcome,
+                    count,
+                    authored_order,
+                }
             },
         )
         .collect()
