@@ -9,7 +9,7 @@
 //! it never parses the policy's English summary, and no field promises that a
 //! further pass will be accepted.
 
-use super::observation::{AttemptObservation, AttemptOutcome, MetronomeSupport};
+use super::observation::{AttemptObservation, AttemptOutcome, MetronomeSupport, NoteTimingOutcome};
 use super::policy::{
     LearningPolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope, PrecisionRequest,
     TempoRequest,
@@ -605,15 +605,26 @@ fn click_phrase(metronome: MetronomeSupport) -> &'static str {
 /// happened and where to place it. With no audible click it refers to the
 /// pulse instead of claiming a click.
 fn repeated_timing_sentence(target: &RepeatedTimingTarget, metronome: MetronomeSupport) -> String {
-    format!(
-        "Bar {}: The {} on beat {} landed {} {}. Place it with the {}.",
-        target.bar + 1,
-        super::recurrence::instrument_label(target.instrument),
-        target.beat_label(),
-        target.direction.direction_word(),
-        super::recurrence::times_word(target.observed_count),
-        super::recurrence::placement_word(metronome),
-    )
+    if target.direction == NoteTimingOutcome::Missed {
+        format!(
+            "Bar {}: The {} on beat {} was missed {}. Play it on beat {}.",
+            target.bar + 1,
+            super::recurrence::instrument_label(target.instrument),
+            target.beat_label(),
+            super::recurrence::times_word(target.observed_count),
+            target.beat_label(),
+        )
+    } else {
+        format!(
+            "Bar {}: The {} on beat {} landed {} {}. Place it with the {}.",
+            target.bar + 1,
+            super::recurrence::instrument_label(target.instrument),
+            target.beat_label(),
+            target.direction.direction_word(),
+            super::recurrence::times_word(target.observed_count),
+            super::recurrence::placement_word(metronome),
+        )
+    }
 }
 
 fn hit_bar_sentence(bars: &[BarHitCount], direction: &str) -> String {

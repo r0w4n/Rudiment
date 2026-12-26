@@ -375,7 +375,9 @@ impl FeedbackPresenter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rudiment_core::{Articulation, Exercise, ExpectedHit, Hand, Instrument, Judgement};
+    use rudiment_core::{
+        Articulation, Exercise, ExpectedHit, Hand, Instrument, Judgement, ScoringFeedback,
+    };
 
     fn exercise_with_bars(bars: usize) -> Exercise {
         let hits = (0..bars)
@@ -434,6 +436,81 @@ mod tests {
             },
             confirmed: true,
         }
+    }
+
+    #[test]
+    fn practice_projection_changes_feedback_not_canonical_scoring_or_observation() {
+        use rudiment_core::learning::{
+            CanonicalAttemptResult, MetronomeSupport, PracticeConditions,
+        };
+        use rudiment_core::scoring::{ScoringConfig, score_session_with_config};
+        use rudiment_core::{InputSource, ObservedHit};
+
+        let exercise = exercise_with_bars(1);
+        let observed = vec![ObservedHit {
+            timestamp_ms: 45.0,
+            instrument: Instrument::Snare,
+            articulation: Articulation::Unspecified,
+            velocity: 100,
+            source: InputSource::Midi,
+            raw_note: Some(38),
+            raw_channel: Some(10),
+        }];
+        let summary = score_session_with_config(
+            &exercise.hits,
+            &observed,
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+        );
+        assert_eq!(summary.results[0].judgement, Judgement::Good);
+        let feedback = [ScoringFeedback {
+            result: summary.results[0].clone(),
+            confirmed: true,
+        }];
+        let sequence = BarSequence::new(&exercise, &[0]);
+        let canonical_live = live_feedback_from_scoring(
+            &feedback,
+            &sequence,
+            60.0,
+            &[],
+            0.0,
+            0.0,
+            GapFeedbackContext {
+                cycle: GapCycle::default(),
+                bar_origin: 0,
+            },
+        );
+        let narrow_feedback = project_live_for_display(&canonical_live, 30.0);
+        let wide_feedback = project_live_for_display(&canonical_live, 60.0);
+        assert_eq!(narrow_feedback[0].judgement, Judgement::Late);
+        assert_eq!(wide_feedback[0].judgement, Judgement::Good);
+
+        let conditions = |practice_tolerance_ms| {
+            PracticeConditions::new(60.0, MetronomeSupport::Off, practice_tolerance_ms, 100.0)
+        };
+        let narrow_observation = crate::coach_observation::diagnosis_observation(
+            1,
+            "test",
+            &[0],
+            conditions(30.0),
+            4.0,
+            &summary,
+        );
+        let wide_observation = crate::coach_observation::diagnosis_observation(
+            1,
+            "test",
+            &[0],
+            conditions(60.0),
+            4.0,
+            &summary,
+        );
+        assert_eq!(
+            CanonicalAttemptResult::from_results(summary.expected, &summary.results),
+            narrow_observation.canonical
+        );
+        assert_eq!(narrow_observation.canonical, wide_observation.canonical);
     }
 
     #[test]
