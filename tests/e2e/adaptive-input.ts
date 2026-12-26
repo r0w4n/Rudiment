@@ -123,8 +123,8 @@ export async function installMidiDrumInput(
         close: async () => port,
         addEventListener: () => {},
         removeEventListener: () => {},
-        dispatch(data: number[]) {
-          port.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() });
+        dispatch(data: number[], timestamp = performance.now()) {
+          port.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp });
         },
       };
       return port;

@@ -168,9 +168,11 @@ async function enableWrittenNoteReference(page: Page): Promise<void> {
 
 type PassPlan = {
   lateBeats: number[];
+  earlyBeats?: number[];
   missedBeats?: number[];
   kickBeats?: number[];
   hatBeats?: number[];
+  switchInputsAfterBeat?: { beat: number; inputId: string }[];
 };
 type DriveReport = { delivered: number; consumed: number };
 
@@ -181,24 +183,39 @@ type DriveReport = { delivered: number; consumed: number };
 // corrects the run origin, so the driver waits for that correction and
 // re-anchors each pass before dispatching. The log refills on every launch (16 notes per pass),
 // so the driver snapshots any unseen entries each frame, sorts them, and
-// dispatches each once inside its judgement band: on-time beats inside
-// Perfect/Good (<= 55 ms), planned late beats inside (75, 95] ms — within
-// the 100 ms match window but outside the 60 ms Good band.
+// dispatches each once with its intended event timestamp: on-time beats at
+// onset, planned late beats 85 ms later — within the 100 ms match window but
+// outside the 60 ms Good band. The fake port may deliver after that timestamp
+// if a runner frame is delayed; that does not change the timestamp scored.
 async function drivePasses(
   page: Page,
   { passes, plans, beatsPerPass = 16 }: { passes: number; plans: PassPlan[]; beatsPerPass?: number },
 ): Promise<DriveReport> {
   return page.evaluate(
     async ({ passes, plans, beatsPerPass }) => {
-      const app = (window as any).rudiment;
-      const input = (window as any).__repeatedTimingMidiInput;
+      const runtime = window as unknown as {
+        rudiment: {
+          audioDiagnostics(): any;
+          selectedMidiInputId(): string | null;
+          selectMidi(id: string): void;
+        };
+        __repeatedTimingMidiInputAccess: {
+          inputs: Map<string, { dispatch(data: number[], timestamp?: number): void }>;
+        };
+      };
+      const app = runtime.rudiment;
+      const inputAccess = runtime.__repeatedTimingMidiInputAccess;
       const raf = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const deadline = performance.now() + 240_000;
       const lateGlobals = new Set<number>();
+      const earlyGlobals = new Set<number>();
       const missedGlobals = new Set<number>();
       for (let pass = 0; pass < passes; pass += 1) {
         for (const beat of plans[pass].lateBeats) {
           lateGlobals.add(pass * beatsPerPass + beat);
+        }
+        for (const beat of plans[pass].earlyBeats ?? []) {
+          earlyGlobals.add(pass * beatsPerPass + beat);
         }
         for (const beat of plans[pass].missedBeats ?? []) {
           missedGlobals.add(pass * beatsPerPass + beat);
@@ -214,13 +231,14 @@ async function drivePasses(
       let passIndex = -1;
       let passStart = 0;
       const pending: {
-        time: number;
+        dispatchTime: number;
         beat: number;
-        late: boolean;
+        pass: number;
         missed: boolean;
         kick: boolean;
         hat: boolean;
       }[] = [];
+      const switchedInputs = new Set<string>();
       let delivered = 0;
       let consumed = 0;
       while (consumed < total && performance.now() < deadline) {
@@ -257,9 +275,13 @@ async function drivePasses(
             for (const note of fresh.slice(0, beatsPerPass)) {
               const globalBeat = nextPass * beatsPerPass + note.beat;
               pending.push({
-                time: diagnostics.originPerformanceMs + (note.time - referenceStart),
+                dispatchTime:
+                  diagnostics.originPerformanceMs +
+                  (note.time - referenceStart) +
+                  (lateGlobals.has(globalBeat) ? 85 : 0) -
+                  (earlyGlobals.has(globalBeat) ? 25 : 0),
                 beat: note.beat,
-                late: lateGlobals.has(globalBeat),
+                pass: nextPass,
                 missed: missedGlobals.has(globalBeat),
                 kick: plans[nextPass].kickBeats?.includes(note.beat) ?? false,
                 hat: plans[nextPass].hatBeats?.includes(note.beat) ?? false,
@@ -269,18 +291,32 @@ async function drivePasses(
             passStart = Math.max(...fresh.slice(0, beatsPerPass).map((note) => note.time));
           }
         }
-        pending.sort((a, b) => a.time - b.time);
+        pending.sort((a, b) => a.dispatchTime - b.dispatchTime);
         const now = performance.now();
-        // Wait until a planned late offset before dispatching, then require
-        // every scripted hit to stay inside the judgement band.
-        while (pending.length > 0 && now >= pending[0].time + (pending[0].late ? 75 : 0)) {
+        // Deliver at/after the intended event time and carry that exact
+        // performance timestamp through the fake MIDI port. A busy CI frame
+        // can arrive after the narrow 95 ms late-hit band; dropping the
+        // scripted event would test runner scheduling rather than scoring.
+        // Timing is still judged from the event timestamp, and all
+        // non-missed events must reach the scorer.
+        while (pending.length > 0 && now >= pending[0].dispatchTime) {
           const note = pending.shift()!;
-          const latest = note.time + (note.late ? 95 : 55);
-          if (now <= latest && !note.missed) {
-            input.dispatch([0x99, note.kick ? 36 : note.hat ? 42 : 38, 100]);
+          if (!note.missed) {
+            const input = inputAccess.inputs.get(app.selectedMidiInputId() ?? '');
+            if (!input) throw new Error('No selected scripted MIDI input is available.');
+            input.dispatch([0x99, note.kick ? 36 : note.hat ? 42 : 38, 100], note.dispatchTime);
             delivered += 1;
           }
           consumed += 1;
+          for (const [switchIndex, switchInput] of (
+            plans[note.pass].switchInputsAfterBeat ?? []
+          ).entries()) {
+            const switchKey = `${note.pass}:${switchIndex}`;
+            if (note.beat >= switchInput.beat && !switchedInputs.has(switchKey)) {
+              app.selectMidi(switchInput.inputId);
+              switchedInputs.add(switchKey);
+            }
+          }
         }
         await raf();
       }
@@ -396,6 +432,43 @@ test('comparison input identity follows a MIDI selection change during the sessi
   await pauseRun(page);
 });
 
+test('mixed-input attempts do not recur after switching back to the launch input', async ({ page }) => {
+  test.setTimeout(240_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput', ['alternate-kit']);
+  await page.addInitScript(() => localStorage.setItem('rudiment-midi-input', 'adaptive-kit'));
+  await page.goto('/');
+  await importExercise(page);
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+
+  const { consumed, delivered } = await drivePasses(page, {
+    passes: 2,
+    plans: [
+      {
+        lateBeats: [10, 13],
+        switchInputsAfterBeat: [
+          { beat: 1, inputId: 'alternate-kit' },
+          { beat: 2, inputId: 'adaptive-kit' },
+        ],
+      },
+      { lateBeats: [10, 13] },
+    ],
+  });
+  expect(consumed).toBe(32);
+  expect(delivered).toBe(32);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.()))
+    .toBe('adaptive-kit');
+
+  const guidance = page.locator('.coach-guidance');
+  await expect(guidance).toContainText('14 of 16 on time', { timeout: 15_000 });
+  // The first pass mixed A and B, then returned to A; the second pass is all A.
+  // Matching errors must not recur from the contaminated first observation.
+  expect(await guidance.textContent()).not.toContain('landed late twice');
+  await pauseRun(page);
+});
+
 test('two canonically missed notes name the expected source note in both views', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
@@ -464,6 +537,7 @@ test('with the click off the instruction refers to the pulse', async ({ page }) 
   expect(delivered).toBe(32);
 
   const guidance = page.locator('.coach-guidance');
+  await expect(guidance).toContainText('14 of 16 on time', { timeout: 15_000 });
   await expect(guidance).toContainText('The snare on beat 3 landed late twice. Place it with the pulse.', {
     timeout: 15_000,
   });
@@ -503,17 +577,28 @@ test('disjoint late positions across passes never earn "twice"', async ({ page }
   await setMetronome(page, true);
   await enableWrittenNoteReference(page);
   await startCoachedRun(page);
+  const bpmBefore = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm);
 
   const { consumed } = await drivePasses(page, {
     passes: 2,
-    plans: [{ lateBeats: [10, 13] }, { lateBeats: [1, 6] }],
+    plans: [{ lateBeats: [10], missedBeats: [14] }, { lateBeats: [1] }],
   });
   expect(consumed).toBe(32);
   await pauseRun(page);
 
   const guidance = page.locator('.coach-guidance');
+  await expect(guidance).toHaveCount(1);
   await expect(guidance).toContainText('of 16 on time');
-  expect(await guidance.textContent()).not.toContain('landed late twice');
+  const text = await guidance.textContent();
+  expect(text).not.toContain('landed late twice');
+  expect(text).not.toContain('The snare is landing');
+  expect(text).not.toContain('Overall timing');
+  expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm)).toBe(
+    bpmBefore,
+  );
+  await page.locator('#visual-metronome').click();
+  await expect(page.locator('#metronome-popover .metronome-enabled input')).toBeChecked();
+  await page.getByLabel('Close metronome settings').click();
 });
 
 test('a kick-only offset is localized and survives both score views', async ({ page }) => {
@@ -529,7 +614,8 @@ test('a kick-only offset is localized and survives both score views', async ({ p
     passes: 1,
     plans: [
       {
-        lateBeats: [0, 2, 4, 6, 8, 10, 12, 14],
+        lateBeats: [],
+        earlyBeats: [0, 2, 4, 6, 8, 10, 12, 14],
         kickBeats: [0, 2, 4, 6, 8, 10, 12, 14],
         hatBeats: [1, 3, 5, 7, 9, 11, 13, 15],
       },
@@ -539,13 +625,13 @@ test('a kick-only offset is localized and survives both score views', async ({ p
   expect(delivered).toBe(16);
 
   const guidance = page.locator('.coach-guidance');
-  await expect(guidance).toContainText('The kick is landing late. Place it with the click.', { timeout: 15_000 });
+  await expect(guidance).toContainText('The kick is landing early. Place it with the click.', { timeout: 15_000 });
   expect(await guidance.textContent()).not.toContain('Overall timing');
   await pauseRun(page);
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.coach-guidance')).toHaveCount(1);
-  await expect(page.locator('.coach-guidance')).toContainText('The kick is landing late. Place it with the click.');
+  await expect(page.locator('.coach-guidance')).toContainText('The kick is landing early. Place it with the click.');
   await selectDisplayMode(page, 'Notation');
   await expect(page.locator('.coach-guidance')).toHaveCount(1);
-  await expect(page.locator('.coach-guidance')).toContainText('The kick is landing late. Place it with the click.');
+  await expect(page.locator('.coach-guidance')).toContainText('The kick is landing early. Place it with the click.');
 });

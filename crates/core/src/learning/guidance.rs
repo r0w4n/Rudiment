@@ -1050,22 +1050,25 @@ mod repeated_timing_tests {
     }
 
     #[test]
-    fn repeated_note_evidence_outranks_a_confirmed_global_trend() {
+    fn repeated_misses_and_late_notes_both_outrank_a_confirmed_global_trend() {
         let snapshot = voice_trend(&[(TimingVoice::Kick, 8, -24.0)], false);
-        let repeated = RepeatedTimingTarget {
-            bar: 3,
-            offset_micro_beats: 0,
-            instrument: crate::Instrument::Kick,
-            authored_order: 12,
-            direction: NoteTimingOutcome::Missed,
-            affected_passes: 2,
-            observed_count: 2,
-            opportunities: 2,
-            comparable_passes: 2,
-        };
-        assert_eq!(
-            select_boundary_timing_advice(Some(repeated), snapshot, TimingCue::Rushing),
-            None
-        );
+        for direction in [NoteTimingOutcome::Missed, NoteTimingOutcome::Late] {
+            let repeated = RepeatedTimingTarget {
+                bar: 3,
+                offset_micro_beats: 0,
+                instrument: crate::Instrument::Kick,
+                authored_order: 12,
+                direction,
+                affected_passes: 2,
+                observed_count: 2,
+                opportunities: 2,
+                comparable_passes: 2,
+            };
+            assert_eq!(
+                select_boundary_timing_advice(Some(repeated), snapshot, TimingCue::Rushing),
+                None,
+                "{direction:?} recurrence must outrank a confirmed live trend"
+            );
+        }
     }
 }
