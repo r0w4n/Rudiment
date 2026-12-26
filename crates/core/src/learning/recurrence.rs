@@ -116,13 +116,16 @@ pub fn select_repeated_timing_target(
     attempts: &[AttemptRecord],
     current: &AttemptObservation,
 ) -> Option<RepeatedTimingTarget> {
-    if !current.outcome.is_settled() || current.canonical.expected == 0 {
+    if !current.outcome.is_settled()
+        || current.canonical.expected == 0
+        || current.canonical.matched() == 0
+    {
         return None;
     }
-    // A pass with no expected-note evidence cannot support a placement
-    // instruction. C04 recovery
-    // takes precedence for the unusable cases (NoHits / NoAttributableMatches)
-    // and observation_text() already returns early for them.
+    // C04 recovery takes precedence for unusable cases (NoHits /
+    // NoAttributableMatches). A pass with no canonically matched hit cannot
+    // contribute recurring-miss evidence: the scorer reports every required
+    // note as missed, but no attributable performance occurred.
     if current.note_timing.is_empty() {
         return None;
     }
@@ -134,6 +137,7 @@ pub fn select_repeated_timing_target(
                 && record.selected_track == current.selected_track
                 && record.performed_bars == current.performed_bars
                 && record.canonical.expected > 0
+                && record.canonical.matched() > 0
                 && record.outcome.is_settled()
                 && record.conditions.comparable_with(current.conditions)
         })
@@ -591,13 +595,13 @@ mod tests {
     #[test]
     fn a_noncontiguous_selection_keeps_source_numbering() {
         // Performed bars are 1 and 3: source bar 3 keeps its number.
-        let mut first = observation(1, SAME, Vec::new());
+        let mut first = pass(1, SAME, &[], &[]);
         first.performed_bars = vec![1, 3];
         first.note_timing = vec![
             timing(3, 3.0, NoteTimingOutcome::Late),
             timing(1, 1.0, NoteTimingOutcome::OnTime),
         ];
-        let mut second = observation(2, SAME, Vec::new());
+        let mut second = pass(2, SAME, &[], &[]);
         second.performed_bars = vec![1, 3];
         second.note_timing = vec![
             timing(3, 3.0, NoteTimingOutcome::Late),

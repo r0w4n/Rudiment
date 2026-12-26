@@ -639,27 +639,55 @@
         };
         use rudiment_core::scoring::{ScoringConfig, score_session_with_config};
 
-        let expected = vec![rudiment_core::ExpectedHit {
-            id: "required-snare".into(),
-            tick: 480,
-            beat: 1.0,
-            notation_beat: 1.0,
-            raw_duration_ticks: None,
-            notation_duration_beats: 0.25,
-            instrument: Instrument::Snare,
-            articulation: rudiment_core::Articulation::Unspecified,
-            velocity: 100,
-            accent: false,
-            grace: false,
-            hand: rudiment_core::Hand::Unknown,
-            channel: 10,
-            note: 38,
-        }];
-        // Both actual events are kicks: one conflicts with the required snare,
-        // and one is unmatched. Neither has a legitimate expected-note identity.
+        let expected = vec![
+            rudiment_core::ExpectedHit {
+                id: "required-snare".into(),
+                tick: 480,
+                beat: 1.0,
+                notation_beat: 1.0,
+                raw_duration_ticks: None,
+                notation_duration_beats: 0.25,
+                instrument: Instrument::Snare,
+                articulation: rudiment_core::Articulation::Unspecified,
+                velocity: 100,
+                accent: false,
+                grace: false,
+                hand: rudiment_core::Hand::Unknown,
+                channel: 10,
+                note: 38,
+            },
+            rudiment_core::ExpectedHit {
+                id: "required-kick".into(),
+                tick: 960,
+                beat: 2.0,
+                notation_beat: 2.0,
+                raw_duration_ticks: None,
+                notation_duration_beats: 0.25,
+                instrument: Instrument::Kick,
+                articulation: rudiment_core::Articulation::Unspecified,
+                velocity: 100,
+                accent: false,
+                grace: false,
+                hand: rudiment_core::Hand::Unknown,
+                channel: 10,
+                note: 36,
+            },
+        ];
+        // The first kick conflicts with the required snare, the second matches
+        // a required kick, and the last is unmatched. Only the snare miss has
+        // the selected expected-note identity.
         let observed = vec![
             rudiment_core::ObservedHit {
                 timestamp_ms: 1_000.0,
+                instrument: Instrument::Kick,
+                articulation: rudiment_core::Articulation::Unspecified,
+                velocity: 100,
+                source: rudiment_core::InputSource::Midi,
+                raw_note: Some(36),
+                raw_channel: Some(10),
+            },
+            rudiment_core::ObservedHit {
+                timestamp_ms: 2_000.0,
                 instrument: Instrument::Kick,
                 articulation: rudiment_core::Articulation::Unspecified,
                 velocity: 100,
@@ -695,27 +723,19 @@
                 ScoringConfig::default(),
             );
             assert_eq!(summary.missed, 1);
+            assert_eq!(summary.matched, 1);
             assert_eq!(summary.wrong_instrument, 1);
             assert_eq!(summary.extras, 1);
-            let observation = diagnosis_observation(
-                attempt,
-                "exercise",
-                &[0],
-                conditions,
-                4.0,
-                &summary,
-            );
-            assert_eq!(
-                observation.note_timing,
-                vec![NoteTimingRecord {
-                    bar: 0,
-                    offset_micro_beats: 1_000_000,
-                    instrument: Instrument::Snare,
-                    outcome: NoteTimingOutcome::Missed,
-                    count: 1,
-                    authored_order: 0,
-                }],
-            );
+            let observation =
+                diagnosis_observation(attempt, "exercise", &[0], conditions, 4.0, &summary);
+            assert!(observation.note_timing.contains(&NoteTimingRecord {
+                bar: 0,
+                offset_micro_beats: 1_000_000,
+                instrument: Instrument::Snare,
+                outcome: NoteTimingOutcome::Missed,
+                count: 1,
+                authored_order: 0,
+            }));
             state.record(&observation, 0);
             final_observation = Some(observation);
         }
@@ -728,6 +748,94 @@
         assert_eq!(target.instrument, Instrument::Snare);
         assert_eq!(target.affected_passes, 2);
         assert_eq!(target.observed_count, 2);
+    }
+
+    #[test]
+    fn no_input_recovery_pass_does_not_complete_a_single_real_miss_recurrence() {
+        use rudiment_core::learning::{
+            NoteTimingOutcome, PracticeConditions, select_repeated_timing_target,
+        };
+        use rudiment_core::scoring::{ScoringConfig, score_session_with_config};
+
+        let expected = [0u64, 1]
+            .map(|index| rudiment_core::ExpectedHit {
+                id: format!("snare-{index}"),
+                tick: index * 480,
+                beat: index as f64,
+                notation_beat: index as f64,
+                raw_duration_ticks: None,
+                notation_duration_beats: 0.25,
+                instrument: Instrument::Snare,
+                articulation: rudiment_core::Articulation::Unspecified,
+                velocity: 100,
+                accent: false,
+                grace: false,
+                hand: rudiment_core::Hand::Unknown,
+                channel: 10,
+                note: 38,
+            })
+            .to_vec();
+        let conditions =
+            PracticeConditions::new(60.0, MetronomeSupport::Off, DEFAULT_GOOD_MS, 100.0);
+
+        // The scorer reports every required note as missed, but neither is
+        // recurrence evidence when there was no attributable input.
+        let silent_summary = score_session_with_config(
+            &expected,
+            &[],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+        );
+        let silent =
+            diagnosis_observation(60, "exercise", &[0], conditions, 4.0, &silent_summary);
+        assert_eq!(silent.canonical.matched(), 0);
+        assert_eq!(
+            silent
+                .note_timing
+                .iter()
+                .filter(|record| record.outcome == NoteTimingOutcome::Missed)
+                .map(|record| record.count)
+                .sum::<u32>(),
+            2
+        );
+
+        // A later usable pass has one attributable hit and one genuine miss.
+        // Its single missed note must not be called a recurrence.
+        let observed = [rudiment_core::ObservedHit {
+            timestamp_ms: 0.0,
+            instrument: Instrument::Snare,
+            articulation: rudiment_core::Articulation::Unspecified,
+            velocity: 100,
+            source: rudiment_core::InputSource::Midi,
+            raw_note: Some(38),
+            raw_channel: Some(10),
+        }];
+        let usable_summary = score_session_with_config(
+            &expected,
+            &observed,
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+        );
+        let usable =
+            diagnosis_observation(61, "exercise", &[0], conditions, 4.0, &usable_summary);
+        assert_eq!(usable.canonical.matched(), 1);
+        assert_eq!(usable.canonical.missed, 1);
+        assert!(usable.note_timing.iter().any(|record| {
+            record.offset_micro_beats == 1_000_000
+                && record.outcome == NoteTimingOutcome::Missed
+        }));
+
+        let mut state = LearningState::new(8);
+        state.record(&silent, 0);
+        state.record(&usable, 0);
+        assert!(
+            select_repeated_timing_target(state.attempts(), &usable).is_none(),
+            "no-input recovery cannot supply the second affected pass",
+        );
     }
 
     #[test]
