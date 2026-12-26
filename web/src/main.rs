@@ -3828,6 +3828,7 @@ fn App() -> impl IntoView {
                     return;
                 }
                 let check = coach_clue::SessionDetailCheck::from_detail(
+                    record,
                     &detail.id,
                     &detail.ended_at,
                     &detail.observed,

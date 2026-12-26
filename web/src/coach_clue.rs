@@ -29,7 +29,9 @@
 //! * **Actually MIDI, start to finish.** The compact row's session-level
 //!   input flag can hide a live edit (the source can change per hit), so a
 //!   candidate is only cited after its stored per-hit detail confirms every
-//!   observed hit is MIDI. The verdicts are supplied by the browser layer,
+//!   scored observation is present and MIDI. The detail count must equal
+//!   matched + extra + wrong-instrument results: misses have no observed hit.
+//!   The verdicts are supplied by the browser layer,
 //!   which reads at most [`CLUE_DETAIL_READ_LIMIT`] candidate details per
 //!   entry and never at startup for this feature; an unread or unverifiable
 //!   detail stays unverified and the fresh plan is used instead.
@@ -96,12 +98,30 @@ pub(super) struct SessionDetailCheck {
 impl SessionDetailCheck {
     /// Reduce one stored detail (`{ id, observed, ... }` from the
     /// `sessionDetails` store) to its verdict. `None` means there is no
-    /// stored detail for the candidate.
-    pub(super) fn from_detail(session_id: &str, ended_at: &str, observed: &[ObservedHit]) -> Self {
+    /// stored detail for the candidate. The summary supplies an independent
+    /// completeness check: the scorer emits one matched, extra or
+    /// wrong-instrument result per observed hit, while missed results have no
+    /// observation. A truncated detail therefore cannot certify the remaining
+    /// MIDI-only subset.
+    pub(super) fn from_detail(
+        record: &SessionRecord,
+        session_id: &str,
+        ended_at: &str,
+        observed: &[ObservedHit],
+    ) -> Self {
+        let identity_matches = session_id == record.id && ended_at == record.ended_at;
+        let complete = record
+            .summary
+            .matched
+            .checked_add(record.summary.extras)
+            .and_then(|count| count.checked_add(record.summary.wrong_instrument))
+            .is_some_and(|expected_observations| expected_observations == observed.len());
         Self {
-            session_id: session_id.into(),
-            ended_at: ended_at.into(),
-            all_midi: !observed.is_empty()
+            session_id: session_id.to_owned(),
+            ended_at: ended_at.to_owned(),
+            all_midi: identity_matches
+                && complete
+                && !observed.is_empty()
                 && observed.iter().all(|hit| hit.source == InputSource::Midi),
         }
     }
@@ -396,38 +416,77 @@ mod tests {
     #[test]
     fn detail_requires_nonempty_all_midi_observations_and_matches_the_record() {
         let record = record("performance", "2026-12-24T00:00:00.000Z");
-        assert!(!SessionDetailCheck::from_detail(&record.id, &record.ended_at, &[]).all_midi);
         assert!(
-            SessionDetailCheck::from_detail(
+            !SessionDetailCheck::from_detail(&record, &record.id, &record.ended_at, &[]).all_midi
+        );
+        // The session says 30 observations were matched, but a one-hit detail
+        // cannot prove that the missing 29 hits were also MIDI.
+        assert!(
+            !SessionDetailCheck::from_detail(
+                &record,
                 &record.id,
                 &record.ended_at,
                 &[observed(InputSource::Midi)]
             )
             .all_midi
         );
+        let complete_midi = vec![observed(InputSource::Midi); record.summary.matched];
+        assert!(
+            SessionDetailCheck::from_detail(&record, &record.id, &record.ended_at, &complete_midi)
+                .all_midi
+        );
+        let mut complete_mixed = complete_midi.clone();
+        let last_hit = complete_mixed.len() - 1;
+        complete_mixed[last_hit].source = InputSource::Demo;
         assert!(
             !SessionDetailCheck::from_detail(
+                &record,
                 &record.id,
                 &record.ended_at,
-                &[observed(InputSource::Midi), observed(InputSource::Demo)]
+                &complete_mixed
             )
             .all_midi
         );
         assert!(
             !SessionDetailCheck::from_detail(
+                &record,
                 "different-id",
                 &record.ended_at,
-                &[observed(InputSource::Midi)]
+                &complete_midi
             )
             .matches(&record)
         );
         assert!(
             !SessionDetailCheck::from_detail(
+                &record,
                 &record.id,
                 "2026-12-23T00:00:00.000Z",
-                &[observed(InputSource::Midi)]
+                &complete_midi
             )
             .matches(&record)
+        );
+    }
+
+    #[test]
+    fn detail_completeness_counts_matched_extra_and_wrong_instrument_observations() {
+        let mut record = record("performance", "2026-12-24T00:00:00.000Z");
+        record.summary.extras = 1;
+        record.summary.wrong_instrument = 1;
+        let count =
+            record.summary.matched + record.summary.extras + record.summary.wrong_instrument;
+        let observations = vec![observed(InputSource::Midi); count];
+        assert!(
+            SessionDetailCheck::from_detail(&record, &record.id, &record.ended_at, &observations)
+                .all_midi
+        );
+        assert!(
+            !SessionDetailCheck::from_detail(
+                &record,
+                &record.id,
+                &record.ended_at,
+                &observations[..count - 1]
+            )
+            .all_midi
         );
     }
 
@@ -475,16 +534,19 @@ mod tests {
         let older = record("best", "2026-12-20T00:00:00.000Z");
         let mut latest = record("latest", "2026-12-24T00:00:00.000Z");
         latest.summary.missed = 1;
+        latest.summary.matched = 31;
         let checks = [
             SessionDetailCheck::from_detail(
+                &older,
                 &older.id,
                 &older.ended_at,
-                &[observed(InputSource::Midi)],
+                &vec![observed(InputSource::Midi); older.summary.matched],
             ),
             SessionDetailCheck::from_detail(
+                &latest,
                 &latest.id,
                 &latest.ended_at,
-                &[observed(InputSource::Midi)],
+                &vec![observed(InputSource::Midi); latest.summary.matched],
             ),
         ];
         let text = clue([&older, &latest], &checks, &context()).unwrap();

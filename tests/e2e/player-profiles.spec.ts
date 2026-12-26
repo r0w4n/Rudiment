@@ -104,14 +104,14 @@ function c10PerformanceRecord(id: string, missed: number) {
       scoring_version: 'v4',
       results: [],
     },
-    observed: [{
+    observed: Array.from({ length: expected - missed }, () => ({
       timestamp_ms: 1000,
       instrument: 'snare',
       velocity: 100,
       source: 'midi',
       raw_note: 38,
       raw_channel: 9,
-    }],
+    })),
     schemaVersion: 2,
     mode: 'performance',
   };

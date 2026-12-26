@@ -36,16 +36,14 @@ const clueDetailRecord = (
     scoring_version: 'v4',
     results: [],
   },
-  observed: [
-    {
-      timestamp_ms: 1000,
-      instrument: 'snare',
-      velocity: 100,
-      source,
-      raw_note: 38,
-      raw_channel: 9,
-    },
-  ],
+  observed: Array.from({ length: 30 }, () => ({
+    timestamp_ms: 1000,
+    instrument: 'snare',
+    velocity: 100,
+    source,
+    raw_note: 38,
+    raw_channel: 9,
+  })),
   schemaVersion: 1,
   mode: 'performance',
 });
@@ -179,6 +177,28 @@ test('C10 uses the fresh plan when the newest three candidate details are mixed'
   expect(reads).toEqual(['c10-mixed-3', 'c10-mixed-2', 'c10-mixed-1']);
   expect(reads).not.toContain('c10-older-midi');
   expect(reads.length).toBeLessThanOrEqual(3);
+});
+
+test('C10 rejects truncated MIDI detail and keeps the fresh plan', async ({ page }) => {
+  await countC10DetailReads(page);
+  await page.goto('/');
+  const record = clueDetailRecord(
+    'c10-truncated-midi',
+    new Date(Date.now() - 60_000).toISOString(),
+  );
+  record.observed = record.observed.slice(0, 1);
+  await page.evaluate(async (item) => {
+    await (window as any).rudiment.saveSession(item);
+  }, record);
+  await page.reload();
+  await setTempo(page, '70');
+  await page.getByRole('button', { name: 'Coach' }).click();
+
+  await expect(plan(page)).toContainText('Bars 1–4 · 70 BPM');
+  await expect(page.locator('.coach-clue')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__c10DetailReads)).toEqual([
+    'c10-truncated-midi',
+  ]);
 });
 
 test('C10 leaves the existing Coach lesson in front of history before any detail read', async ({ page }) => {
