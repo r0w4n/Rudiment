@@ -78,6 +78,45 @@ async function currentTempo(page: Page) {
   return value;
 }
 
+function c10PerformanceRecord(id: string, missed: number) {
+  const expected = 32;
+  return {
+    id,
+    endedAt: new Date(Date.now() - 60_000).toISOString(),
+    exerciseId: 'single-paradiddle',
+    exerciseTitle: 'Single Paradiddle',
+    exerciseHash: 'bfe7cb6da2132783fbad28a45a43aaaa392dd914c7e3d6ee11756db811bb5f49',
+    bpm: 60,
+    inputMode: 'midi',
+    scoringVersion: 'v4',
+    toleranceMs: 60,
+    latencyMs: 0,
+    summary: {
+      score: 90,
+      matched: expected - missed,
+      expected,
+      missed,
+      extras: 0,
+      wrong_instrument: 0,
+      mean_abs_error_ms: 20,
+      signed_mean_error_ms: -8,
+      timing_consistency_ms: 10,
+      scoring_version: 'v4',
+      results: [],
+    },
+    observed: Array.from({ length: expected - missed }, () => ({
+      timestamp_ms: 1000,
+      instrument: 'snare',
+      velocity: 100,
+      source: 'midi',
+      raw_note: 38,
+      raw_channel: 9,
+    })),
+    schemaVersion: 2,
+    mode: 'performance',
+  };
+}
+
 // Once a profile is active its own onboarding preference applies, so specs
 // that drive the workspace after selecting a player opt out for each profile.
 async function skipOnboardingForProfiles(page: Page, ids: string[]) {
@@ -456,6 +495,67 @@ test('switch user returns to the blocking picker and does not attribute the sess
   await expect(page.locator('#profile-picker')).toBeVisible();
   await page.locator('#profile-picker').getByRole('button', { name: 'Sam', exact: true }).click();
   await expect.poll(async () => currentTempo(page)).toBe('130');
+});
+
+test('C10 never publishes a pending clue across player handover', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as any).__c10DetailReads = [];
+    const original = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (this: IDBObjectStore, ...args: any[]) {
+      if (this.name === 'sessionDetails') {
+        (window as any).__c10DetailReads.push(String(args[0]));
+      }
+      return original.apply(this, args as [IDBValidKey | IDBKeyRange]);
+    };
+  });
+  await seedDatabase(page, 'rudiment', {
+    registry: registry([['a', 'Rowan'], ['b', 'Sam']]),
+  });
+  await seedDatabase(page, 'rudiment-profile-a', {
+    settings: { bpm: 60 },
+    sessions: [c10PerformanceRecord('rowan-c10', 2)],
+  });
+  await seedDatabase(page, 'rudiment-profile-b', {
+    settings: { bpm: 60 },
+    sessions: [c10PerformanceRecord('sam-c10', 1)],
+  });
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+  const picker = page.locator('#profile-picker');
+  await picker.getByRole('button', { name: 'Rowan', exact: true }).click();
+  await expect.poll(async () => currentTempo(page)).toBe('60');
+  expect(await page.evaluate(() => (window as any).__c10DetailReads)).toEqual([]);
+
+  // Hold Rowan's detail promise while switching. The stale completion must
+  // not survive the profile transition or be attributed to Sam.
+  await page.evaluate(() => {
+    const rudiment = (window as any).rudiment;
+    const loadDetail = rudiment.loadSessionDetail.bind(rudiment);
+    rudiment.loadSessionDetail = (id: string) => {
+      (window as any).__c10PendingDetailId = id;
+      return new Promise((resolve) => {
+        (window as any).__releaseC10Detail = async () => resolve(await loadDetail(id));
+      });
+    };
+  });
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__c10PendingDetailId))
+    .toBe('rowan-c10');
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('button', { name: 'Switch user' }).click();
+  await expect(picker).toBeVisible();
+  await picker.getByRole('button', { name: 'Sam', exact: true }).click();
+  await expect.poll(async () => currentTempo(page)).toBe('60');
+  await page.getByRole('button', { name: 'Coach' }).click();
+
+  await expect(page.locator('.coach-clue')).toHaveText(
+    'Last MIDI performance at 60 BPM · 1 miss. Let’s check the full run.',
+  );
+  expect(await page.evaluate(() => (window as any).__c10DetailReads)).toEqual(['sam-c10']);
+  expect(await page.locator('.coach-clue')).not.toContainText('2 misses');
 });
 
 test('switching waits for a pending session save and keeps it with the outgoing player', async ({ page }) => {

@@ -362,7 +362,25 @@ function saveSession(record) {
   })());
 }
 async function loadSessionDetail(id) {
-  return withDataStore('sessionDetails', 'readonly', store => store.get(id));
+  // C10 asks for one candidate at Coach entry, not the whole history at
+  // startup. Read its split detail and compact row in one profile-scoped
+  // transaction; older records that still carry detail inline remain
+  // verifiable without materialising any other session.
+  const gate = profileTransitionGate;
+  await waitForProfileTransition(gate);
+  const promise = await dataDb();
+  if (!promise) return undefined;
+  const db = await promise, tx = db.transaction(sessionStores, 'readonly');
+  const detail = await tx.objectStore('sessionDetails').get(id);
+  const session = await tx.objectStore('sessions').get(id);
+  await tx.done;
+  if (!session) return undefined;
+  return {
+    id: session.id,
+    endedAt: session.endedAt,
+    observed: detail?.observed || session.observed || [],
+    results: detail?.results || session.summary?.results || [],
+  };
 }
 // Warm-up history is a compact, separate record: the same per-profile database
 // scoping applies, but nothing here is joined into exercise history or stats.

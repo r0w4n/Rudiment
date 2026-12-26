@@ -53,6 +53,7 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 mod calibration;
 mod catalogue;
 mod coach_advance;
+mod coach_clue;
 mod coach_observation;
 mod coach_plan;
 mod coach_preview;
@@ -422,6 +423,8 @@ extern "C" {
     // once. `after` is the last key of the previous page (exclusive).
     #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessionPage)]
     fn load_session_page(after: Option<String>, limit: usize) -> Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = loadSessionDetail)]
+    fn load_session_detail(id: &str) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = clearHistory)]
     fn clear_history() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setPracticeActive)]
@@ -1113,6 +1116,12 @@ fn App() -> impl IntoView {
     let historical_result = RwSignal::new(None::<SessionRecord>);
     let displayed_result = Signal::derive(move || historical_result.get().or_else(|| result.get()));
     let history = RwSignal::new(Vec::<SessionRecord>::new());
+    // C10 only reads history detail after an explicit Coach entry. The token
+    // invalidates delayed reads on profile changes, history clears and any
+    // newer context request; compact history remains the startup path.
+    let coach_clue = RwSignal::new(None::<String>);
+    let coach_clue_entry_active = RwSignal::new(false);
+    let coach_clue_request = Rc::new(Cell::new(0u64));
     let warm_up_active = RwSignal::new(false);
     let pending_warm_up_load = RwSignal::new(false);
     let warm_up_request = RwSignal::new(0u64);
@@ -3654,8 +3663,19 @@ fn App() -> impl IntoView {
     let trial_session_for_toggle = trial_session.clone();
     let timing_trend_for_toggle = timing_trend.clone();
     let stop_for_toggle = stop_for_navigation.clone();
+    let coach_clue_for_toggle = coach_clue;
+    let coach_clue_entry_for_toggle = coach_clue_entry_active;
+    let coach_clue_request_for_toggle = coach_clue_request.clone();
     let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
         let enable = !adaptive_mode.get_untracked();
+        // Invalidate a pending lazy read before the transport or selection
+        // state changes. Coach entry is an explicit user action, never a
+        // startup history replay.
+        coach_clue_request_for_toggle.set(coach_clue_request_for_toggle.get().wrapping_add(1));
+        coach_clue_entry_for_toggle.set(enable);
+        if !enable {
+            coach_clue_for_toggle.set(None);
+        }
         // The tempo in effect is the one the player is practising at, which
         // may already be adapted (issue 248). The stop transition restores the
         // adaptive session's original tempo; keep the effective tempo across
@@ -3698,6 +3718,140 @@ fn App() -> impl IntoView {
         adaptive_controller_for_toggle.borrow_mut().take();
         drain_for_toggle.borrow_mut().take();
         pending_launch_for_toggle.borrow_mut().take();
+    });
+
+    // C10 uses compact rows as its cheap filter and reads at most three
+    // per-session source details only while Coach is explicitly enabled. The
+    // effect follows the current player/exercise/tempo/selection and cancels
+    // stale async results before they can update the single Coach entry slot.
+    let coach_clue_request_for_effect = coach_clue_request.clone();
+    Effect::new(move |_| {
+        if !coach_clue_entry_active.get() {
+            coach_clue.set(None);
+            return;
+        }
+        let coach_on = adaptive_mode.get();
+        let picker_open = profile_picker_open.get();
+        let profile = profile_registry.get();
+        let history_snapshot = history.get();
+        let current_exercise = exercise.get();
+        let current_sequence = bar_sequence.get();
+        let current_bpm = bpm.get();
+        let current_tolerance = on_time_ms.get();
+        let current_latency = latency_ms.get();
+        let user_selection = selected_bars.get();
+        let loop_count = loops.get();
+        let session_active = adaptive_session_active.get();
+        let current_status = adaptive_status.get();
+        // The C11 diagnosis and trial prompts are higher-priority lessons.
+        // Track them here so a prompt arriving while an IndexedDB detail read
+        // is pending invalidates that request before it can replace the lesson.
+        let diagnosis = diagnosis_prompt.get();
+        let trial = trial_prompt.get();
+        let current_phase = phase.get();
+        let warm_up = warm_up_active.get();
+
+        let token = coach_clue_request_for_effect.get().wrapping_add(1);
+        coach_clue_request_for_effect.set(token);
+        if !coach_on
+            || picker_open
+            || profile.needs_selection
+            || session_active
+            || current_status.is_some()
+            || diagnosis.is_some()
+            || trial.is_some()
+            || warm_up
+            || !matches!(current_phase.as_str(), "idle" | "complete")
+            || !user_selection.is_empty()
+            || loop_count != 1
+            || current_sequence.total_bars() == 0
+            || current_sequence.bars().len() != current_sequence.total_bars()
+        {
+            coach_clue.set(None);
+            return;
+        }
+
+        let context = coach_clue::CoachClueContext {
+            exercise_hash: current_exercise.content_hash.clone(),
+            expected_hits: expanded_sequence_scoring_hits(&current_exercise, &current_sequence, 1)
+                .len(),
+            bpm: current_bpm,
+            scoring_version: SCORING_VERSION.into(),
+            tolerance_ms: current_tolerance,
+            latency_ms: current_latency,
+            now_iso: Date::new_0().to_iso_string().into(),
+        };
+        let mut seen_ids = HashSet::new();
+        let mut candidates = history_snapshot
+            .into_iter()
+            .filter(|record| coach_clue::is_candidate(record, &context))
+            .filter(|record| seen_ids.insert(record.id.clone()))
+            .collect::<Vec<_>>();
+        candidates.sort_by(|left, right| {
+            right
+                .ended_at
+                .cmp(&left.ended_at)
+                .then_with(|| right.id.cmp(&left.id))
+        });
+        candidates.truncate(coach_clue::CLUE_DETAIL_READ_LIMIT);
+        if candidates.is_empty() || context.expected_hits == 0 {
+            coach_clue.set(None);
+            return;
+        }
+
+        let request_token = coach_clue_request_for_effect.clone();
+        let clue_output = coach_clue;
+        let profile_picker = profile_picker_open;
+        let profiles = profile_registry;
+        spawn_local(async move {
+            let mut checks = Vec::with_capacity(candidates.len());
+            for record in &candidates {
+                if request_token.get() != token || profile_picker.get_untracked() {
+                    return;
+                }
+                let current_profile = profiles.get_untracked();
+                if current_profile.multi_user != profile.multi_user
+                    || current_profile.active_id != profile.active_id
+                {
+                    return;
+                }
+                let Some(detail) = records::load_session_detail(&record.id).await else {
+                    continue;
+                };
+                if request_token.get() != token || profile_picker.get_untracked() {
+                    return;
+                }
+                let current_profile = profiles.get_untracked();
+                if current_profile.multi_user != profile.multi_user
+                    || current_profile.active_id != profile.active_id
+                {
+                    return;
+                }
+                let check = coach_clue::SessionDetailCheck::from_detail(
+                    record,
+                    &detail.id,
+                    &detail.ended_at,
+                    &detail.observed,
+                );
+                let verified = check.all_midi;
+                checks.push(check);
+                // Candidates are newest first, so the first verified detail
+                // is the latest eligible run and no further detail is needed.
+                if verified {
+                    break;
+                }
+            }
+            if request_token.get() != token || profile_picker.get_untracked() {
+                return;
+            }
+            let current_profile = profiles.get_untracked();
+            if current_profile.multi_user != profile.multi_user
+                || current_profile.active_id != profile.active_id
+            {
+                return;
+            }
+            clue_output.set(coach_clue::clue(candidates.iter(), &checks, &context));
+        });
     });
 
     let toggle_bar: Rc<dyn Fn(usize)> = {
@@ -5986,6 +6140,7 @@ fn App() -> impl IntoView {
     let cancel_for_dialog = cancel_path_advance.clone();
     let cancel_for_close = cancel_path_advance.clone();
     let cancel_for_footer = cancel_path_advance.clone();
+    let coach_clue_request_for_clear = StoredValue::new_local(coach_clue_request.clone());
     view! {
       <section id="onboarding" class=move || if onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
         <div class="onboarding-card">
@@ -6280,12 +6435,13 @@ fn App() -> impl IntoView {
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Coach" title="Coach" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Coach"</span></span></button>
               {coach_ui::coach_status_view(coach_ui::CoachStatusInputs {
-                adaptive_session_active,
-                coach_preview_active,
-                adaptive_status,
-                coach_preview_codes,
-                coach_plan,
-              })}
+                 adaptive_session_active,
+                 coach_preview_active,
+                 adaptive_status,
+                 coach_clue,
+                 coach_preview_codes,
+                 coach_plan,
+               })}
               </div>
             </section>
           </section>
@@ -6476,9 +6632,12 @@ fn App() -> impl IntoView {
                        <p id="clear-history-description">"All completed performance records and practice time on this browser will be permanently removed."</p>
                        <div class="delete-confirm-actions">
                          <button id="clear-history-cancel" on:click=move |_|{pending_clear_history.set(false);}>"Cancel"</button>
-                         <button class="delete-confirm-danger" on:click=move |_|{
-                           pending_clear_history.set(false);
-                           let promise=clear_history();
+                          <button class="delete-confirm-danger" on:click=move |_|{
+                            pending_clear_history.set(false);
+                            coach_clue.set(None);
+                            let request = coach_clue_request_for_clear.get_value();
+                            request.set(request.get().wrapping_add(1));
+                            let promise=clear_history();
                            spawn_local(async move{match JsFuture::from(promise).await{Ok(_)=>{history.set(vec![]);incomplete_history.set(0);practice_time_ms.set(Some(0.0));},Err(error)=>import_error.set(Some(format!("History could not be cleared: {error:?}")))}});
                          }>"Clear history"</button>
                        </div>
