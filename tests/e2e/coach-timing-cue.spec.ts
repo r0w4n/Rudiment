@@ -182,7 +182,10 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   // Early hits pull the signed bias back. Stop at the first neutral result so
   // the check proves the cue clears without depending on where a longer
   // overcorrection would leave it.
-  const recovery = await driveHits(page, { hits: 40, offsetMs: -20, stopAtCue: 'neutral' });
+  // The scripted driver polls currentAudioBeat once per animation frame, so a
+  // 20 ms lead can be reduced to only a few milliseconds by frame quantisation.
+  // Leave enough margin that the delivered events remain unambiguously early.
+  const recovery = await driveHits(page, { hits: 40, offsetMs: -50, stopAtCue: 'neutral' });
   expect(recovery.cue).toBe('neutral');
   // The recovery is genuine corrective evidence inside one active attempt:
   // the delivered hits were early on average, the audible beat stayed

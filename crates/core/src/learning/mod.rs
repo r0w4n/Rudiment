@@ -43,7 +43,7 @@ pub use diagnosis::{
 };
 pub use guidance::{
     BarHitCount, ConditionChange, DecisionGuidance, GuidanceAction, GuidanceOutcome,
-    MissingPrerequisite, NextConditions, ObservedCounts, SuccessMeasure,
+    MissingPrerequisite, NextConditions, ObservedCounts, SuccessMeasure, TimingBoundaryAdvice,
 };
 pub use mechanisms::{
     Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PersistentPracticeArea,
