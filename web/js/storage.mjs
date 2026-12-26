@@ -7,11 +7,16 @@
 import { openDB } from 'idb';
 import { estimateDetailBytes, joinSessionRecord, splitSessionRecord } from './session-history.mjs';
 import { mergeSessionRecord, parseHistoryExport } from './history-import.mjs';
+import {
+  coachLessonWriteDisposition,
+  normalizeCoachLesson,
+  retainCoachLessons,
+} from './coach-history.mjs';
 
 export function createStorage({ stopAudio, downloadJson, clearMidiPreference }) {
 const DB_NAME = 'rudiment';
-const DB_VERSION = 4;
-function upgradeStores(db) {
+const DB_VERSION = 5;
+function upgradeStores(db, _oldVersion, _newVersion, transaction) {
   if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
   // Per-hit detail (observed hits and the full result list) is large and is
   // not needed to render history. It lives beside the compact session record
@@ -23,6 +28,11 @@ function upgradeStores(db) {
   // Warm-up history stays separate from ordinary sessions so generated
   // warm-ups never reach exercise high scores, mastery or learning paths.
   if (!db.objectStoreNames.contains('warmUpSessions')) db.createObjectStore('warmUpSessions', { keyPath: 'id' });
+  const lessons = db.objectStoreNames.contains('coachLessons')
+    ? transaction.objectStore('coachLessons')
+    : db.createObjectStore('coachLessons', { keyPath: 'lesson_id' });
+  if (!lessons.indexNames.contains('completed_at_ms')) lessons.createIndex('completed_at_ms', 'completed_at_ms');
+  if (!lessons.indexNames.contains('attempt_id')) lessons.createIndex('attempt_id', 'attempt_id', { unique: true });
 }
 // The `rudiment` database always owns installation-wide data: the MIDI device
 // profiles and, in multi-user mode, the MIDI settings plus the profile
@@ -364,6 +374,119 @@ function saveSession(record) {
 async function loadSessionDetail(id) {
   return withDataStore('sessionDetails', 'readonly', store => store.get(id));
 }
+const COACH_HISTORY_EPOCH_KEY = 'coachHistoryEpoch';
+async function pruneCoachLessonsInStore(store, nowMs = Date.now()) {
+  const allLessons = await store.getAll();
+  const retained = retainCoachLessons(allLessons, nowMs);
+  const retainedIds = new Set(retained.map(record => record.lesson_id));
+  for (const record of allLessons) {
+    if (!retainedIds.has(record.lesson_id)) await store.delete(record.lesson_id);
+  }
+  return retained;
+}
+function getCoachHistoryContext() {
+  const gate = profileTransitionGate;
+  return waitForProfileTransition(gate).then(() => withProfileLock('shared', async () => {
+    const routing = await authoritativeProfile(false);
+    if (!routing?.db) return null;
+    const saved = await routing.db.get('settings', COACH_HISTORY_EPOCH_KEY);
+    return {
+      profile_id: routing.multiUser ? routing.activeId : 'single-user',
+      history_epoch: Number.isSafeInteger(saved?.value) && saved.value >= 0 ? saved.value : 0,
+    };
+  }));
+}
+function saveCoachLesson(value) {
+  const lesson = normalizeCoachLesson(value);
+  const gate = profileTransitionGate;
+  return trackPersonalWrite((async () => {
+    await waitForProfileTransition(gate);
+    return withProfileLock('shared', async () => {
+      const routing = await authoritativeProfile();
+      const tx = routing.db.transaction(['coachLessons', 'settings'], 'readwrite');
+      const lessons = tx.objectStore('coachLessons');
+      try {
+        const profileId = routing.multiUser ? routing.activeId : 'single-user';
+        if (lesson.profile_id !== profileId) {
+          await tx.done;
+          return { saved: false, profileMismatch: true };
+        }
+        const savedEpoch = await tx.objectStore('settings').get(COACH_HISTORY_EPOCH_KEY);
+        const currentEpoch = Number.isSafeInteger(savedEpoch?.value) && savedEpoch.value >= 0 ? savedEpoch.value : 0;
+        if (lesson.history_epoch !== currentEpoch) {
+          await tx.done;
+          return { saved: false, stale: true };
+        }
+        const attemptLessonId = await lessons.index('attempt_id').getKey(lesson.attempt_id);
+        const existing = await lessons.get(lesson.lesson_id);
+        const disposition = coachLessonWriteDisposition(existing, attemptLessonId, lesson);
+        if (disposition.kind !== 'save') {
+          await tx.done;
+          return { saved: false, duplicate: disposition.kind === 'duplicate', stale: disposition.kind === 'stale', conflict: disposition.kind === 'attempt-conflict' };
+        }
+        await lessons.put(lesson);
+        const retained = await pruneCoachLessonsInStore(lessons);
+        const retainedIds = new Set(retained.map(record => record.lesson_id));
+        await tx.done;
+        return {
+          saved: retainedIds.has(lesson.lesson_id),
+          expired: !retainedIds.has(lesson.lesson_id),
+        };
+      } catch (error) {
+        try { tx.abort(); } catch { /* already settled */ }
+        await tx.done.catch(() => {});
+        throw error;
+      }
+    });
+  })());
+}
+function loadLatestCoachLesson(material) {
+  if (!material || typeof material !== 'object') return Promise.resolve(null);
+  // Cleanup reads only bounded compact Coach summaries and runs on a history
+  // lookup, never on the MIDI/render path. The store is capped after each save
+  // as well, so the fallback cannot materialize a raw hit stream.
+  return withDataStore('coachLessons', 'readwrite', async store => {
+    const retained = await pruneCoachLessonsInStore(store);
+    for (const lesson of retained) {
+      const identity = lesson.material;
+      if (
+        identity.exercise_id === material.exercise_id
+        && identity.content_hash === material.content_hash
+        && identity.track === material.track
+        && Array.isArray(material.source_bars)
+        && identity.source_bars.length === material.source_bars.length
+        && identity.source_bars.every((bar, index) => bar === material.source_bars[index])
+      ) return lesson;
+    }
+    return null;
+  });
+}
+function clearCoachHistory() {
+  return runProfileTransition(async () => {
+    const release = beginProfileTransitionGate();
+    const writesAtBoundary = [...pendingPersonalWrites];
+    try {
+      // Wait only for writes that started before the gate. Later saves capture
+      // the gate and cannot run until the epoch has advanced and the clear is
+      // committed, so a late terminal callback cannot resurrect forgotten data.
+      await Promise.all(writesAtBoundary);
+      return await withProfileLock('exclusive', async () => {
+        const routing = await authoritativeProfile(false);
+        if (!routing?.db) return { cleared: false, profileRequired: routing?.multiUser === true };
+        const tx = routing.db.transaction(['coachLessons', 'settings'], 'readwrite');
+        const saved = await tx.objectStore('settings').get(COACH_HISTORY_EPOCH_KEY);
+        const currentEpoch = Number.isSafeInteger(saved?.value) && saved.value >= 0 ? saved.value : 0;
+        const nextEpoch = currentEpoch + 1;
+        await tx.objectStore('coachLessons').clear();
+        await tx.objectStore('settings').put({ key: COACH_HISTORY_EPOCH_KEY, value: nextEpoch });
+        await tx.done;
+        return { cleared: true, epoch: nextEpoch };
+      });
+    } finally {
+      release();
+    }
+  });
+}
 // Warm-up history is a compact, separate record: the same per-profile database
 // scoping applies, but nothing here is joined into exercise history or stats.
 function saveWarmUpSession(record) {
@@ -617,17 +740,23 @@ function enableMultiUser(name){
         const db=await dbPromise;
         const id=newProfileId();
         const target=await profileDb(id);
-        const migratedStores=['sessions','sessionDetails','warmUpSessions','imports'];
+        const migratedStores=['sessions','sessionDetails','warmUpSessions','imports','coachLessons'];
         let handedOver=false;
         try{
           for(const store of migratedStores)await copyStore(db,target,store);
+          const migratedCoachLessons=await target.getAll('coachLessons');
+          if(migratedCoachLessons.length){
+            const lessons=target.transaction('coachLessons','readwrite');
+            for(const record of migratedCoachLessons)await lessons.store.put({...record,profile_id:id});
+            await lessons.done;
+          }
           const app=(await db.get('settings','app'))?.value||{};
           // The migration always starts from a single-user record, so split it
           // explicitly instead of relying on the mode-sensitive splitSettings.
           const globalSettings={},personalSettings={};
           for(const [key,value] of Object.entries(app))(GLOBAL_SETTING_KEYS.has(key)?globalSettings:personalSettings)[key]=value;
           await target.put('settings',{key:'app',value:personalSettings});
-          for(const key of ['favourites','practiceTime']){
+          for(const key of ['favourites','practiceTime',COACH_HISTORY_EPOCH_KEY]){
             const saved=await db.get('settings',key);
             if(saved)await target.put('settings',saved);
           }
@@ -651,7 +780,7 @@ function enableMultiUser(name){
           const tx=db.transaction([...migratedStores,'settings'],'readwrite');
           for(const store of migratedStores)await tx.objectStore(store).clear();
           await tx.objectStore('settings').put({key:'app',value:globalSettings});
-          for(const key of ['favourites','practiceTime'])await tx.objectStore('settings').delete(key);
+          for(const key of ['favourites','practiceTime',COACH_HISTORY_EPOCH_KEY])await tx.objectStore('settings').delete(key);
           await tx.objectStore('settings').put({key:PROFILE_REGISTRY_KEY,value});
           await tx.done;
           handedOver=true;
@@ -756,6 +885,7 @@ function deleteProfile(id){
     savedOnboardingSkip, saveOnboardingSkip, savedLibraryFilters, saveLibraryFilters,
     saveSession, loadSessions, loadSessionPage, sessionLoadStats,
     loadSessionDetail, saveWarmUpSession, loadWarmUpSessions,
+    getCoachHistoryContext, saveCoachLesson, loadLatestCoachLesson, clearCoachHistory,
     clearHistory, setPracticeActive, loadPracticeTime,
     saveSettings, loadSettings, saveProfile, loadProfiles,
     loadProfileRegistry, selectProfile, switchUser, enableMultiUser, addProfile, renameProfile, deleteProfile,
