@@ -90,7 +90,39 @@ function fourBarMixedDrumMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-async function importExercise(page: Page, mixedDrums = false): Promise<void> {
+function fourBarKickHatMidi(): Buffer {
+  const ppq = 480;
+  const header = Buffer.alloc(14);
+  header.write('MThd', 0);
+  header.writeUInt32BE(6, 4);
+  header.writeUInt16BE(0, 8);
+  header.writeUInt16BE(1, 10);
+  header.writeUInt16BE(ppq, 12);
+  const varLen = (value: number): number[] => {
+    if (value < 128) return [value];
+    const bytes = [value & 0x7f];
+    let rest = value >> 7;
+    while (rest > 0) {
+      bytes.unshift((rest % 0x80) | 0x80);
+      rest = Math.floor(rest / 0x80);
+    }
+    return bytes;
+  };
+  const track: number[] = [0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, 0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08];
+  for (let beat = 0; beat < 16; beat += 1) {
+    const midiNote = beat % 2 === 0 ? 36 : 42;
+    track.push(...varLen(beat === 0 ? 0 : 240), 0x99, midiNote, 100);
+    track.push(...varLen(240), 0x89, midiNote, 0);
+  }
+  track.push(...varLen(240), 0xff, 0x2f, 0x00);
+  const trackData = Buffer.from(track);
+  const trackHeader = Buffer.alloc(8);
+  trackHeader.write('MTrk', 0);
+  trackHeader.writeUInt32BE(trackData.length, 4);
+  return Buffer.concat([header, trackHeader, trackData]);
+}
+
+async function importExercise(page: Page, mixedDrums = false, kickHatVoices = false): Promise<void> {
   await page.locator('#midi-library-trigger').click();
   const library = page.getByRole('dialog', { name: 'MIDI library' });
   const chooser = page.waitForEvent('filechooser');
@@ -98,9 +130,9 @@ async function importExercise(page: Page, mixedDrums = false): Promise<void> {
   await (
     await chooser
   ).setFiles({
-    name: mixedDrums ? 'four-bar-mixed-drums.mid' : 'four-bar-snare.mid',
+    name: kickHatVoices ? 'four-bar-kick-hat.mid' : mixedDrums ? 'four-bar-mixed-drums.mid' : 'four-bar-snare.mid',
     mimeType: 'audio/midi',
-    buffer: mixedDrums ? fourBarMixedDrumMidi() : fourBarSnareMidi(),
+    buffer: kickHatVoices ? fourBarKickHatMidi() : mixedDrums ? fourBarMixedDrumMidi() : fourBarSnareMidi(),
   });
   await expect(library).toHaveCount(0);
 }
@@ -134,7 +166,12 @@ async function enableWrittenNoteReference(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-type PassPlan = { lateBeats: number[]; missedBeats?: number[]; kickBeats?: number[] };
+type PassPlan = {
+  lateBeats: number[];
+  missedBeats?: number[];
+  kickBeats?: number[];
+  hatBeats?: number[];
+};
 type DriveReport = { delivered: number; consumed: number };
 
 // Drives whole passes of scripted MIDI snare hits against the app's own
@@ -182,6 +219,7 @@ async function drivePasses(
         late: boolean;
         missed: boolean;
         kick: boolean;
+        hat: boolean;
       }[] = [];
       let delivered = 0;
       let consumed = 0;
@@ -224,6 +262,7 @@ async function drivePasses(
                 late: lateGlobals.has(globalBeat),
                 missed: missedGlobals.has(globalBeat),
                 kick: plans[nextPass].kickBeats?.includes(note.beat) ?? false,
+                hat: plans[nextPass].hatBeats?.includes(note.beat) ?? false,
               });
             }
             passIndex = nextPass;
@@ -238,7 +277,7 @@ async function drivePasses(
           const note = pending.shift()!;
           const latest = note.time + (note.late ? 95 : 55);
           if (now <= latest && !note.missed) {
-            input.dispatch([0x99, note.kick ? 36 : 38, 100]);
+            input.dispatch([0x99, note.kick ? 36 : note.hat ? 42 : 38, 100]);
             delivered += 1;
           }
           consumed += 1;
@@ -475,4 +514,38 @@ test('disjoint late positions across passes never earn "twice"', async ({ page }
   const guidance = page.locator('.coach-guidance');
   await expect(guidance).toContainText('of 16 on time');
   expect(await guidance.textContent()).not.toContain('landed late twice');
+});
+
+test('a kick-only offset is localized and survives both score views', async ({ page }) => {
+  test.setTimeout(240_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page, false, true);
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+
+  const { consumed, delivered } = await drivePasses(page, {
+    passes: 1,
+    plans: [
+      {
+        lateBeats: [0, 2, 4, 6, 8, 10, 12, 14],
+        kickBeats: [0, 2, 4, 6, 8, 10, 12, 14],
+        hatBeats: [1, 3, 5, 7, 9, 11, 13, 15],
+      },
+    ],
+  });
+  expect(consumed).toBe(16);
+  expect(delivered).toBe(16);
+
+  const guidance = page.locator('.coach-guidance');
+  await expect(guidance).toContainText('The kick is landing late. Place it with the click.', { timeout: 15_000 });
+  expect(await guidance.textContent()).not.toContain('Overall timing');
+  await pauseRun(page);
+  await selectDisplayMode(page, 'Highway');
+  await expect(page.locator('.coach-guidance')).toHaveCount(1);
+  await expect(page.locator('.coach-guidance')).toContainText('The kick is landing late. Place it with the click.');
+  await selectDisplayMode(page, 'Notation');
+  await expect(page.locator('.coach-guidance')).toHaveCount(1);
+  await expect(page.locator('.coach-guidance')).toContainText('The kick is landing late. Place it with the click.');
 });

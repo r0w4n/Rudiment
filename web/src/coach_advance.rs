@@ -21,6 +21,7 @@ use crate::coach_session::{
     AdaptiveSession, PlaceholderChanges, adaptive_count_in_bars, placeholder_matches_decision,
 };
 use crate::coach_status::AdaptiveStatus;
+use crate::coach_trend::TimingTrendHandle;
 use crate::midi::input_setup_revision;
 use crate::{
     AdaptiveAction, AdaptiveAdvance, AdaptiveAttempt, AdaptivePhase, AdaptiveSplash,
@@ -48,6 +49,25 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) midi_bindings_for_advance: RwSignal<Vec<rudiment_core::MidiBinding>>,
     pub(super) bar_sequence: Memo<Arc<BarSequence>>,
     pub(super) count_in: RwSignal<u8>,
+    pub(super) timing_trend: TimingTrendHandle,
+}
+
+/// The browser completion path can deliver the same settled boundary twice
+/// when a retained scorer and transport completion converge. Claim each
+/// completed-boundary identity once so observation and launch stay idempotent.
+#[derive(Default)]
+struct CompletedBoundaryClaim {
+    last: Cell<Option<u64>>,
+}
+
+impl CompletedBoundaryClaim {
+    fn claim(&self, boundary_id: u64) -> bool {
+        if self.last.get() == Some(boundary_id) {
+            return false;
+        }
+        self.last.set(Some(boundary_id));
+        true
+    }
 }
 
 pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveAdvance {
@@ -71,8 +91,17 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         midi_bindings_for_advance,
         bar_sequence,
         count_in,
+        timing_trend,
     } = inputs;
+    let completed_boundary_claim = Rc::new(CompletedBoundaryClaim::default());
+    let completed_boundary_claim_for_advance = completed_boundary_claim.clone();
     Rc::new(move |summary: SessionSummary, placeholder_running: bool| {
+        let completed_timing = timing_trend.completed_context();
+        if let Some(completed_timing) = completed_timing
+            && !completed_boundary_claim_for_advance.claim(completed_timing.boundary_id)
+        {
+            return;
+        }
         // Consume any retained-attempt conditions first so an early return
         // can never leave them to be attributed to a later attempt.
         let drained_metronome = drained_metronome_for_advance.take();
@@ -132,12 +161,13 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         // ending in remediation entry (issue 193) from a repeat inside
         // remediation.
         let previous_phase = controller.phase();
-        let step = controller.observe(
+        let step = controller.observe_with_timing(
             &AdaptiveAttempt {
                 summary: summary.clone(),
                 performed_bars: performed,
             },
             conditions,
+            completed_timing.unwrap_or_default(),
         );
         let decision = step.decision;
         let metronome_request = step.metronome;
@@ -268,4 +298,22 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
             ));
         });
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CompletedBoundaryClaim;
+
+    #[test]
+    fn a_duplicate_boundary_claim_cannot_launch_a_second_successor() {
+        let claim = CompletedBoundaryClaim::default();
+        let mut launches = 0;
+        for _ in 0..2 {
+            if claim.claim(17) {
+                launches += 1;
+            }
+        }
+        assert_eq!(launches, 1);
+        assert!(claim.claim(18), "the next settled pass remains eligible");
+    }
 }

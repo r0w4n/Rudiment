@@ -4230,6 +4230,7 @@ fn App() -> impl IntoView {
         midi_bindings_for_advance: midi_bindings,
         bar_sequence,
         count_in,
+        timing_trend: timing_trend.clone(),
     });
     *adaptive_advance_holder.borrow_mut() = Some(adaptive_advance);
 
@@ -7997,6 +7998,25 @@ mod timing_trend_lifecycle_tests {
                 TimingCue::Neutral,
                 "{boundary:?} must clear the visible cue"
             );
+            if boundary == TimingTrendBoundary::AttemptComplete {
+                let completed = trend
+                    .completed_context()
+                    .expect("attempt completion retains one boundary snapshot");
+                assert_eq!(completed.snapshot.samples, 12);
+                assert_eq!(completed.cue, TimingCue::Dragging);
+                trend.reset_for(TimingTrendBoundary::AttemptComplete);
+                assert_eq!(
+                    trend.completed_context().map(|context| context.boundary_id),
+                    Some(completed.boundary_id.wrapping_add(1)),
+                    "a later seamlessly running placeholder gets a fresh identity"
+                );
+                // A following lifecycle boundary invalidates any unconsumed
+                // completion snapshot; it must never leak into another run.
+                trend.reset_for(TimingTrendBoundary::AttemptStart);
+                assert_eq!(trend.completed_context(), None);
+            } else {
+                assert_eq!(trend.completed_context(), None);
+            }
         }
     }
 
