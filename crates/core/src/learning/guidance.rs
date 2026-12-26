@@ -725,6 +725,7 @@ mod repeated_timing_tests {
                     instrument: crate::Instrument::Snare,
                     outcome,
                     count: 1,
+                    authored_order: bar * 4 + beat as usize - 1,
                 });
             }
         }
