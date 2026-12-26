@@ -627,6 +627,7 @@
                 instrument: Instrument::Snare,
                 outcome: NoteTimingOutcome::Missed,
                 count: 1,
+                authored_order: 0,
             }],
         );
     }
@@ -712,6 +713,7 @@
                     instrument: Instrument::Snare,
                     outcome: NoteTimingOutcome::Missed,
                     count: 1,
+                    authored_order: 0,
                 }],
             );
             state.record(&observation, 0);
@@ -840,16 +842,19 @@
                     instrument: Instrument::Snare,
                     outcome: NoteTimingOutcome::OnTime,
                     count: 1,
+                    authored_order: 2,
                 },
                 // The confirmed required miss is recorded at its expected
                 // location (C05a): a missed beat at timeline 5 maps to source
-                // bar 1 beat 2, in map-key (score) order.
+                // bar 1 beat 2. Authored order remains the expected result
+                // index even when test records are enumerated out of order.
                 NoteTimingRecord {
                     bar: 1,
                     offset_micro_beats: 1_000_000,
                     instrument: Instrument::Snare,
                     outcome: NoteTimingOutcome::Missed,
                     count: 1,
+                    authored_order: 3,
                 },
                 NoteTimingRecord {
                     bar: 2,
@@ -857,6 +862,7 @@
                     instrument: Instrument::Snare,
                     outcome: NoteTimingOutcome::Late,
                     count: 1,
+                    authored_order: 0,
                 },
                 NoteTimingRecord {
                     bar: 3,
@@ -864,6 +870,7 @@
                     instrument: Instrument::Snare,
                     outcome: NoteTimingOutcome::Late,
                     count: 1,
+                    authored_order: 1,
                 },
             ]
         );
