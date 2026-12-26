@@ -363,7 +363,8 @@ fn matched_judgement(judgement: Judgement) -> bool {
 /// parsed MIDI imports can carry velocity-derived accent flags, so the browser
 /// must pass `false` unless the exercise is known authored catalogue content.
 /// No array-position association is performed. A result is usable only when
-/// its event-time/instrument key identifies exactly one MIDI observation.
+/// its event-time/instrument key identifies exactly one observation, and that
+/// observation is a valid MIDI hit.
 pub fn assess_attempt(
     expected: &[ExpectedHit],
     results: &[HitResult],
@@ -420,12 +421,7 @@ pub fn assess_attempt(
     let mut observed_groups: HashMap<EventKey, Vec<&ObservedHit>> =
         HashMap::with_capacity(observed.len());
     for hit in observed {
-        if hit.source != InputSource::Midi
-            || !(1..=127).contains(&hit.velocity)
-            || !hit.timestamp_ms.is_finite()
-            || hit.raw_note.is_none()
-            || hit.raw_channel.is_none()
-        {
+        if !(1..=127).contains(&hit.velocity) || !hit.timestamp_ms.is_finite() {
             continue;
         }
         observed_groups
@@ -453,6 +449,9 @@ pub fn assess_attempt(
         }
         let expected_hit = expected_group[0];
         let observed_hit = observed_group[0];
+        if observed_hit.source != InputSource::Midi {
+            continue;
+        }
         let (Some(channel), Some(note)) = (observed_hit.raw_channel, observed_hit.raw_note) else {
             continue;
         };
@@ -1070,6 +1069,34 @@ mod tests {
 
         assert_eq!(
             assess_attempt(&expected, &[], &[], true).unwrap().accents,
+            Some(DynamicsContrast::Unavailable)
+        );
+    }
+
+    #[test]
+    fn attempt_feedback_rejects_midi_extra_colliding_with_demo_match() {
+        let (expected, results, mut observed) = attempt_fixture(&[
+            (DynamicIntent::Accent, Instrument::Snare, 38, 100),
+            (DynamicIntent::Accent, Instrument::Snare, 38, 110),
+            (DynamicIntent::Tap, Instrument::Snare, 38, 50),
+            (DynamicIntent::Tap, Instrument::Snare, 38, 60),
+            (DynamicIntent::Tap, Instrument::Snare, 38, 70),
+            (DynamicIntent::Tap, Instrument::Snare, 38, 80),
+        ]);
+        let mut coincident_demo = observed
+            .iter()
+            .find(|hit| hit.timestamp_ms == 0.0)
+            .unwrap()
+            .clone();
+        coincident_demo.source = InputSource::Demo;
+        coincident_demo.raw_note = None;
+        coincident_demo.raw_channel = None;
+        observed.push(coincident_demo);
+
+        assert_eq!(
+            assess_attempt(&expected, &results, &observed, true)
+                .unwrap()
+                .accents,
             Some(DynamicsContrast::Unavailable)
         );
     }
