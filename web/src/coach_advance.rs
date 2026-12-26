@@ -10,7 +10,7 @@ use rudiment_core::learning::{
 };
 use rudiment_core::practice::{BarSequence, CountIn, ExecutionStart, Tempo};
 use rudiment_core::precision::context_cap_ms;
-use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SessionSummary};
+use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SCORING_VERSION, SessionSummary};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -21,9 +21,10 @@ use crate::coach_session::{
     AdaptiveSession, PlaceholderChanges, adaptive_count_in_bars, placeholder_matches_decision,
 };
 use crate::coach_status::AdaptiveStatus;
+use crate::midi::input_setup_revision;
 use crate::{
     AdaptiveAction, AdaptiveAdvance, AdaptiveAttempt, AdaptivePhase, AdaptiveSplash,
-    PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, stop_audio,
+    PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, selected_midi_input_id, stop_audio,
 };
 
 /// Free handles the adaptive boundary consumer reads from `App`.
@@ -44,6 +45,7 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) excellent_for_advance: RwSignal<f64>,
     pub(super) on_time_for_advance: RwSignal<f64>,
     pub(super) exercise_for_advance: RwSignal<Exercise>,
+    pub(super) midi_bindings_for_advance: RwSignal<Vec<rudiment_core::MidiBinding>>,
     pub(super) bar_sequence: Memo<Arc<BarSequence>>,
     pub(super) count_in: RwSignal<u8>,
 }
@@ -66,6 +68,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         excellent_for_advance,
         on_time_for_advance,
         exercise_for_advance,
+        midi_bindings_for_advance,
         bar_sequence,
         count_in,
     } = inputs;
@@ -109,6 +112,20 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 good_ms: on_time_for_advance.get_untracked(),
                 match_ms: DEFAULT_MATCH_MS,
             },
+            tempo_map_hash: current_exercise.tempo_map.iter().fold(0u64, |h, c| {
+                h.wrapping_mul(31)
+                    .wrapping_add(c.tick)
+                    .wrapping_mul(31)
+                    .wrapping_add(c.beat.to_bits())
+                    .wrapping_mul(31)
+                    .wrapping_add(c.bpm.to_bits())
+            }),
+            click_subdivision: subdivision_for_advance.get_untracked(),
+            input_revision: input_setup_revision(
+                selected_midi_input_id().as_deref(),
+                &midi_bindings_for_advance.get_untracked(),
+            ),
+            scoring_version: SCORING_VERSION,
         };
         // The controller phase before `observe` is the phase the completed
         // attempt was performed in; it distinguishes a full-sheet attempt
