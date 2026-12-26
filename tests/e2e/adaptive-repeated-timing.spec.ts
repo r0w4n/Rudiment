@@ -652,22 +652,24 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
     const originalStartAudio = app.startAudio.bind(app);
     runtime.__delayedHandoffProbe = {
       continuationLaunches: 0,
+      duplicateEnabled: false,
       duplicateDelivered: false,
-      duplicateQueued: false,
     };
     app.startAudio = (options: any, frame: (...args: any[]) => void, done: (...args: any[]) => void, handoff: (...args: any[]) => void) => {
       const probe = runtime.__delayedHandoffProbe;
       if (options.continuation) probe.continuationLaunches += 1;
       const observedFrame = (...args: any[]) => {
         frame(...args);
-        if (!options.continuation || probe.duplicateQueued || probe.duplicateDelivered) return;
-        probe.duplicateQueued = true;
+        if (!options.continuation || !probe.duplicateEnabled || probe.duplicateDelivered) return;
+        // Replay this exact transport frame before returning to the scheduler.
+        // Keep doing so until the delayed scorer publishes its boundary cue;
+        // therefore the completion frame itself is delivered twice.
+        frame(...args);
         queueMicrotask(() => {
-          probe.duplicateQueued = false;
           const guidance = document.querySelector('.coach-guidance')?.textContent ?? '';
-          if (!guidance.includes('The kick is landing early. Place it with the pulse.')) return;
-          probe.duplicateDelivered = true;
-          frame(...args);
+          if (guidance.includes('The kick is landing early. Place it with the pulse.')) {
+            probe.duplicateDelivered = true;
+          }
         });
       };
       return originalStartAudio(options, observedFrame, done, handoff);
@@ -709,11 +711,13 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
   });
   expect(consumed).toBe(16);
   expect(delivered).toBe(16);
+  await page.evaluate(() => {
+    (window as any).__delayedHandoffProbe.duplicateEnabled = true;
+  });
 
-  // The drained summary lands on a successor frame: exactly one guidance
-  // element names the kick placement with the pulse (click is off), the
-  // tempo and selection are unchanged, and the seamless successor is the
-  // only launch — the drain's duplicate settle path cannot relaunch.
+  // The outgoing scorer settles on a successor frame that is delivered twice.
+  // Exactly one successor launch publishes one kick/pulse instruction (click
+  // is off), while the tempo and selection stay unchanged.
   const guidance = page.locator('.coach-guidance');
   await expect(guidance).toHaveCount(1, { timeout: 20_000 });
   await expect(guidance).toContainText('The kick is landing early. Place it with the pulse.');
