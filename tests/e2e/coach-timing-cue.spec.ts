@@ -91,7 +91,12 @@ async function driveHits(
       const samples: { actualBeat: number; errorMs: number }[] = [];
       for (let index = 0; index < hits; index += 1) {
         const target = beat + (offsetMs + index * driftMs) / beatMs;
-        while (app.currentAudioBeat() < target) await raf();
+        // Poll the authoritative transport more frequently than display refresh.
+        // RAF quantizes a requested early hit to the next frame and can turn a
+        // -20 ms recovery into barely-early input on a 60 Hz browser.
+        while (app.currentAudioBeat() < target) {
+          await new Promise((resolve) => setTimeout(resolve, 1));
+        }
         const actualBeat = app.currentAudioBeat();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
         await new Promise((resolve) => setTimeout(resolve, 0));
