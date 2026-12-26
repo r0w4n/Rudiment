@@ -135,6 +135,17 @@ pub struct PracticeConditions {
     /// [`crate::precision::context_cap_ms`] or an equivalent mechanism.
     pub context_cap_ms: f64,
     pub canonical: CanonicalWindows,
+    /// Hash of the actual tempo map used for the attempt, so a changed
+    /// tempo map is never treated as comparable.
+    pub tempo_map_hash: u64,
+    /// Exact click subdivision used, beyond the coarse metronome category.
+    pub click_subdivision: u8,
+    /// Revision of the input/setup used for the attempt.
+    /// `None` means the input/setup changed during the attempt, so its
+    /// evidence cannot be compared with any other pass.
+    pub input_revision: Option<u64>,
+    /// Scoring version the attempt was judged against.
+    pub scoring_version: &'static str,
 }
 
 impl PracticeConditions {
@@ -150,6 +161,10 @@ impl PracticeConditions {
             practice_tolerance_ms,
             context_cap_ms,
             canonical: CanonicalWindows::default(),
+            tempo_map_hash: 0,
+            click_subdivision: 1,
+            input_revision: Some(1),
+            scoring_version: "v4",
         }
     }
 
@@ -169,14 +184,20 @@ impl PracticeConditions {
                 <= TOLERANCE_EPSILON_MS
             && (self.context_cap_ms - other.context_cap_ms).abs() <= TOLERANCE_EPSILON_MS
             && self.canonical == other.canonical
+            && self.tempo_map_hash == other.tempo_map_hash
+            && self.click_subdivision == other.click_subdivision
+            && self.input_revision.is_some()
+            && self.input_revision == other.input_revision
+            && self.scoring_version == other.scoring_version
     }
 }
 
-/// Timing outcome of one canonically matched expected note.
+/// Outcome attached to one required expected note.
 ///
-/// Only canonically matched hits carry a timing outcome: a missed note has no
-/// observed time, and extra or wrong-instrument hits have no expected beat, so
-/// neither can ever be located on an expected note.
+/// Matched hits carry their canonical timing outcome. A confirmed required
+/// miss is also recorded against its expected-note identity, but has no
+/// observed hit time. Extra and wrong-instrument hits do not identify an
+/// expected note and therefore never produce a record here.
 ///
 /// Storage bound: one record per distinct (source bar, within-bar
 /// offset, instrument, outcome) for up to `ATTEMPT_HISTORY_CAPACITY`
@@ -193,6 +214,8 @@ pub enum NoteTimingOutcome {
     Early,
     /// Canonically matched after the beat.
     Late,
+    /// A confirmed required note that was missed (no matched hit).
+    Missed,
 }
 
 impl NoteTimingOutcome {
@@ -201,12 +224,18 @@ impl NoteTimingOutcome {
         matches!(self, Self::Early | Self::Late)
     }
 
+    /// Whether this outcome is a confirmed required miss.
+    pub fn is_miss(self) -> bool {
+        matches!(self, Self::Missed)
+    }
+
     /// The player-facing direction word.
     pub fn direction_word(self) -> &'static str {
         match self {
             Self::OnTime => "on time",
             Self::Early => "early",
             Self::Late => "late",
+            Self::Missed => "missed",
         }
     }
 }
