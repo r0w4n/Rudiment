@@ -176,6 +176,39 @@ type PassPlan = {
 };
 type DriveReport = { delivered: number; consumed: number };
 
+// C05b4 (#680): the selected repeated timing target is marked on the authored
+// expected note in notation with a non-colour dashed ring and the accessible
+// instruction. The marker must exist on exactly one note: the authored
+// position the Rust target names, never the late strike, another late note,
+// a simultaneous voice, or any other score note.
+async function expectRepeatedTargetMarker(
+  page: Page,
+  expected: { bar: number; beat: number; instrument: string; instruction: string },
+): Promise<void> {
+  const marker = page.locator(`.score-note[data-repeated-target="true"]`);
+  await expect(marker).toHaveCount(1, { timeout: 15_000 });
+  await expect(marker).toHaveAttribute('data-score-bar', String(expected.bar));
+  await expect(marker).toHaveAttribute('data-target-instrument', expected.instrument);
+  // The authored notehead position within the bar, in integer micro-beats
+  // from its source beat, matches the Rust target exactly.
+  const withinBarMicroBeats = await marker.evaluate((group) => {
+    const bar = Number((group as SVGElement).dataset.scoreBar);
+    const beat = Number((group as SVGElement).dataset.beat);
+    return { bar, beat, offsetMicro: Math.round((beat - bar * 4) * 1_000_000) };
+  });
+  expect(withinBarMicroBeats.bar).toBe(expected.bar);
+  expect(withinBarMicroBeats.offsetMicro).toBe(Math.round((expected.beat - 1) * 1_000_000));
+  // The ring is the non-colour cue and carries the accessible instruction.
+  const ring = marker.locator('.repeated-target-ring');
+  await expect(ring).toHaveCount(1);
+  await expect(ring).toHaveAttribute('aria-label', expected.instruction);
+}
+
+async function expectNoRepeatedTargetMarker(page: Page): Promise<void> {
+  await expect(page.locator(`.score-note[data-repeated-target="true"]`)).toHaveCount(0);
+  await expect(page.locator('.repeated-target-ring')).toHaveCount(0);
+}
+
 // Drives whole passes of scripted MIDI snare hits against the app's own
 // reference schedule. `audioDiagnostics().referenceSchedule` exposes the
 // exact `performanceTime` at which the transport expects each required
@@ -367,6 +400,14 @@ test('two comparable passes with the same late snare name it once in both views'
   await expect(guidance).toContainText('Bar 3');
   // Just that target: the second recurring position is not named.
   expect(await guidance.textContent()).not.toContain('beat 2 landed late');
+  // C05b4: the target is marked on the authored bar 3 beat 3 snare only —
+  // not the other late position (bar 4 beat 2), not any other note.
+  await expectRepeatedTargetMarker(page, {
+    bar: 2,
+    beat: 3,
+    instrument: 'snare',
+    instruction: 'Bar 3: The snare on beat 3 landed late twice. Place it with the click.',
+  });
   await pauseRun(page);
   // The same single line survives the view switch unchanged, in both score
   // views, with no duplicate.
@@ -490,6 +531,13 @@ test('two canonically missed notes name the expected source note in both views',
   const guidance = page.locator('.coach-guidance');
   const instruction = 'Bar 3: The snare on beat 3 was missed twice. Play it on beat 3.';
   await expect(guidance).toContainText(instruction, { timeout: 15_000 });
+  // C05b4: a winning repeated miss marks the absent hit's expected position.
+  await expectRepeatedTargetMarker(page, {
+    bar: 2,
+    beat: 3,
+    instrument: 'snare',
+    instruction,
+  });
   await pauseRun(page);
   const transportBeforeViewSwitch = await page.evaluate(() => {
     const audio = (window as any).rudiment.audioDiagnostics();
@@ -593,12 +641,51 @@ test('disjoint late positions across passes never earn "twice"', async ({ page }
   expect(text).not.toContain('landed late twice');
   expect(text).not.toContain('The snare is landing');
   expect(text).not.toContain('Overall timing');
+  // No repeated target was selected, so no note is marked.
+  await expectNoRepeatedTargetMarker(page);
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm)).toBe(
     bpmBefore,
   );
   await page.locator('#visual-metronome').click();
   await expect(page.locator('#metronome-popover .metronome-enabled input')).toBeChecked();
   await page.getByLabel('Close metronome settings').click();
+});
+
+test('the repeated target marker survives view changes and reflow, then clears on Coach exit', async ({ page }) => {
+  test.setTimeout(240_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page);
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+
+  const { consumed } = await drivePasses(page, {
+    passes: 2,
+    plans: [{ lateBeats: [10] }, { lateBeats: [10] }],
+  });
+  expect(consumed).toBe(32);
+  const instruction = 'Bar 3: The snare on beat 3 landed late twice. Place it with the click.';
+  await expectRepeatedTargetMarker(page, { bar: 2, beat: 3, instrument: 'snare', instruction });
+  await pauseRun(page);
+
+  // The active marker survives switching to Highway and back: the notation is
+  // re-rendered on return and the ring is re-engraved from the same target.
+  await selectDisplayMode(page, 'Highway');
+  await expect(page.locator('.coach-guidance')).toContainText(instruction);
+  await selectDisplayMode(page, 'Notation');
+  await expectRepeatedTargetMarker(page, { bar: 2, beat: 3, instrument: 'snare', instruction });
+
+  // A reflow (narrow viewport forcing a different system layout) re-renders
+  // the notation; the marker is re-engraved from the unchanged target.
+  await page.setViewportSize({ width: 500, height: 900 });
+  await expectRepeatedTargetMarker(page, { bar: 2, beat: 3, instrument: 'snare', instruction });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expectRepeatedTargetMarker(page, { bar: 2, beat: 3, instrument: 'snare', instruction });
+
+  // Exiting Coach clears the marker with the session state.
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expectNoRepeatedTargetMarker(page);
 });
 
 test('a kick-only offset is localized and survives both score views', async ({ page }) => {
