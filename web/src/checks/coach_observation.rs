@@ -991,15 +991,40 @@
     }
 
     #[test]
+    fn simultaneous_same_voice_notes_keep_distinct_authored_orders() {
+        let mut first = diagnosis_hit(Some(10.0), Judgement::Late, Some(80.0));
+        first.expected_id = Some("first-snare".into());
+        first.midi_note = Some(38);
+        let mut second = diagnosis_hit(Some(10.0), Judgement::Late, Some(90.0));
+        second.expected_id = Some("second-snare".into());
+        second.midi_note = Some(40);
+
+        let notes = diagnosis_note_timing(&[first, second], 4.0, &[0, 1, 2, 3]);
+        assert_eq!(notes.len(), 2);
+        assert_eq!(notes[0].authored_order, 0);
+        assert_eq!(notes[1].authored_order, 1);
+        assert!(notes.iter().all(|note| note.bar == 2
+            && note.offset_micro_beats == 2_000_000
+            && note.outcome == NoteTimingOutcome::Late));
+    }
+
+    #[test]
     fn note_timing_keeps_source_numbering_on_a_noncontiguous_selection() {
         // Performed bars 1 and 3: timeline beat 10 (timeline bar 2) is source
         // bar 3, beat 3 — not the second performed bar renumbered as 2.
         let results = vec![diagnosis_hit(Some(10.0), Judgement::Late, Some(80.0))];
-        let notes = diagnosis_note_timing(&results, 4.0, &[1, 3]);
+        let authored_order = std::collections::BTreeMap::from([("expected".into(), 14)]);
+        let notes = crate::coach_observation::note_timing_with_authored_order(
+            &results,
+            4.0,
+            &[1, 3],
+            Some(&authored_order),
+        );
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].bar, 3);
         assert_eq!(notes[0].beat_label(), "3");
         assert_eq!(notes[0].outcome, NoteTimingOutcome::Late);
+        assert_eq!(notes[0].authored_order, 14);
     }
 
     #[test]

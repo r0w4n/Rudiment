@@ -3727,6 +3727,11 @@ fn App() -> impl IntoView {
         progress.set(-1.0);
         timeline_beat.set(-1.0);
         clear_score_feedback();
+        // Reset ends the displayed remediation moment without changing the
+        // adaptive session's pedagogical state. Clear renderer state directly:
+        // a score re-render must not resurrect the prior target from a stale
+        // JS cache before the next settled decision arrives.
+        set_repeated_target(JsValue::NULL);
         phase.set("idle".into());
         // Reset restarts the current activity, not the adaptive session: keep
         // the active session's controller, bars, tempo and loop scope so the
@@ -4010,6 +4015,7 @@ fn App() -> impl IntoView {
                         &current_exercise.content_hash,
                         current_exercise.selected_track,
                     );
+                    controller.set_source_note_order(&current_exercise.hits);
                     let decision = controller.start();
                     adaptive_original_bpm.set(target_bpm);
                     adaptive_original_loops.set(loops.get_untracked());
@@ -5255,6 +5261,13 @@ fn App() -> impl IntoView {
         if let Ok(value) = json_compatible(&selected_bars.get()) {
             set_selected_bars(value);
         }
+    });
+    Effect::new(move |previous: Option<(Vec<usize>, Option<String>)>| {
+        let comparison = (selected_bars.get(), selected_midi.get());
+        if previous.is_some_and(|previous| previous != comparison) {
+            set_repeated_target(JsValue::NULL);
+        }
+        comparison
     });
     // Adaptive remediation focus (issue 195): while adaptive training guides
     // single-bar practice, the notation emphasises the active remediation bar

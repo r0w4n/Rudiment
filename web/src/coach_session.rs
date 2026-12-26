@@ -1,16 +1,15 @@
+use crate::coach_observation::diagnosis_observation_with_order;
 use crate::coach_status::splash_bpm;
 use crate::coach_trend::CompletedTimingTrend;
-use crate::{
-    AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings,
-    diagnosis_observation,
-};
-use rudiment_core::SessionSummary;
+use crate::{AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings};
 use rudiment_core::learning::{
     AdaptiveLearningPolicy, AttemptObservation, AttemptQuality, BarRange, DecisionGuidance,
     LearningPolicyConfig, LearningSession, MetronomeRequest, MetronomeSupport, PracticeConditions,
     PracticeIntent, PracticeScope, PrecisionCommand, PrecisionMechanism, PrecisionRequest,
     TempoPolicyConfig, TempoRequest,
 };
+use rudiment_core::{ExpectedHit, SessionSummary};
+use std::collections::BTreeMap;
 
 /// Count-in bars for an automatic adaptive attempt transition.
 ///
@@ -136,6 +135,7 @@ pub(super) struct AdaptiveSession {
     exercise: String,
     content_hash: String,
     selected_track: usize,
+    source_note_order: Option<BTreeMap<String, usize>>,
     attempt: u64,
     phase: AdaptivePhase,
     current_bpm: f64,
@@ -205,6 +205,7 @@ impl AdaptiveSession {
             exercise: String::new(),
             content_hash: String::new(),
             selected_track: 0,
+            source_note_order: None,
             attempt: 0,
             phase: AdaptivePhase::Inactive,
             current_bpm: target_bpm,
@@ -223,6 +224,15 @@ impl AdaptiveSession {
         self.exercise = exercise.to_string();
         self.content_hash = content_hash.to_string();
         self.selected_track = selected_track;
+    }
+
+    pub(super) fn set_source_note_order(&mut self, hits: &[ExpectedHit]) {
+        self.source_note_order = Some(
+            hits.iter()
+                .enumerate()
+                .map(|(index, hit)| (hit.id.clone(), index))
+                .collect(),
+        );
     }
 
     pub(super) fn phase(&self) -> AdaptivePhase {
@@ -395,13 +405,14 @@ impl AdaptiveSession {
         performed: &[usize],
         conditions: PracticeConditions,
     ) -> AttemptObservation {
-        let mut observation = diagnosis_observation(
+        let mut observation = diagnosis_observation_with_order(
             self.attempt,
             &self.exercise,
             performed,
             conditions,
             self.bar_beats,
             summary,
+            self.source_note_order.as_ref(),
         );
         observation.content_hash = self.content_hash.clone();
         observation.selected_track = self.selected_track;

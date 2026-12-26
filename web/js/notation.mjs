@@ -89,6 +89,7 @@ function clearRepeatedTargetMarker(){
     delete group.dataset.targetOffsetMicroBeats;
     delete group.dataset.targetInstrument;
     delete group.dataset.targetAuthoredOrder;
+    delete group.dataset.targetHeadIndex;
     for(const ring of group.querySelectorAll('.repeated-target-ring'))ring.remove();
   }
 }
@@ -97,48 +98,22 @@ function applyRepeatedTargetMarker(target){
   if(!svg)return;
   clearRepeatedTargetMarker();
   if(!target)return;
-  const bar=Number(target.bar),offsetMicroBeats=Number(target.offset_micro_beats),instrument=String(target.instrument),authoredOrder=Number(target.authored_order);
-  const barBeats=barBeatsForScore();
-  // Find the authored notehead: the score-note whose source bar, within-bar
-  // position and instrument match the target. Positions compare on the same
-  // raw source beat the Rust diagnosis uses, in integer micro-beats, so
-  // notation quantization cannot move the match. Grace notes are excluded;
-  // the marker belongs to the authored expected note, never a strike or
-  // ornament.
-  let chosen=null;
-  for(const meta of scoreData.notes){
-    const hit=meta.hit;
-    if(!hit||hit.grace)continue;
-    const hitBar=Math.floor((Number(hit.beat)+.001)/barBeats);
-    if(hitBar!==bar)continue;
-    const withinMicro=Math.round((Number(hit.beat)-hitBar*barBeats)*1_000_000);
-    if(Math.abs(withinMicro-offsetMicroBeats)>1)continue;
-    if(instrumentForHit(hit)!==instrument)continue;
-    const group=meta.group??meta.note.getSVGElement?.();
-    if(!group)continue;
-    chosen=meta;
-    break;
-  }
-  const group=chosen?.group??chosen?.note.getSVGElement?.();
-  if(!group||!chosen)return;
-  const noteheads=chosen.noteheads??group.querySelectorAll('.vf-notehead');
-  const notehead=noteheads[chosen.headIndex??0]??noteheads[0];
-  if(!notehead)return;
-  group.dataset.repeatedTarget='true';
-  group.dataset.targetOffsetMicroBeats=String(offsetMicroBeats);
-  group.dataset.targetInstrument=instrument;
-  group.dataset.targetAuthoredOrder=String(authoredOrder);
+  // The source index identifies the exact authored event even when playback
+  // omits earlier bars or engraving quantizes its onset into another bar.
+  const authoredOrder=Number(target.authored_order);
+  const chosen=scoreData.notes.find(meta=>meta.authoredOrder===authoredOrder&&!meta.hit.grace);
+  if(!chosen||instrumentForHit(chosen.hit)!==target.instrument)return;
+  const {group,notehead,headBounds:bounds,headText}=chosen;
+  if(!group||!notehead)return;
   const ring=document.createElementNS('http://www.w3.org/2000/svg','ellipse');
-  const bounds=chosen.headBounds;
   if(bounds){
     ring.setAttribute('cx',String(bounds.cx));
     ring.setAttribute('cy',String(bounds.cy));
     ring.setAttribute('rx',String(bounds.r*1.45));
     ring.setAttribute('ry',String(bounds.r*1.2));
   }else{
-    const head=chosen.headText??notehead.querySelector(':scope > text');
-    if(!head)return;
-    const box=head.getBBox(),r=Math.max(6,box.width*.84);
+    if(!headText)return;
+    const box=headText.getBBox(),r=Math.max(6,box.width*.84);
     ring.setAttribute('cx',String(box.x+box.width/2));
     ring.setAttribute('cy',String(box.y+box.height/2));
     ring.setAttribute('rx',String(r*1.45));
@@ -151,15 +126,29 @@ function applyRepeatedTargetMarker(target){
   ring.setAttribute('stroke-dasharray','4 3');
   ring.setAttribute('role','img');
   ring.setAttribute('aria-label',String(target.instruction??'Repeated timing target'));
+  group.dataset.repeatedTarget='true';
+  group.dataset.targetOffsetMicroBeats=String(target.offset_micro_beats);
+  group.dataset.targetInstrument=target.instrument;
+  group.dataset.targetAuthoredOrder=String(authoredOrder);
+  group.dataset.targetHeadIndex=String(chosen.headIndex);
   notehead.appendChild(ring);
 }
 function setRepeatedTarget(target){
   const next=target??null;
-  if(repeatedTargetKey(repeatedTarget)===repeatedTargetKey(next))return;
+  if(repeatedTargetKey(repeatedTarget)===repeatedTargetKey(next)){
+    const nextInstruction=String(next?.instruction??'Repeated timing target');
+    const currentInstruction=String(repeatedTarget?.instruction??'Repeated timing target');
+    if(next&&nextInstruction!==currentInstruction){
+      repeatedTarget=next;
+      const ring=scoreData.svg?.querySelector('.repeated-target-ring');
+      if(ring)ring.setAttribute('aria-label',nextInstruction);
+      else applyRepeatedTargetMarker(next);
+    }
+    return;
+  }
   repeatedTarget=next;
   applyRepeatedTargetMarker(next);
 }
-function barBeatsForScore(){return scoreData.meter||4;}
 let scoreResizeObserver=null;
 let scoreScrollContainer=null;
 const handText = hand => hand === 'R' ? 'R' : hand === 'L' ? 'L' : '·';
@@ -222,6 +211,10 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   const profileStart=performanceProfile.enabled&&layoutPass===0?performance.now():0;
   const element = document.getElementById('notation'); if (!element) return;
   const isResize=scoreData.exercise===exercise;
+  const previousExercise=scoreData.exercise;
+  if(previousExercise&&(previousExercise.id!==exercise.id||
+    previousExercise.content_hash!==exercise.content_hash||
+    previousExercise.selected_track!==exercise.selected_track))repeatedTarget=null;
   const active=document.activeElement;
   const focusBar=focusBarOverride??(isResize&&element.contains(active)&&active?.classList.contains('score-bar-highlight')?Number(active.dataset.scoreBar):null);
   element.innerHTML = '';
@@ -232,6 +225,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   const lastBeat=hits.reduce((last,hit)=>Math.max(last,hit.notation_beat??hit.beat),0);
   const barCount=Math.max(1,Math.floor(lastBeat/metersPerBar)+1);
   const onsetGroupsByBar=Array.from({length:barCount},()=>new Map()),onsetBuckets=new Map(),graceHits=[];
+  const authoredOrderByHit=new Map(hits.map((hit,index)=>[hit,index]));
   for(const hit of hits){
     const position=hit.notation_beat??hit.beat;
     if(!Number.isFinite(position))continue;
@@ -330,14 +324,14 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
         // VexFlow renders articulations as plain text inside the notehead group.
         if(group.hits.some(hit=>hit.accent)){note.rudimentAccent=new Articulation('a>').setPosition(3);note.addModifier(note.rudimentAccent,0);}
         barSlotBeats.set(note,group.position);barSlotDurations.set(note,value);slots.push(note);
-        for(const hit of group.hits){const key=pitchForHit(hit),meta={note,beat:hit.beat,notationBeat:group.position,durationBeats:value,hit,key,headIndex:Math.max(0,keys.indexOf(key)),row,bar};notesMeta.push(meta);firstNoteByRow[row]??=meta;}
+        for(const hit of group.hits){const key=pitchForHit(hit),meta={note,beat:hit.beat,notationBeat:group.position,durationBeats:value,hit,key,headIndex:Math.max(0,keys.indexOf(key)),authoredOrder:authoredOrderByHit.get(hit),row,bar};notesMeta.push(meta);firstNoteByRow[row]??=meta;}
         const ornamentHits=group.graceHits;
         if(ornamentHits.length){
           const graceNotes=ornamentHits.map(hit=>{
             const key=pitchForHit(hit),graceNote=new GraceNote({keys:[key],duration:'16',clef:'percussion',stemDirection:1,slash:true});
             if(hit.hand==='R'||hit.hand==='L')graceNote.addModifier(new Annotation(handText(hit.hand)).setVerticalJustification(STICKING_PLACEMENT).setFont('Inter',8,'600'),0);
             eventHitsByNote.set(graceNote,[hit]);
-            const meta={note:graceNote,beat:hit.beat,notationBeat:group.position,durationBeats:.125,hit,key,headIndex:0,row,bar};notesMeta.push(meta);firstNoteByRow[row]??=meta;
+            const meta={note:graceNote,beat:hit.beat,notationBeat:group.position,durationBeats:.125,hit,key,headIndex:0,authoredOrder:authoredOrderByHit.get(hit),row,bar};notesMeta.push(meta);firstNoteByRow[row]??=meta;
             return graceNote;
           });
           const graceGroup=new GraceNoteGroup(graceNotes,false);
@@ -570,6 +564,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
       const noteheads=group.querySelectorAll('.vf-notehead');
       const notehead=noteheads[meta.headIndex??0]??noteheads[0];
       meta.group=group;meta.noteheads=noteheads;meta.notehead=notehead;
+      if(notehead)notehead.dataset.authoredOrder=String(meta.authoredOrder);
       meta.headText=notehead?.querySelector(':scope > text')??null;
     }
     const head=meta.headText;
