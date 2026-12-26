@@ -351,6 +351,15 @@
         assert!(actual_record.bar_timing.is_empty());
         expected_record.bar_timing.clear();
         actual_record.bar_timing.clear();
+        // The aggregate keeps the per-pass authored sequence position. A
+        // concatenated summary has only a global result index, so compare the
+        // shared occurrence/count evidence independently of that tie-breaker.
+        for note in &mut expected_record.note_timing {
+            note.authored_order = 0;
+        }
+        for note in &mut actual_record.note_timing {
+            note.authored_order = 0;
+        }
         assert_eq!(actual_record, expected_record);
     }
 
