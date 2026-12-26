@@ -17,6 +17,7 @@ use std::sync::Arc;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::coach_observation::{attempt_metronome_support, diagnosis_metronome_support};
+use crate::coach_run::InputSetupEvidence;
 use crate::coach_session::{
     AdaptiveSession, PlaceholderChanges, adaptive_count_in_bars, placeholder_matches_decision,
 };
@@ -40,8 +41,7 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) subdivision_for_advance: RwSignal<u8>,
     pub(super) run_metronome_for_advance: Rc<Cell<MetronomeSupport>>,
     pub(super) drained_metronome_for_advance: Rc<Cell<Option<MetronomeSupport>>>,
-    pub(super) run_input_revision_for_advance: Rc<Cell<u64>>,
-    pub(super) run_input_setup_changed_for_advance: RwSignal<bool>,
+    pub(super) input_setup_evidence_for_advance: RwSignal<InputSetupEvidence>,
     pub(super) drained_input_revision_for_advance: Rc<Cell<Option<Option<u64>>>>,
     pub(super) precision_for_advance: RwSignal<f64>,
     pub(super) excellent_for_advance: RwSignal<f64>,
@@ -65,8 +65,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         subdivision_for_advance,
         run_metronome_for_advance,
         drained_metronome_for_advance,
-        run_input_revision_for_advance,
-        run_input_setup_changed_for_advance,
+        input_setup_evidence_for_advance,
         drained_input_revision_for_advance,
         precision_for_advance,
         excellent_for_advance,
@@ -81,10 +80,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         let drained_metronome = drained_metronome_for_advance.take();
         let input_revision = drained_input_revision_for_advance
             .take()
-            .unwrap_or_else(|| {
-                (!run_input_setup_changed_for_advance.get_untracked())
-                    .then(|| run_input_revision_for_advance.get())
-            });
+            .unwrap_or_else(|| input_setup_evidence_for_advance.get_untracked().revision());
         let mut controller_ref = controller.borrow_mut();
         let Some(controller) = controller_ref.as_mut() else {
             // No active session: nothing will launch a successor, so the

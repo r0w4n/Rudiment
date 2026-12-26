@@ -1070,10 +1070,9 @@ fn App() -> impl IntoView {
     )));
     // Input identity is an attempt condition just like the scheduled click:
     // freeze it when the attempt launches, never when its scoring tail settles.
-    let run_input_revision = Rc::new(Cell::new(0u64));
-    // An attempt whose live input/setup changes mid-pass is mixed evidence.
-    // Keep the invalidation sticky even if the learner switches back.
-    let run_input_setup_changed = RwSignal::new(false);
+    // Input/setup evidence follows the scoring ledger across pause/resume. A
+    // setup change is sticky until a genuinely fresh ledger is launched.
+    let input_setup_evidence = RwSignal::new(coach_run::InputSetupEvidence::default());
     // A retained attempt's launch-time metronome, set just before its drained
     // summary is handed to the advance callback.
     let drained_metronome: Rc<Cell<Option<MetronomeSupport>>> = Rc::new(Cell::new(None));
@@ -1288,7 +1287,7 @@ fn App() -> impl IntoView {
     // resumes on the first-run onboarding screen and while the library (or
     // other non-exercise screens) is open. Phase changes deliberately do not
     // touch this signal, so nothing in a session can drop the lock.
-    let profile_input_setup_changed = run_input_setup_changed;
+    let profile_input_setup_evidence = input_setup_evidence;
     Effect::new(move |_| {
         let exercise_open =
             !onboarding_open.get() && !library_open.get() && !profile_picker_open.get();
@@ -1680,11 +1679,9 @@ fn App() -> impl IntoView {
             .find(|profile| profile.id == id && !profile.bindings.is_empty())
             && midi_bindings.get_untracked() != profile.bindings
         {
-            if matches!(
-                phase.get_untracked().as_str(),
-                "running" | "count_in" | "starting"
-            ) {
-                profile_input_setup_changed.set(true);
+            if coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked()) {
+                profile_input_setup_evidence
+                    .set(profile_input_setup_evidence.get_untracked().mark_changed());
             }
             midi_bindings.set(profile.bindings);
         }
@@ -1817,8 +1814,7 @@ fn App() -> impl IntoView {
     });
     let trial_observe_for_finish = trial_observe_boundary.clone();
     let run_metronome_for_finish = run_metronome.clone();
-    let run_input_revision_for_finish = run_input_revision.clone();
-    let run_input_setup_changed_for_finish = run_input_setup_changed;
+    let input_setup_evidence_for_finish = input_setup_evidence;
     let timing_trend_for_finish = timing_trend.clone();
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
         // The attempt is over: clear the live drift cue and its trend before
@@ -1907,8 +1903,7 @@ fn App() -> impl IntoView {
                             .wrapping_add(c.bpm.to_bits())
                     }),
                     click_subdivision: subdivision.get_untracked(),
-                    input_revision: (!run_input_setup_changed_for_finish.get_untracked())
-                        .then(|| run_input_revision_for_finish.get()),
+                    input_revision: input_setup_evidence_for_finish.get_untracked().revision(),
                     scoring_version: SCORING_VERSION,
                 };
                 // #444: one run may contain several musical repetitions.
@@ -2136,8 +2131,7 @@ fn App() -> impl IntoView {
     let filler_active_for_launch = placeholder_is_filler.clone();
     let run_metronome_for_launch = run_metronome.clone();
     let drained_metronome_for_launch = drained_metronome.clone();
-    let run_input_revision_for_launch = run_input_revision.clone();
-    let run_input_setup_changed_for_launch = run_input_setup_changed;
+    let input_setup_evidence_for_launch = input_setup_evidence;
     let drained_input_revision_for_launch = drained_input_revision.clone();
     let launch_run: LaunchRun = {
         let finish_run = finish_run.clone();
@@ -2285,11 +2279,15 @@ fn App() -> impl IntoView {
                 metronome.get_untracked(),
                 subdivision.get_untracked(),
             ));
-            run_input_revision_for_launch.set(input_setup_revision(
-                selected_midi_input_id().as_deref(),
-                &midi_bindings.get_untracked(),
-            ));
-            run_input_setup_changed_for_launch.set(false);
+            input_setup_evidence_for_launch.set(
+                input_setup_evidence_for_launch.get_untracked().launch(
+                    input_setup_revision(
+                        selected_midi_input_id().as_deref(),
+                        &midi_bindings.get_untracked(),
+                    ),
+                    resuming,
+                ),
+            );
             // #444: ordinary continuous practice observes each musical
             // repetition as it settles. The tracker reads the authoritative
             // scorer; it adds no scheduler and no second ledger.
@@ -2334,7 +2332,9 @@ fn App() -> impl IntoView {
                                     .wrapping_add(c.bpm.to_bits())
                             }),
                             click_subdivision: subdivision.get_untracked(),
-                            input_revision: Some(run_input_revision_for_launch.get()),
+                            input_revision: input_setup_evidence_for_launch
+                                .get_untracked()
+                                .revision(),
                             scoring_version: SCORING_VERSION,
                         },
                         bar_beats,
@@ -3178,8 +3178,7 @@ fn App() -> impl IntoView {
             let launch_for_handoff = launch_holder.clone();
             let run_start_ms_for_handoff = run_start_ms;
             let run_metronome_for_handoff = run_metronome_for_launch.clone();
-            let run_input_revision_for_handoff = run_input_revision_for_launch.clone();
-            let run_input_setup_changed_for_handoff = run_input_setup_changed_for_launch;
+            let input_setup_evidence_for_handoff = input_setup_evidence_for_launch;
             let drained_metronome_for_handoff = drained_metronome_for_launch.clone();
             let drained_input_revision_for_handoff = drained_input_revision_for_launch.clone();
             let adaptive_controller_for_handoff = adaptive_controller_for_handoff.clone();
@@ -3383,8 +3382,9 @@ fn App() -> impl IntoView {
                             scorer,
                             completion: repetition.completion(),
                             metronome: run_metronome_for_handoff.get(),
-                            input_revision: (!run_input_setup_changed_for_handoff.get_untracked())
-                                .then(|| run_input_revision_for_handoff.get()),
+                            input_revision: input_setup_evidence_for_handoff
+                                .get_untracked()
+                                .revision(),
                             gap: GapFeedbackContext {
                                 cycle: gap,
                                 bar_origin: gap_bar_origin,
@@ -4025,8 +4025,7 @@ fn App() -> impl IntoView {
         start: start_new_run.clone(),
         run_metronome: run_metronome.clone(),
         drained_metronome: drained_metronome.clone(),
-        run_input_revision: run_input_revision.clone(),
-        run_input_setup_changed,
+        input_setup_evidence,
         drained_input_revision: drained_input_revision.clone(),
         exercise,
         bar_sequence,
@@ -4265,8 +4264,7 @@ fn App() -> impl IntoView {
         subdivision_for_advance: subdivision,
         run_metronome_for_advance: run_metronome.clone(),
         drained_metronome_for_advance: drained_metronome.clone(),
-        run_input_revision_for_advance: run_input_revision.clone(),
-        run_input_setup_changed_for_advance: run_input_setup_changed,
+        input_setup_evidence_for_advance: input_setup_evidence,
         drained_input_revision_for_advance: drained_input_revision.clone(),
         precision_for_advance: precision_tolerance,
         excellent_for_advance: excellent_ms,
@@ -4982,7 +4980,7 @@ fn App() -> impl IntoView {
     // must not interrupt an in-flight attempt.
     let callback_last_selected = Rc::new(RefCell::new(None::<String>));
     let callback_last_selected_for_state = callback_last_selected.clone();
-    let callback_input_setup_changed = run_input_setup_changed;
+    let callback_input_setup_evidence = input_setup_evidence;
     let midi_callback: Rc<Closure<dyn FnMut(JsValue)>> = Rc::new(Closure::wrap(Box::new(
         move |value: JsValue| {
             let Ok(event) = serde_wasm_bindgen::from_value::<MidiEnvelope>(value) else {
@@ -4995,12 +4993,10 @@ fn App() -> impl IntoView {
                 selected_midi.set(event.selected_id.clone());
                 midi_wrapper_version.set(event.wrapper_version.clone());
                 if input_selection_changed
-                    && matches!(
-                        phase.get_untracked().as_str(),
-                        "running" | "count_in" | "starting"
-                    )
+                    && coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked())
                 {
-                    callback_input_setup_changed.set(true);
+                    callback_input_setup_evidence
+                        .set(callback_input_setup_evidence.get_untracked().mark_changed());
                 }
                 let selected_changed = {
                     let mut last = callback_last_selected_for_state.borrow_mut();
@@ -5117,11 +5113,9 @@ fn App() -> impl IntoView {
                     items.retain(|item| item.instrument != target);
                     items.push(binding.clone());
                 });
-                if matches!(
-                    phase.get_untracked().as_str(),
-                    "running" | "count_in" | "starting"
-                ) {
-                    callback_input_setup_changed.set(true);
+                if coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked()) {
+                    callback_input_setup_evidence
+                        .set(callback_input_setup_evidence.get_untracked().mark_changed());
                 }
                 if target == Instrument::Snare {
                     snare_note.set(note);
@@ -5552,12 +5546,10 @@ fn App() -> impl IntoView {
                 }
                 if let Some(bindings) = saved.midi_bindings.filter(|items| !items.is_empty()) {
                     if midi_bindings.get_untracked() != bindings
-                        && matches!(
-                            phase.get_untracked().as_str(),
-                            "running" | "count_in" | "starting"
-                        )
+                        && coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked())
                     {
-                        run_input_setup_changed.set(true);
+                        input_setup_evidence
+                            .set(input_setup_evidence.get_untracked().mark_changed());
                     }
                     midi_bindings.set(bindings);
                 } else if saved.snare_note.is_some() || saved.snare_channel.is_some() {
@@ -5570,12 +5562,10 @@ fn App() -> impl IntoView {
                         snare.channel = snare_channel.get_untracked();
                     }
                     if midi_bindings.get_untracked() != bindings
-                        && matches!(
-                            phase.get_untracked().as_str(),
-                            "running" | "count_in" | "starting"
-                        )
+                        && coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked())
                     {
-                        run_input_setup_changed.set(true);
+                        input_setup_evidence
+                            .set(input_setup_evidence.get_untracked().mark_changed());
                     }
                     midi_bindings.set(bindings);
                 }
@@ -6098,6 +6088,7 @@ fn App() -> impl IntoView {
     let cancel_for_dialog = cancel_path_advance.clone();
     let cancel_for_close = cancel_path_advance.clone();
     let cancel_for_footer = cancel_path_advance.clone();
+    let input_setup_evidence_for_reset_settings = input_setup_evidence;
     view! {
       <section id="onboarding" class=move || if onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
         <div class="onboarding-card">
@@ -6597,7 +6588,10 @@ fn App() -> impl IntoView {
                      </section>
                    </div>
                  })}
-                 {move || pending_reset_settings.get().then(|| view!{
+                  {move || {
+                    let input_setup_evidence_for_reset_dialog =
+                        input_setup_evidence_for_reset_settings;
+                    pending_reset_settings.get().then(|| view!{
                    <div class="delete-confirm-backdrop" on:click=move |_|{pending_reset_settings.set(false);}>
                      <section id="reset-settings-dialog" class="delete-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reset-settings-title" aria-describedby="reset-settings-description" on:click=|event|event.stop_propagation()>
                        <span class="eyebrow">"RESET SETTINGS"</span>
@@ -6608,14 +6602,15 @@ fn App() -> impl IntoView {
                          <button class="delete-confirm-danger" on:click=move |_|{
                            pending_reset_settings.set(false);
                            let promise=reset_local_setup();
-                           app_mode.set(AppMode::Practice);
-                           bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);click_mix.set(ClickMix::default());apply_click_mix(ClickMix::default());beat_pattern.set(BeatPattern::default());set_beat_pattern("");gap_cycle.set(GapCycle::default());snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);if matches!(phase.get_untracked().as_str(),"running"|"count_in"|"starting"){run_input_setup_changed.set(true);}midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();trial_prompt.set(None);trial_precision_hold.set(None);trial_session_view.get_value().borrow_mut().take();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
+                            app_mode.set(AppMode::Practice);
+                             bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);click_mix.set(ClickMix::default());apply_click_mix(ClickMix::default());beat_pattern.set(BeatPattern::default());set_beat_pattern("");gap_cycle.set(GapCycle::default());snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);if coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked()){input_setup_evidence_for_reset_dialog.set(input_setup_evidence_for_reset_dialog.get_untracked().mark_changed());}midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();trial_prompt.set(None);trial_precision_hold.set(None);trial_session_view.get_value().borrow_mut().take();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
                            spawn_local(async move{if let Err(error)=JsFuture::from(promise).await{settings_error.set(Some(format!("Local setup could not be reset: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});
                          }>"Reset"</button>
                        </div>
                      </section>
                    </div>
-                 })}
+                    })
+                  }}
                 </aside><button class=move || if settings_open.get(){"drawer-backdrop"}else{"drawer-backdrop hidden"} aria-label="Close settings" tabindex="-1" on:click=move |_|{settings_open.set(false);restore_settings_focus();}></button>
       </main>
       // Issue 454: the shared profile dialog lives outside the workspace and
