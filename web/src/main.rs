@@ -223,10 +223,9 @@ struct DrainLedger {
     /// Metronome conditions the owning attempt launched with. The successor may
     /// already play different support, so the drain must not borrow its state.
     metronome: MetronomeSupport,
-    /// MIDI setup identity captured when the owning attempt launched. The
-    /// successor may already use another setup by the time this ledger
-    /// settles, so the drain must not borrow its live selection.
-    input_revision: Option<u64>,
+    /// Setup evidence belongs to this scorer until settlement. A setup change
+    /// while it drains contaminates it independently of the successor.
+    input_setup_evidence: coach_run::InputSetupEvidence,
     /// The owning attempt's frozen gap classification context (D5). Drained
     /// tail feedback is classified by the attempt that scheduled it, never
     /// by the successor.
@@ -239,6 +238,18 @@ struct DrainLedger {
     settled_event_ids: Vec<String>,
 }
 type DrainSlot = Rc<RefCell<Option<DrainLedger>>>;
+
+fn invalidate_input_setup(active: RwSignal<coach_run::InputSetupEvidence>, drain: &DrainSlot) {
+    let mut current = active.get_untracked();
+    {
+        let mut slot = drain.borrow_mut();
+        coach_run::invalidate_input_setup_ledgers(
+            &mut current,
+            slot.as_mut().map(|ledger| &mut ledger.input_setup_evidence),
+        );
+    }
+    active.set(current);
+}
 /// A decided attempt whose launch was deferred to the running placeholder's
 /// own boundary handoff (issue 158): adopting there keeps consecutive
 /// downbeats gap-free and applies the decision at a clean musical boundary.
@@ -1076,8 +1087,8 @@ fn App() -> impl IntoView {
     // A retained attempt's launch-time metronome, set just before its drained
     // summary is handed to the advance callback.
     let drained_metronome: Rc<Cell<Option<MetronomeSupport>>> = Rc::new(Cell::new(None));
-    // Consume the retained attempt's launch-time MIDI setup with its drained
-    // summary so a running successor cannot overwrite its context.
+    // Consume the retained attempt's setup evidence with its drained summary;
+    // changes during its scoring tail have already invalidated that evidence.
     let drained_input_revision: Rc<Cell<Option<Option<u64>>>> = Rc::new(Cell::new(None));
     // Monotonic launch token for transport callbacks. Each launch owns a
     // generation, and a frame or done callback that outlives its run (a
@@ -1288,6 +1299,7 @@ fn App() -> impl IntoView {
     // other non-exercise screens) is open. Phase changes deliberately do not
     // touch this signal, so nothing in a session can drop the lock.
     let profile_input_setup_evidence = input_setup_evidence;
+    let profile_drain = drain_slot.clone();
     Effect::new(move |_| {
         let exercise_open =
             !onboarding_open.get() && !library_open.get() && !profile_picker_open.get();
@@ -1680,8 +1692,7 @@ fn App() -> impl IntoView {
             && midi_bindings.get_untracked() != profile.bindings
         {
             if coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked()) {
-                profile_input_setup_evidence
-                    .set(profile_input_setup_evidence.get_untracked().mark_changed());
+                invalidate_input_setup(profile_input_setup_evidence, &profile_drain);
             }
             midi_bindings.set(profile.bindings);
         }
@@ -2519,7 +2530,8 @@ fn App() -> impl IntoView {
                                 Ok(summary) => {
                                     let drained_ids = std::mem::take(&mut ledger.settled_event_ids);
                                     let drained_metronome = ledger.metronome;
-                                    let drained_input_revision = ledger.input_revision;
+                                    let drained_input_revision =
+                                        ledger.input_setup_evidence.revision();
                                     drop(ledger);
                                     let trial_owns_drain =
                                         trial_for_drain.borrow().as_ref().is_some_and(|session| {
@@ -3319,7 +3331,7 @@ fn App() -> impl IntoView {
                         if let Some(mut ledger) = stalled_ledger {
                             if ledger.scorer.unsettled_expected() == 0 {
                                 let drained_metronome = ledger.metronome;
-                                let drained_input_revision = ledger.input_revision;
+                                let drained_input_revision = ledger.input_setup_evidence.revision();
                                 match ledger.scorer.finish() {
                                     Ok(summary) => {
                                         let advance = if trial_handoff {
@@ -3382,9 +3394,7 @@ fn App() -> impl IntoView {
                             scorer,
                             completion: repetition.completion(),
                             metronome: run_metronome_for_handoff.get(),
-                            input_revision: input_setup_evidence_for_handoff
-                                .get_untracked()
-                                .revision(),
+                            input_setup_evidence: input_setup_evidence_for_handoff.get_untracked(),
                             gap: GapFeedbackContext {
                                 cycle: gap,
                                 bar_origin: gap_bar_origin,
@@ -4981,6 +4991,7 @@ fn App() -> impl IntoView {
     let callback_last_selected = Rc::new(RefCell::new(None::<String>));
     let callback_last_selected_for_state = callback_last_selected.clone();
     let callback_input_setup_evidence = input_setup_evidence;
+    let callback_drain = drain_slot.clone();
     let midi_callback: Rc<Closure<dyn FnMut(JsValue)>> = Rc::new(Closure::wrap(Box::new(
         move |value: JsValue| {
             let Ok(event) = serde_wasm_bindgen::from_value::<MidiEnvelope>(value) else {
@@ -4995,8 +5006,7 @@ fn App() -> impl IntoView {
                 if input_selection_changed
                     && coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked())
                 {
-                    callback_input_setup_evidence
-                        .set(callback_input_setup_evidence.get_untracked().mark_changed());
+                    invalidate_input_setup(callback_input_setup_evidence, &callback_drain);
                 }
                 let selected_changed = {
                     let mut last = callback_last_selected_for_state.borrow_mut();
@@ -5114,8 +5124,7 @@ fn App() -> impl IntoView {
                     items.push(binding.clone());
                 });
                 if coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked()) {
-                    callback_input_setup_evidence
-                        .set(callback_input_setup_evidence.get_untracked().mark_changed());
+                    invalidate_input_setup(callback_input_setup_evidence, &callback_drain);
                 }
                 if target == Instrument::Snare {
                     snare_note.set(note);
@@ -5378,6 +5387,7 @@ fn App() -> impl IntoView {
             ))),
         }
     });
+    let drain_for_saved_settings = drain_slot.clone();
     spawn_local(async move {
         match JsFuture::from(load_settings()).await {
             Ok(value) => {
@@ -5548,8 +5558,7 @@ fn App() -> impl IntoView {
                     if midi_bindings.get_untracked() != bindings
                         && coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked())
                     {
-                        input_setup_evidence
-                            .set(input_setup_evidence.get_untracked().mark_changed());
+                        invalidate_input_setup(input_setup_evidence, &drain_for_saved_settings);
                     }
                     midi_bindings.set(bindings);
                 } else if saved.snare_note.is_some() || saved.snare_channel.is_some() {
@@ -5564,8 +5573,7 @@ fn App() -> impl IntoView {
                     if midi_bindings.get_untracked() != bindings
                         && coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked())
                     {
-                        input_setup_evidence
-                            .set(input_setup_evidence.get_untracked().mark_changed());
+                        invalidate_input_setup(input_setup_evidence, &drain_for_saved_settings);
                     }
                     midi_bindings.set(bindings);
                 }
@@ -6089,6 +6097,7 @@ fn App() -> impl IntoView {
     let cancel_for_close = cancel_path_advance.clone();
     let cancel_for_footer = cancel_path_advance.clone();
     let input_setup_evidence_for_reset_settings = input_setup_evidence;
+    let drain_for_reset_settings = StoredValue::new_local(drain_slot.clone());
     view! {
       <section id="onboarding" class=move || if onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
         <div class="onboarding-card">
@@ -6591,6 +6600,7 @@ fn App() -> impl IntoView {
                   {move || {
                     let input_setup_evidence_for_reset_dialog =
                         input_setup_evidence_for_reset_settings;
+                    let drain_for_reset_dialog = drain_for_reset_settings;
                     pending_reset_settings.get().then(|| view!{
                    <div class="delete-confirm-backdrop" on:click=move |_|{pending_reset_settings.set(false);}>
                      <section id="reset-settings-dialog" class="delete-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reset-settings-title" aria-describedby="reset-settings-description" on:click=|event|event.stop_propagation()>
@@ -6599,11 +6609,14 @@ fn App() -> impl IntoView {
                        <p id="reset-settings-description">"Practice settings, mappings and local setup will be restored to defaults. Performance history, favourites and imported MIDI files are kept."</p>
                        <div class="delete-confirm-actions">
                          <button id="reset-settings-cancel" on:click=move |_|{pending_reset_settings.set(false);}>"Cancel"</button>
-                         <button class="delete-confirm-danger" on:click=move |_|{
-                           pending_reset_settings.set(false);
-                           let promise=reset_local_setup();
-                            app_mode.set(AppMode::Practice);
-                             bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);click_mix.set(ClickMix::default());apply_click_mix(ClickMix::default());beat_pattern.set(BeatPattern::default());set_beat_pattern("");gap_cycle.set(GapCycle::default());snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);if coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked()){input_setup_evidence_for_reset_dialog.set(input_setup_evidence_for_reset_dialog.get_untracked().mark_changed());}midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();trial_prompt.set(None);trial_precision_hold.set(None);trial_session_view.get_value().borrow_mut().take();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
+                          <button class="delete-confirm-danger" on:click=move |_|{
+                            pending_reset_settings.set(false);
+                            let promise=reset_local_setup();
+                            if coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked()){
+                                drain_for_reset_dialog.with_value(|drain| invalidate_input_setup(input_setup_evidence_for_reset_dialog, drain));
+                            }
+                             app_mode.set(AppMode::Practice);
+                             bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);click_mix.set(ClickMix::default());apply_click_mix(ClickMix::default());beat_pattern.set(BeatPattern::default());set_beat_pattern("");gap_cycle.set(GapCycle::default());snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());adaptive_mode.set(false);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);diagnosis_prompt.set(None);diagnosis_dismissed_key.set(None);if let Ok(mut policy)=diagnosis_policy_view.get_value().try_borrow_mut(){policy.enable();policy.reset();}diagnosis_state_view.get_value().borrow_mut().reset();trial_prompt.set(None);trial_precision_hold.set(None);trial_session_view.get_value().borrow_mut().take();selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
                            spawn_local(async move{if let Err(error)=JsFuture::from(promise).await{settings_error.set(Some(format!("Local setup could not be reset: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});
                          }>"Reset"</button>
                        </div>
@@ -6991,6 +7004,98 @@ mod tests {
                 note: 38,
             },
         ]
+    }
+
+    #[test]
+    fn unsettled_drain_setup_change_cannot_recur_with_clean_original_input() {
+        let expected = two_note_bar();
+        let tempo_map = [TempoChange {
+            tick: 0,
+            beat: 0.0,
+            bpm: 60.0,
+        }];
+        let origin = 1_000.0;
+        let mut scorer = IncrementalScorer::new(
+            &expected,
+            60.0,
+            origin,
+            ScoringConfig::default(),
+            &tempo_map,
+        );
+        scorer.observe(observed_at(origin), origin).unwrap();
+        assert!(scorer.unsettled_expected() > 0);
+
+        let mut drain = Some(DrainLedger {
+            last_revision: Cell::new(scorer.revision()),
+            scorer,
+            origin_ms: origin,
+            sequence: Arc::new(BarSequence::new(&paradiddle(), &[0])),
+            completion: Repetition::Fixed(1).completion(),
+            metronome: MetronomeSupport::Click,
+            input_setup_evidence: coach_run::InputSetupEvidence::default().launch(10, false),
+            gap: GapFeedbackContext {
+                cycle: GapCycle::default(),
+                bar_origin: 0,
+            },
+            settled_event_ids: Vec::new(),
+        });
+        let mut successor = coach_run::InputSetupEvidence::default().launch(20, false);
+        coach_run::invalidate_input_setup_ledgers(
+            &mut successor,
+            drain
+                .as_mut()
+                .map(|ledger| &mut ledger.input_setup_evidence),
+        );
+        let ledger = drain.as_mut().unwrap();
+        // The old scorer is still authoritative and may settle after the
+        // changed port/mapping; its setup identity must not regain A.
+        ledger
+            .scorer
+            .advance_event_time(origin + 1_000.0 + 2.0 * DEFAULT_MATCH_MS)
+            .unwrap();
+        let summary = ledger.scorer.finish().unwrap();
+        assert_eq!(summary.matched, 1);
+        assert_eq!(summary.missed, 1);
+        let mut drained_conditions =
+            PracticeConditions::new(60.0, MetronomeSupport::Click, 60.0, 180.0);
+        drained_conditions.input_revision = ledger.input_setup_evidence.revision();
+        let mut clean_a = drained_conditions;
+        clean_a.input_revision = Some(10);
+        assert!(!drained_conditions.comparable_with(clean_a));
+        assert_eq!(successor.revision(), None);
+
+        // Reproduce the same missed requirement in a later clean A-only pass.
+        // Without drain invalidation these settled passes would select a
+        // spurious repeated missed note from the mixed-setup tail.
+        let clean_summary = rudiment_core::scoring::score_session_with_config(
+            &expected,
+            &[observed_at(origin)],
+            60.0,
+            origin,
+            0.0,
+            ScoringConfig::default(),
+        );
+        assert_eq!(clean_summary.missed, summary.missed);
+        let drained = diagnosis_observation(1, "exercise", &[0], drained_conditions, 4.0, &summary);
+        let clean = diagnosis_observation(2, "exercise", &[0], clean_a, 4.0, &clean_summary);
+        assert_eq!(drained.note_timing, clean.note_timing);
+        let mut history = LearningState::new(4);
+        history.record(&drained, 0);
+        history.record(&clean, 0);
+        assert!(
+            rudiment_core::learning::select_repeated_timing_target(history.attempts(), &clean)
+                .is_none()
+        );
+        let mut control = LearningState::new(4);
+        control.record(
+            &diagnosis_observation(1, "exercise", &[0], clean_a, 4.0, &summary),
+            0,
+        );
+        control.record(&clean, 0);
+        assert!(
+            rudiment_core::learning::select_repeated_timing_target(control.attempts(), &clean)
+                .is_some()
+        );
     }
 
     include!("checks/records.rs");

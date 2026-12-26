@@ -54,6 +54,18 @@ impl InputSetupEvidence {
     }
 }
 
+/// A setup change can affect both the running successor and an outgoing scorer
+/// still settling on its frames. Neither ledger may be treated as a clean pass.
+pub(super) fn invalidate_input_setup_ledgers(
+    active: &mut InputSetupEvidence,
+    draining: Option<&mut InputSetupEvidence>,
+) {
+    *active = active.mark_changed();
+    if let Some(draining) = draining {
+        *draining = draining.mark_changed();
+    }
+}
+
 pub(super) fn input_setup_change_invalidates_attempt(phase: &str) -> bool {
     matches!(phase, "starting" | "count_in" | "running" | "paused")
 }
@@ -587,7 +599,10 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
 
 #[cfg(test)]
 mod input_setup_evidence_tests {
-    use super::{InputSetupEvidence, PracticeConditions, input_setup_change_invalidates_attempt};
+    use super::{
+        InputSetupEvidence, PracticeConditions, input_setup_change_invalidates_attempt,
+        invalidate_input_setup_ledgers,
+    };
     use rudiment_core::learning::MetronomeSupport;
 
     #[test]
@@ -630,5 +645,29 @@ mod input_setup_evidence_tests {
         assert!(input_setup_change_invalidates_attempt("paused"));
         assert!(input_setup_change_invalidates_attempt("running"));
         assert!(!input_setup_change_invalidates_attempt("finished"));
+    }
+
+    #[test]
+    fn setup_change_during_unsettled_handoff_invalidates_both_scoring_ledgers() {
+        let mut outgoing = InputSetupEvidence::default().launch(10, false);
+        // The outgoing scorer still has unsettled expected notes when its
+        // successor starts. Launching the successor must not overwrite A.
+        let mut successor = outgoing.launch(20, false);
+        assert_eq!(outgoing.revision(), Some(10));
+        assert_eq!(successor.revision(), Some(20));
+        invalidate_input_setup_ledgers(&mut successor, Some(&mut outgoing));
+        assert_eq!(outgoing.revision(), None);
+        assert_eq!(successor.revision(), None);
+        let mut drained_conditions =
+            PracticeConditions::new(120.0, MetronomeSupport::Click, 60.0, 180.0);
+        drained_conditions.input_revision = outgoing.revision();
+        let mut clean_a = drained_conditions;
+        clean_a.input_revision = Some(10);
+        assert!(!drained_conditions.comparable_with(clean_a));
+        // Switching back to A cannot restore the invalidated drain, but a
+        // genuinely fresh attempt can use A for later comparisons.
+        invalidate_input_setup_ledgers(&mut successor, Some(&mut outgoing));
+        assert_eq!(outgoing.revision(), None);
+        assert_eq!(successor.launch(10, false).revision(), Some(10));
     }
 }
