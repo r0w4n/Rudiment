@@ -244,7 +244,8 @@ pub(super) struct TrialAdvanceInputs {
     pub(super) run_metronome: Rc<Cell<rudiment_core::learning::MetronomeSupport>>,
     pub(super) drained_metronome: Rc<Cell<Option<rudiment_core::learning::MetronomeSupport>>>,
     pub(super) run_input_revision: Rc<Cell<u64>>,
-    pub(super) drained_input_revision: Rc<Cell<Option<u64>>>,
+    pub(super) run_input_setup_changed: RwSignal<bool>,
+    pub(super) drained_input_revision: Rc<Cell<Option<Option<u64>>>>,
     pub(super) exercise: RwSignal<Exercise>,
     pub(super) bar_sequence: Memo<std::sync::Arc<rudiment_core::practice::BarSequence>>,
     pub(super) bpm: RwSignal<f64>,
@@ -274,6 +275,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         run_metronome,
         drained_metronome,
         run_input_revision,
+        run_input_setup_changed,
         drained_input_revision,
         exercise,
         bar_sequence,
@@ -289,9 +291,9 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         // Consume any retained-attempt conditions first so an early return
         // can never leave them to be attributed to a later attempt.
         let drained_metronome = drained_metronome.take();
-        let input_revision = drained_input_revision
-            .take()
-            .unwrap_or_else(|| run_input_revision.get());
+        let input_revision = drained_input_revision.take().unwrap_or_else(|| {
+            (!run_input_setup_changed.get_untracked()).then(|| run_input_revision.get())
+        });
         let current_exercise = exercise.get_untracked();
         let sequence = bar_sequence.get_untracked();
         let bars = sequence.bars();
@@ -474,10 +476,10 @@ pub(super) fn build_trial_begin(inputs: TrialBeginInputs) -> TrialBegin {
                     .wrapping_add(c.bpm.to_bits())
             }),
             click_subdivision: subdivision.get_untracked(),
-            input_revision: input_setup_revision(
+            input_revision: Some(input_setup_revision(
                 selected_midi_input_id().as_deref(),
                 &midi_bindings.get_untracked(),
-            ),
+            )),
             scoring_version: SCORING_VERSION,
         };
         // An empty selection is "all bars"; expand it so the baseline and

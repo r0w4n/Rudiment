@@ -89,7 +89,7 @@ async function enableWrittenNoteReference(page: Page): Promise<void> {
 type PassPlan = {
   lateBeats: number[];
   missedBeats?: number[];
-  switchInputAfterBeat?: { beat: number; inputId: string };
+  switchInputsAfterBeat?: { beat: number; inputId: string }[];
 };
 type DriveReport = { delivered: number; consumed: number };
 
@@ -149,7 +149,7 @@ async function drivePasses(
         pass: number;
         missed: boolean;
       }[] = [];
-      const switchedInputs = new Set<number>();
+      const switchedInputs = new Set<string>();
       let delivered = 0;
       let consumed = 0;
       while (consumed < total && performance.now() < deadline) {
@@ -216,14 +216,14 @@ async function drivePasses(
             delivered += 1;
           }
           consumed += 1;
-          const switchInput = plans[note.pass].switchInputAfterBeat;
-          if (
-            switchInput &&
-            note.beat >= switchInput.beat &&
-            !switchedInputs.has(note.pass)
-          ) {
-            app.selectMidi(switchInput.inputId);
-            switchedInputs.add(note.pass);
+          for (const [switchIndex, switchInput] of (
+            plans[note.pass].switchInputsAfterBeat ?? []
+          ).entries()) {
+            const switchKey = `${note.pass}:${switchIndex}`;
+            if (note.beat >= switchInput.beat && !switchedInputs.has(switchKey)) {
+              app.selectMidi(switchInput.inputId);
+              switchedInputs.add(switchKey);
+            }
           }
         }
         await raf();
@@ -295,7 +295,7 @@ test('two comparable passes with the same late snare name it once in both views'
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
-test('attempt comparison input identity is captured at launch, not at settlement', async ({ page }) => {
+test('mixed-input attempts do not recur after switching back to the launch input', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput', ['alternate-kit']);
   await page.addInitScript(() => localStorage.setItem('rudiment-midi-input', 'adaptive-kit'));
@@ -310,7 +310,10 @@ test('attempt comparison input identity is captured at launch, not at settlement
     plans: [
       {
         lateBeats: [10, 13],
-        switchInputAfterBeat: { beat: 1, inputId: 'alternate-kit' },
+        switchInputsAfterBeat: [
+          { beat: 1, inputId: 'alternate-kit' },
+          { beat: 2, inputId: 'adaptive-kit' },
+        ],
       },
       { lateBeats: [10, 13] },
     ],
@@ -319,13 +322,12 @@ test('attempt comparison input identity is captured at launch, not at settlement
   expect(delivered).toBe(32);
   await expect
     .poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.()))
-    .toBe('alternate-kit');
+    .toBe('adaptive-kit');
 
   const guidance = page.locator('.coach-guidance');
   await expect(guidance).toContainText('14 of 16 on time', { timeout: 15_000 });
-  // The two passes used different launch-time MIDI identities, so matching
-  // errors must not be presented as recurring even though the live selection
-  // at both settlements is the alternate kit.
+  // The first pass mixed A and B, then returned to A; the second pass is all A.
+  // Matching errors must not recur from the contaminated first observation.
   expect(await guidance.textContent()).not.toContain('landed late twice');
   await pauseRun(page);
 });

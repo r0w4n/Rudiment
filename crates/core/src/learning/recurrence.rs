@@ -365,7 +365,7 @@ mod tests {
         },
         tempo_map_hash: 0,
         click_subdivision: 1,
-        input_revision: 1,
+        input_revision: Some(1),
         scoring_version: "v4",
     };
 
@@ -649,7 +649,7 @@ mod tests {
 
         let first = pass(1, SAME, &[(2, 3.0)], &[]);
         let mut other = pass(2, SAME, &[(2, 3.0)], &[]);
-        other.conditions.input_revision = 2;
+        other.conditions.input_revision = Some(2);
         let attempts = state_with(&[first.clone(), other.clone()]);
         assert!(select_repeated_timing_target(&attempts, &other).is_none());
 
@@ -658,6 +658,17 @@ mod tests {
         other.conditions.scoring_version = "v9";
         let attempts = state_with(&[first, other.clone()]);
         assert!(select_repeated_timing_target(&attempts, &other).is_none());
+    }
+
+    #[test]
+    fn mixed_input_setup_attempts_are_never_comparable() {
+        let clean = pass(1, SAME, &[(2, 3.0)], &[]);
+        let mut mixed = pass(2, SAME, &[(2, 3.0)], &[]);
+        mixed.conditions.input_revision = None;
+        assert!(!mixed.conditions.comparable_with(clean.conditions));
+
+        let attempts = state_with(&[clean, mixed.clone()]);
+        assert!(select_repeated_timing_target(&attempts, &mixed).is_none());
     }
 
     #[test]

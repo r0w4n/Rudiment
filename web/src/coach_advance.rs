@@ -41,7 +41,8 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) run_metronome_for_advance: Rc<Cell<MetronomeSupport>>,
     pub(super) drained_metronome_for_advance: Rc<Cell<Option<MetronomeSupport>>>,
     pub(super) run_input_revision_for_advance: Rc<Cell<u64>>,
-    pub(super) drained_input_revision_for_advance: Rc<Cell<Option<u64>>>,
+    pub(super) run_input_setup_changed_for_advance: RwSignal<bool>,
+    pub(super) drained_input_revision_for_advance: Rc<Cell<Option<Option<u64>>>>,
     pub(super) precision_for_advance: RwSignal<f64>,
     pub(super) excellent_for_advance: RwSignal<f64>,
     pub(super) on_time_for_advance: RwSignal<f64>,
@@ -65,6 +66,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         run_metronome_for_advance,
         drained_metronome_for_advance,
         run_input_revision_for_advance,
+        run_input_setup_changed_for_advance,
         drained_input_revision_for_advance,
         precision_for_advance,
         excellent_for_advance,
@@ -79,7 +81,10 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         let drained_metronome = drained_metronome_for_advance.take();
         let input_revision = drained_input_revision_for_advance
             .take()
-            .unwrap_or_else(|| run_input_revision_for_advance.get());
+            .unwrap_or_else(|| {
+                (!run_input_setup_changed_for_advance.get_untracked())
+                    .then(|| run_input_revision_for_advance.get())
+            });
         let mut controller_ref = controller.borrow_mut();
         let Some(controller) = controller_ref.as_mut() else {
             // No active session: nothing will launch a successor, so the

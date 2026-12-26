@@ -141,7 +141,9 @@ pub struct PracticeConditions {
     /// Exact click subdivision used, beyond the coarse metronome category.
     pub click_subdivision: u8,
     /// Revision of the input/setup used for the attempt.
-    pub input_revision: u64,
+    /// `None` means the input/setup changed during the attempt, so its
+    /// evidence cannot be compared with any other pass.
+    pub input_revision: Option<u64>,
     /// Scoring version the attempt was judged against.
     pub scoring_version: &'static str,
 }
@@ -161,7 +163,7 @@ impl PracticeConditions {
             canonical: CanonicalWindows::default(),
             tempo_map_hash: 0,
             click_subdivision: 1,
-            input_revision: 1,
+            input_revision: Some(1),
             scoring_version: "v4",
         }
     }
@@ -184,6 +186,7 @@ impl PracticeConditions {
             && self.canonical == other.canonical
             && self.tempo_map_hash == other.tempo_map_hash
             && self.click_subdivision == other.click_subdivision
+            && self.input_revision.is_some()
             && self.input_revision == other.input_revision
             && self.scoring_version == other.scoring_version
     }
