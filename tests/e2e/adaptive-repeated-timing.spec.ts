@@ -466,6 +466,25 @@ async function pauseFocusedPass(page: Page) {
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
 }
 
+async function roadmapResult(page: Page) {
+  await page.locator('#learning-paths-trigger').click();
+  const modal = page.getByRole('dialog', { name: 'Learning paths' });
+  await expect(modal).toBeVisible();
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  const step = page
+    .locator('#learning-path-step-list .learning-path-step')
+    .filter({ hasText: 'Singles - eighths' });
+  await expect(step).toHaveCount(1);
+  const result = {
+    progress: (await modal.locator('.learning-path-progress').textContent())?.trim(),
+    stepLabel: await step.getAttribute('aria-label'),
+    stepClass: await step.getAttribute('class'),
+  };
+  await page.locator('#learning-paths-close').click();
+  await expect(modal).toBeHidden();
+  return result;
+}
+
 async function performanceScoringOutput(page: Page) {
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
   await expect(resultDialog).toBeVisible({ timeout: 30_000 });
@@ -494,10 +513,6 @@ async function performanceScoringOutput(page: Page) {
       wrongInstrument: session.summary.wrong_instrument,
       stars: session.aggregates?.stars,
       mastery: session.aggregates?.mastery,
-      // The same rule as learning_paths::eligible_for_best: a scored result
-      // under the current canonical scoring version counts for a pathway step
-      // and its best-ever rating.
-      pathwayEligible: session.scoringVersion === 'v4' && session.summary.score !== null,
       judgements: (detail.results as any[])
         .filter((result) => result.expected_id !== null && result.expected_id !== undefined)
         .sort((left, right) => (left.expected_beat ?? 0) - (right.expected_beat ?? 0))
@@ -506,10 +521,14 @@ async function performanceScoringOutput(page: Page) {
           instrument: result.instrument,
           judgement: result.judgement,
           missed: result.missed,
+          errorMs: result.error_ms,
+          observedMs: result.observed_ms,
         })),
     };
   });
-  return { dialogScore, dialogStars, ...saved };
+  await resultDialog.getByRole('button', { name: 'Close session results' }).click();
+  await expect(resultDialog).toBeHidden();
+  return { dialogScore, dialogStars, ...saved, roadmap: await roadmapResult(page) };
 }
 
 for (const scenario of [
@@ -635,8 +654,11 @@ for (const scenario of [
 
 test('ordinary Performance after the assisted Coach retry matches a clean replay', async ({ page, browser }) => {
   test.setTimeout(180_000);
-  const late = { lateBeats: [3.5] };
-  const clean = { lateBeats: [] };
+  const fullLate = { noteCount: 32, lateBeats: [2.5, 3.5] };
+  const focusedLate = { noteCount: 8, lateBeats: [2.5] };
+  const focusedClean = { noteCount: 8, lateBeats: [] };
+  const fullClean = { noteCount: 32, lateBeats: [] };
+  const performanceLate = { noteCount: 32, lateBeats: [3.5] };
   const click = (target: Page) =>
     target.evaluate(() => {
       const audio = (window as any).rudiment.audioDiagnostics();
@@ -645,7 +667,10 @@ test('ordinary Performance after the assisted Coach retry matches a clean replay
           event.performanceTime >= audio.originPerformanceMs - 40 &&
           event.beat >= 0 && event.beat < 1)
         .map((event: { beat: number }) => event.beat);
-      return { enabled: audio.runMetronome, positions: [...new Set<number>(firstBeat)] };
+      return {
+        enabled: audio.runMetronome,
+        halfBeat: [...new Set<number>(firstBeat)].includes(0.5),
+      };
     });
   const prepare = async (target: Page) => {
     await target.addInitScript(() => {
@@ -653,33 +678,69 @@ test('ordinary Performance after the assisted Coach retry matches a clean replay
     });
     await installMidiDrumInput(target, '__repeatedTimingMidiInput');
     await target.goto('/');
-    await importExercise(target, false, false, 120, undefined, 1, true);
-    await setMetronome(target, false);
+    await target.getByRole('button', { name: /MIDI library/ }).click();
+    const library = target.getByRole('dialog', { name: 'MIDI library' });
+    await library.locator('.bundled-entry .library-load')
+      .filter({ hasText: 'Singles - eighths' })
+      .click();
+    await expect(library).toHaveCount(0);
+    await expect(target.locator('.exercise-heading strong')).toHaveText('Singles - eighths');
     await target.locator('#visual-metronome').click();
-    await target.locator('#metronome-popover .metronome-subdivision select').selectOption('1');
+    const popover = target.locator('#metronome-popover');
+    await popover.getByLabel('Tempo in BPM').fill('120');
+    await popover.locator('.metronome-enabled input').uncheck();
+    await popover.locator('.metronome-subdivision select').selectOption('1');
+    await setCountIn(target, '0');
     await target.getByLabel('Close metronome settings').click();
     await enableWrittenNoteReference(target);
+    await expect
+      .poll(() => target.evaluate(() => (window as any).rudiment.selectedMidiInputId()))
+      .toBe('adaptive-kit');
   };
+  const noteIdentities = (judgements: Array<{
+    expectedBeat: number;
+    instrument: string;
+    judgement: string;
+    missed: boolean;
+  }>) =>
+    judgements.map(({ expectedBeat, instrument, judgement, missed }) => ({
+      expectedBeat,
+      instrument,
+      judgement,
+      missed,
+    }));
 
   // Baseline: ordinary Performance on a fresh profile, with no prior Coach
-  // use. One late offbeat on the same straight-eighth fixture.
+  // use, playing the catalogue pathway step with one late offbeat.
   await prepare(page);
   await page.locator('.start-button').click();
-  await expect.poll(() => click(page)).toEqual({ enabled: false, positions: [0] });
+  await expect.poll(() => click(page)).toEqual({ enabled: false, halfBeat: false });
   expect(await drivePasses(page, {
     passes: 1,
-    beatsPerPass: 8,
-    plans: [late],
-  })).toEqual({ consumed: 8, delivered: 8 });
+    beatsPerPass: 32,
+    plans: [performanceLate],
+  })).toEqual({ consumed: 32, delivered: 32 });
   const baseline = await performanceScoringOutput(page);
   expect(baseline.mode).toBe('performance');
-  expect(baseline.pathwayEligible).toBe(true);
-  expect(baseline.score).toBe(95);
+  expect(baseline.exerciseTitle).toBe('Singles - eighths');
+  expect(baseline.bpm).toBe(120);
+  expect(baseline.score).toBe(98.8);
   expect(baseline.stars).toBe(3);
   expect(baseline.mastery).toBe(false);
-  expect(baseline.matched).toBe(8);
+  expect(baseline.matched).toBe(32);
   expect(baseline.judgements.filter((result) => result.judgement === 'late')).toHaveLength(1);
-  expect(baseline.judgements.filter((result) => result.judgement === 'perfect')).toHaveLength(7);
+  expect(baseline.judgements.filter((result) => result.judgement === 'perfect')).toHaveLength(31);
+  expect(
+    baseline.judgements.every(
+      (result) => Number.isFinite(result.errorMs) && Number.isFinite(result.observedMs),
+    ),
+  ).toBe(true);
+  expect(baseline.roadmap).toEqual({
+    progress: '1 of 30 completed · 3% complete',
+    stepLabel:
+      'Singles - eighths: completed, best result 3 of 3 gold stars, currently loaded in the workspace',
+    stepClass: 'learning-path-step completed current',
+  });
 
   // Same setup in a clean context, but first run the assisted Coach path and
   // its eighth-click retry, which holds the override across both retry passes.
@@ -693,13 +754,12 @@ test('ordinary Performance after the assisted Coach retry matches a clean replay
     await coachedPage.getByRole('button', { name: 'Coach' }).click();
     const coachedPlayback = drivePasses(coachedPage, {
       passes: 5,
-      beatsPerPass: 8,
-      plans: [late, late, late, clean, late],
+      plans: [fullLate, fullLate, focusedLate, focusedClean, fullLate],
     });
     await coachedPage.locator('.start-button').click();
     const status = coachedPage.locator('.adaptive-status');
     await expect(status).toContainText('Focused pass 1 of 2', { timeout: 20_000 });
-    expect(await coachedPlayback).toEqual({ consumed: 40, delivered: 40 });
+    expect(await coachedPlayback).toEqual({ consumed: 112, delivered: 112 });
     await expectCoachFinished(coachedPage);
     await expect(status).toContainText('assisted');
     await expect(status).toContainText('Retry the full selection with an eighth-note click');
@@ -707,14 +767,14 @@ test('ordinary Performance after the assisted Coach retry matches a clean replay
     const retry = coachedPage.getByRole('button', { name: 'Retry with eighth-note click' });
     const retryPlayback = drivePasses(coachedPage, {
       passes: 2,
-      beatsPerPass: 8,
-      plans: [clean, clean],
+      beatsPerPass: 32,
+      plans: [fullClean, fullClean],
     });
     await retry.click();
-    await expect.poll(() => click(coachedPage)).toEqual({ enabled: true, positions: [0, 0.5] });
+    await expect.poll(() => click(coachedPage)).toEqual({ enabled: true, halfBeat: true });
     await expect(status).toContainText('Pass 1 of 2', { timeout: 30_000 });
-    await expect.poll(() => click(coachedPage)).toEqual({ enabled: true, positions: [0, 0.5] });
-    expect(await retryPlayback).toEqual({ consumed: 16, delivered: 16 });
+    await expect.poll(() => click(coachedPage)).toEqual({ enabled: true, halfBeat: true });
+    expect(await retryPlayback).toEqual({ consumed: 64, delivered: 64 });
     await expectCoachFinished(coachedPage);
     await expect(status).toContainText('Two steady passes');
 
@@ -728,14 +788,27 @@ test('ordinary Performance after the assisted Coach retry matches a clean replay
       /^Start performance/,
     );
     await coachedPage.locator('.start-button').click();
-    await expect.poll(() => click(coachedPage)).toEqual({ enabled: false, positions: [0] });
+    await expect.poll(() => click(coachedPage)).toEqual({ enabled: false, halfBeat: false });
     expect(await drivePasses(coachedPage, {
       passes: 1,
-      beatsPerPass: 8,
-      plans: [late],
-    })).toEqual({ consumed: 8, delivered: 8 });
+      beatsPerPass: 32,
+      plans: [performanceLate],
+    })).toEqual({ consumed: 32, delivered: 32 });
     const coached = await performanceScoringOutput(coachedPage);
-    expect(coached).toEqual(baseline);
+    const { judgements: baselineJudgements, ...baselineResult } = baseline;
+    const { judgements: coachedJudgements, ...coachedResult } = coached;
+    expect(coachedResult).toEqual(baselineResult);
+    expect(noteIdentities(coachedJudgements)).toEqual(noteIdentities(baselineJudgements));
+    expect(coachedJudgements).toHaveLength(baselineJudgements.length);
+    expect(
+      coachedJudgements.every(
+        (result) => Number.isFinite(result.errorMs) && Number.isFinite(result.observedMs),
+      ),
+    ).toBe(true);
+    for (const [index, coachedNote] of coachedJudgements.entries()) {
+      const baselineNote = baselineJudgements[index];
+      expect(Math.abs(coachedNote.errorMs - baselineNote.errorMs)).toBeLessThanOrEqual(2);
+    }
   } finally {
     await coachedContext.close();
   }
@@ -939,10 +1012,7 @@ test('an assisted retry click does not survive an exercise reset', async ({ page
   await page.getByRole('button', { name: 'Retry with eighth-note click' }).click();
   await expect.poll(click).toEqual({ enabled: true, positions: [0, 0.5] });
   await page.keyboard.press('Shift+R');
-  const dialog = page.locator('#reset-exercise-dialog');
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Reset exercise' }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('#reset-exercise-dialog')).toHaveCount(0);
   // A drum hit starts a fresh lesson from idle: it uses the saved off click,
   // not the cancelled retry's eighth-note click.
   await page.keyboard.press('j');
