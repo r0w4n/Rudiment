@@ -15,7 +15,7 @@ pub(super) struct CoachPlan {
     pub(super) bars: String,
     /// Whole-number tempo formatting shared with the Coach announcements.
     pub(super) bpm: String,
-    /// The first thing this pass asks for. It never promises a bounded retest.
+    /// The material covered by the initial two-pass check.
     pub(super) objective: &'static str,
 }
 
@@ -33,9 +33,9 @@ impl CoachPlan {
             && sorted.last() == Some(&(total_bars - 1));
         let bars = capitalize(&displayed_bar_list(&sorted));
         let objective = if all_bars {
-            "Play once. I'll check your timing."
+            "Play two passes at this tempo. I'll check your timing."
         } else {
-            "Play once. I'll check those bars."
+            "Play those bars twice at this tempo."
         };
         Self {
             bars,

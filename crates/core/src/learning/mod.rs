@@ -43,7 +43,7 @@ pub use diagnosis::{
 };
 pub use guidance::{
     BarHitCount, ConditionChange, DecisionGuidance, GuidanceAction, GuidanceOutcome,
-    MissingPrerequisite, NextConditions, ObservedCounts, SuccessMeasure,
+    MissingPrerequisite, NextConditions, ObservedCounts, SuccessMeasure, TimingBoundaryAdvice,
 };
 pub use mechanisms::{
     Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PersistentPracticeArea,
@@ -65,7 +65,7 @@ pub use policy::{
     AdaptiveLearningPolicy, ConfigError, DecisionError, DecisionEvidence, DecisionExplanation,
     DifficultyDimension, ExplanationCode, FixedRepeatPolicy, LearningDecision, LearningPolicy,
     LearningPolicyConfig, MetronomePolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope,
-    PrecisionPolicyConfig, PrecisionRequest, TempoPolicyConfig, TempoRequest,
+    PrecisionPolicyConfig, PrecisionRequest, SteadyCoachPolicy, TempoPolicyConfig, TempoRequest,
 };
 pub use recurrence::{
     MIN_REPEATED_TIMING_PASSES, RepeatedTimingTarget, instrument_label, placement_word,

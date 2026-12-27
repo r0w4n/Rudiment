@@ -117,10 +117,81 @@
     }
 
     #[test]
-    fn adaptive_session_applies_difficulty_decision_at_attempt_boundary() {
-        // A comparable attempt with attributable late hits is difficulty
-        // evidence: the boundary changes at most one dimension, eventually
-        // lowering tempo after support and precision have been tried.
+    fn adaptive_boundary_renders_the_captured_live_trend_guidance() {
+        let expected = two_note_bar();
+        let clean = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(0.0), observed_at(1_000.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        session.identify("exercise", "hash", 0);
+        session.start();
+        let step = session.observe_with_timing(
+            &AdaptiveAttempt {
+                summary: clean.clone(),
+                performed_bars: vec![0],
+            },
+            adaptive_conditions(60.0, MetronomeSupport::Click),
+            crate::coach_trend::CompletedTimingTrend {
+                boundary_id: 1,
+                snapshot: rudiment_core::timing_trend::TimingTrendSnapshot::default(),
+                cue: rudiment_core::timing_cue::TimingCue::Placement,
+            },
+        );
+        let guidance = step.decision.guidance.expect("typed boundary guidance");
+        assert_eq!(
+            guidance.observation_text(),
+            "2 of 2 on time. Overall placement is offset. Match the click."
+        );
+
+        let mut voice_session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        voice_session.identify("exercise", "hash", 0);
+        voice_session.start();
+        let mut snapshot = rudiment_core::timing_trend::TimingTrendSnapshot::default();
+        let kick = rudiment_core::timing_trend::TimingVoice::ALL
+            .iter()
+            .position(|voice| *voice == rudiment_core::timing_trend::TimingVoice::Kick)
+            .unwrap();
+        let hat = rudiment_core::timing_trend::TimingVoice::ALL
+            .iter()
+            .position(|voice| *voice == rudiment_core::timing_trend::TimingVoice::HiHat)
+            .unwrap();
+        snapshot.voice_samples[kick] = 8;
+        snapshot.voice_bias_ms[kick] = -24.0;
+        snapshot.voice_samples[hat] = 8;
+        snapshot.voice_bias_ms[hat] = 1.0;
+        let voiced = voice_session.observe_with_timing(
+            &AdaptiveAttempt {
+                summary: clean,
+                performed_bars: vec![0],
+            },
+            adaptive_conditions(60.0, MetronomeSupport::Off),
+            crate::coach_trend::CompletedTimingTrend {
+                boundary_id: 2,
+                snapshot,
+                cue: rudiment_core::timing_cue::TimingCue::Neutral,
+            },
+        );
+        assert!(
+            voiced
+                .decision
+                .guidance
+                .expect("voiced boundary guidance")
+                .observation_text()
+                .contains("The kick is landing early. Place it with the pulse."),
+            "the captured kick snapshot must survive through the session boundary"
+        );
+    }
+
+    #[test]
+    fn adaptive_session_maps_a_repeated_target_to_finish_without_changing_settings() {
         let expected = two_note_bar();
         let difficult = score_session_with_tempo_map(
             &expected,
@@ -136,47 +207,25 @@
         session.identify("exercise", "hash", 0);
         session.start();
 
-        let mut bpm = 60.0;
-        let mut metronome = MetronomeSupport::Off;
-        let mut metronome_added = false;
-        let mut tempo_reduced = false;
-        for _ in 0..20 {
-            let previous_bpm = bpm;
-            let previous_metronome = metronome;
+        for action in [AdaptiveAction::Repeat, AdaptiveAction::Finish] {
             let step = session.observe(
                 &AdaptiveAttempt {
                     summary: difficult.clone(),
                     performed_bars: vec![0],
                 },
-                adaptive_conditions(bpm, metronome),
+                adaptive_conditions(60.0, MetronomeSupport::Off),
             );
-            bpm = step.decision.bpm;
-            if let MetronomeRequest::Set(support) = step.metronome {
-                metronome = support;
-            }
-            let changed = [bpm != previous_bpm, metronome != previous_metronome]
-                .into_iter()
-                .filter(|changed| *changed)
-                .count();
-            assert!(
-                changed <= 1,
-                "a boundary changes at most one difficulty dimension, got {changed}"
-            );
-            metronome_added |= metronome != previous_metronome;
-            tempo_reduced |= bpm < previous_bpm;
+            assert_eq!(step.decision.action, action);
+            assert_eq!(step.decision.bpm, 60.0);
+            assert_eq!(step.decision.bars, vec![0]);
+            assert_eq!(step.metronome, MetronomeRequest::Hold);
         }
-        assert!(metronome_added, "sustained difficulty first adds support");
-        assert!(
-            tempo_reduced,
-            "sustained difficulty eventually reduces tempo"
-        );
+        assert_eq!(session.phase(), AdaptivePhase::Finished);
     }
 
     #[test]
     fn adaptive_session_policy_owns_precision_and_holds_across_tempo_changes() {
-        // Clean late hits are attributable timing evidence: after support has
-        // been added, the policy may widen the practice-only tolerance. The
-        // legacy tracker is not advanced at all.
+        // The finite check owns precision but holds it at the chosen setup.
         let expected = two_note_bar();
         let late = score_session_with_tempo_map(
             &expected,
@@ -198,33 +247,18 @@
             PrecisionAuthority::PolicyOwned
         );
 
-        let mut metronome = MetronomeSupport::Off;
-        let mut tolerance = tracker_tolerance;
-        let mut precision_widened = false;
-        for _ in 0..20 {
-            let previous_tolerance = tolerance;
-            let previous_bpm = 60.0;
+        let tolerance = tracker_tolerance;
+        for _ in 0..2 {
             let step = session.observe(
                 &AdaptiveAttempt {
                     summary: late.clone(),
                     performed_bars: vec![0],
                 },
-                PracticeConditions::new(60.0, metronome, previous_tolerance, 200.0),
+                PracticeConditions::new(60.0, MetronomeSupport::Off, tolerance, 200.0),
             );
-            if let MetronomeRequest::Set(support) = step.metronome {
-                metronome = support;
-            }
-            tolerance = step.precision.tolerance_ms;
-            if tolerance > previous_tolerance + f64::EPSILON {
-                precision_widened = true;
-                assert_eq!(
-                    step.decision.bpm, previous_bpm,
-                    "precision and tempo never change at the same boundary"
-                );
-            }
+            assert_eq!(step.metronome, MetronomeRequest::Hold);
+            assert_eq!(step.precision.tolerance_ms, tolerance);
         }
-        assert_eq!(metronome, MetronomeSupport::Click);
-        assert!(precision_widened, "the policy adapts the tolerance");
         assert_eq!(
             tracker.tolerance_ms(),
             tracker_tolerance,
@@ -282,14 +316,11 @@
     }
 
     #[test]
-    fn adaptive_session_count_in_preserves_entry_and_seamless_repeats() {
+    fn adaptive_session_count_in_precedes_checks_but_not_the_finish() {
         let expected = two_note_bar();
-        // Attributable late hits are usable difficulty evidence; an attempt
-        // with no input would now stay in recovery and never enter bar
-        // practice.
-        let difficult = score_session_with_tempo_map(
+        let clean = score_session_with_tempo_map(
             &expected,
-            &[observed_at(1_080.0), observed_at(2_080.0)],
+            &[observed_at(0.0), observed_at(1_000.0)],
             60.0,
             0.0,
             0.0,
@@ -305,43 +336,19 @@
             2,
             "the initial assessment counts in"
         );
-        let mut bpm = 60.0;
-        let mut metronome = MetronomeSupport::Off;
-        let mut entered_bar_practice = None;
-        for _ in 0..8 {
+        for (action, count_in) in [(AdaptiveAction::Repeat, 2), (AdaptiveAction::Finish, 0)] {
             let previous_phase = session.phase();
             let step = session.observe(
                 &AdaptiveAttempt {
-                    summary: difficult.clone(),
+                    summary: clean.clone(),
                     performed_bars: vec![0],
                 },
-                adaptive_conditions(bpm, metronome),
+                adaptive_conditions(60.0, MetronomeSupport::Off),
             );
-            if let MetronomeRequest::Set(support) = step.metronome {
-                metronome = support;
-            }
-            bpm = step.decision.bpm;
-            if step.decision.phase == AdaptivePhase::BarPractice
-                && previous_phase != AdaptivePhase::BarPractice
-            {
-                entered_bar_practice =
-                    Some(adaptive_count_in_bars(&step.decision, previous_phase, 2));
-            } else if step.decision.phase == AdaptivePhase::BarPractice
-                && entered_bar_practice.is_some()
-            {
-                assert_eq!(
-                    adaptive_count_in_bars(&step.decision, previous_phase, 2),
-                    0,
-                    "unchanged bar repeats continue seamlessly"
-                );
-                break;
-            }
+            assert_eq!(step.decision.action, action);
+            assert_eq!(adaptive_count_in_bars(&step.decision, previous_phase, 2), count_in);
+            assert_eq!(adaptive_count_in_bars(&step.decision, previous_phase, 0), 0);
         }
-        assert_eq!(
-            entered_bar_practice,
-            Some(2),
-            "entering bar practice counts in once"
-        );
     }
 
     #[test]

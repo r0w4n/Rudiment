@@ -8,6 +8,7 @@
 /** @typedef {import('./presentation-types.mjs').Playback} Playback */
 /** @typedef {import('./presentation-types.mjs').Renderer} Renderer */
 /** @typedef {import('./presentation-types.mjs').Judgement} Judgement */
+/** @typedef {import('./presentation-types.mjs').RepeatedTarget} RepeatedTarget */
 const EPSILON = 1e-9;
 /** @type {readonly Lane[]} */
 // One lane per physical kit instrument, ordered bottom-to-top like the
@@ -66,6 +67,8 @@ export function createHighwayController(renderer, lanes = DEFAULT_HIGHWAY_LANES)
   let unmatched = [];
   /** @type {Playback} */
   let playback = Object.freeze({ phase: 'idle', tempoBpm: null });
+  /** @type {RepeatedTarget | null} */
+  let repeatedTarget = null;
   let disposed = false;
   // Static note/grid projections are valid for a whole beat. Keep a one-beat
   // guard on either side so newly visible items are ready before they enter
@@ -136,6 +139,7 @@ export function createHighwayController(renderer, lanes = DEFAULT_HIGHWAY_LANES)
       notes: projection.notes,
       boundaries: projection.boundaries,
       unmatched: projection.unmatched,
+      repeatedTarget,
       position,
       playback,
       timeline,
@@ -201,6 +205,7 @@ export function createHighwayController(renderer, lanes = DEFAULT_HIGHWAY_LANES)
       projection = null;
       judgements = new Map();
       unmatched = [];
+      repeatedTarget = null;
       position = setSequence([], undefined).origin;
       update();
     },
@@ -223,6 +228,13 @@ export function createHighwayController(renderer, lanes = DEFAULT_HIGHWAY_LANES)
      * @param {Omit<Playback, 'phase' | 'tempoBpm'>} [details]
      */
     setPlayback(phase, tempoBpm, details = {}) { assertActive(); playback = Object.freeze({ ...details, phase, tempoBpm }); update(); },
+    /** @param {RepeatedTarget | null} target */
+    setRepeatedTarget(target) {
+      assertActive();
+      if (target?.expected_id === repeatedTarget?.expected_id && target?.instruction === repeatedTarget?.instruction) return;
+      repeatedTarget = target ? Object.freeze({ ...target }) : null;
+      update();
+    },
     // The application must provide the matched repetition for early hits near
     // loop boundaries. This avoids colouring the same expected ID in every
     // visible repetition, without asking the renderer to match notes.

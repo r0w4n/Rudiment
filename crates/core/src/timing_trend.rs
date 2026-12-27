@@ -49,6 +49,40 @@ pub const TIMING_TREND_MIN_VOICE_SAMPLES: usize = 3;
 /// disagree about the direction of the whole-kit pulse.
 pub const TIMING_TREND_VOICE_CONFLICT_MS: f64 = 12.0;
 
+/// Coarse instrument family used by the existing fixed-size live trend
+/// estimator. The order matches the core instrument ordering for deterministic
+/// tie-breaking in boundary guidance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TimingVoice {
+    #[default]
+    Snare,
+    Kick,
+    HiHat,
+    Other,
+}
+
+impl TimingVoice {
+    pub const ALL: [Self; 4] = [Self::Snare, Self::Kick, Self::HiHat, Self::Other];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Snare => "snare",
+            Self::Kick => "kick",
+            Self::HiHat => "hi-hat",
+            Self::Other => "drum",
+        }
+    }
+
+    const fn index(self) -> usize {
+        match self {
+            Self::Snare => 0,
+            Self::Kick => 1,
+            Self::HiHat => 2,
+            Self::Other => 3,
+        }
+    }
+}
+
 /// Read-only view of the current trend for a coaching cue.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TimingTrendSnapshot {
@@ -68,6 +102,25 @@ pub struct TimingTrendSnapshot {
     /// Whether two instrument families disagree in direction, so no single
     /// whole-player speed instruction is justified.
     pub conflicting_voices: bool,
+    /// Confirmed samples by [`TimingVoice`] order. These are the same live
+    /// voice accumulators used by the conflict guard, exposed so a settled
+    /// boundary can localise placement advice without running another
+    /// estimator or retaining per-hit history.
+    pub voice_samples: [u16; 4],
+    /// Signed mean error by [`TimingVoice`] order, in milliseconds.
+    pub voice_bias_ms: [f32; 4],
+}
+
+impl TimingTrendSnapshot {
+    /// Sample count for one coarse instrument family.
+    pub fn voice_sample_count(self, voice: TimingVoice) -> usize {
+        usize::from(self.voice_samples[voice.index()])
+    }
+
+    /// Signed mean error for one coarse instrument family.
+    pub fn voice_bias(self, voice: TimingVoice) -> f64 {
+        f64::from(self.voice_bias_ms[voice.index()])
+    }
 }
 
 impl TimingTrendSnapshot {
@@ -173,15 +226,17 @@ pub struct TimingTrendEstimator {
     m2_error: f64,
     co_error_beat: f64,
     samples: u32,
-    last_position: Option<f64>,
+    // `positions == 0` represents the empty state, so this needs no `Option`
+    // discriminant and remains within the fixed-size estimator budget.
+    last_position: f64,
     positions: u32,
     min_position: f64,
     max_position: f64,
     // Voice tracking is a coarse conflict test, so single precision keeps the
     // whole estimator inside its fixed 128-byte budget.
-    voice_weight: [f32; 3],
-    voice_mean: [f32; 3],
-    voice_samples: [u16; 3],
+    voice_weight: [f32; 4],
+    voice_mean: [f32; 4],
+    voice_samples: [u16; 4],
 }
 
 impl Default for TimingTrendEstimator {
@@ -213,13 +268,13 @@ impl TimingTrendEstimator {
             m2_error: 0.0,
             co_error_beat: 0.0,
             samples: 0,
-            last_position: None,
+            last_position: 0.0,
             positions: 0,
             min_position: 0.0,
             max_position: 0.0,
-            voice_weight: [0.0; 3],
-            voice_mean: [0.0; 3],
-            voice_samples: [0; 3],
+            voice_weight: [0.0; 4],
+            voice_mean: [0.0; 4],
+            voice_samples: [0; 4],
         }
     }
 
@@ -248,9 +303,8 @@ impl TimingTrendEstimator {
         }
         // Count independent positions, not raw note results: a chord shares
         // one musical position and must not manufacture several samples.
-        let independent_position = self
-            .last_position
-            .is_none_or(|previous| (beat - previous).abs() > MIN_POSITION_STEP_BEATS);
+        let independent_position =
+            self.positions == 0 || (beat - self.last_position).abs() > MIN_POSITION_STEP_BEATS;
         if independent_position {
             if self.positions == 0 {
                 self.min_position = beat;
@@ -260,7 +314,7 @@ impl TimingTrendEstimator {
                 self.max_position = self.max_position.max(beat);
             }
             self.positions = self.positions.saturating_add(1);
-            self.last_position = Some(beat);
+            self.last_position = beat;
         }
         let decay = self.decay;
         self.weight = decay * self.weight + 1.0;
@@ -317,10 +371,14 @@ impl TimingTrendEstimator {
     /// instruction can be withheld when, say, the kick and hi-hat disagree.
     fn observe_voice(&mut self, error_ms: f64, instrument: Instrument) {
         let family = match instrument {
-            Instrument::Kick => 0,
-            Instrument::ClosedHat | Instrument::PedalHat | Instrument::OpenHat => 1,
-            _ => 2,
-        };
+            Instrument::Snare => TimingVoice::Snare,
+            Instrument::Kick => TimingVoice::Kick,
+            Instrument::ClosedHat | Instrument::PedalHat | Instrument::OpenHat => {
+                TimingVoice::HiHat
+            }
+            _ => TimingVoice::Other,
+        }
+        .index();
         let weight = self.decay as f32 * self.voice_weight[family] + 1.0;
         self.voice_weight[family] = weight;
         self.voice_mean[family] += (error_ms as f32 - self.voice_mean[family]) / weight;
@@ -362,6 +420,8 @@ impl TimingTrendEstimator {
                 0.0
             },
             conflicting_voices: early_voice && late_voice,
+            voice_samples: self.voice_samples,
+            voice_bias_ms: self.voice_mean,
         }
     }
 }
