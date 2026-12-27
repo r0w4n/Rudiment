@@ -3335,7 +3335,9 @@ fn App() -> impl IntoView {
                     );
                     if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
                         spawn_local(async move {
-                            start(start_choice);
+                            if run_generation.get_untracked() == generation + 1 {
+                                start(start_choice);
+                            }
                         });
                     }
                     return;
@@ -3372,14 +3374,16 @@ fn App() -> impl IntoView {
                         // tail before launching anything the player could
                         // mistake for another pass. Settled handoffs still
                         // take the seamless path below.
-                        if adaptive_active
-                            && (!CountIn::from_stored(count_in.get_untracked()).is_off()
-                                || adaptive_controller_for_handoff
-                                    .borrow()
-                                    .as_ref()
-                                    .is_some_and(AdaptiveSession::may_finish_at_next_boundary))
-                        {
-                            return;
+                        if adaptive_active {
+                            let session = adaptive_controller_for_handoff.borrow();
+                            let count_in_on =
+                                !CountIn::from_stored(count_in.get_untracked()).is_off();
+                            if session.as_ref().is_some_and(|controller| {
+                                controller.may_finish_at_next_boundary()
+                                    || (count_in_on && !controller.repeats_focus_at_next_boundary())
+                            }) {
+                                return;
+                            }
                         }
                         // Incomplete results at the handoff (issue 158):
                         // retain this attempt's ledger with event ownership
@@ -6869,7 +6873,7 @@ fn App() -> impl IntoView {
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
             <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label><div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{onboarding_from_settings.set(true);settings_open.set(false);onboarding_open.set(true);focus_onboarding_heading();}>"MIDI connection setup…"</button></div></section>
             <section><h3>"Coach"</h3>
-              <p class="help">"Coach checks the selected bars at your chosen tempo with your current click settings. Two steady passes finish the check. If the same note needs work, Coach marks it for the next try; other mixed results get one final pass. Switch Coach on or off in the transport controls. Switching during a pass stops the current check."</p>
+              <p class="help">"Coach checks the selected bars at your chosen tempo with your current click settings. Two steady passes finish the check. If the same note needs work, Coach marks it, plays up to two focused passes, then checks the original selection once. Other mixed results get one final pass. Switching Coach during a pass stops the current check."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Maximum BPM · {}", adaptive_settings.get().max_bpm)}<input type="range" min="100" max="250" step="1" prop:value=move || adaptive_settings.get().max_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(250.0); adaptive_settings.update(|s| s.max_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Tempo increase after a clean pass · {} BPM", adaptive_settings.get().tempo_increase_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().tempo_increase_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(10.0); adaptive_settings.update(|s| s.tempo_increase_bpm=v); save_adaptive_settings();}/></label>

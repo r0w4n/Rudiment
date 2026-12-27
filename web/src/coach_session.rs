@@ -131,7 +131,6 @@ pub(super) struct AdaptiveSession {
     previous_attempt_bpm: Option<f64>,
     /// The user's active selection, in score order.
     selection: Vec<usize>,
-    total_bars: usize,
     bar_beats: f64,
     exercise: String,
     content_hash: String,
@@ -202,7 +201,6 @@ impl AdaptiveSession {
             previous_attempt_bpm: None,
             scope: selection.clone(),
             selection,
-            total_bars,
             bar_beats: bar_beats.max(0.000_001),
             exercise: String::new(),
             content_hash: String::new(),
@@ -242,7 +240,16 @@ impl AdaptiveSession {
     }
 
     pub(super) fn may_finish_at_next_boundary(&self) -> bool {
-        self.attempt > 0
+        self.attempt > 0 && !self.repeats_focus_at_next_boundary()
+    }
+
+    pub(super) fn repeats_focus_at_next_boundary(&self) -> bool {
+        self.phase == AdaptivePhase::BarPractice
+            && self
+                .learning
+                .state()
+                .last_decision()
+                .is_some_and(|decision| decision.guidance.success.remaining_attempts > 2)
     }
 
     /// Begin a fresh adaptive session with the full selection at the original
@@ -437,17 +444,10 @@ impl AdaptiveSession {
             .copied()
             .filter(|bar| range.contains(*bar))
             .collect::<Vec<_>>();
-        if !selected.is_empty() {
-            return selected;
-        }
-        let within_material = range
-            .bars()
-            .filter(|bar| *bar < self.total_bars)
-            .collect::<Vec<_>>();
-        if within_material.is_empty() {
+        if selected.is_empty() {
             self.selection.clone()
         } else {
-            within_material
+            selected
         }
     }
 

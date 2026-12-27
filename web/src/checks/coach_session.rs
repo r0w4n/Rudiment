@@ -191,7 +191,7 @@
     }
 
     #[test]
-    fn adaptive_session_maps_a_repeated_target_to_finish_without_changing_settings() {
+    fn adaptive_session_focuses_a_single_bar_then_checks_it_at_the_same_tempo() {
         let expected = two_note_bar();
         let difficult = score_session_with_tempo_map(
             &expected,
@@ -207,7 +207,14 @@
         session.identify("exercise", "hash", 0);
         session.start();
 
-        for action in [AdaptiveAction::Repeat, AdaptiveAction::Finish] {
+        for (phase, action, count_in) in [
+            (AdaptivePhase::Assessment, AdaptiveAction::Repeat, 2),
+            (AdaptivePhase::BarPractice, AdaptiveAction::Repeat, 2),
+            (AdaptivePhase::BarPractice, AdaptiveAction::Repeat, 0),
+            (AdaptivePhase::Consolidation, AdaptiveAction::BeginConsolidation, 2),
+            (AdaptivePhase::Finished, AdaptiveAction::Finish, 0),
+        ] {
+            let previous = session.phase();
             let step = session.observe(
                 &AdaptiveAttempt {
                     summary: difficult.clone(),
@@ -216,6 +223,8 @@
                 adaptive_conditions(60.0, MetronomeSupport::Off),
             );
             assert_eq!(step.decision.action, action);
+            assert_eq!(step.decision.phase, phase);
+            assert_eq!(adaptive_count_in_bars(&step.decision, previous, 2), count_in);
             assert_eq!(step.decision.bpm, 60.0);
             assert_eq!(step.decision.bars, vec![0]);
             assert_eq!(step.metronome, MetronomeRequest::Hold);

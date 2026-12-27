@@ -972,9 +972,9 @@ fn decision(
     }
 }
 
-/// Coach's finite check at the player's chosen tempo. This policy requests
-/// the same selection and conditions throughout, using only settled scoring
-/// and confirmed drift supplied by the existing timing estimator.
+/// Coach's finite check at the player's chosen tempo. A recurring issue
+/// earns a short focused block and one check back in the original selection.
+/// Only scope changes; the player's tempo and support stay fixed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SteadyCoachPolicy;
 
@@ -992,6 +992,20 @@ impl LearningPolicy for SteadyCoachPolicy {
     ) -> LearningDecision {
         const INITIAL_PASSES: usize = 2;
         const FINAL_CHECK: usize = INITIAL_PASSES + 1;
+        const MAX_BLOCK_PASSES: usize = 5;
+        const MAX_FOCUSED_PASSES: usize = 2;
+        let previous = state.last_decision();
+        if let Some(previous) = previous
+            && (previous.intent == PracticeIntent::Complete
+                || state
+                    .attempts()
+                    .iter()
+                    .rev()
+                    .nth(1)
+                    .is_some_and(|pass| pass.attempt == observation.attempt))
+        {
+            return previous.clone();
+        }
         let mut seen = std::collections::BTreeSet::new();
         let mut passes = state
             .attempts()
@@ -1017,7 +1031,8 @@ impl LearningPolicy for SteadyCoachPolicy {
             && observation.canonical.matched() > 0
             && latest.is_some_and(|pass| pass.attempt == observation.attempt);
         let steady = usable && latest.is_some_and(clean) && prior.is_some_and(clean);
-        let passes_done = usize::from(latest.is_some()) + usize::from(prior.is_some());
+        let passes_done =
+            usize::from(latest.is_some()) + usize::from(prior.is_some()) + usize::from(final_check);
         let mut next = decision(
             state,
             observation,
@@ -1030,36 +1045,98 @@ impl LearningPolicy for SteadyCoachPolicy {
             ExplanationCode::PolicyHold,
             String::new(),
         );
-        let recurring = next.guidance.repeated_timing.is_some() && usable && prior.is_some();
-        let finished = usable && (steady || recurring || final_check);
-        next.explanation.summary = if !usable {
-            next.guidance
+        let mut finished = usable && (steady || final_check);
+        let remaining = if previous.is_some_and(|step| step.intent == PracticeIntent::Consolidate) {
+            next.guidance.repeated_timing = None;
+            next.explanation.summary = if usable {
+                "Original-selection check complete. Finish here or retry.".into()
+            } else {
+                "Original-selection check did not count. Finish here or retry.".into()
+            };
+            finished = true;
+            0
+        } else if let Some(previous) = previous
+            && let PracticeScope::Section(range) = previous.scope
+        {
+            if previous.guidance.success.remaining_attempts > 2 {
+                next.scope = PracticeScope::Section(range);
+                next.guidance.repeated_timing = previous.guidance.repeated_timing;
+                next.explanation.summary = if usable {
+                    "Focused pass 2 of 2. Play the same bars once more.".into()
+                } else {
+                    "The first focused pass did not count. Play the final focused pass (2 of 2)."
+                        .into()
+                };
+                finished = false;
+                2
+            } else {
+                next.intent = PracticeIntent::Consolidate;
+                next.guidance.repeated_timing = None;
+                next.guidance.action = GuidanceAction::HoldConditions;
+                next.guidance.outcome = GuidanceOutcome::Retest;
+                next.explanation.summary = if usable {
+                    "Focused block complete. Play the original selection once at the same tempo."
+                        .into()
+                } else {
+                    "The last focused pass did not count. Check the original selection once.".into()
+                };
+                finished = false;
+                1
+            }
+        } else if let Some(target) = next.guidance.repeated_timing
+            && usable
+            && prior.is_some()
+            && !steady
+        {
+            let preceding = target.bar.checked_sub(1).filter(|bar| {
+                target.offset_micro_beats < 1_000_000 && observation.performed_bars.contains(bar)
+            });
+            let range = BarRange::new(preceding.unwrap_or(target.bar), target.bar);
+            let focused_passes = MAX_FOCUSED_PASSES.min(MAX_BLOCK_PASSES - passes_done - 1);
+            let bars = if range.start == range.end {
+                format!("bar {}", range.end + 1)
+            } else {
+                format!("bars {} into {}", range.start + 1, range.end + 1)
+            };
+            next.scope = PracticeScope::Section(range);
+            next.guidance.action = GuidanceAction::HoldConditions;
+            next.explanation.summary = format!("Focused pass 1 of {focused_passes}. Play {bars}.");
+            finished = false;
+            focused_passes + 1
+        } else if !usable {
+            next.explanation.summary = next
+                .guidance
                 .missing
                 .filter(|missing| missing.blocks_progression())
                 .map(|missing| missing.summary())
                 .unwrap_or_else(|| {
                     "This pass did not count toward the Coach check. Retry at the same tempo."
                         .into()
-                })
+                });
+            if prior.is_some() {
+                FINAL_CHECK.saturating_sub(passes_done)
+            } else {
+                INITIAL_PASSES - passes_done
+            }
         } else if steady {
             next.explanation.code = ExplanationCode::Complete;
-            "Two steady passes at your chosen tempo. You can finish here.".into()
-        } else if recurring {
-            "The same note needs attention. Use the marked note for your next try.".into()
+            next.explanation.summary =
+                "Two steady passes at your chosen tempo. You can finish here.".into();
+            0
         } else if final_check {
-            "The final check is complete. Finish here or retry the same selection.".into()
-        } else if prior.is_some() {
-            "Pass 2 of 2: mixed results. One final full check at the same tempo.".into()
-        } else {
-            "Pass 1 of 2: play the same selection once more at the same tempo.".into()
-        };
-        let remaining = if finished {
+            next.explanation.summary =
+                "The final check is complete. Finish here or retry the same selection.".into();
             0
         } else if prior.is_some() {
+            next.explanation.summary =
+                "Pass 2 of 2: mixed results. One final full check at the same tempo.".into();
             FINAL_CHECK - passes_done
         } else {
+            next.explanation.summary =
+                "Pass 1 of 2: play the same selection once more at the same tempo.".into();
             INITIAL_PASSES - passes_done
         };
+        next.guidance.next.scope = next.scope;
         next.guidance.success.remaining_attempts = remaining as u32;
         next.guidance.success.next_checkpoint_attempt =
             (remaining > 0).then_some(observation.attempt + remaining as u64);
@@ -1174,7 +1251,7 @@ mod tests {
     }
 
     #[test]
-    fn steady_coach_finishes_on_a_recurring_late_note_and_keeps_its_identity() {
+    fn steady_coach_focuses_a_recurring_late_note_before_one_original_check() {
         use crate::learning::{NoteTimingOutcome, NoteTimingRecord};
         let mut session =
             crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
@@ -1195,13 +1272,105 @@ mod tests {
             PracticeIntent::Repeat
         );
         let decision = session.observe(&second).unwrap();
-        assert_eq!(decision.intent, PracticeIntent::Complete);
+        assert_eq!(decision.intent, PracticeIntent::Repeat);
+        assert_eq!(decision.scope, PracticeScope::Section(BarRange::new(2, 2)));
+        assert_eq!(decision.guidance.success.remaining_attempts, 3);
         let target = decision.guidance.repeated_timing.unwrap();
         assert_eq!(
             (target.bar, target.authored_order, target.observed_count),
             (2, 10, 2)
         );
+        let mut focus = observation(3, 80.0, MetronomeSupport::Click, 4, 4);
+        focus.performed_bars = vec![2];
+        let focused_repeat = session.observe(&focus).unwrap();
+        assert_eq!(focused_repeat.scope, decision.scope);
+        assert_eq!(focused_repeat.guidance.success.remaining_attempts, 2);
+        assert_eq!(session.observe(&focus).unwrap(), focused_repeat);
+        focus.attempt = 4;
+        focus.outcome = AttemptOutcome::Aborted;
+        let restore = session.observe(&focus).unwrap();
+        assert_eq!(restore.intent, PracticeIntent::Consolidate);
+        assert_eq!(restore.scope, PracticeScope::FullSelection);
+        assert_eq!(restore.guidance.success.remaining_attempts, 1);
+        assert!(restore.guidance.repeated_timing.is_none());
+
+        let check = observation(5, 80.0, MetronomeSupport::Click, 16, 16);
+        let finish = session.observe(&check).unwrap();
+        assert_eq!(finish.intent, PracticeIntent::Complete);
+        assert_eq!(finish.guidance.success.remaining_attempts, 0);
+        assert_eq!(finish.guidance.counts.on_time, 16);
         assert!(session.state().mastery().is_empty());
+    }
+
+    #[test]
+    fn steady_coach_uses_a_preceding_bar_only_when_it_was_selected() {
+        use crate::learning::{NoteTimingOutcome, NoteTimingRecord};
+        for (selected, expected_scope) in [
+            (vec![1, 3, 4], BarRange::new(3, 4)),
+            (vec![1, 4], BarRange::new(4, 4)),
+            (vec![4], BarRange::new(4, 4)),
+        ] {
+            let mut session =
+                crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
+            let mut pass = observation(1, 80.0, MetronomeSupport::Click, 3, 4);
+            pass.performed_bars = selected.clone();
+            pass.canonical.late = 1;
+            pass.note_timing = vec![NoteTimingRecord {
+                bar: 4,
+                offset_micro_beats: 0,
+                instrument: crate::Instrument::Snare,
+                outcome: NoteTimingOutcome::Late,
+                count: 1,
+                authored_order: 16,
+            }];
+            session.observe(&pass).unwrap();
+            pass.attempt = 2;
+            let focus = session.observe(&pass).unwrap();
+            assert_eq!(focus.scope, PracticeScope::Section(expected_scope));
+
+            session.reset();
+            let fresh = session.observe(&pass).unwrap();
+            assert_eq!(fresh.scope, PracticeScope::FullSelection);
+            assert_eq!(fresh.guidance.success.remaining_attempts, 1);
+        }
+    }
+
+    #[test]
+    fn steady_coach_only_schedules_one_focused_pass_after_a_third_full_pass() {
+        use crate::learning::{NoteTimingOutcome, NoteTimingRecord};
+        let mut session =
+            crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
+        let mut difficult = observation(1, 80.0, MetronomeSupport::Click, 14, 16);
+        difficult.canonical.late = 2;
+        difficult.note_timing = vec![NoteTimingRecord {
+            bar: 2,
+            offset_micro_beats: 2_000_000,
+            instrument: crate::Instrument::Snare,
+            outcome: NoteTimingOutcome::Late,
+            count: 1,
+            authored_order: 10,
+        }];
+        session.observe(&difficult).unwrap();
+        let clean = observation(2, 80.0, MetronomeSupport::Click, 16, 16);
+        assert_eq!(
+            session.observe(&clean).unwrap().scope,
+            PracticeScope::FullSelection
+        );
+        difficult.attempt = 3;
+        let focused = session.observe(&difficult).unwrap();
+        assert_eq!(focused.scope, PracticeScope::Section(BarRange::new(2, 2)));
+        assert_eq!(focused.guidance.success.remaining_attempts, 2);
+
+        let mut focus = observation(4, 80.0, MetronomeSupport::Click, 4, 4);
+        focus.performed_bars = vec![2];
+        let restore = session.observe(&focus).unwrap();
+        assert_eq!(restore.intent, PracticeIntent::Consolidate);
+        assert_eq!(restore.scope, PracticeScope::FullSelection);
+        let check = observation(5, 80.0, MetronomeSupport::Click, 16, 16);
+        assert_eq!(
+            session.observe(&check).unwrap().intent,
+            PracticeIntent::Complete
+        );
     }
 
     fn config() -> LearningPolicyConfig {
