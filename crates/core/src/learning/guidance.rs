@@ -153,8 +153,15 @@ pub enum GuidanceAction {
     CheckNoteCount,
     AddClick,
     RemoveClick,
-    RaiseTempo { bpm: f64 },
-    LowerTempo { bpm: f64 },
+    RaiseTempo {
+        bpm: f64,
+    },
+    LowerTempo {
+        bpm: f64,
+    },
+    /// The unassisted check repeated the marked error after the eighth-click
+    /// focus; retry the full selection with that click held for the lesson.
+    RetryWithEighthClick,
     HoldConditions,
     Finish,
 }
@@ -462,6 +469,9 @@ impl DecisionGuidance {
             GuidanceAction::RemoveClick => "Next: play it again without the click.".into(),
             GuidanceAction::RaiseTempo { bpm } | GuidanceAction::LowerTempo { bpm } => {
                 format!("Next: {} BPM.", tempo_word(bpm))
+            }
+            GuidanceAction::RetryWithEighthClick => {
+                "Next: retry the full selection with an eighth-note click, then check whether the marked note stays on time.".into()
             }
             GuidanceAction::HoldConditions => {
                 format!("Next: play it again at {}.", tempo_word(self.next.bpm))

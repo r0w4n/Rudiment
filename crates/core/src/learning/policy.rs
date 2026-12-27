@@ -1055,6 +1055,7 @@ impl LearningPolicy for SteadyCoachPolicy {
             String::new(),
         );
         let mut finished = usable && (steady || final_check);
+        let mut retry_with_eighth_click = false;
         let remaining = if previous.is_some_and(|step| step.intent == PracticeIntent::Consolidate) {
             let baseline = previous.and_then(|step| step.coach_retest);
             let original = baseline.and_then(|baseline| {
@@ -1075,6 +1076,11 @@ impl LearningPolicy for SteadyCoachPolicy {
             });
             let takeaway = match verdict {
                 CoachRetest::Held => "Held. You can finish or play the full selection again.",
+                CoachRetest::TargetUnresolved
+                    if baseline.is_some_and(|baseline| baseline.assisted_target_on_time) =>
+                {
+                    "Still difficult. Retry the full selection with an eighth-note click and check whether the marked note stays on time."
+                }
                 CoachRetest::TargetUnresolved => {
                     "Still difficult. Retry the selection and place the marked note on its beat."
                 }
@@ -1108,6 +1114,7 @@ impl LearningPolicy for SteadyCoachPolicy {
                     }
                     _ => " The marked note was on time with the added click (assisted).",
                 });
+                retry_with_eighth_click = verdict == CoachRetest::TargetUnresolved;
             }
             finished = true;
             0
@@ -1246,7 +1253,11 @@ impl LearningPolicy for SteadyCoachPolicy {
             (remaining > 0).then_some(observation.attempt + remaining as u64);
         if finished {
             next.intent = PracticeIntent::Complete;
-            next.guidance.action = GuidanceAction::Finish;
+            next.guidance.action = if retry_with_eighth_click {
+                GuidanceAction::RetryWithEighthClick
+            } else {
+                GuidanceAction::Finish
+            };
             next.guidance.outcome = GuidanceOutcome::Finish;
             if let Some(correction) = self.speed.correction(observation.conditions.bpm) {
                 next.explanation.summary.push(' ');

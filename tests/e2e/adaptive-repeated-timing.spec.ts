@@ -525,7 +525,12 @@ for (const scenario of [
     await expect(status).toContainText(scenario.assisted ? '7 of 8 on time (was 7)' : '8 of 8 on time (was 7). Held.');
     if (scenario.assisted) {
       await expect(status).toContainText('assisted');
-      await expect(status).toContainText('Retry the selection and place the marked note');
+      await expect(status).toContainText('Retry the full selection with an eighth-note click');
+      const retry = page.getByRole('button', { name: 'Retry with eighth-note click' });
+      await retry.click();
+      await expect.poll(click).toEqual({ enabled: true, positions: positions(2) });
+      await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+      await page.getByRole('button', { name: 'Pause' }).click();
     }
   });
 }
