@@ -164,8 +164,17 @@ pub enum GuidanceAction {
 pub struct NextConditions {
     pub bpm: f64,
     pub metronome: MetronomeSupport,
+    /// Exact click subdivision requested for the queued successor. The coarse
+    /// support level cannot distinguish an eighth-note click from sixteenths.
+    pub click_subdivision: u8,
     pub scope: PracticeScope,
     pub tolerance_ms: f64,
+}
+
+/// A specifically classified audible aid for the next focused pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetedClick {
+    StraightEighthOffbeats,
 }
 
 /// What will be re-checked, and how much evidence is still outstanding.
@@ -216,6 +225,8 @@ pub struct DecisionGuidance {
     pub timing_advice: Option<TimingBoundaryAdvice>,
     /// Optional new lesson; never an instruction to change the current run.
     pub speed_offer: Option<super::CoachSpeedOffer>,
+    /// Specific click task selected from settled musical evidence, if any.
+    pub targeted_click: Option<TargetedClick>,
 }
 
 impl DecisionGuidance {
@@ -268,6 +279,14 @@ impl DecisionGuidance {
             metronome: match metronome {
                 MetronomeRequest::Hold => current.metronome,
                 MetronomeRequest::Set(metronome) => metronome,
+            },
+            click_subdivision: match metronome {
+                MetronomeRequest::Hold => current.click_subdivision,
+                MetronomeRequest::Set(MetronomeSupport::Off) => current.click_subdivision,
+                MetronomeRequest::Set(MetronomeSupport::Click) => 1,
+                MetronomeRequest::Set(MetronomeSupport::Subdivision) => {
+                    current.click_subdivision.max(2)
+                }
             },
             scope,
             tolerance_ms: match precision {
@@ -322,6 +341,7 @@ impl DecisionGuidance {
             ),
             timing_advice: None,
             speed_offer: None,
+            targeted_click: None,
         }
     }
 
@@ -408,6 +428,13 @@ impl DecisionGuidance {
     /// successors are labelled "Next" so they are never confused with what is
     /// playing now.
     pub fn next_text(&self) -> String {
+        if self.targeted_click == Some(TargetedClick::StraightEighthOffbeats) {
+            return format!(
+                "Next: Count 1 and 2 and. I’ll play the offbeats this time. Play {} at {} with the eighth-note click.",
+                scope_text(self.next.scope),
+                tempo_word(self.next.bpm),
+            );
+        }
         match self.action {
             GuidanceAction::RepeatSame => {
                 if self.next.metronome == MetronomeSupport::Off {
@@ -473,6 +500,14 @@ impl DecisionGuidance {
                     tempo_word(self.next.bpm),
                     click_phrase(self.next.metronome),
                 );
+                if self.next.metronome == MetronomeSupport::Subdivision
+                    && self.next.click_subdivision > 2
+                {
+                    text.push_str(&format!(
+                        " Click subdivision: {} notes per beat.",
+                        self.next.click_subdivision
+                    ));
+                }
                 // Compare with the attempt just played, not with an earlier
                 // pass: only a successor whose window actually differs is worth
                 // announcing.

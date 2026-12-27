@@ -1142,6 +1142,9 @@ impl LearningPolicy for SteadyCoachPolicy {
             next.coach_retest = Some(CoachRetestBaseline {
                 attempt: observation.attempt,
                 target,
+                original_metronome: observation.conditions.metronome,
+                original_subdivision: observation.conditions.click_subdivision,
+                eighth_click_assisted: false,
             });
             next.guidance.action = GuidanceAction::HoldConditions;
             next.explanation.summary = format!("Focused pass 1 of {focused_passes}. Play {bars}.");
