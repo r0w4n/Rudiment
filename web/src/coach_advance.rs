@@ -16,6 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use wasm_bindgen_futures::spawn_local;
 
+use crate::coach_lesson::{CoachLesson, CoachLessonSave, new_lesson_id, save_settled_lesson};
 use crate::coach_observation::{attempt_metronome_support, diagnosis_metronome_support};
 use crate::coach_run::InputSetupEvidence;
 use crate::coach_session::{
@@ -54,6 +55,7 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) drained_input_revision_for_advance: Rc<Cell<Option<Option<u64>>>>,
     pub(super) bar_sequence: Memo<Arc<BarSequence>>,
     pub(super) count_in: RwSignal<u8>,
+    pub(super) lesson_save: RwSignal<Option<crate::coach_lesson::CoachLessonSave>>,
 }
 
 /// The browser completion path can deliver the same settled boundary twice
@@ -113,6 +115,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         drained_input_revision_for_advance,
         bar_sequence,
         count_in,
+        lesson_save,
     } = inputs;
     let completed_boundary_claim = Rc::new(CompletedBoundaryClaim::default());
     let completed_boundary_claim_for_advance = completed_boundary_claim.clone();
@@ -186,13 +189,22 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
             let step = controller.observe_with_timing(
                 &AdaptiveAttempt {
                     summary: summary.clone(),
-                    performed_bars: performed,
+                    performed_bars: performed.clone(),
                 },
                 conditions,
                 completed_timing.unwrap_or_default(),
             );
             let decision = step.decision;
             let metronome_request = step.metronome;
+            // C11a: capture what the settled-outcome write needs before the
+            // controller borrow ends. The session is not cloneable by design;
+            // the lesson assembles from the observed evidence and conditions.
+            let lesson_target_bpm = controller.target_bpm();
+            let lesson_input_class = if input_revision.is_some() {
+                "midi"
+            } else {
+                "keyboard"
+            };
             // #514: the policy owns the practice-only tolerance in an adaptive
             // session. The mechanism has already applied its safety bounds,
             // context cap and tempo-change hold, so applying this value is the
@@ -229,6 +241,39 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 // Keep the settled Coach result visible. Only an explicit
                 // restart or Start may begin another check.
                 phase.set("coach_finished".into());
+                // C11a (#590): the settled check is the one compact personal
+                // outcome. The storage contract owns deduplication, retention,
+                // the owning profile and the forget epoch; this only assembles
+                // the aggregate evidence actually observed.
+                let Some(lesson_id) = new_lesson_id() else {
+                    lesson_save.set(Some(CoachLessonSave {
+                        saved: false,
+                        message: "This lesson will last for this session only.".into(),
+                    }));
+                    return;
+                };
+                let lesson = CoachLesson::settled(
+                    &current_exercise,
+                    &summary,
+                    &performed_for_placeholder,
+                    &decision,
+                    completed_timing.as_ref().unwrap_or(&Default::default()),
+                    lesson_target_bpm,
+                    conditions.bpm,
+                    conditions.metronome != rudiment_core::learning::MetronomeSupport::Off,
+                    conditions.click_subdivision,
+                    conditions.canonical.perfect_ms,
+                    conditions.canonical.good_ms,
+                    lesson_input_class,
+                    input_revision,
+                    &lesson_id,
+                );
+                let generation = run_generation.get_untracked();
+                save_settled_lesson(lesson, move |result| {
+                    if run_generation.get_untracked() == generation {
+                        lesson_save.set(Some(result));
+                    }
+                });
                 return;
             }
             // The learning policy's metronome request is applied through the

@@ -216,6 +216,8 @@ pub struct DecisionGuidance {
     pub timing_advice: Option<TimingBoundaryAdvice>,
     /// Optional new lesson; never an instruction to change the current run.
     pub speed_offer: Option<super::CoachSpeedOffer>,
+    /// The settled result of returning to the original selection after focus.
+    pub coach_retest_result: Option<super::CoachRetestResult>,
 }
 
 impl DecisionGuidance {
@@ -322,6 +324,7 @@ impl DecisionGuidance {
             ),
             timing_advice: None,
             speed_offer: None,
+            coach_retest_result: None,
         }
     }
 

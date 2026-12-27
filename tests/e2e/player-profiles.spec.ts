@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 // stores directly so they exercise the startup ordering and isolation rules
 // without depending on a long UI setup sequence.
 
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 const STORES = ['sessions', 'sessionDetails', 'settings', 'imports', 'profiles', 'warmUpSessions'];
 
 type Seed = {
@@ -32,6 +32,13 @@ async function seedDatabase(page: Page, name: string, seed: Seed) {
         if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
         if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('warmUpSessions')) db.createObjectStore('warmUpSessions', { keyPath: 'id' });
+        // DB version 5 adds the compact Coach lesson store; seed the full
+        // schema so the first-player migration can copy every store.
+        const lessons = db.objectStoreNames.contains('coachLessons')
+          ? request.transaction!.objectStore('coachLessons')
+          : db.createObjectStore('coachLessons', { keyPath: 'lesson_id' });
+        if (!lessons.indexNames.contains('completed_at_ms')) lessons.createIndex('completed_at_ms', 'completed_at_ms');
+        if (!lessons.indexNames.contains('attempt_id')) lessons.createIndex('attempt_id', 'attempt_id', { unique: true });
       };
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
