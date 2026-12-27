@@ -131,12 +131,11 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   await expect(page.locator('.coach-cue')).toHaveCount(0);
   await page.getByRole('button', { name: /Pause/ }).click();
 
-  // Coach on with a count-in: restart a fresh run (the resume path passes zero
-  // count beats), prove the transport is in its count-in phase, and that the
-  // cue stays neutral for it.
+  // Coach on with a count-in: start a fresh run, prove the transport is in its
+  // count-in phase, and that the cue stays neutral for it.
   await setCountIn(page, '1');
   await page.getByRole('button', { name: 'Coach' }).click();
-  await page.getByRole('button', { name: /Restart/ }).click();
+  await page.locator('.start-button').click();
   await expect(page.locator('#visual-metronome')).toHaveClass(/count-in/, { timeout: 15_000 });
   await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
   await expect(page.locator('#visual-metronome')).not.toHaveClass(/count-in/, { timeout: 15_000 });
