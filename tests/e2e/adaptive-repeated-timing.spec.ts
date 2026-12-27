@@ -650,10 +650,18 @@ for (const scenario of [
     }
     await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Session Complete' })).toHaveCount(0);
+    await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.');
+    await expect(page.locator('.coach-lesson-recap')).toHaveCount(0);
     await page.getByRole('button', { name: 'Finish', exact: true }).click();
     await expectCoachFinished(page);
     await expect(page.locator('.adaptive-status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+    if (scenario.name === 'same late notes') {
+      const coach = page.getByRole('button', { name: 'Coach', exact: true });
+      if (await coach.getAttribute('aria-pressed') === 'true') await coach.click();
+      await coach.click();
+      await expect(page.locator('.coach-lesson-recap')).toContainText('14 of 16 on time; it was still difficult.');
+    }
   });
 }
 
@@ -1275,6 +1283,7 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
 });
 
 test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, and reports a failed save', async ({ page }) => {
+  test.setTimeout(75_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');
   await importExercise(page);
@@ -1326,6 +1335,7 @@ test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, 
   // the compact recap rather than colliding with the first attempt.
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.coach-lesson-recap')).toHaveCount(0);
   expect(await drivePasses(page, {
     passes: 2,
     beatsPerPass: 4,
@@ -1342,9 +1352,50 @@ test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, 
     return (window as any).rudiment.loadLatestCoachLesson(lesson.material);
   })).toMatchObject({ lesson_id: repeatedSaveResults[1].value.lesson_id });
 
-  // Forget Coach history independently of Performance history.
+  const material = repeatedSaveResults[1].value.material;
+  const previousIds = repeatedSaveResults.map((save: any) => save.value.attempt_id);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.())).toBe('adaptive-kit');
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+  expect(await drivePasses(page, {
+    passes: 2,
+    beatsPerPass: 4,
+    plans: [{ lateBeats: [] }, { lateBeats: [] }],
+  })).toEqual({ consumed: 8, delivered: 8 });
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.');
+  const afterReload = await page.evaluate(material => (window as any).rudiment.loadLatestCoachLesson(material), material);
+  expect(afterReload.attempt_id).toBeTruthy();
+  expect(previousIds).not.toContain(afterReload.attempt_id);
+
+  // Hold the next recap read across Forget; it has already obtained the old record.
+  await page.getByRole('button', { name: 'Coach', exact: true }).click(); // off
+  await page.evaluate(() => {
+    const w = window as any;
+    const load = w.rudiment.loadLatestCoachLesson.bind(w.rudiment);
+    w.rudiment.loadLatestCoachLesson = async (material: unknown) => {
+      w.rudiment.loadLatestCoachLesson = load;
+      const lesson = await load(material);
+      return new Promise(resolve => { w.__resolveStaleRecap = () => resolve(lesson); });
+    };
+  });
+  await page.getByRole('button', { name: 'Coach', exact: true }).click(); // on
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__resolveStaleRecap)).toBe('function');
   await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.getByRole('button', { name: 'Forget Coach history' }).click();
+  const forget = page.getByRole('button', { name: 'Forget Coach history' });
+  await forget.click();
+  await expect(forget).toBeEnabled();
+  await page.evaluate(async () => {
+    (window as any).__resolveStaleRecap();
+    // Give the completed promise and pending UI effects an opportunity to render.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  expect(await page.evaluate(material => (window as any).rudiment.loadLatestCoachLesson(material), material)).toBeNull();
   await page.getByRole('dialog').getByLabel('Close settings').click();
   await expect(page.locator('.coach-lesson-recap')).toHaveCount(0);
 

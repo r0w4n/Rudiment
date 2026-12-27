@@ -1186,7 +1186,8 @@ fn App() -> impl IntoView {
     let coach_clue = RwSignal::new(None::<String>);
     let coach_lesson_recap = RwSignal::new(None::<String>);
     let coach_lesson_save = RwSignal::new(None::<coach_lesson::CoachLessonSave>);
-    let coach_history_nonce = RwSignal::new(0u64);
+    let coach_recap_request = RwSignal::new(0u64);
+    let coach_history_forgetting = RwSignal::new(false);
     let coach_clue_entry_active = RwSignal::new(false);
     let coach_clue_request = Rc::new(Cell::new(0u64));
     let warm_up_active = RwSignal::new(false);
@@ -3890,6 +3891,7 @@ fn App() -> impl IntoView {
         coach_clue_request_for_toggle.set(coach_clue_request_for_toggle.get().wrapping_add(1));
         coach_clue_entry_for_toggle.set(enable);
         if !enable {
+            coach_recap_request.update(|request| *request = request.wrapping_add(1));
             coach_clue_for_toggle.set(None);
             coach_lesson_recap.set(None);
             coach_lesson_save.set(None);
@@ -4077,21 +4079,39 @@ fn App() -> impl IntoView {
     // renders the stored summary and never reads raw hit detail.
     let coach_lesson_recap_effect = coach_lesson_recap;
     Effect::new(move |_| {
-        if !coach_clue_entry_active.get() {
-            coach_lesson_recap_effect.set(None);
+        let request = coach_recap_request.get_untracked().wrapping_add(1);
+        coach_recap_request.set(request);
+        coach_lesson_recap_effect.set(None);
+        let profile = profile_registry.get();
+        if !coach_clue_entry_active.get()
+            || !adaptive_mode.get()
+            || adaptive_session_active.get()
+            || !matches!(phase.get().as_str(), "idle" | "complete")
+            || profile_picker_open.get()
+            || profile.needs_selection
+            || coach_history_forgetting.get()
+        {
             return;
         }
-        let _phase = phase.get();
-        let _session = adaptive_session_active.get();
-        let _saved = coach_lesson_save.get();
-        let _nonce = coach_history_nonce.get();
         let ex = exercise.get();
         let bars = bar_sequence.get().bars().to_vec();
         spawn_local(async move {
             let recap = coach_lesson::latest_lesson_recap(&ex, &bars).await;
-            coach_lesson_recap_effect.set(recap);
+            if coach_recap_request.get_untracked() == request {
+                coach_lesson_recap_effect.set(recap);
+            }
         });
     });
+    let forget_coach_outcomes = move |_| {
+        if coach_history_forgetting.get_untracked() {
+            return;
+        }
+        coach_recap_request.update(|request| *request = request.wrapping_add(1));
+        coach_history_forgetting.set(true);
+        coach_lesson_recap.set(None);
+        coach_lesson_save.set(None);
+        coach_lesson::forget_coach_history(move || coach_history_forgetting.set(false));
+    };
 
     let toggle_bar: Rc<dyn Fn(usize)> = {
         let pause = pause_run.clone();
@@ -6966,7 +6986,7 @@ fn App() -> impl IntoView {
                   Err(error) => history_import_status.set(Some(format!("History could not be imported: {}",js_error_message(&error)))),
                 }
               });
-            }>"Import JSON"</button><button class="danger" on:click=move |_|{pending_clear_history.set(true);}>"Clear history"</button><button class="danger" on:click=move |_|{coach_lesson_recap.set(None); coach_lesson_save.set(None); crate::coach_lesson::forget_coach_history(move || { coach_lesson_recap.set(None); coach_history_nonce.update(|n| *n += 1); });}>"Forget Coach history"</button></div>{move || history_import_status.get().map(|status| view!{<p class="help" role="status">{status}</p>})}<button class="wide-button" on:click=move |_|{pending_reset_settings.set(true);}>"Reset settings & mappings"</button></section>
+            }>"Import JSON"</button><button class="danger" on:click=move |_|{pending_clear_history.set(true);}>"Clear history"</button><button class="danger" disabled=move || coach_history_forgetting.get() on:click=forget_coach_outcomes>"Forget Coach history"</button></div>{move || history_import_status.get().map(|status| view!{<p class="help" role="status">{status}</p>})}<button class="wide-button" on:click=move |_|{pending_reset_settings.set(true);}>"Reset settings & mappings"</button></section>
             <details id="diagnostics-settings" class="settings-diagnostics" prop:open=move || diagnostics_open.get() on:toggle=move |event|{let open=event.target().and_then(|target|target.dyn_into::<web_sys::HtmlDetailsElement>().ok()).map(|details|details.open()).unwrap_or(false);diagnostics_open.set(open);}><summary>"Diagnostics"</summary>
               <p class="help">{format!("Session-only diagnostic switches for investigating playhead smoothness. They are never saved with your settings, and reloading the page restores normal operation. The ?playhead-debug=1, visual-hits, metronome-animation and highway-disable URL parameters still work and these toggles reflect them. Bridge build: {}.", bridge_build())}</p>
               <label class="toggle-row"><span>"Reference playhead overlay + trace"<small>"Blue wall-clock comparison line. It adds a moving overlay of its own, so enable Performance counters alone when you want undisturbed measurements. Export the full trace from a tethered console with rudiment.exportPlayheadDebugCsv()."</small></span><input type="checkbox" aria-label="Reference playhead overlay" prop:checked=move || diagnostic_reference_overlay.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_reference_overlay.set(value);set_diagnostic("referenceOverlay",value);}/></label>

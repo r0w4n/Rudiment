@@ -12,9 +12,9 @@ use serde::Serialize;
 use wasm_bindgen::{JsCast, JsValue, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
-use crate::{
-    AdaptiveDecision, AdaptivePhase, Exercise, SCORING_VERSION, coach_trend::CompletedTimingTrend,
-};
+use rudiment_core::learning::{CanonicalAttemptResult, CoachRetest};
+
+use crate::{AdaptiveDecision, Exercise, SCORING_VERSION, coach_trend::CompletedTimingTrend};
 
 #[wasm_bindgen]
 extern "C" {
@@ -40,10 +40,14 @@ struct OutcomeCounts {
 }
 
 impl OutcomeCounts {
-    fn observed(summary: &rudiment_core::SessionSummary, timing: &CompletedTimingTrend) -> Self {
-        let _ = timing;
+    fn retest(summary: &rudiment_core::SessionSummary, verdict: CoachRetest) -> Self {
         Self {
-            status: "observed",
+            status: match verdict {
+                CoachRetest::Held => "held",
+                CoachRetest::TargetUnresolved => "target_unresolved",
+                CoachRetest::OtherErrors => "other_errors",
+                CoachRetest::Inconclusive => "inconclusive",
+            },
             expected_count: Some(summary.expected),
             matched_count: Some(summary.matched),
             missed_count: Some(summary.missed),
@@ -52,12 +56,12 @@ impl OutcomeCounts {
         }
     }
 
-    fn unavailable() -> Self {
+    fn baseline(counts: CanonicalAttemptResult) -> Self {
         Self {
-            status: "unavailable",
-            expected_count: None,
-            matched_count: None,
-            missed_count: None,
+            status: "observed",
+            expected_count: Some(counts.expected),
+            matched_count: Some(counts.matched()),
+            missed_count: Some(counts.missed),
             signed_movement_ms: None,
             spread_ms: None,
         }
@@ -175,32 +179,14 @@ impl CoachLesson {
     ) -> Self {
         let completed_at_ms = js_sys::Date::now().floor();
         let guidance = decision.guidance.as_ref();
-        let repeated = guidance.and_then(|guidance| guidance.repeated_timing);
-        let target_note = |target: Option<rudiment_core::learning::RepeatedTimingTarget>| {
-            target.map(|target| TargetNote {
-                bar: Some(target.bar),
-                beat: Some(target.offset_micro_beats as f64 / 1_000_000.0 + 1.0),
-                voice: Some(rudiment_core::learning::instrument_label(target.instrument)),
-            })
-        };
-        let (intervention, baseline, focus, retest) = match decision.phase {
-            // The restored-selection check concluded the lesson: the outcome is
-            // the retest verdict over the original baseline.
-            AdaptivePhase::Finished => {
-                let intervention = repeated.map(|_| "focused-repeat").unwrap_or("steady-check");
-                (
-                    Some(intervention),
-                    Some(OutcomeCounts::unavailable()),
-                    target_note(repeated),
-                    Some(OutcomeCounts::observed(summary, timing)),
-                )
-            }
-            _ => (
-                None,
-                Some(OutcomeCounts::observed(summary, timing)),
-                None,
-                None,
-            ),
+        let check = guidance.and_then(|guidance| guidance.coach_retest_result);
+        let repeated = check
+            .map(|check| check.target)
+            .or_else(|| guidance.and_then(|guidance| guidance.repeated_timing));
+        let target_note = |target: rudiment_core::learning::RepeatedTimingTarget| TargetNote {
+            bar: Some(target.bar),
+            beat: Some(target.offset_micro_beats as f64 / 1_000_000.0 + 1.0),
+            voice: Some(rudiment_core::learning::instrument_label(target.instrument)),
         };
         let snapshot = &timing.snapshot;
         Self {
@@ -270,13 +256,27 @@ impl CoachLesson {
                 signed_movement_ms: summary.signed_mean_error_ms,
                 spread_ms: summary.timing_consistency_ms,
             },
-            target: target_note(repeated),
-            intervention,
-            baseline,
-            focus,
-            retest,
+            target: repeated.map(target_note),
+            intervention: Some(if check.is_some() {
+                "focused-repeat"
+            } else {
+                "steady-check"
+            }),
+            baseline: check
+                .and_then(|check| check.baseline)
+                .map(OutcomeCounts::baseline),
+            focus: check.map(|check| target_note(check.target)),
+            retest: check.map(|check| OutcomeCounts::retest(summary, check.verdict)),
         }
     }
+}
+
+/// A stable ID for one settled write, independent of page-local run counters.
+pub(super) fn new_lesson_id() -> Option<String> {
+    let crypto = web_sys::window()?.crypto().ok()?;
+    let mut random = [0u8; 16];
+    crypto.get_random_values_with_u8_array(&mut random).ok()?;
+    Some(format!("coach-{:032x}", u128::from_be_bytes(random)))
 }
 
 fn day_id(completed_at_ms: f64) -> String {
@@ -462,17 +462,17 @@ pub(super) async fn latest_lesson_recap(
     }
     let day = js_string(&lesson, "day_id").unwrap_or_else(|| "a previous day".into());
     let evidence = js_object(&lesson, "evidence");
-    let (matched, expected) = evidence
+    let (on_time, expected) = evidence
         .as_ref()
         .map(|e| {
             (
-                js_number(e, "matched_count"),
+                js_number(e, "on_time_count"),
                 js_number(e, "expected_count"),
             )
         })
         .unwrap_or((None, None));
-    let counts = match (matched, expected) {
-        (Some(m), Some(e)) => format!("{m:.0} of {e:.0} on time"),
+    let counts = match (on_time, expected) {
+        (Some(on_time), Some(expected)) => format!("{on_time:.0} of {expected:.0} on time"),
         _ => "a recorded result".into(),
     };
     let retest = js_object(&lesson, "retest").and_then(|r| js_string(&r, "status"));

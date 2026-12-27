@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::coach_lesson::{CoachLesson, save_settled_lesson};
+use crate::coach_lesson::{CoachLesson, CoachLessonSave, new_lesson_id, save_settled_lesson};
 use crate::coach_observation::{attempt_metronome_support, diagnosis_metronome_support};
 use crate::coach_run::InputSetupEvidence;
 use crate::coach_session::{
@@ -199,19 +199,12 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
             // C11a: capture what the settled-outcome write needs before the
             // controller borrow ends. The session is not cloneable by design;
             // the lesson assembles from the observed evidence and conditions.
-            let summary_for_lesson = summary.clone();
-            let performed_for_lesson = performed.clone();
-            let timing_for_lesson = completed_timing;
-            let input_revision_for_lesson = input_revision;
-            let performed_for_summary = performed.clone();
             let lesson_target_bpm = controller.target_bpm();
-            let _ = performed_for_summary;
             let lesson_input_class = if input_revision.is_some() {
                 "midi"
             } else {
                 "keyboard"
             };
-            let exercise_id_for_lesson = current_exercise.id.clone();
             // #514: the policy owns the practice-only tolerance in an adaptive
             // session. The mechanism has already applied its safety bounds,
             // context cap and tempo-change hold, so applying this value is the
@@ -252,12 +245,19 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 // outcome. The storage contract owns deduplication, retention,
                 // the owning profile and the forget epoch; this only assembles
                 // the aggregate evidence actually observed.
+                let Some(lesson_id) = new_lesson_id() else {
+                    lesson_save.set(Some(CoachLessonSave {
+                        saved: false,
+                        message: "This lesson will last for this session only.".into(),
+                    }));
+                    return;
+                };
                 let lesson = CoachLesson::settled(
                     &current_exercise,
-                    &summary_for_lesson,
-                    &performed_for_lesson,
+                    &summary,
+                    &performed_for_placeholder,
                     &decision,
-                    timing_for_lesson.as_ref().unwrap_or(&Default::default()),
+                    completed_timing.as_ref().unwrap_or(&Default::default()),
                     lesson_target_bpm,
                     conditions.bpm,
                     conditions.metronome != rudiment_core::learning::MetronomeSupport::Off,
@@ -265,15 +265,15 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                     conditions.canonical.perfect_ms,
                     conditions.canonical.good_ms,
                     lesson_input_class,
-                    input_revision_for_lesson,
-                    &format!(
-                        "coach-{}-{}",
-                        exercise_id_for_lesson,
-                        run_generation.get_untracked()
-                    ),
+                    input_revision,
+                    &lesson_id,
                 );
-                let lesson_save_signal = lesson_save;
-                save_settled_lesson(lesson, move |result| lesson_save_signal.set(Some(result)));
+                let generation = run_generation.get_untracked();
+                save_settled_lesson(lesson, move |result| {
+                    if run_generation.get_untracked() == generation {
+                        lesson_save.set(Some(result));
+                    }
+                });
                 return;
             }
             // The learning policy's metronome request is applied through the
