@@ -235,6 +235,7 @@ mod tests {
             positions: samples,
             position_span_beats: samples.saturating_sub(1) as f64,
             conflicting_voices: false,
+            ..TimingTrendSnapshot::default()
         }
     }
 
