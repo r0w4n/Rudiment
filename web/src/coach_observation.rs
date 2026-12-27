@@ -335,12 +335,22 @@ pub(super) fn diagnosis_note_timing(
     bar_beats: f64,
     performed_bars: &[usize],
 ) -> Vec<NoteTimingRecord> {
+    note_timing_with_authored_order(results, bar_beats, performed_bars, None)
+}
+
+pub(super) fn note_timing_with_authored_order(
+    results: &[HitResult],
+    bar_beats: f64,
+    performed_bars: &[usize],
+    source_order: Option<&BTreeMap<String, usize>>,
+) -> Vec<NoteTimingRecord> {
+    type NoteKey = (usize, i64, Instrument, String, NoteTimingOutcome);
+    type NoteAggregate = (u32, usize);
     let Some(bar_map) = DiagnosisBarMap::new(bar_beats, performed_bars) else {
         return Vec::new();
     };
-    let mut notes: BTreeMap<(usize, i64, Instrument, NoteTimingOutcome), (u32, usize)> =
-        BTreeMap::new();
-    for (authored_order, result) in results.iter().enumerate() {
+    let mut notes: BTreeMap<NoteKey, NoteAggregate> = BTreeMap::new();
+    for (result_index, result) in results.iter().enumerate() {
         let outcome = match result.judgement {
             Judgement::Late => NoteTimingOutcome::Late,
             Judgement::Early => NoteTimingOutcome::Early,
@@ -356,8 +366,28 @@ pub(super) fn diagnosis_note_timing(
         }) else {
             continue;
         };
+        let expected_id = result
+            .expected_id
+            .as_deref()
+            .map(crate::live_feedback::display_expected_id)
+            .unwrap_or_else(|| format!("unidentified-{result_index}"));
+        let authored_order = match source_order {
+            Some(order) => {
+                let Some(&index) = order.get(&expected_id) else {
+                    continue;
+                };
+                index
+            }
+            None => result_index,
+        };
         let entry = notes
-            .entry((bar, offset_micro_beats, result.instrument, outcome))
+            .entry((
+                bar,
+                offset_micro_beats,
+                result.instrument,
+                expected_id,
+                outcome,
+            ))
             .or_insert((0, authored_order));
         entry.0 += 1;
         entry.1 = entry.1.min(authored_order);
@@ -365,7 +395,10 @@ pub(super) fn diagnosis_note_timing(
     notes
         .into_iter()
         .map(
-            |((bar, offset_micro_beats, instrument, outcome), (count, authored_order))| {
+            |(
+                (bar, offset_micro_beats, instrument, _expected_id, outcome),
+                (count, authored_order),
+            )| {
                 NoteTimingRecord {
                     bar,
                     offset_micro_beats,
@@ -427,12 +460,33 @@ pub(super) fn diagnosis_observation(
     bar_beats: f64,
     summary: &SessionSummary,
 ) -> AttemptObservation {
+    diagnosis_observation_with_order(
+        attempt,
+        exercise,
+        performed_bars,
+        conditions,
+        bar_beats,
+        summary,
+        None,
+    )
+}
+
+pub(super) fn diagnosis_observation_with_order(
+    attempt: u64,
+    exercise: &str,
+    performed_bars: &[usize],
+    conditions: PracticeConditions,
+    bar_beats: f64,
+    summary: &SessionSummary,
+    source_order: Option<&BTreeMap<String, usize>>,
+) -> AttemptObservation {
     let mut observation =
         AttemptObservation::new(attempt, exercise, performed_bars.to_vec(), conditions);
     observation.canonical =
         CanonicalAttemptResult::from_results(summary.expected, &summary.results);
     observation.bars = diagnosis_bar_observations(&summary.results, bar_beats, performed_bars);
-    observation.note_timing = diagnosis_note_timing(&summary.results, bar_beats, performed_bars);
+    observation.note_timing =
+        note_timing_with_authored_order(&summary.results, bar_beats, performed_bars, source_order);
     observation
 }
 

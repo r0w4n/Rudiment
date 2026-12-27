@@ -2,12 +2,8 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { startIncompleteHitter } from './adaptive-input';
 
-// Issue 230: entering adaptive bar practice must announce the upcoming
-// remedial bars — "Entering bar practice mode — bar 1" — during the one
-// count-in that precedes the first bar-practice attempt, without any user
-// interaction. Unchanged-tempo repetitions inside that bar-practice session
-// neither announce again nor count in, and the transport controls keep
-// working: pausing during the announcement cancels the pending practice.
+// Coach announces the next planned check during its configured count-in.
+// Pausing during that announcement cancels the pending practice.
 
 type Sample = { t: number; active: boolean; beat: number | null };
 
@@ -144,33 +140,10 @@ async function setTempo(page: Page, value: string) {
   await page.getByLabel('Close metronome settings').click();
 }
 
-// Range inputs cannot be filled like text inputs: set the value and dispatch
-// the input event a drag produces.
-async function setMinimumBpm(page: Page, value: string) {
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  await page
-    .locator('#settings-dialog label', { hasText: 'Minimum BPM' })
-    .locator('input[type="range"]')
-    .evaluate((element, next) => {
-      const input = element as HTMLInputElement;
-      input.value = next;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    }, value);
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
-}
-
-// Speeds the exercise up and clamps the supported minimum just below it, so
-// the learning policy settles into a stable guided-bar hold after its first
-// tempo reduction instead of cycling back to full-sheet holds.
-async function configureShortStableSession(page: Page) {
-  await setTempo(page, '240');
-  await setMinimumBpm(page, '230');
-}
-
-test('entering bar practice announces the target bars once and repeats stay continuous', async ({ page }) => {
+test('Coach announces the second check once and retains the selected tempo', async ({ page }) => {
   test.setTimeout(240_000);
   await importExercise(page, 2);
-  await configureShortStableSession(page);
+  await setTempo(page, '180');
   const cursor = { index: -1 };
 
   await page.getByRole('button', { name: 'Coach' }).click();
@@ -182,50 +155,21 @@ test('entering bar practice announces the target bars once and repeats stay cont
   const initialStart = await nextRunStart(page, cursor);
   expect(initialStart, 'the initial assessment begins with a count-in').toBeLessThan(START_THRESHOLD);
 
-  // The learning policy familiarises and assesses before isolating the
-  // failing bars. The entry announcement names the target bars in the
-  // displayed numbering during the count-in, without any interaction. Wait
-  // for the entry at the supported floor so the following repeats are the
-  // stable guided-bar hold rather than a transient reduction.
   const entryHeading = page.locator('.adaptive-splash-heading');
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const heading = document.querySelector('.adaptive-splash-heading')?.textContent?.trim();
-          if (!heading || !heading.startsWith('Focused bars')) return null;
-          return document.querySelector('.visual-metronome-label')?.textContent?.trim() ?? null;
-        }),
-      { timeout: 120_000, intervals: [100] },
-    )
-    .toBe('230 BPM');
-  await expect(entryHeading).toHaveText(/^Focused bars \u2014 /);
-  await expect(page.locator('.adaptive-splash-detail')).toContainText(/^bars? \d/);
+  await expect(entryHeading).toContainText('Pass 1 of 2', { timeout: 20_000 });
   await expect(page.locator('.adaptive-splash-detail')).toContainText('% accuracy at');
-
-  // The first bar-practice attempt begins with the one count-in.
-  const barPracticeStart = await nextRunStart(page, cursor);
-  expect(barPracticeStart, 'entry into bar practice begins with a count-in').toBeLessThan(
-    START_THRESHOLD,
-  );
-
-  // Once the tempo is at its floor the guided bar repeats unchanged: those
-  // repetitions continue seamlessly, without another count-in or
-  // announcement.
-  let seamlessRepeats = 0;
-  while (seamlessRepeats < 2) {
-    const repeatStart = await nextRunStart(page, cursor);
-    if (repeatStart >= START_THRESHOLD) {
-      seamlessRepeats += 1;
-      await expect(page.locator('.adaptive-splash')).toHaveCount(0);
-    }
-  }
+  expect(await nextRunStart(page, cursor)).toBeLessThan(START_THRESHOLD);
+  await expect(page.locator('.adaptive-splash')).toHaveCount(0);
+  await expect(page.locator('.visual-metronome-label')).toHaveText('180 BPM');
+  await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible({ timeout: 30_000 });
+  await syncCursor(page, cursor);
+  await expectNoFurtherRun(page, cursor, 2_500);
 });
 
-test('pausing during the entry announcement cancels the pending bar practice', async ({ page }) => {
+test('pausing during the second-check announcement cancels the pending practice', async ({ page }) => {
   test.setTimeout(240_000);
   await importExercise(page, 2);
-  await configureShortStableSession(page);
+  await setTempo(page, '180');
   const cursor = { index: -1 };
 
   await page.getByRole('button', { name: 'Coach' }).click();
@@ -237,10 +181,10 @@ test('pausing during the entry announcement cancels the pending bar practice', a
   // Wait for the entry announcement and the announced count-in to begin,
   // then stop the transport while the pending practice has not started yet.
   await expect(page.locator('.adaptive-splash-heading')).toHaveText(
-    /^Focused bars \u2014 /,
-    { timeout: 120_000 },
+    /Pass 1 of 2/,
+    { timeout: 20_000 },
   );
-  await expect(page.locator('.adaptive-splash-detail')).toContainText(/^bars? \d/);
+  await expect(page.locator('.adaptive-splash-detail')).toContainText('% accuracy at');
   const entryStart = await nextRunStart(page, cursor);
   expect(entryStart, 'the announced entry begins with a count-in').toBeLessThan(START_THRESHOLD);
   await page.locator('.start-button').click();

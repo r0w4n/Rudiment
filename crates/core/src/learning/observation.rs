@@ -466,6 +466,8 @@ pub struct AttemptObservation {
     pub performed_bars: Vec<usize>,
     pub conditions: PracticeConditions,
     pub canonical: CanonicalAttemptResult,
+    /// Confirmed rushing or dragging from the existing timing-trend cue.
+    pub sustained_drift: bool,
     /// Per-bar evidence; may omit rest-only bars.
     pub bars: Vec<BarObservation>,
     /// Per-note matched timing outcomes with expected note identity (#677).
@@ -493,6 +495,7 @@ impl AttemptObservation {
             performed_bars,
             conditions,
             canonical: CanonicalAttemptResult::default(),
+            sustained_drift: false,
             bars: Vec::new(),
             note_timing: Vec::new(),
             patterns: Vec::new(),

@@ -96,6 +96,7 @@ const BRIDGE_SURFACE: Record<string, string> = {
   setDiagnostic: 'function',
   setHighwayMode: 'function',
   setPracticeActive: 'function',
+  setRepeatedTarget: 'function',
   setSelectedBars: 'function',
   setVolumes: 'function',
   setWakeLockActive: 'function',
