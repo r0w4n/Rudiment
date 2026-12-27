@@ -1218,3 +1218,50 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
   ).toBe(barsBefore);
   await pauseRun(page);
 });
+
+test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, and reports a failed save', async ({ page }) => {
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page);
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+
+  expect(await drivePasses(page, {
+    passes: 2,
+    beatsPerPass: 4,
+    plans: [{ lateBeats: [] }, { lateBeats: [] }],
+  })).toEqual({ consumed: 8, delivered: 8 });
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.', { timeout: 15_000 });
+
+  // Re-enter Coach on the same material and see the dated recap.
+  await page.getByRole('button', { name: 'Coach', exact: true }).click(); // off
+  await page.getByRole('button', { name: 'Coach', exact: true }).click(); // on
+  await expect(page.locator('.coach-lesson-recap')).toContainText('Last lesson', { timeout: 15_000 });
+  await expect(page.locator('.coach-lesson-recap')).toContainText('4 of 4 on time');
+
+  // Forget Coach history independently of Performance history.
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('button', { name: 'Forget Coach history' }).click();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(page.locator('.coach-lesson-recap')).toHaveCount(0);
+
+  // A failed save leaves the lesson usable for this session only.
+  await page.evaluate(() => {
+    const api = (window as any).rudiment;
+    api.saveCoachLesson = async () => { throw new Error('disk full'); };
+  });
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  expect(await drivePasses(page, {
+    passes: 2,
+    beatsPerPass: 4,
+    plans: [{ lateBeats: [] }, { lateBeats: [] }],
+  })).toEqual({ consumed: 8, delivered: 8 });
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-lesson-save')).toContainText('This lesson will last for this session only.', { timeout: 15_000 });
+});

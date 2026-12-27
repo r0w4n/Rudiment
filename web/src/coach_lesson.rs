@@ -315,19 +315,66 @@ fn onset_span_ms(summary: &rudiment_core::SessionSummary) -> Option<f64> {
     Some((last - first).max(0.0))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(super) struct CoachLessonSave {
+    pub(super) saved: bool,
+    pub(super) message: String,
+}
+
+fn save_result_message(value: JsValue) -> CoachLessonSave {
+    let saved = js_sys::Reflect::get(&value, &JsValue::from_str("saved"))
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let message = if saved {
+        "This lesson was saved on this device.".into()
+    } else if js_sys::Reflect::get(&value, &JsValue::from_str("stale"))
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || js_sys::Reflect::get(&value, &JsValue::from_str("profileMismatch"))
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    {
+        "This lesson was not saved. It will last for this session only.".into()
+    } else if js_sys::Reflect::get(&value, &JsValue::from_str("expired"))
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        "This lesson was not kept. It will last for this session only.".into()
+    } else {
+        "This lesson will last for this session only.".into()
+    };
+    CoachLessonSave { saved, message }
+}
+
 /// Save the settled outcome through the storage contract. Deduplication,
 /// retention, profile identity and epoch checks all live in that contract.
-pub(super) fn save_settled_lesson(lesson: CoachLesson) {
+pub(super) fn save_settled_lesson(
+    lesson: CoachLesson,
+    set_status: impl Fn(CoachLessonSave) + 'static,
+) {
     spawn_local(async move {
-        let Ok(context) = JsFuture::from(get_coach_history_context()).await else {
-            return;
+        let context = match JsFuture::from(get_coach_history_context()).await {
+            Ok(context) => context,
+            Err(_) => {
+                set_status(CoachLessonSave {
+                    saved: false,
+                    message: "This lesson will last for this session only.".into(),
+                });
+                return;
+            }
         };
         let record = serde_wasm_bindgen::to_value(&lesson).unwrap_or(JsValue::NULL);
         if !record.is_object() {
+            set_status(CoachLessonSave {
+                saved: false,
+                message: "This lesson will last for this session only.".into(),
+            });
             return;
         }
-        // The storage contract owns the player identity and the epoch; the
-        // lesson only carries placeholders that the context replaces.
         if let Some(object) = record.dyn_ref::<js_sys::Object>() {
             let _ = js_sys::Reflect::set(
                 object,
@@ -347,35 +394,81 @@ pub(super) fn save_settled_lesson(lesson: CoachLesson) {
                     .unwrap_or(JsValue::from(0)),
             );
         }
-        let _ = JsFuture::from(save_coach_lesson(record)).await;
+        match JsFuture::from(save_coach_lesson(record)).await {
+            Ok(value) => set_status(save_result_message(value)),
+            Err(_) => set_status(CoachLessonSave {
+                saved: false,
+                message: "This lesson will last for this session only.".into(),
+            }),
+        }
     });
 }
 
+fn js_string(value: &JsValue, key: &str) -> Option<String> {
+    js_sys::Reflect::get(value, &JsValue::from_str(key))
+        .ok()
+        .and_then(|v| v.as_string())
+}
+fn js_number(value: &JsValue, key: &str) -> Option<f64> {
+    js_sys::Reflect::get(value, &JsValue::from_str(key))
+        .ok()
+        .and_then(|v| v.as_f64())
+}
+fn js_object(value: &JsValue, key: &str) -> Option<JsValue> {
+    js_sys::Reflect::get(value, &JsValue::from_str(key))
+        .ok()
+        .filter(|v| v.is_object())
+}
+
 /// The latest compact lesson recap for this material, if one exists.
-#[allow(dead_code)]
 pub(super) async fn latest_lesson_recap(
     exercise: &Exercise,
     source_bars: &[usize],
-) -> Option<JsValue> {
+) -> Option<String> {
     let material = serde_json::json!({
         "exercise_id": exercise.id,
         "content_hash": exercise.content_hash,
         "track": exercise.selected_track,
         "source_bars": source_bars,
     });
-    let Ok(material) = serde_wasm_bindgen::to_value(&material) else {
+    let material = serde_wasm_bindgen::to_value(&material).ok()?;
+    let lesson = JsFuture::from(load_latest_coach_lesson(material))
+        .await
+        .ok()?;
+    if lesson.is_null() || lesson.is_undefined() {
         return None;
+    }
+    let day = js_string(&lesson, "day_id").unwrap_or_else(|| "a previous day".into());
+    let evidence = js_object(&lesson, "evidence");
+    let (matched, expected) = evidence
+        .as_ref()
+        .map(|e| {
+            (
+                js_number(e, "matched_count"),
+                js_number(e, "expected_count"),
+            )
+        })
+        .unwrap_or((None, None));
+    let counts = match (matched, expected) {
+        (Some(m), Some(e)) => format!("{m:.0} of {e:.0} on time"),
+        _ => "a recorded result".into(),
     };
-    let Ok(lesson) = JsFuture::from(load_latest_coach_lesson(material)).await else {
-        return None;
+    let retest = js_object(&lesson, "retest").and_then(|r| js_string(&r, "status"));
+    let outcome = match retest.as_deref() {
+        Some("held") => "the fix held",
+        Some("still_difficult") | Some("other_errors") | Some("target_unresolved") => {
+            "it was still difficult"
+        }
+        Some("inconclusive") => "the check was inconclusive",
+        _ => "the lesson finished",
     };
-    lesson.dyn_into::<JsValue>().ok()
+    Some(format!("Last lesson ({day}): {counts}; {outcome}."))
 }
 
 /// Forget every compact lesson outcome for the active player.
-#[allow(dead_code)]
-pub(super) fn forget_coach_history() {
+pub(super) fn forget_coach_history(on_done: impl Fn() + 'static) {
     spawn_local(async move {
         let _ = JsFuture::from(clear_coach_history()).await;
+        on_done();
     });
 }

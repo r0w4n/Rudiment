@@ -55,6 +55,7 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) drained_input_revision_for_advance: Rc<Cell<Option<Option<u64>>>>,
     pub(super) bar_sequence: Memo<Arc<BarSequence>>,
     pub(super) count_in: RwSignal<u8>,
+    pub(super) lesson_save: RwSignal<Option<crate::coach_lesson::CoachLessonSave>>,
 }
 
 /// The browser completion path can deliver the same settled boundary twice
@@ -114,6 +115,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         drained_input_revision_for_advance,
         bar_sequence,
         count_in,
+        lesson_save,
     } = inputs;
     let completed_boundary_claim = Rc::new(CompletedBoundaryClaim::default());
     let completed_boundary_claim_for_advance = completed_boundary_claim.clone();
@@ -270,7 +272,8 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                         run_generation.get_untracked()
                     ),
                 );
-                save_settled_lesson(lesson);
+                let lesson_save_signal = lesson_save;
+                save_settled_lesson(lesson, move |result| lesson_save_signal.set(Some(result)));
                 return;
             }
             // The learning policy's metronome request is applied through the
