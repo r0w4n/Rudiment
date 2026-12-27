@@ -9,16 +9,14 @@ import { test, expect, setCountIn} from './fixtures';
 // future timestamps. These specs import exercises of sixteen snare
 // sixteenths per bar at 60 BPM and dispatch every expected onset at its
 // actual audible performance time (including the final note after the
-// boundary handoff has fired), then require the authoritative consequences:
-// a clean pass raises the tempo, which the decision table only grants for
-// 100% accuracy with no erroneous extra hits.
+// boundary handoff has fired). The final Coach decision and focused-pass
+// counts verify which scorer received the boundary hits.
 //
 // With Count-in Off, an assessment attempt whose results are still
 // incomplete at the handoff must complete through its scoring tail on the
-// done path: the decided tempo change lands within the scoring tail of the
-// boundary, not one full playthrough later, and a decision that changes the
-// upcoming attempt (tempo, scope or a configured count-in) is adopted only
-// at a musical boundary - the assessment filler's own handoff.
+// done path so the finite decision lands in the scoring tail, not one full
+// playthrough later. Within focus, an unchanged repeat can continue on the
+// same grid while the outgoing scorer settles.
 
 type BeatSample = { t: number; active: boolean; beat: number | null };
 const SIXTEENTH_MS = 250; // 60 BPM: one bar of 4/4 lasts 4 s.
@@ -683,7 +681,7 @@ test('a configured count-in successor follows the drained handoff decision', asy
   await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible();
 });
 
-test('a recurring miss stops the full selection without launching bar practice', async ({ page }) => {
+test('the focused bar repeats seamlessly and keeps a late final hit in its outgoing pass', async ({ page }) => {
   test.setTimeout(180_000);
   await installMidiInput(page);
   // Two dense bars: the final bar's last sixteenth sits after the handoff,
@@ -691,7 +689,7 @@ test('a recurring miss stops the full selection without launching bar practice',
   await importMidi(page, 'dense-two-bars.mid', denseBarsMidi(2));
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountIn(page);
-  await installBeatRecorder(page);
+  await enableReferenceNotes(page);
 
   await page.getByRole('button', { name: 'Coach' }).click();
 
@@ -705,10 +703,13 @@ test('a recurring miss stops the full selection without launching bar practice',
       rudiment: {
         audioDiagnostics(): {
           metronomeClickSchedule: { beat: number; performanceTime: number }[];
+          referenceSchedule: { beat: number; performanceTime: number }[];
+          originProvisional: boolean;
           transportBpm: number;
         };
       };
       __decisionAt?: number;
+      __focusStarts?: number[];
     };
     const waitForTime = (target: number) =>
       new Promise<void>((resolveWait) => {
@@ -720,7 +721,7 @@ test('a recurring miss stops the full selection without launching bar practice',
       });
     const observer = new MutationObserver(() => {
       const status = document.querySelector('.adaptive-status')?.textContent ?? '';
-      if (runtime.__decisionAt === undefined && status.includes('The same note needs attention')) {
+      if (runtime.__decisionAt === undefined && status.includes('Focused pass 1 of 2')) {
         runtime.__decisionAt = performance.now();
       }
     });
@@ -728,8 +729,12 @@ test('a recurring miss stops the full selection without launching bar practice',
     void (async () => {
       let attempts = 0;
       while (runtime.__decisionAt === undefined && attempts < 20) {
-        const downbeat = await new Promise<number>((resolveBeat) => {
+        const downbeat = await new Promise<number | null>((resolveBeat) => {
           const check = () => {
+            if (runtime.__decisionAt !== undefined) {
+              resolveBeat(null);
+              return;
+            }
             const clicks = runtime.rudiment.audioDiagnostics().metronomeClickSchedule;
             const next = clicks.find(
               (click) => click.beat === 0 && click.performanceTime > performance.now() + 20,
@@ -739,13 +744,44 @@ test('a recurring miss stops the full selection without launching bar practice',
           };
           check();
         });
+        if (downbeat === null) break;
         const sixteenth = 60_000 / runtime.rudiment.audioDiagnostics().transportBpm / 4;
-        for (let index = 0; index < notesPerBar; index += 1) {
+        for (let index = 0; index < notesPerBar + 4; index += 1) {
           const onset = downbeat + index * sixteenth;
           await waitForTime(onset);
           runtime.__denseInput.dispatch([0x99, 38, 108], onset);
         }
         attempts += 1;
+      }
+      const focusStarts: number[] = [];
+      runtime.__focusStarts = focusStarts;
+      for (let pass = 0; pass < 2; pass += 1) {
+        const start = await new Promise<number>((resolveStart) => {
+          const check = () => {
+            const run = runtime.rudiment.audioDiagnostics();
+            const notes = run.referenceSchedule.slice(-notesPerBar);
+            const first = notes[0]?.performanceTime;
+            if (
+              notes.length === notesPerBar &&
+              !run.originProvisional &&
+              first > (focusStarts.at(-1) ?? (runtime.__decisionAt ?? 0) - 150)
+            ) {
+              resolveStart(first);
+            } else {
+              requestAnimationFrame(check);
+            }
+          };
+          check();
+        });
+        focusStarts.push(start);
+        for (let note = 0; note < notesPerBar; note += 1) {
+          // The first focused pass's final hit is late but still matchable.
+          // At this density it lands after the continuation callback.
+          const delay = pass === 0 && note === notesPerBar - 1 ? 85 : 0;
+          const onset = start + note * 250 + delay;
+          await waitForTime(onset);
+          runtime.__denseInput.dispatch([0x99, 38, 108], onset);
+        }
       }
     })();
   }, NOTES_PER_BAR);
@@ -753,8 +789,8 @@ test('a recurring miss stops the full selection without launching bar practice',
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  // The repeated required misses remain visible, but Coach waits for
-  // an explicit retry instead of moving into bar practice.
+  // Playing the entry moves the first repeated miss into bar 2 itself;
+  // no lead-in is needed for this note.
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __decisionAt?: number }).__decisionAt ?? -1), {
       timeout: 120_000,
@@ -763,6 +799,12 @@ test('a recurring miss stops the full selection without launching bar practice',
     .toBeGreaterThan(0);
   await expect(page.locator('.coach-guidance')).toContainText(/Bar 2:.*missed twice/);
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
-  await expect(page.locator('#notation svg')).not.toHaveAttribute('data-adaptive-focus-bar', /.*/);
-  await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible();
+  await expect(page.locator('#notation svg')).toHaveAttribute('data-adaptive-focus-bar', '1');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.locator('.adaptive-status')).toContainText('Focused pass 2 of 2');
+  await expect(page.locator('.coach-guidance')).toContainText('15 of 16 on time. One late in bar 2.');
+  await expect(page.locator('.adaptive-status')).toContainText('Play the original selection once');
+  const starts = await page.evaluate(() => (window as unknown as { __focusStarts: number[] }).__focusStarts);
+  expect(starts).toHaveLength(2);
+  expect(Math.abs(starts[1] - starts[0] - 4_000)).toBeLessThan(100);
 });

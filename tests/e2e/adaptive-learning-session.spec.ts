@@ -116,7 +116,7 @@ function clickPhrase(click: boolean): string {
   return click ? 'with the click' : 'without the click';
 }
 
-test('Coach settles difficult passes at the same tempo and finishes without isolation', async ({
+test('Coach checks recurring difficulty on the original bar and keeps the chosen setup', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -191,7 +191,9 @@ test('Coach settles difficult passes at the same tempo and finishes without isol
   }
   expect(firstStatuses.join('\n')).toContain('Pass 1 of 2');
   expect(new Set(samples.map((sample) => sample.tempo))).toEqual(new Set(['120 BPM']));
-  expect(samples.every((sample) => sample.focus === null)).toBe(true);
+  expect(firstStatuses.join('\n')).toContain('Focused pass 1 of 2. Play bar 1.');
+  expect(firstStatuses.join('\n')).toContain('Play the original selection once');
+  expect(samples.filter((sample) => sample.focus !== null).every((sample) => sample.focus === '0')).toBe(true);
   const playing = samples.filter((sample) => sample.active);
   expect(playing.length).toBeGreaterThan(0);
   expect(new Set(playing.map((sample) => sample.metronome))).toEqual(new Set([click]));

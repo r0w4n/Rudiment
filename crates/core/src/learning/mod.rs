@@ -180,6 +180,7 @@ impl<P: LearningPolicy> LearningSession<P> {
             observation.conditions,
             self.precision.authority(),
         )?;
+        self.state.record_decision(&decision);
         if observation.outcome.is_settled()
             && matches!(
                 decision.explanation.code,

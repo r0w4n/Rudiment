@@ -8,6 +8,7 @@
 use super::observation::{
     AttemptObservation, AttemptOutcome, BarPattern, CanonicalAttemptResult, PracticeConditions,
 };
+use super::policy::LearningDecision;
 
 /// Maximum attempts retained for practice-area diagnosis. Older attempts are
 /// evicted first; evidence and mastery have their own bounded storage.
@@ -246,6 +247,7 @@ pub enum InvalidationReason {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LearningState {
     attempts: Vec<AttemptRecord>,
+    last_decision: Option<LearningDecision>,
     familiarisation_completed: u32,
     evidence: EvidenceWindow,
     mastery: Vec<MasteryEvidence>,
@@ -259,6 +261,7 @@ impl LearningState {
     pub fn new(evidence_capacity: usize) -> Self {
         Self {
             attempts: Vec::new(),
+            last_decision: None,
             familiarisation_completed: 0,
             evidence: EvidenceWindow::new(evidence_capacity),
             mastery: Vec::new(),
@@ -387,6 +390,14 @@ impl LearningState {
         &self.attempts
     }
 
+    pub fn last_decision(&self) -> Option<&LearningDecision> {
+        self.last_decision.as_ref()
+    }
+
+    pub(super) fn record_decision(&mut self, decision: &LearningDecision) {
+        self.last_decision = Some(decision.clone());
+    }
+
     pub fn latest_attempt(&self) -> Option<&AttemptRecord> {
         self.attempts.last()
     }
@@ -462,6 +473,9 @@ impl LearningState {
     /// history.
     pub fn invalidate_mastery(&mut self, reason: InvalidationReason) {
         self.mastery.clear();
+        if reason == InvalidationReason::MaterialChanged {
+            self.last_decision = None;
+        }
         self.invalidation_generation = self.invalidation_generation.saturating_add(1);
         self.invalidation_reason = Some(reason);
     }
