@@ -653,6 +653,7 @@ mod tests {
             performed_bars: performed,
             conditions: conditions(),
             canonical: CanonicalAttemptResult::default(),
+            sustained_drift: false,
             familiarisation: false,
             progression_eligible: true,
             bar_failures: failures

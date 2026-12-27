@@ -231,7 +231,6 @@ type PassPlan = {
   earlyBeats?: number[];
   missedBeats?: number[];
   kickBeats?: number[];
-  switchInputsAfterBeat?: { beat: number; inputId: string }[];
 };
 type DriveReport = { delivered: number; consumed: number };
 
@@ -339,7 +338,6 @@ async function drivePasses(
         rudiment: {
           audioDiagnostics(): any;
           selectedMidiInputId(): string | null;
-          selectMidi(id: string): void;
         };
         __repeatedTimingMidiInputAccess: {
           inputs: Map<string, { dispatch(data: number[], timestamp?: number): void }>;
@@ -375,12 +373,10 @@ async function drivePasses(
       const pending: {
         dispatchTime: number;
         beat: number;
-        pass: number;
         missed: boolean;
         kick: boolean;
         hat: boolean;
       }[] = [];
-      const switchedInputs = new Set<string>();
       let delivered = 0;
       let consumed = 0;
       while (consumed < total && performance.now() < deadline) {
@@ -425,7 +421,6 @@ async function drivePasses(
                   (!hat && lateGlobals.has(globalBeat) ? 85 : 0) -
                   (earlyGlobals.has(globalBeat) ? 25 : 0),
                 beat: note.beat,
-                pass: nextPass,
                 missed: missedGlobals.has(globalBeat),
                 kick: plans[nextPass].kickBeats?.includes(note.beat) ?? false,
                 hat,
@@ -452,15 +447,6 @@ async function drivePasses(
             delivered += 1;
           }
           consumed += 1;
-          for (const [switchIndex, switchInput] of (
-            plans[note.pass].switchInputsAfterBeat ?? []
-          ).entries()) {
-            const switchKey = `${note.pass}:${switchIndex}`;
-            if (note.beat >= switchInput.beat && !switchedInputs.has(switchKey)) {
-              app.selectMidi(switchInput.inputId);
-              switchedInputs.add(switchKey);
-            }
-          }
         }
         await raf();
       }
@@ -483,13 +469,49 @@ async function pauseRun(page: Page): Promise<void> {
   await page.waitForTimeout(1_000);
 }
 
-async function pauseNearTarget(page: Page, beat: number) {
+async function expectCoachFinished(page: Page) {
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
   await expect.poll(
-    () => page.evaluate((target) => Math.abs((window as any).rudiment.audioDiagnostics().currentBeat - target), beat),
-    { timeout: 15_000 },
-  ).toBeLessThan(1.25);
-  await pauseRun(page);
+    () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun),
+  ).toBe(false);
 }
+
+test('two clean four-note passes finish without starting a third attempt', async ({ page }) => {
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page);
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+
+  expect(await drivePasses(page, {
+    passes: 2,
+    beatsPerPass: 4,
+    plans: [{ lateBeats: [] }, { lateBeats: [] }],
+  })).toEqual({ consumed: 8, delivered: 8 });
+  await expect(page.locator('.adaptive-status')).toContainText('Two steady passes at your chosen tempo');
+  await expect(page.locator('.coach-guidance')).toContainText('4 of 4 on time');
+  await expectCoachFinished(page);
+  await selectDisplayMode(page, 'Highway');
+  await expect(page.locator('.coach-guidance')).toContainText('4 of 4 on time');
+  await expectNoRepeatedTargetMarker(page);
+  await page.evaluate(() => {
+    const runtime = window as any;
+    runtime.__repeatedTimingMidiInputAccess.inputs.get('adaptive-kit').dispatch([0x99, 38, 100], performance.now());
+  });
+  await expectCoachFinished(page);
+  await expect(page.getByRole('dialog', { name: 'Session Complete' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Stats' }).click();
+  await expect(page.getByRole('dialog', { name: 'Performance history' }))
+    .toContainText('Complete a performance to see your statistics here.');
+  await page.locator('#stats-close').click();
+  await page.getByRole('button', { name: 'Retry Coach check' }).click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
+});
 
 test('two comparable passes with the same late snare name it once in both views', async ({ page }) => {
   test.setTimeout(240_000);
@@ -536,7 +558,7 @@ test('two comparable passes with the same late snare name it once in both views'
   // The same single line survives the view switch unchanged, in both score
   // views, with no duplicate.
   await selectDisplayMode(page, 'Highway');
-  await pauseNearTarget(page, 10);
+  await expectCoachFinished(page);
   const instruction = 'Bar 3: The snare on beat 3 landed late twice. Place it with the click.';
   await expectHighwayTarget(page, 'snare', 10, instruction);
   await expect(page.locator('.highway-note[data-lane="hi_hat"][data-position="10"]')).toHaveCount(1);
@@ -567,7 +589,7 @@ test('two comparable passes with the same late snare name it once in both views'
   await page.setViewportSize({ width: 1280, height: 720 });
   await selectDisplayMode(page, 'Highway');
   await expectHighwayTarget(page, 'snare', 10, instruction);
-  await page.getByRole('button', { name: 'Coach' }).click();
+  await page.getByRole('button', { name: 'Coach', exact: true }).click();
   await expectNoRepeatedTargetMarker(page);
 });
 
@@ -599,7 +621,7 @@ test('two recurring kick misses outrank a repeated late snare in both views', as
 
   const instruction = 'Bar 4: The kick on beat 1 was missed twice. Play it on beat 1.';
   await expectRepeatedTargetMarker(page, { bar: 3, beat: 1, instrument: 'kick', authoredOrder: 12, instruction });
-  await pauseNearTarget(page, 12);
+  await expectCoachFinished(page);
   await selectDisplayMode(page, 'Highway');
   await expectHighwayTarget(page, 'kick', 12, instruction);
   await expect(page.locator('.coach-guidance')).toContainText('The kick on beat 1 was missed twice.');
@@ -607,7 +629,7 @@ test('two recurring kick misses outrank a repeated late snare in both views', as
   await expect(page.locator('.coach-guidance')).toContainText('The kick on beat 1 was missed twice.');
 });
 
-test('comparison input identity follows a MIDI selection change during the session', async ({ page }) => {
+test('a MIDI setup edit interrupts Coach without starting another pass', async ({ page }) => {
   await installMidiDrumInput(page, '__repeatedTimingMidiInput', ['alternate-kit']);
   await page.addInitScript(() => localStorage.setItem('rudiment-midi-input', 'adaptive-kit'));
   await page.goto('/');
@@ -616,10 +638,29 @@ test('comparison input identity follows a MIDI selection change during the sessi
   await startCoachedRun(page);
   await page.evaluate(() => (window as any).rudiment.selectMidi('alternate-kit'));
   await expect.poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.())).toBe('alternate-kit');
-  await pauseRun(page);
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-guidance')).toHaveCount(0);
 });
 
-test('mixed-input attempts do not recur after switching back to the launch input', async ({ page }) => {
+test('editing the chosen tempo ends the check and the next start uses the new tempo', async ({ page }) => {
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page);
+  await startCoachedRun(page);
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('90');
+  await page.getByLabel('Close metronome settings').click();
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-guidance')).toHaveCount(0);
+  await expect(page.locator('.visual-metronome-label')).toHaveText('90 BPM');
+
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('90 BPM');
+});
+
+test('a MIDI comparison edit discards earlier evidence even after switching back', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput', ['alternate-kit']);
   await page.addInitScript(() => localStorage.setItem('rudiment-midi-input', 'adaptive-kit'));
@@ -629,29 +670,23 @@ test('mixed-input attempts do not recur after switching back to the launch input
   await enableWrittenNoteReference(page);
   await startCoachedRun(page);
 
-  const { consumed, delivered } = await drivePasses(page, {
-    passes: 2,
-    plans: [
-      {
-        lateBeats: [10, 13],
-        switchInputsAfterBeat: [
-          { beat: 1, inputId: 'alternate-kit' },
-          { beat: 2, inputId: 'adaptive-kit' },
-        ],
-      },
-      { lateBeats: [10, 13] },
-    ],
-  });
-  expect(consumed).toBe(32);
-  expect(delivered).toBe(32);
+  const pass = { passes: 1, plans: [{ lateBeats: [10, 13] }] };
+  expect(await drivePasses(page, pass)).toEqual({ consumed: 16, delivered: 16 });
+  await expect(page.locator('.coach-guidance')).toContainText('14 of 16 on time', { timeout: 15_000 });
+  await page.evaluate(() => (window as any).rudiment.selectMidi('alternate-kit'));
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-guidance')).toHaveCount(0);
+  await page.evaluate(() => (window as any).rudiment.selectMidi('adaptive-kit'));
   await expect
     .poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.()))
     .toBe('adaptive-kit');
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  expect(await drivePasses(page, pass)).toEqual({ consumed: 16, delivered: 16 });
 
   const guidance = page.locator('.coach-guidance');
   await expect(guidance).toContainText('14 of 16 on time', { timeout: 15_000 });
-  // The first pass mixed A and B, then returned to A; the second pass is all A.
-  // Matching errors must not recur from the contaminated first observation.
+  // Matching errors must not inherit evidence from the ended comparison.
   expect(await guidance.textContent()).not.toContain('landed late twice');
   await pauseRun(page);
 });
@@ -685,7 +720,7 @@ test('two canonically missed notes name the expected source note in both views',
     authoredOrder: 10,
     instruction,
   });
-  await pauseRun(page);
+  await expectCoachFinished(page);
   const transportBeforeViewSwitch = await page.evaluate(() => {
     const audio = (window as any).rudiment.audioDiagnostics();
     return {
@@ -738,7 +773,7 @@ test('with the click off the instruction refers to the pulse', async ({ page }) 
   });
   // The pulse wording never claims an audible click.
   expect(await guidance.textContent()).not.toContain('with the click');
-  await pauseNearTarget(page, 10);
+  await expectCoachFinished(page);
   await selectDisplayMode(page, 'Highway');
   await expectHighwayTarget(page, 'snare', 10, 'Bar 3: The snare on beat 3 landed late twice. Place it with the pulse.');
 });
@@ -770,7 +805,7 @@ test('a repeated miss in a noncontiguous selection marks the source bar', async 
   await expect(page.locator('.coach-guidance')).toContainText(instruction, { timeout: 15_000 });
   await expectRepeatedTargetMarker(page, { bar: 2, beat: 3, instrument: 'snare', authoredOrder: 10, instruction });
 
-  await pauseNearTarget(page, 6);
+  await expectCoachFinished(page);
   await selectDisplayMode(page, 'Highway');
   await expectHighwayTarget(page, 'snare', 6, instruction);
   await page.evaluate(() => (window as any).rudiment.selectMidi('alternate-kit'));
@@ -803,7 +838,7 @@ test('one comparable pass alone is a fact and names no recurrence', async ({ pag
   await pauseRun(page);
 });
 
-test('disjoint late positions across passes never earn "twice"', async ({ page }) => {
+test('disjoint late positions earn one final check and no repeated marker', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');
@@ -814,20 +849,19 @@ test('disjoint late positions across passes never earn "twice"', async ({ page }
   const bpmBefore = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm);
 
   const { consumed } = await drivePasses(page, {
-    passes: 2,
-    plans: [{ lateBeats: [10], missedBeats: [14] }, { lateBeats: [1] }],
+    passes: 3,
+    plans: [{ lateBeats: [10], missedBeats: [14] }, { lateBeats: [1] }, { lateBeats: [5] }],
   });
-  expect(consumed).toBe(32);
+  expect(consumed).toBe(48);
   const guidance = page.locator('.coach-guidance');
-  await expect(guidance).toContainText('One late in bar 1', { timeout: 15_000 });
-  await pauseRun(page);
+  await expect(guidance).toContainText('One late in bar 2', { timeout: 15_000 });
+  await expect(page.locator('.adaptive-status')).toContainText('The final check is complete');
+  await expectCoachFinished(page);
 
   await expect(guidance).toHaveCount(1);
   await expect(guidance).toContainText('of 16 on time');
   const text = await guidance.textContent();
   expect(text).not.toContain('landed late twice');
-  expect(text).not.toContain('The snare is landing');
-  expect(text).not.toContain('Overall timing');
   // No repeated target was selected, so no note is marked.
   await expectNoRepeatedTargetMarker(page);
   await selectDisplayMode(page, 'Highway');
@@ -849,24 +883,21 @@ test('the repeated target marker survives view changes and reflow, then clears o
   await enableWrittenNoteReference(page);
   await startCoachedRun(page);
 
-  const thirdPass = drivePasses(page, {
-    passes: 3,
-    plans: [{ lateBeats: [10] }, { lateBeats: [10] }, { lateBeats: [10] }],
+  const report = await drivePasses(page, {
+    passes: 2,
+    plans: [{ lateBeats: [10] }, { lateBeats: [10] }],
   });
+  expect(report).toEqual({ consumed: 32, delivered: 32 });
   const instruction = 'Bar 3: The snare on beat 3 landed late twice. Place it with the click.';
   await expect(page.locator('.coach-guidance')).toContainText(instruction, { timeout: 30_000 });
-  await expectRepeatedTargetMarker(page, { bar: 2, beat: 3, instrument: 'snare', authoredOrder: 10, instruction });
-  const revisedInstruction = 'Bar 3: The snare on beat 3 landed late three times. Place it with the click.';
-  expect(await thirdPass).toEqual({ consumed: 48, delivered: 48 });
-  await expect(page.locator('.coach-guidance')).toContainText(revisedInstruction, { timeout: 15_000 });
-  const target = { bar: 2, beat: 3, instrument: 'snare', authoredOrder: 10, instruction: revisedInstruction };
+  const target = { bar: 2, beat: 3, instrument: 'snare', authoredOrder: 10, instruction };
   await expectRepeatedTargetMarker(page, target);
-  await pauseRun(page);
+  await expectCoachFinished(page);
 
   // The active marker survives switching to Highway and back: the notation is
   // re-rendered on return and the ring is re-engraved from the same target.
   await selectDisplayMode(page, 'Highway');
-  await expect(page.locator('.coach-guidance')).toContainText(revisedInstruction);
+  await expect(page.locator('.coach-guidance')).toContainText(instruction);
   await selectDisplayMode(page, 'Notation');
   await expectRepeatedTargetMarker(page, target);
 

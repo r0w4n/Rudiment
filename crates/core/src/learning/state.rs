@@ -57,6 +57,7 @@ pub struct AttemptRecord {
     pub performed_bars: Vec<usize>,
     pub conditions: PracticeConditions,
     pub canonical: CanonicalAttemptResult,
+    pub sustained_drift: bool,
     pub familiarisation: bool,
     pub progression_eligible: bool,
     pub bar_failures: Vec<BarFailureRecord>,
@@ -69,6 +70,14 @@ pub struct AttemptRecord {
 }
 
 impl AttemptRecord {
+    pub(super) fn matches_comparison(&self, current: &AttemptObservation) -> bool {
+        self.exercise == current.exercise
+            && self.content_hash == current.content_hash
+            && self.selected_track == current.selected_track
+            && self.performed_bars == current.performed_bars
+            && self.conditions.comparable_with(current.conditions)
+    }
+
     pub fn accuracy_pct(&self) -> f64 {
         self.canonical.accuracy_pct()
     }
@@ -330,6 +339,7 @@ impl LearningState {
             performed_bars: observation.performed_bars.clone(),
             conditions: observation.conditions,
             canonical: observation.canonical,
+            sustained_drift: observation.sustained_drift,
             familiarisation,
             progression_eligible: !familiarisation,
             bar_failures,

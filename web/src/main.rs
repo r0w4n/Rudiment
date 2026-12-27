@@ -565,6 +565,7 @@ impl AdaptiveSettings {
 #[serde(rename_all = "snake_case")]
 enum AdaptivePhase {
     Inactive,
+    Finished,
     Assessment,
     BarPractice,
     Consolidation,
@@ -580,6 +581,7 @@ enum AdaptivePhase {
 enum AdaptiveAction {
     Start,
     Repeat,
+    Finish,
     ReduceTempo,
     AdvanceBar,
     BeginConsolidation,
@@ -2619,6 +2621,9 @@ fn App() -> impl IntoView {
                                             .set(Some(drained_input_revision));
                                         advance(summary, true, completed_timing);
                                     }
+                                    if phase.get_untracked() == "coach_finished" {
+                                        return;
+                                    }
                                     // A completed session stops the transport; no
                                     // closure of this superseded run may finish or
                                     // re-decide it afterwards.
@@ -3003,9 +3008,7 @@ fn App() -> impl IntoView {
                         }
                     };
                     observed.set(vec![]);
-                    presenter_done.replace(vec![]);
                     live_matched_expected.set(HashSet::new());
-                    clear_score_feedback_preserve_viewport();
                     scoring_for_done.borrow_mut().take();
                     // #514: precision is policy-owned in an adaptive session.
                     // The completed attempt is observed by the learning
@@ -3018,6 +3021,15 @@ fn App() -> impl IntoView {
                             false,
                             timing_trend_for_done.completed_context(),
                         );
+                    }
+                    if phase.get_untracked() == "coach_finished" {
+                        if let Some(values) = presenter_done.take_commit() {
+                            queue_score_feedback(values);
+                        }
+                        flush_score_feedback();
+                    } else {
+                        presenter_done.replace(vec![]);
+                        clear_score_feedback_preserve_viewport();
                     }
                     save_adaptive_settings();
                     return;
@@ -3355,15 +3367,18 @@ fn App() -> impl IntoView {
                         // let its done callback decide from complete results;
                         // an unscored seamless filler would appear as a
                         // spurious run before the required count-in.
-                        let full_piece_with_count_in =
-                            !CountIn::from_stored(count_in.get_untracked()).is_off()
-                                && adaptive_controller_for_handoff
+                        // A finite Coach check can stop as soon as this
+                        // result settles. Wait on the outgoing scorer's
+                        // tail before launching anything the player could
+                        // mistake for another pass. Settled handoffs still
+                        // take the seamless path below.
+                        if adaptive_active
+                            && (!CountIn::from_stored(count_in.get_untracked()).is_off()
+                                || adaptive_controller_for_handoff
                                     .borrow()
                                     .as_ref()
-                                    .is_some_and(|controller| {
-                                        controller.phase() != AdaptivePhase::BarPractice
-                                    });
-                        if full_piece_with_count_in {
+                                    .is_some_and(AdaptiveSession::may_finish_at_next_boundary))
+                        {
                             return;
                         }
                         // Incomplete results at the handoff (issue 158):
@@ -3383,12 +3398,13 @@ fn App() -> impl IntoView {
                         // summary lands within one bar and the decided
                         // attempt replaces the filler exactly at the
                         // filler's own musical boundary.
-                        let assessment_phase = adaptive_controller_for_handoff
-                            .borrow()
-                            .as_ref()
-                            .is_some_and(|controller| {
-                                controller.phase() == AdaptivePhase::Assessment
-                            });
+                        let assessment_phase = drain_sequence_for_handoff.bars().len() > 1
+                            && adaptive_controller_for_handoff
+                                .borrow()
+                                .as_ref()
+                                .is_some_and(|controller| {
+                                    controller.phase() == AdaptivePhase::Assessment
+                                });
                         let stalled_ledger = drain_for_handoff.borrow_mut().take();
                         // The handoff takes ownership of the next pass and
                         // bumps the run generation below, so the outgoing
@@ -3417,6 +3433,9 @@ fn App() -> impl IntoView {
                                             drained_input_revision_for_handoff
                                                 .set(Some(drained_input_revision));
                                             advance(summary, true, ledger.completed_timing);
+                                        }
+                                        if phase.get_untracked() == "coach_finished" {
+                                            return;
                                         }
                                     }
                                     Err(error) => {
@@ -3536,9 +3555,7 @@ fn App() -> impl IntoView {
                     }
                 };
                 observed.set(vec![]);
-                presenter_for_handoff.replace(vec![]);
                 live_matched_expected.set(HashSet::new());
-                clear_score_feedback_preserve_viewport();
                 scoring_for_handoff.borrow_mut().take();
                 // Boundary-hit ownership policy (issue 127/158): with the
                 // results complete, no expected note can still match a
@@ -3561,6 +3578,15 @@ fn App() -> impl IntoView {
                         false,
                         timing_trend_for_handoff.completed_context(),
                     );
+                }
+                if phase.get_untracked() == "coach_finished" {
+                    if let Some(values) = presenter_for_handoff.take_commit() {
+                        queue_score_feedback(values);
+                    }
+                    flush_score_feedback();
+                } else {
+                    presenter_for_handoff.replace(vec![]);
+                    clear_score_feedback_preserve_viewport();
                 }
             }) as Box<dyn FnMut()>);
             let promise = start_audio(
@@ -3763,7 +3789,7 @@ fn App() -> impl IntoView {
         adaptive_splash.set(None);
         if matches!(
             phase.get_untracked().as_str(),
-            "running" | "count_in" | "starting" | "paused"
+            "running" | "count_in" | "starting" | "paused" | "coach_finished"
         ) {
             selection_changed.set(false);
             set_practice_active(false);
@@ -3797,6 +3823,38 @@ fn App() -> impl IntoView {
             bpm.set(adaptive_original_bpm.get_untracked());
             loops.set(adaptive_original_loops.get_untracked());
         }
+    });
+
+    let stop_for_comparison_change = stop_for_navigation.clone();
+    let coach_for_comparison_change = adaptive_controller.clone();
+    let end_coach_comparison = Rc::new(move || {
+        if adaptive_session_active.get_untracked() {
+            run_generation.update(|generation| *generation += 1);
+            stop_for_comparison_change();
+            coach_for_comparison_change.borrow_mut().take();
+        }
+    });
+    let end_coach_for_setup_change = end_coach_comparison.clone();
+    Effect::new(move |previous| {
+        let comparison = (
+            selected_bars.get(),
+            selected_midi.get(),
+            midi_bindings.get(),
+            metronome.get(),
+            count_in.get(),
+            subdivision.get(),
+            beat_pattern.get(),
+            gap_cycle.get(),
+            on_time_ms.get(),
+            excellent_ms.get(),
+            latency_ms.get(),
+        );
+        if let Some(previous) = previous
+            && previous != comparison
+        {
+            end_coach_for_setup_change();
+        }
+        comparison
     });
 
     // Coach is a session mode (issue 563): toggling it during an active
@@ -4040,17 +4098,15 @@ fn App() -> impl IntoView {
     let scoring_for_tempo = scoring_engine.clone();
     let timing_trend_for_tempo = timing_trend.clone();
     let change_tempo: Rc<dyn Fn(f64)> = Rc::new(move |value| {
-        if adaptive_session_active.get_untracked() {
-            return;
-        }
         // Absolute edits, slider drags and the relative +/- steps all arrive
         // here, so one typed clamp governs every tempo mechanism.
         let value = Tempo::clamped(value);
+        if (bpm.get_untracked() - value.bpm()).abs() > f64::EPSILON {
+            end_coach_comparison();
+            timing_trend_for_tempo.reset_for(TimingTrendBoundary::TempoChange);
+        }
         if adaptive_mode.get_untracked() {
             adaptive_original_bpm.set(value.bpm());
-        }
-        if (bpm.get_untracked() - value.bpm()).abs() > f64::EPSILON {
-            timing_trend_for_tempo.reset_for(TimingTrendBoundary::TempoChange);
         }
         bpm.set(value.bpm());
         if matches!(
@@ -4148,7 +4204,10 @@ fn App() -> impl IntoView {
                     .as_ref()
                     .map(|controller| controller.phase());
                 if !adaptive_session_active.get_untracked()
-                    || current_phase == Some(AdaptivePhase::Inactive)
+                    || matches!(
+                        current_phase,
+                        Some(AdaptivePhase::Inactive | AdaptivePhase::Finished)
+                    )
                 {
                     let current_exercise = exercise.get_untracked();
                     let sequence = bar_sequence.get_untracked();
@@ -4172,7 +4231,9 @@ fn App() -> impl IntoView {
                     controller.set_source_note_order(&current_exercise.hits);
                     let decision = controller.start();
                     adaptive_original_bpm.set(target_bpm);
-                    adaptive_original_loops.set(loops.get_untracked());
+                    if !adaptive_session_active.get_untracked() {
+                        adaptive_original_loops.set(loops.get_untracked());
+                    }
                     adaptive_controller_for_start
                         .borrow_mut()
                         .replace(controller);
@@ -4492,6 +4553,10 @@ fn App() -> impl IntoView {
         adaptive_bars_signal: adaptive_bars,
         adaptive_status_signal: adaptive_status,
         adaptive_splash_signal: adaptive_splash,
+        phase,
+        run_generation,
+        progress,
+        timeline_beat,
         pending_launch_for_advance: pending_launch.clone(),
         filler_active_for_advance: placeholder_is_filler.clone(),
         metronome_for_advance: metronome,
@@ -6660,7 +6725,7 @@ fn App() -> impl IntoView {
             <section class="practice-controls">
               <div class="transport">
                 <button id="restart-button" class=move || { if restart_shows_defaults_hint() {"restart-button exercise-modified"} else {"restart-button"} } type="button" aria-label=move || if restart_shows_defaults_hint() {"Restart practice. Double-tap for defaults"} else {"Restart practice"} aria-describedby="restart-defaults-hint" title="Restart practice. Double-tap, or press Shift+R, to restore exercise defaults" on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap for defaults"</small><span id="restart-defaults-hint" class="sr-only">"Double-tap to restore exercise defaults, or press Shift+R."</span></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),"coach_finished"=>String::from("Retry Coach check"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume","coach_finished"=>"Retry Coach check",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Coach" title="Coach" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Coach"</span></span></button>
               {coach_ui::coach_status_view(coach_ui::CoachStatusInputs {
                  adaptive_session_active,
@@ -6804,7 +6869,7 @@ fn App() -> impl IntoView {
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
             <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label><div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{onboarding_from_settings.set(true);settings_open.set(false);onboarding_open.set(true);focus_onboarding_heading();}>"MIDI connection setup…"</button></div></section>
             <section><h3>"Coach"</h3>
-              <p class="help">"Coach adapts your practice. It starts with the bars you have selected at the current tempo, one pass at a time, and changes one difficulty dimension at a time: it adds metronome support before lowering the tempo, raises the tempo after sustained clean success and isolates the bars that keep failing. Select it with the Coach toggle in the transport controls; while the toggle is on, the inline plan shows the bars, tempo and first objective, and Start and Restart run Coach sessions. Switching the toggle during an attempt stops and resets it so the next Start uses the new setting."</p>
+              <p class="help">"Coach checks the selected bars at your chosen tempo with your current click settings. Two steady passes finish the check. If the same note needs work, Coach marks it for the next try; other mixed results get one final pass. Switch Coach on or off in the transport controls. Switching during a pass stops the current check."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Maximum BPM · {}", adaptive_settings.get().max_bpm)}<input type="range" min="100" max="250" step="1" prop:value=move || adaptive_settings.get().max_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(250.0); adaptive_settings.update(|s| s.max_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Tempo increase after a clean pass · {} BPM", adaptive_settings.get().tempo_increase_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().tempo_increase_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(10.0); adaptive_settings.update(|s| s.tempo_increase_bpm=v); save_adaptive_settings();}/></label>
