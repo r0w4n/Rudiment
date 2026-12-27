@@ -245,15 +245,18 @@ pub(super) fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> M
     }
 }
 
+/// The metronome support and exact subdivision captured at launch.
+pub(super) type AttemptClick = (MetronomeSupport, u8);
+
 /// The metronome conditions an attempt actually ran with.
 ///
 /// A drained attempt keeps the value captured at its own launch; support
 /// applied while its seamless successor is already playing must not be
 /// attributed to it. An ordinary attempt uses its own launched conditions.
 pub(super) fn attempt_metronome_support(
-    drained: Option<MetronomeSupport>,
-    launched: MetronomeSupport,
-) -> MetronomeSupport {
+    drained: Option<AttemptClick>,
+    launched: AttemptClick,
+) -> AttemptClick {
     drained.unwrap_or(launched)
 }
 

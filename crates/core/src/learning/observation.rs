@@ -6,6 +6,7 @@
 //! that later conclusions about competence can never be detached from the
 //! circumstances under which they were demonstrated.
 
+use crate::practice::{BeatPattern, BeatState, ClickMix, GapCycle};
 use crate::{Articulation, Hand, HitResult, Instrument, Judgement, ScoringConfig};
 
 /// Inclusive range of source bars.
@@ -448,6 +449,57 @@ impl AttemptOutcome {
     }
 }
 
+/// Saved click settings that decide whether a requested half-beat click can
+/// be heard. Coach checks it before offering or crediting an audible aid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClickAudibility {
+    pub mix: ClickMix,
+    pub beat_pattern: BeatPattern,
+    pub gap: GapCycle,
+    /// Master metronome volume. The bridge multiplies every scheduled click
+    /// by this gain, so zero silences all clicks regardless of the mix.
+    pub click_volume: f64,
+}
+
+impl Default for ClickAudibility {
+    fn default() -> Self {
+        Self {
+            mix: ClickMix::default(),
+            beat_pattern: BeatPattern::default(),
+            gap: GapCycle::default(),
+            click_volume: 1.0,
+        }
+    }
+}
+
+impl ClickAudibility {
+    pub fn new(mix: ClickMix, beat_pattern: BeatPattern, gap: GapCycle, click_volume: f64) -> Self {
+        Self {
+            mix,
+            beat_pattern,
+            gap,
+            click_volume,
+        }
+    }
+
+    /// Whether the half-beat click inside `beat` of a bar is audible above
+    /// zero gain under the saved click mix, beat pattern, gap cycle and
+    /// master metronome volume.
+    pub fn half_beat_audible(&self, beat: usize) -> bool {
+        if !self.click_volume.is_finite() || self.click_volume <= 0.0 {
+            return false;
+        }
+        if self.beat_pattern.state(beat) == BeatState::Muted {
+            return false;
+        }
+        if self.gap.is_active() && self.gap.quiet_volume <= 0.0 {
+            return false;
+        }
+        // A straight-eighth click sits at position 1 of 2 within its beat.
+        self.mix.level(1, false) > 0.0
+    }
+}
+
 /// One completed attempt, complete enough to replay deterministically.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttemptObservation {
@@ -476,6 +528,9 @@ pub struct AttemptObservation {
     pub note_timing: Vec<NoteTimingRecord>,
     /// Optional expected-content keys for conservative pattern equivalence.
     pub patterns: Vec<BarPattern>,
+    /// Saved click settings when recorded. `None` leaves the half-beat click
+    /// assumed audible for callers that do not supply them.
+    pub click_audibility: Option<ClickAudibility>,
     /// Whether this run is a fully settled result.
     pub outcome: AttemptOutcome,
 }
@@ -499,6 +554,7 @@ impl AttemptObservation {
             bars: Vec::new(),
             note_timing: Vec::new(),
             patterns: Vec::new(),
+            click_audibility: None,
             outcome: AttemptOutcome::Completed,
         }
     }

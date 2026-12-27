@@ -5,9 +5,7 @@
 //! playback/transport decisions.
 
 use leptos::prelude::*;
-use rudiment_core::learning::{
-    CanonicalWindows, MetronomeRequest, MetronomeSupport, PracticeConditions,
-};
+use rudiment_core::learning::{CanonicalWindows, MetronomeRequest, PracticeConditions};
 use rudiment_core::practice::{BarSequence, CountIn, ExecutionStart, Tempo};
 use rudiment_core::precision::context_cap_ms;
 use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SCORING_VERSION};
@@ -17,7 +15,7 @@ use std::sync::Arc;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::coach_lesson::{CoachLesson, CoachLessonSave, new_lesson_id, save_settled_lesson};
-use crate::coach_observation::{attempt_metronome_support, diagnosis_metronome_support};
+use crate::coach_observation::{AttemptClick, attempt_metronome_support};
 use crate::coach_run::InputSetupEvidence;
 use crate::coach_session::{
     AdaptiveSession, PlaceholderChanges, adaptive_count_in_bars, placeholder_matches_decision,
@@ -36,6 +34,7 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) bpm_signal: RwSignal<f64>,
     pub(super) adaptive_bars_signal: RwSignal<Option<Vec<usize>>>,
     pub(super) adaptive_status_signal: RwSignal<Option<AdaptiveStatus>>,
+    pub(super) retry_with_eighth_click: RwSignal<bool>,
     pub(super) adaptive_splash_signal: RwSignal<Option<AdaptiveSplash>>,
     pub(super) phase: RwSignal<String>,
     pub(super) run_generation: RwSignal<u64>,
@@ -43,10 +42,8 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) timeline_beat: RwSignal<f64>,
     pub(super) pending_launch_for_advance: PendingLaunchSlot,
     pub(super) filler_active_for_advance: Rc<Cell<bool>>,
-    pub(super) metronome_for_advance: RwSignal<bool>,
-    pub(super) subdivision_for_advance: RwSignal<u8>,
-    pub(super) run_metronome_for_advance: Rc<Cell<MetronomeSupport>>,
-    pub(super) drained_metronome_for_advance: Rc<Cell<Option<MetronomeSupport>>>,
+    pub(super) run_metronome_for_advance: Rc<Cell<AttemptClick>>,
+    pub(super) drained_metronome_for_advance: Rc<Cell<Option<AttemptClick>>>,
     pub(super) precision_for_advance: RwSignal<f64>,
     pub(super) excellent_for_advance: RwSignal<f64>,
     pub(super) on_time_for_advance: RwSignal<f64>,
@@ -96,6 +93,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         bpm_signal,
         adaptive_bars_signal,
         adaptive_status_signal,
+        retry_with_eighth_click,
         adaptive_splash_signal,
         phase,
         run_generation,
@@ -103,8 +101,6 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         timeline_beat,
         pending_launch_for_advance,
         filler_active_for_advance,
-        metronome_for_advance,
-        subdivision_for_advance,
         run_metronome_for_advance,
         drained_metronome_for_advance,
         precision_for_advance,
@@ -126,7 +122,10 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         completed_boundary_claim_for_advance.run_once(completed_timing, |completed_timing| {
             // Consume any retained-attempt conditions first so an early return
             // can never leave them to be attributed to a later attempt.
-            let drained_metronome = drained_metronome_for_advance.take();
+            let (metronome, click_subdivision) = attempt_metronome_support(
+                drained_metronome_for_advance.take(),
+                run_metronome_for_advance.get(),
+            );
             let input_revision = drained_input_revision_for_advance
                 .take()
                 .unwrap_or_else(|| input_setup_evidence_for_advance.get_untracked().revision());
@@ -154,10 +153,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 // attempt keeps its own captured value, and support applied
                 // while its seamless successor already runs is never
                 // attributed to it.
-                metronome: attempt_metronome_support(
-                    drained_metronome,
-                    run_metronome_for_advance.get(),
-                ),
+                metronome,
                 practice_tolerance_ms: precision_for_advance.get_untracked(),
                 context_cap_ms: context_cap_ms(
                     &current_exercise.hits,
@@ -177,7 +173,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                         .wrapping_mul(31)
                         .wrapping_add(c.bpm.to_bits())
                 }),
-                click_subdivision: subdivision_for_advance.get_untracked(),
+                click_subdivision,
                 input_revision,
                 scoring_version: SCORING_VERSION,
             };
@@ -195,7 +191,6 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 completed_timing.unwrap_or_default(),
             );
             let decision = step.decision;
-            let metronome_request = step.metronome;
             // C11a: capture what the settled-outcome write needs before the
             // controller borrow ends. The session is not cloneable by design;
             // the lesson assembles from the observed evidence and conditions.
@@ -216,6 +211,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
             adaptive_status_signal.set(Some(AdaptiveStatus::from_decision(&decision)));
             drop(controller_ref);
             if decision.action == AdaptiveAction::Finish {
+                retry_with_eighth_click.set(false);
                 pending_launch_for_advance.borrow_mut().take();
                 filler_active_for_advance.set(false);
                 adaptive_splash_signal.set(None);
@@ -276,36 +272,11 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 });
                 return;
             }
-            // The learning policy's metronome request is applied through the
-            // same bridge-backed controls the user owns; it never schedules
-            // audio itself. A run's click is fixed when it launches, so a
-            // support change is an execution change too: the seamless
-            // placeholder shortcut below must not keep a run whose support the
-            // decision just replaced.
-            let metronome_before = diagnosis_metronome_support(
-                metronome_for_advance.get_untracked(),
-                subdivision_for_advance.get_untracked(),
-            );
-            let metronome_changed = matches!(
-                metronome_request,
-                MetronomeRequest::Set(support) if support != metronome_before
-            );
-            match metronome_request {
-                MetronomeRequest::Hold => {}
-                MetronomeRequest::Set(MetronomeSupport::Off) => {
-                    metronome_for_advance.set(false);
-                }
-                MetronomeRequest::Set(MetronomeSupport::Click) => {
-                    metronome_for_advance.set(true);
-                    subdivision_for_advance.set(1);
-                }
-                MetronomeRequest::Set(MetronomeSupport::Subdivision) => {
-                    metronome_for_advance.set(true);
-                    if subdivision_for_advance.get_untracked() < 2 {
-                        subdivision_for_advance.set(2);
-                    }
-                }
-            }
+            let metronome_changed = step.metronome != MetronomeRequest::Hold
+                && decision.guidance.as_ref().is_some_and(|guidance| {
+                    (guidance.next.metronome, guidance.next.click_subdivision)
+                        != run_metronome_for_advance.get()
+                });
             let start = start.clone();
             // Full-sheet attempts (the initial assessment, repeats, tempo
             // changes and the return from bar practice) always begin with the

@@ -153,8 +153,15 @@ pub enum GuidanceAction {
     CheckNoteCount,
     AddClick,
     RemoveClick,
-    RaiseTempo { bpm: f64 },
-    LowerTempo { bpm: f64 },
+    RaiseTempo {
+        bpm: f64,
+    },
+    LowerTempo {
+        bpm: f64,
+    },
+    /// The unassisted check repeated the marked error after the eighth-click
+    /// focus; retry the full selection with that click held for the lesson.
+    RetryWithEighthClick,
     HoldConditions,
     Finish,
 }
@@ -164,8 +171,17 @@ pub enum GuidanceAction {
 pub struct NextConditions {
     pub bpm: f64,
     pub metronome: MetronomeSupport,
+    /// Exact click subdivision requested for the queued successor. The coarse
+    /// support level cannot distinguish an eighth-note click from sixteenths.
+    pub click_subdivision: u8,
     pub scope: PracticeScope,
     pub tolerance_ms: f64,
+}
+
+/// A specifically classified audible aid for the next focused pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetedClick {
+    StraightEighthOffbeats,
 }
 
 /// What will be re-checked, and how much evidence is still outstanding.
@@ -216,6 +232,8 @@ pub struct DecisionGuidance {
     pub timing_advice: Option<TimingBoundaryAdvice>,
     /// Optional new lesson; never an instruction to change the current run.
     pub speed_offer: Option<super::CoachSpeedOffer>,
+    /// Specific click task selected from settled musical evidence, if any.
+    pub targeted_click: Option<TargetedClick>,
     /// The settled result of returning to the original selection after focus.
     pub coach_retest_result: Option<super::CoachRetestResult>,
 }
@@ -271,6 +289,14 @@ impl DecisionGuidance {
                 MetronomeRequest::Hold => current.metronome,
                 MetronomeRequest::Set(metronome) => metronome,
             },
+            click_subdivision: match metronome {
+                MetronomeRequest::Hold => current.click_subdivision,
+                MetronomeRequest::Set(MetronomeSupport::Off) => current.click_subdivision,
+                MetronomeRequest::Set(MetronomeSupport::Click) => 1,
+                MetronomeRequest::Set(MetronomeSupport::Subdivision) => {
+                    current.click_subdivision.max(2)
+                }
+            },
             scope,
             tolerance_ms: match precision {
                 PrecisionRequest::Hold => current.practice_tolerance_ms,
@@ -324,6 +350,7 @@ impl DecisionGuidance {
             ),
             timing_advice: None,
             speed_offer: None,
+            targeted_click: None,
             coach_retest_result: None,
         }
     }
@@ -411,6 +438,13 @@ impl DecisionGuidance {
     /// successors are labelled "Next" so they are never confused with what is
     /// playing now.
     pub fn next_text(&self) -> String {
+        if self.targeted_click == Some(TargetedClick::StraightEighthOffbeats) {
+            return format!(
+                "Next: Count 1 and 2 and. I’ll play the offbeats this time. Play {} at {} with the eighth-note click.",
+                scope_text(self.next.scope),
+                tempo_word(self.next.bpm),
+            );
+        }
         match self.action {
             GuidanceAction::RepeatSame => {
                 if self.next.metronome == MetronomeSupport::Off {
@@ -435,6 +469,9 @@ impl DecisionGuidance {
             GuidanceAction::RemoveClick => "Next: play it again without the click.".into(),
             GuidanceAction::RaiseTempo { bpm } | GuidanceAction::LowerTempo { bpm } => {
                 format!("Next: {} BPM.", tempo_word(bpm))
+            }
+            GuidanceAction::RetryWithEighthClick => {
+                "Next: retry the full selection with an eighth-note click, then check whether the marked note stays on time.".into()
             }
             GuidanceAction::HoldConditions => {
                 format!("Next: play it again at {}.", tempo_word(self.next.bpm))
@@ -476,6 +513,14 @@ impl DecisionGuidance {
                     tempo_word(self.next.bpm),
                     click_phrase(self.next.metronome),
                 );
+                if self.next.metronome == MetronomeSupport::Subdivision
+                    && self.next.click_subdivision > 2
+                {
+                    text.push_str(&format!(
+                        " Click subdivision: {} notes per beat.",
+                        self.next.click_subdivision
+                    ));
+                }
                 // Compare with the attempt just played, not with an earlier
                 // pass: only a successor whose window actually differs is worth
                 // announcing.

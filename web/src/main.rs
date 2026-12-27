@@ -10,11 +10,11 @@ use rudiment_core::learning::{
     TrialRestoration, baseline_accuracy_pct,
 };
 use rudiment_core::learning::{
-    CanonicalWindows, DecisionGuidance, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy,
-    DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, ExplanationCode,
-    LearningState, MetronomeSupport, NoteTimingOutcome, PracticeConditions, PracticeMode,
-    RepeatedTimingTarget, TrialSession, TrialStage, bar_patterns, instrument_label, placement_word,
-    times_word,
+    CanonicalWindows, ClickAudibility, DecisionGuidance, DiagnosisChoice, DiagnosisOutcome,
+    DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation,
+    ExplanationCode, LearningState, MetronomeSupport, NoteTimingOutcome, PracticeConditions,
+    PracticeMode, RepeatedTimingTarget, TrialSession, TrialStage, bar_patterns, instrument_label,
+    placement_word, times_word,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
@@ -107,14 +107,14 @@ use catalogue::{
 };
 use coach_advance::{AdaptiveAdvanceInputs, build_adaptive_advance};
 #[cfg(test)]
+use coach_observation::diagnosis_bar_observations;
+#[cfg(test)]
 use coach_observation::diagnosis_note_timing;
 use coach_observation::{
-    ContinuousRepetitionDiagnosis, DiagnosisPromptSignals, RepetitionDiagnosisContext,
-    diagnosis_metronome_support, diagnosis_observation, diagnosis_prompt_suppressed,
-    record_repetition_summaries,
+    AttemptClick, ContinuousRepetitionDiagnosis, DiagnosisPromptSignals,
+    RepetitionDiagnosisContext, diagnosis_metronome_support, diagnosis_observation,
+    diagnosis_prompt_suppressed, record_repetition_summaries,
 };
-#[cfg(test)]
-use coach_observation::{attempt_metronome_support, diagnosis_bar_observations};
 #[cfg(test)]
 use coach_observation::{diagnosis_prompt_key, diagnosis_recommendation_identity};
 use coach_plan::CoachPlan;
@@ -230,7 +230,7 @@ struct DrainLedger {
     completed_timing: Option<coach_trend::CompletedTimingTrend>,
     /// Metronome conditions the owning attempt launched with. The successor may
     /// already play different support, so the drain must not borrow its state.
-    metronome: MetronomeSupport,
+    metronome: AttemptClick,
     /// Setup evidence belongs to this scorer until settlement. A setup change
     /// while it drains contaminates it independently of the successor.
     input_setup_evidence: coach_run::InputSetupEvidence,
@@ -949,6 +949,7 @@ fn App() -> impl IntoView {
     let adaptive_session_active = RwSignal::new(false);
     let adaptive_bars = RwSignal::new(None::<Vec<usize>>);
     let adaptive_status = RwSignal::new(None::<AdaptiveStatus>);
+    let coach_retry_with_eighth_click = RwSignal::new(false);
     // The brief phase announcement (issue 208), shown only while the
     // configured count-in precedes the upcoming attempt and cleared the
     // moment the transport starts running so it never obscures playing notes
@@ -1107,8 +1108,8 @@ fn App() -> impl IntoView {
     // Metronome conditions captured when the current run was launched. The
     // click is scheduled at launch, so an attempt must be observed with what
     // it actually played even if support changes while it is still running.
-    let run_metronome = Rc::new(Cell::new(diagnosis_metronome_support(
-        metronome.get_untracked(),
+    let run_metronome = Rc::new(Cell::new((
+        diagnosis_metronome_support(metronome.get_untracked(), subdivision.get_untracked()),
         subdivision.get_untracked(),
     )));
     // Input identity is an attempt condition just like the scheduled click:
@@ -1118,7 +1119,7 @@ fn App() -> impl IntoView {
     let input_setup_evidence = RwSignal::new(coach_run::InputSetupEvidence::default());
     // A retained attempt's launch-time metronome, set just before its drained
     // summary is handed to the advance callback.
-    let drained_metronome: Rc<Cell<Option<MetronomeSupport>>> = Rc::new(Cell::new(None));
+    let drained_metronome = Rc::new(Cell::new(None));
     // Consume the retained attempt's setup evidence with its drained summary;
     // changes during its scoring tail have already invalidated that evidence.
     let drained_input_revision: Rc<Cell<Option<Option<u64>>>> = Rc::new(Cell::new(None));
@@ -1952,7 +1953,7 @@ fn App() -> impl IntoView {
                     bpm: current_bpm,
                     // What this attempt actually launched with, not a support
                     // change applied while it was still playing.
-                    metronome: run_metronome_for_finish.get(),
+                    metronome: run_metronome_for_finish.get().0,
                     practice_tolerance_ms: precision_tolerance.get_untracked(),
                     context_cap_ms: context_cap_ms(
                         &current_exercise.hits,
@@ -1972,7 +1973,7 @@ fn App() -> impl IntoView {
                             .wrapping_mul(31)
                             .wrapping_add(c.bpm.to_bits())
                     }),
-                    click_subdivision: subdivision.get_untracked(),
+                    click_subdivision: run_metronome_for_finish.get().1,
                     input_revision: input_setup_evidence_for_finish.get_untracked().revision(),
                     scoring_version: SCORING_VERSION,
                 };
@@ -2346,9 +2347,34 @@ fn App() -> impl IntoView {
             // and the input identity with the run for honest attempt
             // observations. Input is captured here, not at settlement,
             // because the learner can change MIDI ports during playback.
-            run_metronome_for_launch.set(diagnosis_metronome_support(
-                metronome.get_untracked(),
-                subdivision.get_untracked(),
+            let click_audibility = ClickAudibility::new(
+                click_mix.get_untracked(),
+                beat_pattern.get_untracked(),
+                gap_cycle.get_untracked(),
+                click_volume.get_untracked(),
+            );
+            let coach_click = {
+                let mut controller = adaptive_controller_for_handoff.borrow_mut();
+                let adaptive = adaptive_session_for_launch.get_untracked();
+                if adaptive && let Some(session) = controller.as_mut() {
+                    session.set_click_audibility(click_audibility);
+                }
+                controller
+                    .as_ref()
+                    .filter(|_| adaptive)
+                    .and_then(AdaptiveSession::requested_click)
+            };
+            let (click_enabled, click_subdivision) = if let Some((support, steps)) = coach_click {
+                (support != MetronomeSupport::Off, steps.max(1))
+            } else {
+                (
+                    metronome.get_untracked(),
+                    Subdivision::from_stored(subdivision.get_untracked()).steps(),
+                )
+            };
+            run_metronome_for_launch.set((
+                diagnosis_metronome_support(click_enabled, click_subdivision),
+                click_subdivision,
             ));
             input_setup_evidence_for_launch.set(
                 input_setup_evidence_for_launch.get_untracked().launch(
@@ -2382,7 +2408,7 @@ fn App() -> impl IntoView {
                         patterns: bar_patterns(&current_exercise, sequence.bars()),
                         conditions: PracticeConditions {
                             bpm: launch_bpm,
-                            metronome: run_metronome_for_launch.get(),
+                            metronome: run_metronome_for_launch.get().0,
                             practice_tolerance_ms: precision_tolerance.get_untracked(),
                             context_cap_ms: context_cap_ms(
                                 &current_exercise.hits,
@@ -2402,7 +2428,7 @@ fn App() -> impl IntoView {
                                     .wrapping_mul(31)
                                     .wrapping_add(c.bpm.to_bits())
                             }),
-                            click_subdivision: subdivision.get_untracked(),
+                            click_subdivision,
                             input_revision: input_setup_evidence_for_launch
                                 .get_untracked()
                                 .revision(),
@@ -2461,7 +2487,7 @@ fn App() -> impl IntoView {
                 cycle: gap,
                 bar_origin: gap_bar_origin,
             });
-            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"clickMix":serde_json::to_value(click_mix.get_untracked()).unwrap_or(serde_json::Value::Null),"beatPattern":beat_pattern.get_untracked().codes(),"gap":gap_launch,"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
+            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":click_subdivision,"metronome":click_enabled,"timbre":timbre.get_untracked(),"clickMix":serde_json::to_value(click_mix.get_untracked()).unwrap_or(serde_json::Value::Null),"beatPattern":beat_pattern.get_untracked().codes(),"gap":gap_launch,"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
             let initial_visible_loop = sequence.repetition_at(offset);
@@ -3831,6 +3857,7 @@ fn App() -> impl IntoView {
             phase.set("idle".into());
         }
         if adaptive_session_active.get_untracked() {
+            coach_retry_with_eighth_click.set(false);
             adaptive_session_active.set(false);
             adaptive_bars.set(None);
             adaptive_status.set(None);
@@ -3858,8 +3885,12 @@ fn App() -> impl IntoView {
             metronome.get(),
             count_in.get(),
             subdivision.get(),
-            beat_pattern.get(),
-            gap_cycle.get(),
+            (
+                click_volume.get(),
+                click_mix.get(),
+                beat_pattern.get(),
+                gap_cycle.get(),
+            ),
             on_time_ms.get(),
             excellent_ms.get(),
             latency_ms.get(),
@@ -4288,6 +4319,10 @@ fn App() -> impl IntoView {
                         current_exercise.selected_track,
                     );
                     controller.set_source_note_order(&current_exercise.hits);
+                    controller.set_patterns(&current_exercise);
+                    controller
+                        .set_retry_with_eighth_click(coach_retry_with_eighth_click.get_untracked());
+                    coach_retry_with_eighth_click.set(false);
                     let decision = controller.start();
                     adaptive_original_bpm.set(target_bpm);
                     if !adaptive_session_active.get_untracked() {
@@ -4408,7 +4443,6 @@ fn App() -> impl IntoView {
         count_in,
         excellent_ms,
         on_time_ms,
-        subdivision,
     }));
     // Local handle for the trial's start button: the view closure must stay
     // Send, so it cannot capture the Rc directly.
@@ -4519,6 +4553,7 @@ fn App() -> impl IntoView {
             adaptive_bars.set(None);
             adaptive_status.set(None);
             adaptive_splash.set(None);
+            coach_retry_with_eighth_click.set(false);
             controller.borrow_mut().take();
             filler.borrow_mut().take();
             placeholder.set(false);
@@ -4623,6 +4658,7 @@ fn App() -> impl IntoView {
         bpm_signal: bpm,
         adaptive_bars_signal: adaptive_bars,
         adaptive_status_signal: adaptive_status,
+        retry_with_eighth_click: coach_retry_with_eighth_click,
         adaptive_splash_signal: adaptive_splash,
         phase,
         run_generation,
@@ -4630,8 +4666,6 @@ fn App() -> impl IntoView {
         timeline_beat,
         pending_launch_for_advance: pending_launch.clone(),
         filler_active_for_advance: placeholder_is_filler.clone(),
-        metronome_for_advance: metronome,
-        subdivision_for_advance: subdivision,
         run_metronome_for_advance: run_metronome.clone(),
         drained_metronome_for_advance: drained_metronome.clone(),
         input_setup_evidence_for_advance: input_setup_evidence,
@@ -5109,6 +5143,7 @@ fn App() -> impl IntoView {
                     adaptive_session_active.set(false);
                     adaptive_bars.set(None);
                     adaptive_status.set(None);
+                    coach_retry_with_eighth_click.set(false);
                 }
             }
             if !error.is_empty() {
@@ -5205,6 +5240,7 @@ fn App() -> impl IntoView {
                         adaptive_session_active.set(false);
                         adaptive_bars.set(None);
                         adaptive_status.set(None);
+                        coach_retry_with_eighth_click.set(false);
                         adaptive_controller_for_path.borrow_mut().take();
                         selected_bars.set(vec![]);
                         loops.set(1);
@@ -6812,7 +6848,7 @@ fn App() -> impl IntoView {
             <section class="practice-controls">
               <div class="transport">
                 <button id="restart-button" class=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {if auto_reset_on_miss.get(){"restart-button idle-reset-toggle auto-reset-armed"}else{"restart-button idle-reset-toggle"}} else if restart_shows_defaults_hint() {"restart-button exercise-modified"} else {"restart-button"} type="button" aria-label=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else if restart_shows_defaults_hint() {String::from("Restart practice. Double-tap for defaults")} else {String::from("Restart practice")} aria-pressed=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {Some(auto_reset_on_miss.get().to_string())} else {None::<String>} aria-describedby="restart-defaults-hint" title=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else {String::from("Restart practice. Double-tap, or press Shift+R, to restore exercise defaults")} on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap for defaults"</small><small class="restart-auto-reset-visible" aria-hidden="true">"Reset toggles auto-reset"</small><span id="restart-defaults-hint" class="sr-only">{move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {"Reset toggles auto-reset"} else {"Double-tap to restore exercise defaults, or press Shift+R."}}</span></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),"coach_finished"=>String::from("Retry Coach check"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume","coach_finished"=>"Retry Coach check",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),"coach_finished"=>adaptive_status.get().as_ref().map_or("Retry Coach check",AdaptiveStatus::retry_button_label).to_string(),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{coach_retry_with_eighth_click.set(adaptive_status.get_untracked().as_ref().is_some_and(AdaptiveStatus::retries_with_eighth_click));observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume","coach_finished"=>adaptive_status.get().as_ref().map_or("Retry Coach check",AdaptiveStatus::retry_button_label),_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Coach" title="Coach" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Coach"</span></span></button>
               {coach_ui::coach_status_view(coach_ui::CoachStatusInputs {
                  adaptive_session_active,
@@ -7488,7 +7524,7 @@ mod tests {
             sequence: Arc::new(BarSequence::new(&paradiddle(), &[0])),
             completion: Repetition::Fixed(1).completion(),
             completed_timing: trend.completed_context(),
-            metronome: MetronomeSupport::Off,
+            metronome: (MetronomeSupport::Off, 1),
             input_setup_evidence: coach_run::InputSetupEvidence::default().launch(10, false),
             gap: GapFeedbackContext {
                 cycle: GapCycle::default(),
@@ -7542,7 +7578,7 @@ mod tests {
             sequence: Arc::new(BarSequence::new(&paradiddle(), &[0])),
             completion: Repetition::Fixed(1).completion(),
             completed_timing: None,
-            metronome: MetronomeSupport::Click,
+            metronome: (MetronomeSupport::Click, 1),
             input_setup_evidence: coach_run::InputSetupEvidence::default().launch(10, false),
             gap: GapFeedbackContext {
                 cycle: GapCycle::default(),
