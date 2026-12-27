@@ -111,7 +111,7 @@ export const test = baseTest.extend<{
           if (workspace) {
             observer.disconnect();
             setTimeout(() => {
-              workspace.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+              workspace.dispatchEvent(new KeyboardEvent('keydown', { key: 'F24', bubbles: true }));
             }, 0);
           }
         });

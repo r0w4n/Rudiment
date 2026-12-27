@@ -1238,6 +1238,16 @@ fn App() -> impl IntoView {
     // tagged with the originating path. A signal keeps the handoff copyable
     // into view closures like every other piece of shared app state here.
     let pending_path_load: RwSignal<Option<String>> = RwSignal::new(None);
+    let cancel_startup_session: Rc<dyn Fn()> = Rc::new(move || {
+        startup_session_chosen.set(true);
+        if startup_session_loading.get_untracked() {
+            startup_session_loading.set(false);
+            pending_path_load.set(None);
+            warm_up_request.update(|request| *request += 1);
+            warm_up_loading.set(false);
+            cancel_exercise_load();
+        }
+    });
     let pending_import_delete = RwSignal::new(None::<(String, String)>);
     let pending_clear_history = RwSignal::new(false);
     let history_import_status = RwSignal::new(None::<String>);
@@ -4217,13 +4227,9 @@ fn App() -> impl IntoView {
         let trial_session_for_start = trial_session.clone();
         let trial_pending_for_start = trial_pending.clone();
         let timing_trend_for_start = timing_trend.clone();
+        let cancel_startup_for_start = cancel_startup_session.clone();
         Rc::new(move |execution: ExecutionStart| {
-            startup_session_chosen.set(true);
-            if startup_session_loading.get_untracked() {
-                startup_session_loading.set(false);
-                pending_path_load.set(None);
-                cancel_exercise_load();
-            }
+            cancel_startup_for_start();
             // Every launch - manual, adaptive, trial, restart and selection
             // change - is a new measured segment.
             timing_trend_for_start.reset_for(TimingTrendBoundary::AttemptStart);
@@ -5262,12 +5268,12 @@ fn App() -> impl IntoView {
 
     let start_warm_up: Rc<dyn Fn(Option<crate::warm_up::WarmUpPlan>)> = {
         let callback = file_callback.clone();
+        let cancel_startup_for_warm_up = cancel_startup_session.clone();
         Rc::new(move |planned| {
-            startup_session_chosen.set(true);
-            if planned.is_none() && startup_session_loading.get_untracked() {
-                startup_session_loading.set(false);
-                pending_path_load.set(None);
-                cancel_exercise_load();
+            if planned.is_some() {
+                startup_session_chosen.set(true);
+            } else {
+                cancel_startup_for_warm_up();
             }
             if warm_up_loading.get_untracked()
                 || !warm_up_history_ready.get_untracked()
@@ -6553,10 +6559,15 @@ fn App() -> impl IntoView {
     let save_on_time = save_current_settings.clone();
     let save_excellent = save_current_settings.clone();
     let save_auto_statistics = save_current_settings.clone();
+    let cancel_startup_for_enter = cancel_startup_session.clone();
+    let cancel_startup_for_workspace_click = cancel_startup_session.clone();
+    let cancel_startup_for_workspace_pointer = cancel_startup_session.clone();
+    let cancel_startup_for_workspace_key = cancel_startup_session.clone();
     // Entering the practice workspace closes onboarding for this session. The
     // opt-out is persisted only when "Don't show me this again" is checked.
     let enter_practice: Rc<dyn Fn()> = Rc::new(move || {
         let from_settings = onboarding_from_settings.get_untracked();
+        cancel_startup_for_enter();
         warm_up_request.update(|request| *request += 1);
         warm_up_loading.set(false);
         warm_up_offer.set(false);
@@ -6679,25 +6690,13 @@ fn App() -> impl IntoView {
           {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
         </div>
       </section>
-      <main class="app" inert=move || onboarding_open.get() || profile_picker_open.get() on:click=move |_|startup_session_chosen.set(true) on:pointerdown=move |_|{
-        startup_session_chosen.set(true);
-        if startup_session_loading.get_untracked(){
-          startup_session_loading.set(false);
-          pending_path_load.set(None);
-          warm_up_request.update(|request|*request+=1);
-          warm_up_loading.set(false);
-          cancel_exercise_load();
-        }
-      } on:keydown=move |event:web_sys::KeyboardEvent|{
-        if !matches!(event.key().as_str(),"Tab"|"Shift"|"Control"|"Alt"|"Meta"){
-          startup_session_chosen.set(true);
-          if startup_session_loading.get_untracked(){
-            startup_session_loading.set(false);
-            pending_path_load.set(None);
-            warm_up_request.update(|request|*request+=1);
-            warm_up_loading.set(false);
-            cancel_exercise_load();
-          }
+      <main class="app" inert=move || onboarding_open.get() || profile_picker_open.get() on:click=move |_|cancel_startup_for_workspace_click() on:pointerdown=move |_|cancel_startup_for_workspace_pointer() on:keydown=move |event:web_sys::KeyboardEvent|{
+        let native_activation = matches!(event.key().as_str()," "|"Enter")
+          && event.target()
+            .and_then(|target|target.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|target|matches!(target.tag_name().as_str(),"BUTTON"|"INPUT")||target.get_attribute("role").as_deref()==Some("button"));
+        if !native_activation&&!matches!(event.key().as_str(),"Tab"|"Shift"|"Control"|"Alt"|"Meta"){
+          cancel_startup_for_workspace_key();
         }
       }>
         <p class="exercise-heading sr-only" role="status"><span class="eyebrow">"CURRENT EXERCISE"</span><strong>{move || exercise.get().title}</strong></p>
