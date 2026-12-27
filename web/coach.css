@@ -3,7 +3,7 @@
    immediately to the right of the Start button (issue 168). The status
    replaces the legend while an adaptive session owns the run. */
 .adaptive-status{display:block;min-width:0;margin:0;align-self:center;color:#94a19a;font-size:11px;line-height:1.4}
-.adaptive-status button{min-height:32px;padding:0 12px;border:1px solid #3a4741;border-radius:9px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800}
+.adaptive-status button,.transport .coach-finish{min-height:32px;padding:0 12px;border:1px solid #3a4741;border-radius:9px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800}
 .adaptive-status button.primary{background:linear-gradient(180deg,#82dbc7,#62c4ae);color:#09241d;border-color:#62c4ae}
 /* Portrait phones keep the status on its own row inside the transport box
    (the box is borderless and transparent, so this matches the previous

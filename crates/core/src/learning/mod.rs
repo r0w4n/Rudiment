@@ -24,6 +24,7 @@
 //! settled comparable attempts and reports a persistent difficult section
 //! without changing any practice setting.
 
+mod coach_retest;
 pub mod diagnosis;
 pub mod guidance;
 pub mod mechanisms;
@@ -403,6 +404,7 @@ mod tests {
                     MetronomeRequest::Hold,
                     PrecisionRequest::SetToleranceMs(52.0),
                 ),
+                coach_retest: None,
             }
         }
     }

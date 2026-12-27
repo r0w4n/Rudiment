@@ -4101,6 +4101,7 @@ fn App() -> impl IntoView {
 
     let scoring_for_tempo = scoring_engine.clone();
     let timing_trend_for_tempo = timing_trend.clone();
+    let finish_coach = StoredValue::new_local(end_coach_comparison.clone());
     let change_tempo: Rc<dyn Fn(f64)> = Rc::new(move |value| {
         // Absolute edits, slider drags and the relative +/- steps all arrive
         // here, so one typed clamp governs every tempo mechanism.
@@ -6739,6 +6740,9 @@ fn App() -> impl IntoView {
                  coach_preview_codes,
                  coach_plan,
                })}
+                <Show when=move || phase.get()=="coach_finished">
+                  <button class="coach-finish" type="button" on:click=move |_|finish_coach.with_value(|finish|finish())>"Finish"</button>
+                </Show>
               </div>
             </section>
           </section>
