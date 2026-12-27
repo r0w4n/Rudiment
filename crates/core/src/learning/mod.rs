@@ -25,6 +25,7 @@
 //! without changing any practice setting.
 
 mod coach_retest;
+pub use coach_retest::{CoachRetest, CoachRetestResult};
 mod coach_speed;
 pub mod diagnosis;
 pub mod guidance;

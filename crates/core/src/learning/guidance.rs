@@ -227,6 +227,8 @@ pub struct DecisionGuidance {
     pub speed_offer: Option<super::CoachSpeedOffer>,
     /// Specific click task selected from settled musical evidence, if any.
     pub targeted_click: Option<TargetedClick>,
+    /// The settled result of returning to the original selection after focus.
+    pub coach_retest_result: Option<super::CoachRetestResult>,
 }
 
 impl DecisionGuidance {
@@ -342,6 +344,7 @@ impl DecisionGuidance {
             timing_advice: None,
             speed_offer: None,
             targeted_click: None,
+            coach_retest_result: None,
         }
     }
 

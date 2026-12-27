@@ -252,6 +252,10 @@ impl AdaptiveSession {
         self.phase
     }
 
+    pub(super) fn target_bpm(&self) -> f64 {
+        self.target_bpm
+    }
+
     pub(super) fn may_finish_at_next_boundary(&self) -> bool {
         self.attempt > 0 && !self.repeats_focus_at_next_boundary()
     }

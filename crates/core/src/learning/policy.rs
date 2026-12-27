@@ -12,7 +12,9 @@
 
 use std::fmt;
 
-use super::coach_retest::{CoachRetest, CoachRetestBaseline, straight_eighth_offbeat};
+use super::coach_retest::{
+    CoachRetest, CoachRetestBaseline, CoachRetestResult, straight_eighth_offbeat,
+};
 use super::coach_speed::CoachSpeedControls;
 use super::guidance::{
     DecisionGuidance, GuidanceAction, GuidanceOutcome, ObservedCounts, missing_prerequisite,
@@ -1066,6 +1068,11 @@ impl LearningPolicy for SteadyCoachPolicy {
                 .map_or(CoachRetest::Inconclusive, |(baseline, original)| {
                     baseline.compare(original, observation)
                 });
+            next.guidance.coach_retest_result = baseline.map(|baseline| CoachRetestResult {
+                target: baseline.target,
+                baseline: original.map(|original| original.canonical),
+                verdict,
+            });
             let takeaway = match verdict {
                 CoachRetest::Held => "Held. You can finish or play the full selection again.",
                 CoachRetest::TargetUnresolved => {
@@ -1687,22 +1694,47 @@ mod tests {
         let mut incomparable = held.clone();
         incomparable.conditions.click_subdivision += 1;
 
-        for (check, takeaway, marked) in [
-            (held, "16 of 16 on time (was 14). Held.", false),
+        for (check, takeaway, marked, verdict) in [
+            (
+                held,
+                "16 of 16 on time (was 14). Held.",
+                false,
+                CoachRetest::Held,
+            ),
             (
                 repeated,
                 "14 of 16 on time (was 14). Still difficult.",
                 true,
+                CoachRetest::TargetUnresolved,
             ),
-            (missed, "15 of 16 on time (was 14). Still difficult.", true),
-            (extra, "16 of 16 on time (was 14). Still difficult.", true),
-            (incomparable, "Inconclusive.", true),
+            (
+                missed,
+                "15 of 16 on time (was 14). Still difficult.",
+                true,
+                CoachRetest::OtherErrors,
+            ),
+            (
+                extra,
+                "16 of 16 on time (was 14). Still difficult.",
+                true,
+                CoachRetest::OtherErrors,
+            ),
+            (
+                incomparable,
+                "Inconclusive.",
+                true,
+                CoachRetest::Inconclusive,
+            ),
         ] {
             let mut branch = session.clone();
             let finish = branch.observe(&check).unwrap();
             assert_eq!(finish.intent, PracticeIntent::Complete);
             assert_eq!(finish.guidance.repeated_timing.is_some(), marked);
             assert!(finish.explanation.summary.contains(takeaway));
+            let result = finish.guidance.coach_retest_result.unwrap();
+            assert_eq!(result.verdict, verdict);
+            assert_eq!(result.baseline, Some(baseline.canonical));
+            assert_eq!(result.target.authored_order, target.authored_order);
             assert!(branch.state().mastery().is_empty());
         }
     }

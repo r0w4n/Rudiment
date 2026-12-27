@@ -18,7 +18,7 @@ pub(super) struct CoachRetestBaseline {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CoachRetest {
+pub enum CoachRetest {
     Held,
     TargetUnresolved,
     OtherErrors,
@@ -93,6 +93,14 @@ fn target_position(target: RepeatedTimingTarget) -> (usize, i64, crate::Instrume
         target.instrument,
         target.authored_order,
     )
+}
+
+/// Settled evidence for the check after focused practice.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoachRetestResult {
+    pub target: RepeatedTimingTarget,
+    pub baseline: Option<super::CanonicalAttemptResult>,
+    pub verdict: CoachRetest,
 }
 
 fn note_position(note: &NoteTimingRecord) -> (usize, i64, crate::Instrument, usize) {

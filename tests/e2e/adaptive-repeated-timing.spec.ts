@@ -716,10 +716,18 @@ for (const scenario of [
     }
     await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Session Complete' })).toHaveCount(0);
+    await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.');
+    await expect(page.locator('.coach-lesson-recap')).toHaveCount(0);
     await page.getByRole('button', { name: 'Finish', exact: true }).click();
     await expectCoachFinished(page);
     await expect(page.locator('.adaptive-status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+    if (scenario.name === 'same late notes') {
+      const coach = page.getByRole('button', { name: 'Coach', exact: true });
+      if (await coach.getAttribute('aria-pressed') === 'true') await coach.click();
+      await coach.click();
+      await expect(page.locator('.coach-lesson-recap')).toContainText('14 of 16 on time; it was still difficult.');
+    }
   });
 }
 
@@ -1338,4 +1346,137 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
     await page.evaluate(() => document.querySelectorAll('.score-bar-highlight.selected').length),
   ).toBe(barsBefore);
   await pauseRun(page);
+});
+
+test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, and reports a failed save', async ({ page }) => {
+  test.setTimeout(75_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page);
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+
+  await page.evaluate(async () => {
+    const w = window as any;
+    w.__coachSaveResults = [];
+    const api = w.rudiment;
+    const orig = api.saveCoachLesson.bind(api);
+    api.saveCoachLesson = async (value: unknown) => {
+      try {
+        const r = await orig(value);
+        w.__coachSaveResults.push({ ok: true, value, r });
+        return r;
+      } catch (e: any) {
+        w.__coachSaveResults.push({ ok: false, value, e: String(e) });
+        throw e;
+      }
+    };
+  });
+  expect(await drivePasses(page, {
+    passes: 2,
+    beatsPerPass: 4,
+    plans: [{ lateBeats: [] }, { lateBeats: [] }],
+  })).toEqual({ consumed: 8, delivered: 8 });
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.', { timeout: 15_000 });
+  const saveResults = await page.evaluate(() => (window as any).__coachSaveResults);
+  expect(saveResults).toHaveLength(1);
+  expect(saveResults[0].r).toMatchObject({ saved: true });
+  expect(await page.evaluate(async () => {
+    const lesson = (window as any).__coachSaveResults[0].value;
+    return (window as any).rudiment.loadLatestCoachLesson(lesson.material);
+  })).toMatchObject({ lesson_id: saveResults[0].value.lesson_id });
+
+  // Re-enter Coach on the same material and see the dated recap.
+  await page.getByRole('button', { name: 'Coach', exact: true }).click(); // off
+  await page.getByRole('button', { name: 'Coach', exact: true }).click(); // on
+  await expect(page.locator('.coach-lesson-recap')).toContainText('Last lesson', { timeout: 15_000 });
+  await expect(page.locator('.coach-lesson-recap')).toContainText('4 of 4 on time');
+
+  // A later check on the same material is a distinct attempt and replaces
+  // the compact recap rather than colliding with the first attempt.
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.coach-lesson-recap')).toHaveCount(0);
+  expect(await drivePasses(page, {
+    passes: 2,
+    beatsPerPass: 4,
+    plans: [{ lateBeats: [] }, { lateBeats: [] }],
+  })).toEqual({ consumed: 8, delivered: 8 });
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.', { timeout: 15_000 });
+  const repeatedSaveResults = await page.evaluate(() => (window as any).__coachSaveResults);
+  expect(repeatedSaveResults).toHaveLength(2);
+  expect(repeatedSaveResults[1].r).toMatchObject({ saved: true });
+  expect(repeatedSaveResults[1].value.attempt_id).not.toBe(repeatedSaveResults[0].value.attempt_id);
+  expect(await page.evaluate(async () => {
+    const lesson = (window as any).__coachSaveResults[1].value;
+    return (window as any).rudiment.loadLatestCoachLesson(lesson.material);
+  })).toMatchObject({ lesson_id: repeatedSaveResults[1].value.lesson_id });
+
+  const material = repeatedSaveResults[1].value.material;
+  const previousIds = repeatedSaveResults.map((save: any) => save.value.attempt_id);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.())).toBe('adaptive-kit');
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+  expect(await drivePasses(page, {
+    passes: 2,
+    beatsPerPass: 4,
+    plans: [{ lateBeats: [] }, { lateBeats: [] }],
+  })).toEqual({ consumed: 8, delivered: 8 });
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.');
+  const afterReload = await page.evaluate(material => (window as any).rudiment.loadLatestCoachLesson(material), material);
+  expect(afterReload.attempt_id).toBeTruthy();
+  expect(previousIds).not.toContain(afterReload.attempt_id);
+
+  // Hold the next recap read across Forget; it has already obtained the old record.
+  await page.getByRole('button', { name: 'Coach', exact: true }).click(); // off
+  await page.evaluate(() => {
+    const w = window as any;
+    const load = w.rudiment.loadLatestCoachLesson.bind(w.rudiment);
+    w.rudiment.loadLatestCoachLesson = async (material: unknown) => {
+      w.rudiment.loadLatestCoachLesson = load;
+      const lesson = await load(material);
+      return new Promise(resolve => { w.__resolveStaleRecap = () => resolve(lesson); });
+    };
+  });
+  await page.getByRole('button', { name: 'Coach', exact: true }).click(); // on
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__resolveStaleRecap)).toBe('function');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const forget = page.getByRole('button', { name: 'Forget Coach history' });
+  await forget.click();
+  await expect(forget).toBeEnabled();
+  await page.evaluate(async () => {
+    (window as any).__resolveStaleRecap();
+    // Give the completed promise and pending UI effects an opportunity to render.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  expect(await page.evaluate(material => (window as any).rudiment.loadLatestCoachLesson(material), material)).toBeNull();
+  await page.getByRole('dialog').getByLabel('Close settings').click();
+  await expect(page.locator('.coach-lesson-recap')).toHaveCount(0);
+
+  // A failed save leaves the lesson usable for this session only.
+  await page.evaluate(() => {
+    const api = (window as any).rudiment;
+    api.saveCoachLesson = async () => { throw new Error('disk full'); };
+  });
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  expect(await drivePasses(page, {
+    passes: 2,
+    beatsPerPass: 4,
+    plans: [{ lateBeats: [] }, { lateBeats: [] }],
+  })).toEqual({ consumed: 8, delivered: 8 });
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-lesson-save')).toContainText('This lesson will last for this session only.', { timeout: 15_000 });
 });
