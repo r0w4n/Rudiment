@@ -114,7 +114,7 @@ struct Support {
 #[derive(Debug, Serialize)]
 struct Input {
     input_class: Option<&'static str>,
-    setup_revision: Option<u64>,
+    setup_revision: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -173,6 +173,7 @@ impl CoachLesson {
         setup_revision: Option<u64>,
         lesson_id: &str,
     ) -> Self {
+        let completed_at_ms = js_sys::Date::now().floor();
         let guidance = decision.guidance.as_ref();
         let repeated = guidance.and_then(|guidance| guidance.repeated_timing);
         let target_note = |target: Option<rudiment_core::learning::RepeatedTimingTarget>| {
@@ -208,8 +209,8 @@ impl CoachLesson {
             attempt_id: lesson_id.to_string(),
             profile_id: String::new(),
             history_epoch: 0,
-            completed_at_ms: js_sys::Date::now(),
-            day_id: day_id(js_sys::Date::now()),
+            completed_at_ms,
+            day_id: day_id(completed_at_ms),
             material: Material {
                 exercise_id: Some(exercise.id.clone()),
                 content_hash: Some(exercise.content_hash.clone()),
@@ -233,7 +234,7 @@ impl CoachLesson {
             },
             input: Input {
                 input_class: Some(input_class),
-                setup_revision,
+                setup_revision: setup_revision.map(|revision| revision.to_string()),
             },
             scoring: Scoring {
                 version: Some(SCORING_VERSION),
@@ -326,24 +327,36 @@ fn save_result_message(value: JsValue) -> CoachLessonSave {
         .ok()
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    let stale = js_sys::Reflect::get(&value, &JsValue::from_str("stale"))
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let mismatch = js_sys::Reflect::get(&value, &JsValue::from_str("profileMismatch"))
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let expired = js_sys::Reflect::get(&value, &JsValue::from_str("expired"))
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let duplicate = js_sys::Reflect::get(&value, &JsValue::from_str("duplicate"))
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let conflict = js_sys::Reflect::get(&value, &JsValue::from_str("conflict"))
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let message = if saved {
         "This lesson was saved on this device.".into()
-    } else if js_sys::Reflect::get(&value, &JsValue::from_str("stale"))
-        .ok()
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-        || js_sys::Reflect::get(&value, &JsValue::from_str("profileMismatch"))
-            .ok()
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    {
+    } else if stale || mismatch {
         "This lesson was not saved. It will last for this session only.".into()
-    } else if js_sys::Reflect::get(&value, &JsValue::from_str("expired"))
-        .ok()
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-    {
+    } else if expired {
         "This lesson was not kept. It will last for this session only.".into()
+    } else if duplicate {
+        "This lesson was already saved on this device.".into()
+    } else if conflict {
+        "This lesson could not be saved. It will last for this session only.".into()
     } else {
         "This lesson will last for this session only.".into()
     };
@@ -358,8 +371,8 @@ pub(super) fn save_settled_lesson(
 ) {
     spawn_local(async move {
         let context = match JsFuture::from(get_coach_history_context()).await {
-            Ok(context) => context,
-            Err(_) => {
+            Ok(context) if context.is_object() => context,
+            _ => {
                 set_status(CoachLessonSave {
                     saved: false,
                     message: "This lesson will last for this session only.".into(),
@@ -367,7 +380,22 @@ pub(super) fn save_settled_lesson(
                 return;
             }
         };
-        let record = serde_wasm_bindgen::to_value(&lesson).unwrap_or(JsValue::NULL);
+        let profile_id = js_string(&context, "profile_id");
+        let history_epoch = js_number(&context, "history_epoch").filter(|epoch| {
+            epoch.is_finite()
+                && *epoch >= 0.0
+                && *epoch <= 9_007_199_254_740_991.0
+                && epoch.fract() == 0.0
+        });
+        let (Some(profile_id), Some(history_epoch)) = (profile_id, history_epoch) else {
+            set_status(CoachLessonSave {
+                saved: false,
+                message: "This lesson will last for this session only.".into(),
+            });
+            return;
+        };
+        let json = serde_json::to_string(&lesson).unwrap_or_else(|_| "null".into());
+        let record = js_sys::JSON::parse(&json).unwrap_or(JsValue::NULL);
         if !record.is_object() {
             set_status(CoachLessonSave {
                 saved: false,
@@ -379,19 +407,12 @@ pub(super) fn save_settled_lesson(
             let _ = js_sys::Reflect::set(
                 object,
                 &JsValue::from_str("profile_id"),
-                &JsValue::from_str(
-                    &js_sys::Reflect::get(&context, &JsValue::from_str("profile_id"))
-                        .ok()
-                        .and_then(|value| value.as_string())
-                        .unwrap_or_else(|| "single-user".into()),
-                ),
+                &JsValue::from_str(&profile_id),
             );
             let _ = js_sys::Reflect::set(
                 object,
                 &JsValue::from_str("history_epoch"),
-                &js_sys::Reflect::get(&context, &JsValue::from_str("history_epoch"))
-                    .ok()
-                    .unwrap_or(JsValue::from(0)),
+                &JsValue::from_f64(history_epoch),
             );
         }
         match JsFuture::from(save_coach_lesson(record)).await {
@@ -431,7 +452,8 @@ pub(super) async fn latest_lesson_recap(
         "track": exercise.selected_track,
         "source_bars": source_bars,
     });
-    let material = serde_wasm_bindgen::to_value(&material).ok()?;
+    let material_json = serde_json::to_string(&material).ok()?;
+    let material = js_sys::JSON::parse(&material_json).ok()?;
     let lesson = JsFuture::from(load_latest_coach_lesson(material))
         .await
         .ok()?;

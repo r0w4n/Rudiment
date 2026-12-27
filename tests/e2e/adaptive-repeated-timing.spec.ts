@@ -1230,6 +1230,22 @@ test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, 
   await enableWrittenNoteReference(page);
   await startCoachedRun(page);
 
+  await page.evaluate(async () => {
+    const w = window as any;
+    w.__coachSaveResults = [];
+    const api = w.rudiment;
+    const orig = api.saveCoachLesson.bind(api);
+    api.saveCoachLesson = async (value: unknown) => {
+      try {
+        const r = await orig(value);
+        w.__coachSaveResults.push({ ok: true, value, r });
+        return r;
+      } catch (e: any) {
+        w.__coachSaveResults.push({ ok: false, value, e: String(e) });
+        throw e;
+      }
+    };
+  });
   expect(await drivePasses(page, {
     passes: 2,
     beatsPerPass: 4,
@@ -1237,6 +1253,13 @@ test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, 
   })).toEqual({ consumed: 8, delivered: 8 });
   await expectCoachFinished(page);
   await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.', { timeout: 15_000 });
+  const saveResults = await page.evaluate(() => (window as any).__coachSaveResults);
+  expect(saveResults).toHaveLength(1);
+  expect(saveResults[0].r).toMatchObject({ saved: true });
+  expect(await page.evaluate(async () => {
+    const lesson = (window as any).__coachSaveResults[0].value;
+    return (window as any).rudiment.loadLatestCoachLesson(lesson.material);
+  })).toMatchObject({ lesson_id: saveResults[0].value.lesson_id });
 
   // Re-enter Coach on the same material and see the dated recap.
   await page.getByRole('button', { name: 'Coach', exact: true }).click(); // off
@@ -1247,7 +1270,7 @@ test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, 
   // Forget Coach history independently of Performance history.
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Forget Coach history' }).click();
-  await page.getByRole('button', { name: 'Close settings' }).click();
+  await page.getByRole('dialog').getByLabel('Close settings').click();
   await expect(page.locator('.coach-lesson-recap')).toHaveCount(0);
 
   // A failed save leaves the lesson usable for this session only.
