@@ -36,10 +36,12 @@
 
     #[test]
     fn auto_reset_toggle_is_available_when_practice_is_idle_or_complete() {
-        assert!(auto_reset_toggle_available("idle"));
-        assert!(auto_reset_toggle_available("complete"));
+        assert!(auto_reset_toggle_available("idle", false));
+        assert!(auto_reset_toggle_available("complete", false));
+        assert!(!auto_reset_toggle_available("idle", true));
+        assert!(!auto_reset_toggle_available("complete", true));
         for active_phase in ["starting", "count_in", "running", "paused", "coach_finished"] {
-            assert!(!auto_reset_toggle_available(active_phase));
+            assert!(!auto_reset_toggle_available(active_phase, false));
         }
     }
 

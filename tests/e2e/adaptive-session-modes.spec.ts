@@ -24,7 +24,7 @@ test('transport exposes the Adaptive toggle and settings keeps configuration wit
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Coach' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Restart/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Reset toggles auto-reset/ })).toBeVisible();
 
   await page.getByRole('button', { name: 'Open settings' }).click();
   const dialog = page.locator('#settings-dialog');

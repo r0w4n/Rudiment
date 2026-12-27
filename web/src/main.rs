@@ -296,8 +296,8 @@ const RESULT_DISMISS_GRACE_MS: f64 = 500.0;
 /// expires so a double gesture never starts playback in between.
 const RESTART_DOUBLE_ACTIVATION_MS: i32 = 400;
 
-fn auto_reset_toggle_available(phase: &str) -> bool {
-    matches!(phase, "idle" | "complete")
+fn auto_reset_toggle_available(phase: &str, adaptive_session_active: bool) -> bool {
+    !adaptive_session_active && matches!(phase, "idle" | "complete")
 }
 
 /// The monotonic deadline after which a drum hit may dismiss a freshly opened
@@ -4585,7 +4585,10 @@ fn App() -> impl IntoView {
             if pending_exercise_reset.get_untracked() {
                 return;
             }
-            if auto_reset_toggle_available(&phase.get_untracked()) {
+            if auto_reset_toggle_available(
+                &phase.get_untracked(),
+                adaptive_session_active.get_untracked(),
+            ) {
                 cancel();
                 auto_reset.set(!auto_reset.get_untracked());
                 save();
@@ -4639,7 +4642,7 @@ fn App() -> impl IntoView {
     // Issue 393: the visible "Double-tap for defaults" hint only applies
     // outside idle, where Reset still restarts the active practice session.
     let restart_shows_defaults_hint = move || {
-        !auto_reset_toggle_available(&phase.get())
+        !auto_reset_toggle_available(&phase.get(), adaptive_session_active.get())
             && ((bpm.get() - default_bpm.get()).abs() > f64::EPSILON
                 || !selected_bars.get().is_empty()
                 || loops.get() != 1
@@ -6850,7 +6853,7 @@ fn App() -> impl IntoView {
             </section>
             <section class="practice-controls">
               <div class="transport">
-                <button id="restart-button" class=move || if auto_reset_toggle_available(&phase.get()) {if auto_reset_on_miss.get(){"restart-button idle-reset-toggle auto-reset-armed"}else{"restart-button idle-reset-toggle"}} else if restart_shows_defaults_hint() {"restart-button exercise-modified"} else {"restart-button"} type="button" aria-label=move || if auto_reset_toggle_available(&phase.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else if restart_shows_defaults_hint() {String::from("Restart practice. Double-tap for defaults")} else {String::from("Restart practice")} aria-pressed=move || if auto_reset_toggle_available(&phase.get()) {Some(auto_reset_on_miss.get().to_string())} else {None::<String>} aria-describedby="restart-defaults-hint" title=move || if auto_reset_toggle_available(&phase.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else {String::from("Restart practice. Double-tap, or press Shift+R, to restore exercise defaults")} on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap for defaults"</small><small class="restart-auto-reset-visible" aria-hidden="true">"Reset toggles auto-reset"</small><span id="restart-defaults-hint" class="sr-only">{move || if auto_reset_toggle_available(&phase.get()) {"Reset toggles auto-reset"} else {"Double-tap to restore exercise defaults, or press Shift+R."}}</span></button>
+                <button id="restart-button" class=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {if auto_reset_on_miss.get(){"restart-button idle-reset-toggle auto-reset-armed"}else{"restart-button idle-reset-toggle"}} else if restart_shows_defaults_hint() {"restart-button exercise-modified"} else {"restart-button"} type="button" aria-label=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else if restart_shows_defaults_hint() {String::from("Restart practice. Double-tap for defaults")} else {String::from("Restart practice")} aria-pressed=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {Some(auto_reset_on_miss.get().to_string())} else {None::<String>} aria-describedby="restart-defaults-hint" title=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else {String::from("Restart practice. Double-tap, or press Shift+R, to restore exercise defaults")} on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap for defaults"</small><small class="restart-auto-reset-visible" aria-hidden="true">"Reset toggles auto-reset"</small><span id="restart-defaults-hint" class="sr-only">{move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {"Reset toggles auto-reset"} else {"Double-tap to restore exercise defaults, or press Shift+R."}}</span></button>
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),"coach_finished"=>String::from("Retry Coach check"),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume","coach_finished"=>"Retry Coach check",_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Coach" title="Coach" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Coach"</span></span></button>
               {coach_ui::coach_status_view(coach_ui::CoachStatusInputs {

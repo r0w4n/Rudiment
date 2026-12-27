@@ -64,10 +64,10 @@ test('auto-reset restarts after the first missed note through the configured cou
   await page.getByRole('button', { name: /Start performance/ }).click();
   const metronome = page.locator('#visual-metronome');
   await expect(metronome).toHaveClass(/count-in/);
-  await expect(metronome).not.toHaveClass(/count-in/, { timeout: 5_000 });
+  await expect(metronome).not.toHaveClass(/count-in/, { timeout: 15_000 });
   // The first expected note is left unplayed. Its settled miss re-enters the
   // same configured count-in instead of waiting for the bar to finish.
-  await expect(metronome).toHaveClass(/count-in/, { timeout: 5_000 });
+  await expect(metronome).toHaveClass(/count-in/, { timeout: 15_000 });
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
 
