@@ -153,6 +153,8 @@ test('Restart after leaving Coach keeps the chosen tempo (issue 248)', async ({ 
   await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.visual-metronome-label')).toHaveText('90 BPM');
 
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await page.getByRole('button', { name: /Restart/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect(page.locator('.visual-metronome-label')).toHaveText('90 BPM');
@@ -163,6 +165,8 @@ test('Restart with Adaptive Mode already off keeps the tempo set before it (issu
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountInForRestartTempo(page);
 
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   // Each round sets a fresh tempo before Restart so the preserved value must
   // be the tempo the user practised at, not merely a stale label.
   for (const tempo of ['90', '75']) {
@@ -170,5 +174,6 @@ test('Restart with Adaptive Mode already off keeps the tempo set before it (issu
     await page.getByRole('button', { name: /Restart/ }).click();
     await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
     await expect(page.locator('.visual-metronome-label')).toHaveText(`${tempo} BPM`);
+    await page.waitForTimeout(450);
   }
 });

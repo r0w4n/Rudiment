@@ -37,10 +37,12 @@ async function disableCountIn(page: Page) {
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-test('the transport shows exactly three controls and Restart is icon-only', async ({ page }) => {
+test('the transport shows three controls and Reset stays icon-only with an accessible label', async ({ page }) => {
   await openApp(page);
   await expect(restartButton(page)).toBeVisible();
-  await expect(restartButton(page)).toHaveAccessibleName('Restart practice');
+  await expect(restartButton(page)).toHaveAccessibleName(
+    'Reset toggles auto-reset. Auto-reset is off',
+  );
   // Icon-only: the accessible name comes from the label, not visible text.
   await expect(restartButton(page)).not.toContainText('Restart');
   await expect(restartButton(page).locator('svg.lucide')).toHaveCount(1);

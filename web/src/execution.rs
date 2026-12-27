@@ -11,11 +11,11 @@ use rudiment_core::learning::{
     NoteTimingRecord, PracticeConditions,
 };
 use rudiment_core::practice::{
-    BarSelection, BarSequence, CountIn, ExecutionStart, SeamlessTransition, Tempo,
+    BarSelection, BarSequence, CountIn, ExecutionStart, ScoringHit, SeamlessTransition, Tempo,
 };
 use rudiment_core::{
     DEFAULT_MATCH_MS, Exercise, Instrument, Judgement, ObservedHit, SCORING_INVALID_HIT_PENALTY,
-    SCORING_VERSION, SessionSummary, TempoChange, elapsed_ms_at_beat,
+    SCORING_VERSION, ScoringFeedback, SessionSummary, TempoChange, elapsed_ms_at_beat,
     performance_rating_with_perfect,
 };
 #[cfg(test)]
@@ -67,6 +67,35 @@ pub(super) fn count_in_hit_is_scorable(
     first_hit_ms: f64,
 ) -> bool {
     scorer_active && timestamp_ms >= first_hit_ms - DEFAULT_MATCH_MS
+}
+
+/// Whether one of this run's first two expected notes settled as a miss with
+/// no drum strike of any instrument inside its scoring window.
+pub(super) fn first_two_note_missed(
+    feedback: &[ScoringFeedback],
+    expected: &[ScoringHit],
+    observed: &[ObservedHit],
+    latency_ms: f64,
+) -> bool {
+    feedback.iter().any(|entry| {
+        let result = &entry.result;
+        if !entry.confirmed
+            || !result.missed
+            || !expected
+                .iter()
+                .take(2)
+                .any(|hit| result.expected_id.as_deref() == Some(hit.id.presentation_id().as_str()))
+        {
+            return false;
+        }
+        let Some(target_ms) = result.expected_timestamp_ms else {
+            return false;
+        };
+        !observed.iter().any(|hit| {
+            let calibrated_ms = hit.timestamp_ms - latency_ms;
+            calibrated_ms.is_finite() && (calibrated_ms - target_ms).abs() <= result.window_ms
+        })
+    })
 }
 
 /// Resolve the start of a deferred adaptive attempt at its handoff boundary.

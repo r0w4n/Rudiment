@@ -1207,6 +1207,8 @@ test('Highway replaces a target and clears it on restart and exercise change', a
   await setTarget(second, 1, 'Bar 1: Place the second snare with the pulse.');
   await expectHighwayTarget(page, 'snare', 1, 'Bar 1: Place the second snare with the pulse.');
 
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await page.locator('.restart-button').click();
   await expectNoRepeatedTargetMarker(page);
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
