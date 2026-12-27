@@ -12,8 +12,9 @@ use rudiment_core::learning::{
 use rudiment_core::learning::{
     CanonicalWindows, DecisionGuidance, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy,
     DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, ExplanationCode,
-    LearningState, MetronomeSupport, PracticeConditions, PracticeMode, TrialSession, TrialStage,
-    bar_patterns,
+    LearningState, MetronomeSupport, NoteTimingOutcome, PracticeConditions, PracticeMode,
+    RepeatedTimingTarget, TrialSession, TrialStage, bar_patterns, instrument_label, placement_word,
+    times_word,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
@@ -171,8 +172,8 @@ use live_feedback::{merge_live_feedback, remove_drained_events};
 use midi::ReferenceDrumNote;
 use midi::{
     MidiConfigSection, MidiEnvelope, MidiPort, articulation_key, default_midi_bindings,
-    input_setup_revision, instrument_key, instrument_label, learned_articulation,
-    midi_learn_disarmed_by_close, reference_drum_notes,
+    input_setup_revision, instrument_key, learned_articulation, midi_learn_disarmed_by_close,
+    reference_drum_notes,
 };
 use pathway_ui::restore_learning_paths_focus;
 use presentation::{metronome_indicator_groups, presentation_exercise};
@@ -404,6 +405,8 @@ extern "C" {
     fn set_selected_bars(bars: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = setAdaptiveFocusBar)]
     fn set_adaptive_focus_bar(bar: JsValue);
+    #[wasm_bindgen(js_namespace = rudiment, js_name = setRepeatedTarget)]
+    fn set_repeated_target(target: JsValue);
     #[wasm_bindgen(js_namespace = rudiment, js_name = bindScoreSelection)]
     fn bind_score_selection(callback: &Function);
     #[wasm_bindgen(js_namespace = rudiment, js_name = scrollScoreToBeat)]
@@ -632,6 +635,33 @@ fn performance_now_ms() -> f64 {
 
 fn json_compatible<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+}
+
+/// The repeated timing target's accessible instruction, identical to the
+/// sentence the boundary guidance renders for it (C05b4, #680). Notation
+/// reads this string verbatim, so the marked note and the announced target
+/// can never disagree.
+fn repeated_target_sentence(target: RepeatedTimingTarget, metronome: MetronomeSupport) -> String {
+    if target.direction == NoteTimingOutcome::Missed {
+        format!(
+            "Bar {}: The {} on beat {} was missed {}. Play it on beat {}.",
+            target.bar + 1,
+            instrument_label(target.instrument),
+            target.beat_label(),
+            times_word(target.observed_count),
+            target.beat_label(),
+        )
+    } else {
+        format!(
+            "Bar {}: The {} on beat {} landed {} {}. Place it with the {}.",
+            target.bar + 1,
+            instrument_label(target.instrument),
+            target.beat_label(),
+            target.direction.direction_word(),
+            times_word(target.observed_count),
+            placement_word(metronome),
+        )
+    }
 }
 
 fn restore_stats_focus() {
@@ -3706,6 +3736,11 @@ fn App() -> impl IntoView {
         progress.set(-1.0);
         timeline_beat.set(-1.0);
         clear_score_feedback();
+        // Reset ends the displayed remediation moment without changing the
+        // adaptive session's pedagogical state. Clear renderer state directly:
+        // a score re-render must not resurrect the prior target from a stale
+        // JS cache before the next settled decision arrives.
+        set_repeated_target(JsValue::NULL);
         phase.set("idle".into());
         // Reset restarts the current activity, not the adaptive session: keep
         // the active session's controller, bars, tempo and loop scope so the
@@ -4134,6 +4169,7 @@ fn App() -> impl IntoView {
                         &current_exercise.content_hash,
                         current_exercise.selected_track,
                     );
+                    controller.set_source_note_order(&current_exercise.hits);
                     let decision = controller.start();
                     adaptive_original_bpm.set(target_bpm);
                     adaptive_original_loops.set(loops.get_untracked());
@@ -5380,6 +5416,13 @@ fn App() -> impl IntoView {
             set_selected_bars(value);
         }
     });
+    Effect::new(move |previous: Option<(Vec<usize>, Option<String>)>| {
+        let comparison = (selected_bars.get(), selected_midi.get());
+        if previous.is_some_and(|previous| previous != comparison) {
+            set_repeated_target(JsValue::NULL);
+        }
+        comparison
+    });
     // Adaptive remediation focus (issue 195): while adaptive training guides
     // single-bar practice, the notation emphasises the active remediation bar
     // and subdues every other bar, including completed and upcoming ones.
@@ -5400,6 +5443,39 @@ fn App() -> impl IntoView {
             .and_then(|status| status.bars.first().copied());
         if let Ok(value) = json_compatible(&focus) {
             set_adaptive_focus_bar(value);
+        }
+    });
+    // C05b4 (#680): mark the one Rust-selected repeated timing target on the
+    // authored expected note in notation. The Rust decision owns the target
+    // identity (source bar, within-bar micro-beat position, instrument and
+    // authored order) and its instruction; notation only engraves a non-colour
+    // ring with the accessible instruction beside that note. Only a target
+    // from an active adaptive session is marked; exiting Coach, stopping,
+    // changing exercise or comparison, or any decision without a repeated
+    // target clears it, because the status the effect tracks becomes `None`
+    // or loses the target. Switching score views does not pass through this
+    // state, so the active marker survives view changes and is re-engraved on
+    // re-render by the notation module itself.
+    Effect::new(move |_| {
+        let session_active = adaptive_session_active.get();
+        let target = adaptive_status
+            .get()
+            .filter(|_status| session_active)
+            .and_then(|status| {
+                status.guidance.as_ref().and_then(|guidance| {
+                    guidance.repeated_timing.map(|target| {
+                        serde_json::json!({
+                            "bar": target.bar,
+                            "offset_micro_beats": target.offset_micro_beats,
+                            "instrument": target.instrument,
+                            "authored_order": target.authored_order,
+                            "instruction": repeated_target_sentence(target, guidance.next.metronome),
+                        })
+                    })
+                })
+            });
+        if let Ok(value) = json_compatible(&target) {
+            set_repeated_target(value);
         }
     });
     // The transition announcement (issue 208) lives only in the count-in

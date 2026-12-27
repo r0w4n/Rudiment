@@ -42,6 +42,46 @@ function fourBarSnareMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
+function fourBarPolyphonicMidi(duplicateSnare: boolean): Buffer {
+  const ppq = 480;
+  const header = Buffer.alloc(14);
+  header.write('MThd', 0);
+  header.writeUInt32BE(6, 4);
+  header.writeUInt16BE(0, 8);
+  header.writeUInt16BE(1, 10);
+  header.writeUInt16BE(ppq, 12);
+  const varLen = (value: number): number[] => {
+    const bytes = [value & 0x7f];
+    for (let rest = value >> 7; rest > 0; rest >>= 7) bytes.unshift((rest & 0x7f) | 0x80);
+    return bytes;
+  };
+  // Two snares with different authored pitches plus a closed hat share bar 3
+  // beat 3. The renderer must distinguish the selected second snare head from
+  // both the first snare and the stable simultaneous hat.
+  const events: { tick: number; order: number; bytes: number[] }[] = [];
+  for (let beat = 0; beat < 16; beat += 1) {
+    const notes = beat === 10 ? (duplicateSnare ? [38, 37, 42] : [38, 42])
+      : beat === 11 && !duplicateSnare ? [] : [38];
+    for (const [index, note] of notes.entries()) {
+      events.push({ tick: beat * ppq, order: index + 1, bytes: [0x99, note, 100] });
+      events.push({ tick: beat * ppq + ppq / 2, order: 0, bytes: [0x89, note, 0] });
+    }
+  }
+  events.sort((left, right) => left.tick - right.tick || left.order - right.order);
+  const track: number[] = [0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, 0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08];
+  let previousTick = 0;
+  for (const event of events) {
+    track.push(...varLen(event.tick - previousTick), ...event.bytes);
+    previousTick = event.tick;
+  }
+  track.push(...varLen(ppq / 2), 0xff, 0x2f, 0x00);
+  const trackData = Buffer.from(track);
+  const trackHeader = Buffer.alloc(8);
+  trackHeader.write('MTrk', 0);
+  trackHeader.writeUInt32BE(trackData.length, 4);
+  return Buffer.concat([header, trackHeader, trackData]);
+}
+
 function fourBarMixedDrumMidi(): Buffer {
   const ppq = 480;
   const header = Buffer.alloc(14);
@@ -124,7 +164,13 @@ function fourBarKickHatMidi(bpm = 120): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-async function importExercise(page: Page, mixedDrums = false, kickHatVoices = false, kickHatBpm = 120): Promise<void> {
+async function importExercise(
+  page: Page,
+  mixedDrums = false,
+  kickHatVoices = false,
+  kickHatBpm = 120,
+  polyphonic?: 'stable-hat' | 'duplicate-snare',
+): Promise<void> {
   await page.locator('#midi-library-trigger').click();
   const library = page.getByRole('dialog', { name: 'MIDI library' });
   const chooser = page.waitForEvent('filechooser');
@@ -132,9 +178,21 @@ async function importExercise(page: Page, mixedDrums = false, kickHatVoices = fa
   await (
     await chooser
   ).setFiles({
-    name: kickHatVoices ? 'four-bar-kick-hat.mid' : mixedDrums ? 'four-bar-mixed-drums.mid' : 'four-bar-snare.mid',
+    name: polyphonic
+      ? 'four-bar-polyphonic.mid'
+      : kickHatVoices
+        ? 'four-bar-kick-hat.mid'
+        : mixedDrums
+          ? 'four-bar-mixed-drums.mid'
+          : 'four-bar-snare.mid',
     mimeType: 'audio/midi',
-    buffer: kickHatVoices ? fourBarKickHatMidi(kickHatBpm) : mixedDrums ? fourBarMixedDrumMidi() : fourBarSnareMidi(),
+    buffer: polyphonic
+      ? fourBarPolyphonicMidi(polyphonic === 'duplicate-snare')
+      : kickHatVoices
+        ? fourBarKickHatMidi(kickHatBpm)
+        : mixedDrums
+          ? fourBarMixedDrumMidi()
+          : fourBarSnareMidi(),
   });
   await expect(library).toHaveCount(0);
 }
@@ -173,10 +231,68 @@ type PassPlan = {
   earlyBeats?: number[];
   missedBeats?: number[];
   kickBeats?: number[];
-  hatBeats?: number[];
   switchInputsAfterBeat?: { beat: number; inputId: string }[];
 };
 type DriveReport = { delivered: number; consumed: number };
+
+// C05b4 (#680): the selected repeated timing target is marked on the authored
+// expected note in notation with a non-colour dashed ring and the accessible
+// instruction. The marker must exist on exactly one note: the authored
+// position the Rust target names, never the late strike, another late note,
+// a simultaneous voice, or any other score note.
+async function expectRepeatedTargetMarker(
+  page: Page,
+  expected: { bar: number; beat: number; instrument: string; authoredOrder: number; instruction: string },
+): Promise<void> {
+  const marker = page.locator(`.score-note[data-repeated-target="true"]`);
+  await expect(marker).toHaveCount(1, { timeout: 15_000 });
+  await expect(marker).toHaveAttribute('data-score-bar', String(expected.bar));
+  await expect(marker).toHaveAttribute('data-target-instrument', expected.instrument);
+  await expect(marker).toHaveAttribute('data-target-authored-order', String(expected.authoredOrder));
+  await expect(marker.locator(`.vf-notehead[data-authored-order="${expected.authoredOrder}"] > .repeated-target-ring`)).toHaveCount(1);
+  // The authored notehead position within the bar, in integer micro-beats
+  // from its source beat, matches the Rust target exactly.
+  const withinBarMicroBeats = await marker.evaluate((group) => {
+    const bar = Number((group as SVGElement).dataset.scoreBar);
+    const beat = Number((group as SVGElement).dataset.beat);
+    return { bar, beat, offsetMicro: Math.round((beat - bar * 4) * 1_000_000) };
+  });
+  expect(withinBarMicroBeats.bar).toBe(expected.bar);
+  expect(withinBarMicroBeats.offsetMicro).toBe(Math.round((expected.beat - 1) * 1_000_000));
+  // The ring is the non-colour cue and carries the accessible instruction.
+  const ring = marker.locator('.repeated-target-ring');
+  await expect(ring).toHaveCount(1);
+  await expect(ring).toHaveAttribute('aria-label', expected.instruction);
+  const geometry = await ring.evaluate((element) => {
+    const ellipse = element as SVGEllipseElement;
+    const cx = Number(ellipse.getAttribute('cx'));
+    const cy = Number(ellipse.getAttribute('cy'));
+    const rx = Number(ellipse.getAttribute('rx'));
+    const ry = Number(ellipse.getAttribute('ry'));
+    const head = ellipse.parentElement?.querySelector<SVGTextElement>(':scope > text');
+    const bounds = head?.getBBox();
+    const style = getComputedStyle(ellipse);
+    return {
+      cx,
+      cy,
+      rx,
+      ry,
+      headCx: bounds ? bounds.x + bounds.width / 2 : NaN,
+      headCy: bounds ? bounds.y + bounds.height / 2 : NaN,
+      visible: style.visibility !== 'hidden' && style.display !== 'none',
+    };
+  });
+  expect(geometry.visible).toBe(true);
+  expect(geometry.rx).toBeGreaterThan(0);
+  expect(geometry.ry).toBeGreaterThan(0);
+  expect(geometry.cx).toBeCloseTo(geometry.headCx, 3);
+  expect(geometry.cy).toBeCloseTo(geometry.headCy, 3);
+}
+
+async function expectNoRepeatedTargetMarker(page: Page): Promise<void> {
+  await expect(page.locator(`.score-note[data-repeated-target="true"]`)).toHaveCount(0);
+  await expect(page.locator('.repeated-target-ring')).toHaveCount(0);
+}
 
 // Drives whole passes of scripted MIDI snare hits against the app's own
 // reference schedule. `audioDiagnostics().referenceSchedule` exposes the
@@ -256,13 +372,14 @@ async function drivePasses(
         const schedule = diagnostics.referenceSchedule as {
           performanceTime: number;
           beat: number;
+          instrument: string;
         }[];
-        const batch: { time: number; beat: number }[] = [];
+        const batch: { time: number; beat: number; instrument: string }[] = [];
         for (const entry of schedule) {
-          const key = `${entry.performanceTime}:${entry.beat}`;
+          const key = `${entry.performanceTime}:${entry.beat}:${entry.instrument}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          batch.push({ time: entry.performanceTime, beat: entry.beat });
+          batch.push({ time: entry.performanceTime, beat: entry.beat, instrument: entry.instrument });
         }
         if (batch.length > 0 && passIndex + 1 < passes) {
           // A new run's schedule arrives as one batch; but the first batch
@@ -276,17 +393,18 @@ async function drivePasses(
             const referenceStart = fresh[0].time;
             for (const note of fresh.slice(0, beatsPerPass)) {
               const globalBeat = nextPass * beatsPerPass + note.beat;
+              const hat = note.instrument === 'closed_hat';
               pending.push({
                 dispatchTime:
                   diagnostics.originPerformanceMs +
                   (note.time - referenceStart) +
-                  (lateGlobals.has(globalBeat) ? 85 : 0) -
+                  (!hat && lateGlobals.has(globalBeat) ? 85 : 0) -
                   (earlyGlobals.has(globalBeat) ? 25 : 0),
                 beat: note.beat,
                 pass: nextPass,
                 missed: missedGlobals.has(globalBeat),
                 kick: plans[nextPass].kickBeats?.includes(note.beat) ?? false,
-                hat: plans[nextPass].hatBeats?.includes(note.beat) ?? false,
+                hat,
               });
             }
             passIndex = nextPass;
@@ -345,7 +463,7 @@ test('two comparable passes with the same late snare name it once in both views'
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');
-  await importExercise(page);
+  await importExercise(page, false, false, 120, 'stable-hat');
   await setMetronome(page, true);
   await enableWrittenNoteReference(page);
   await startCoachedRun(page);
@@ -367,8 +485,22 @@ test('two comparable passes with the same late snare name it once in both views'
     timeout: 15_000,
   });
   await expect(guidance).toContainText('Bar 3');
+  await expect(guidance).toContainText('14 of 16 on time');
   // Just that target: the second recurring position is not named.
   expect(await guidance.textContent()).not.toContain('beat 2 landed late');
+  // C05b4: the target is marked on the authored bar 3 beat 3 snare only —
+  // not the other late position (bar 4 beat 2), not any other note.
+  await expectRepeatedTargetMarker(page, {
+    bar: 2,
+    beat: 3,
+    instrument: 'snare',
+    authoredOrder: 10,
+    instruction: 'Bar 3: The snare on beat 3 landed late twice. Place it with the click.',
+  });
+  const chord = page.locator('.score-note[data-midi-notes="38,42"]');
+  await expect(chord.locator('.vf-notehead[data-authored-order="11"]')).toHaveCount(1);
+  await expect(chord.locator('.vf-notehead[data-authored-order="11"] .repeated-target-ring')).toHaveCount(0);
+  await expect(page.locator('.score-note[data-beat="13"] .repeated-target-ring')).toHaveCount(0);
   await pauseRun(page);
   // The same single line survives the view switch unchanged, in both score
   // views, with no duplicate.
@@ -387,6 +519,8 @@ test('two comparable passes with the same late snare name it once in both views'
   await expect(page.locator('.coach-guidance')).toBeVisible();
   await expect(page.locator('.coach-guidance')).toContainText('landed late twice');
   await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expectNoRepeatedTargetMarker(page);
 });
 
 test('two recurring kick misses outrank a repeated late snare in both views', async ({ page }) => {
@@ -492,6 +626,14 @@ test('two canonically missed notes name the expected source note in both views',
   const guidance = page.locator('.coach-guidance');
   const instruction = 'Bar 3: The snare on beat 3 was missed twice. Play it on beat 3.';
   await expect(guidance).toContainText(instruction, { timeout: 15_000 });
+  // C05b4: a winning repeated miss marks the absent hit's expected position.
+  await expectRepeatedTargetMarker(page, {
+    bar: 2,
+    beat: 3,
+    instrument: 'snare',
+    authoredOrder: 10,
+    instruction,
+  });
   await pauseRun(page);
   const transportBeforeViewSwitch = await page.evaluate(() => {
     const audio = (window as any).rudiment.audioDiagnostics();
@@ -548,6 +690,38 @@ test('with the click off the instruction refers to the pulse', async ({ page }) 
   await pauseRun(page);
 });
 
+test('a repeated miss in a noncontiguous selection marks the source bar', async ({ page }) => {
+  test.setTimeout(120_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput', ['alternate-kit']);
+  await page.addInitScript(() => localStorage.setItem('rudiment-midi-input', 'adaptive-kit'));
+  await page.goto('/');
+  await importExercise(page);
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).check();
+  await page.getByLabel('Bar 3', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+
+  const report = await drivePasses(page, {
+    passes: 2,
+    beatsPerPass: 8,
+    plans: [
+      { lateBeats: [], missedBeats: [6] },
+      { lateBeats: [], missedBeats: [6] },
+    ],
+  });
+  expect(report).toEqual({ consumed: 16, delivered: 14 });
+  const instruction = 'Bar 3: The snare on beat 3 was missed twice. Play it on beat 3.';
+  await expect(page.locator('.coach-guidance')).toContainText(instruction, { timeout: 15_000 });
+  await expectRepeatedTargetMarker(page, { bar: 2, beat: 3, instrument: 'snare', authoredOrder: 10, instruction });
+
+  await pauseRun(page);
+  await page.evaluate(() => (window as any).rudiment.selectMidi('alternate-kit'));
+  await expectNoRepeatedTargetMarker(page);
+});
+
 test('one comparable pass alone is a fact and names no recurrence', async ({ page }) => {
   test.setTimeout(180_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
@@ -568,6 +742,7 @@ test('one comparable pass alone is a fact and names no recurrence', async ({ pag
   await expect(guidance).toContainText('of 16 on time', { timeout: 15_000 });
   await expect(guidance).toContainText('late in bar 4');
   expect(await guidance.textContent()).not.toContain('landed late twice');
+  await expectNoRepeatedTargetMarker(page);
   await pauseRun(page);
 });
 
@@ -586,21 +761,108 @@ test('disjoint late positions across passes never earn "twice"', async ({ page }
     plans: [{ lateBeats: [10], missedBeats: [14] }, { lateBeats: [1] }],
   });
   expect(consumed).toBe(32);
+  const guidance = page.locator('.coach-guidance');
+  await expect(guidance).toContainText('One late in bar 1', { timeout: 15_000 });
   await pauseRun(page);
 
-  const guidance = page.locator('.coach-guidance');
   await expect(guidance).toHaveCount(1);
   await expect(guidance).toContainText('of 16 on time');
   const text = await guidance.textContent();
   expect(text).not.toContain('landed late twice');
   expect(text).not.toContain('The snare is landing');
   expect(text).not.toContain('Overall timing');
+  // No repeated target was selected, so no note is marked.
+  await expectNoRepeatedTargetMarker(page);
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm)).toBe(
     bpmBefore,
   );
   await page.locator('#visual-metronome').click();
   await expect(page.locator('#metronome-popover .metronome-enabled input')).toBeChecked();
   await page.getByLabel('Close metronome settings').click();
+});
+
+test('the repeated target marker survives view changes and reflow, then clears on Coach exit', async ({ page }) => {
+  test.setTimeout(240_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page);
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await startCoachedRun(page);
+
+  const thirdPass = drivePasses(page, {
+    passes: 3,
+    plans: [{ lateBeats: [10] }, { lateBeats: [10] }, { lateBeats: [10] }],
+  });
+  const instruction = 'Bar 3: The snare on beat 3 landed late twice. Place it with the click.';
+  await expect(page.locator('.coach-guidance')).toContainText(instruction, { timeout: 30_000 });
+  await expectRepeatedTargetMarker(page, { bar: 2, beat: 3, instrument: 'snare', authoredOrder: 10, instruction });
+  const revisedInstruction = 'Bar 3: The snare on beat 3 landed late three times. Place it with the click.';
+  expect(await thirdPass).toEqual({ consumed: 48, delivered: 48 });
+  await expect(page.locator('.coach-guidance')).toContainText(revisedInstruction, { timeout: 15_000 });
+  const target = { bar: 2, beat: 3, instrument: 'snare', authoredOrder: 10, instruction: revisedInstruction };
+  await expectRepeatedTargetMarker(page, target);
+  await pauseRun(page);
+
+  // The active marker survives switching to Highway and back: the notation is
+  // re-rendered on return and the ring is re-engraved from the same target.
+  await selectDisplayMode(page, 'Highway');
+  await expect(page.locator('.coach-guidance')).toContainText(revisedInstruction);
+  await selectDisplayMode(page, 'Notation');
+  await expectRepeatedTargetMarker(page, target);
+
+  // A reflow (narrow viewport forcing a different system layout) re-renders
+  // the notation; the marker is re-engraved from the unchanged target.
+  await page.setViewportSize({ width: 500, height: 900 });
+  await expectRepeatedTargetMarker(page, target);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expectRepeatedTargetMarker(page, target);
+
+  // Reset clears the displayed target without erasing adaptive session state;
+  // switching views afterward must not re-engrave stale cached target data.
+  await page.locator('.restart-button').click();
+  await expectNoRepeatedTargetMarker(page);
+  await selectDisplayMode(page, 'Highway');
+  await selectDisplayMode(page, 'Notation');
+  await expectNoRepeatedTargetMarker(page);
+
+  // Exiting Coach also leaves no stale marker.
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await expectNoRepeatedTargetMarker(page);
+});
+
+test('authored order marks the second same-position snare head, not the stable hat', async ({ page }) => {
+  await page.goto('/');
+  await importExercise(page, false, false, 120, 'duplicate-snare');
+  const firstTarget = {
+    bar: 2,
+    offset_micro_beats: 2_000_000,
+    instrument: 'snare',
+    authored_order: 10,
+    instruction: 'Bar 3: practise the first snare note.',
+  };
+  const target = { ...firstTarget, authored_order: 11, instruction: 'Bar 3: practise the second snare note.' };
+  await page.evaluate((selected) => (window as any).rudiment.setRepeatedTarget(selected), firstTarget);
+  const marked = page.locator('.score-note[data-repeated-target="true"]');
+  await expect(marked).toHaveCount(1);
+  await expect(marked).toHaveAttribute('data-target-head-index', '0');
+  await expect(marked.locator('.vf-notehead').nth(0).locator('.repeated-target-ring')).toHaveCount(1);
+
+  // Replace the target at the same score position with a distinct authored
+  // same-voice event. The ring must move to its head, not the stable hat.
+  await page.evaluate((selected) => (window as any).rudiment.setRepeatedTarget(selected), target);
+
+  await expect(marked).toHaveAttribute('data-target-authored-order', '11');
+  await expect(marked).toHaveAttribute('data-target-head-index', '1');
+  const markedHead = marked.locator('.vf-notehead').nth(1);
+  await expect(markedHead).toHaveAttribute('data-authored-order', '11');
+  await expect(markedHead.locator('.repeated-target-ring')).toHaveCount(1);
+  await expect(marked.locator('.vf-notehead').nth(0).locator('.repeated-target-ring')).toHaveCount(0);
+  await expect(marked.locator('.vf-notehead').nth(2).locator('.repeated-target-ring')).toHaveCount(0);
+  await expect(markedHead.locator('.repeated-target-ring')).toHaveAttribute('aria-label', target.instruction);
+
+  await importExercise(page, true);
+  await expectNoRepeatedTargetMarker(page);
 });
 
 test('a kick-only offset is localized and survives both score views', async ({ page }) => {
@@ -619,7 +881,6 @@ test('a kick-only offset is localized and survives both score views', async ({ p
         lateBeats: [],
         earlyBeats: [0, 2, 4, 6, 8, 10, 12, 14],
         kickBeats: [0, 2, 4, 6, 8, 10, 12, 14],
-        hatBeats: [1, 3, 5, 7, 9, 11, 13, 15],
       },
     ],
   });
@@ -629,6 +890,7 @@ test('a kick-only offset is localized and survives both score views', async ({ p
   const guidance = page.locator('.coach-guidance');
   await expect(guidance).toContainText('The kick is landing early. Place it with the click.', { timeout: 15_000 });
   expect(await guidance.textContent()).not.toContain('Overall timing');
+  await expectNoRepeatedTargetMarker(page);
   await pauseRun(page);
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.coach-guidance')).toHaveCount(1);
@@ -705,7 +967,6 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
         lateBeats: [],
         earlyBeats: [0, 2, 4, 6, 8, 10, 12],
         kickBeats: [0, 2, 4, 6, 8, 10, 12, 14],
-        hatBeats: [1, 3, 5, 7, 9, 11, 13, 15],
       },
     ],
   });
