@@ -10,11 +10,11 @@ use rudiment_core::learning::{
     TrialRestoration, baseline_accuracy_pct,
 };
 use rudiment_core::learning::{
-    CanonicalWindows, DecisionGuidance, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy,
-    DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, ExplanationCode,
-    LearningState, MetronomeSupport, NoteTimingOutcome, PracticeConditions, PracticeMode,
-    RepeatedTimingTarget, TrialSession, TrialStage, bar_patterns, instrument_label, placement_word,
-    times_word,
+    CanonicalWindows, ClickAudibility, DecisionGuidance, DiagnosisChoice, DiagnosisOutcome,
+    DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation,
+    ExplanationCode, LearningState, MetronomeSupport, NoteTimingOutcome, PracticeConditions,
+    PracticeMode, RepeatedTimingTarget, TrialSession, TrialStage, bar_patterns, instrument_label,
+    placement_word, times_word,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
@@ -2366,15 +2366,23 @@ fn App() -> impl IntoView {
             // and the input identity with the run for honest attempt
             // observations. Input is captured here, not at settlement,
             // because the learner can change MIDI ports during playback.
-            let coach_click = adaptive_controller_for_handoff
-                .borrow()
-                .as_ref()
-                .filter(|_| adaptive_session_for_launch.get_untracked())
-                .and_then(AdaptiveSession::requested_click);
-            let retry_with_eighth_click = coach_retry_with_eighth_click.get_untracked();
-            let (click_enabled, click_subdivision) = if retry_with_eighth_click {
-                (true, Subdivision::Eighth.steps())
-            } else if let Some((support, steps)) = coach_click {
+            let click_audibility = ClickAudibility::new(
+                click_mix.get_untracked(),
+                beat_pattern.get_untracked(),
+                gap_cycle.get_untracked(),
+            );
+            let coach_click = {
+                let mut controller = adaptive_controller_for_handoff.borrow_mut();
+                let adaptive = adaptive_session_for_launch.get_untracked();
+                if adaptive && let Some(session) = controller.as_mut() {
+                    session.set_click_audibility(click_audibility);
+                }
+                controller
+                    .as_ref()
+                    .filter(|_| adaptive)
+                    .and_then(AdaptiveSession::requested_click)
+            };
+            let (click_enabled, click_subdivision) = if let Some((support, steps)) = coach_click {
                 (support != MetronomeSupport::Off, steps.max(1))
             } else {
                 (
@@ -4326,6 +4334,9 @@ fn App() -> impl IntoView {
                     );
                     controller.set_source_note_order(&current_exercise.hits);
                     controller.set_patterns(&current_exercise);
+                    controller
+                        .set_retry_with_eighth_click(coach_retry_with_eighth_click.get_untracked());
+                    coach_retry_with_eighth_click.set(false);
                     let decision = controller.start();
                     adaptive_original_bpm.set(target_bpm);
                     if !adaptive_session_active.get_untracked() {
@@ -4569,6 +4580,7 @@ fn App() -> impl IntoView {
             adaptive_bars.set(None);
             adaptive_status.set(None);
             adaptive_splash.set(None);
+            coach_retry_with_eighth_click.set(false);
             controller.borrow_mut().take();
             filler.borrow_mut().take();
             placeholder.set(false);
@@ -5169,6 +5181,7 @@ fn App() -> impl IntoView {
                     adaptive_session_active.set(false);
                     adaptive_bars.set(None);
                     adaptive_status.set(None);
+                    coach_retry_with_eighth_click.set(false);
                 }
             }
             if !error.is_empty() {
@@ -5265,6 +5278,7 @@ fn App() -> impl IntoView {
                         adaptive_session_active.set(false);
                         adaptive_bars.set(None);
                         adaptive_status.set(None);
+                        coach_retry_with_eighth_click.set(false);
                         adaptive_controller_for_path.borrow_mut().take();
                         selected_bars.set(vec![]);
                         loops.set(1);

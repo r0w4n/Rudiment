@@ -470,6 +470,7 @@ for (const scenario of [
   { name: 'off', enabled: false, steps: 4, countIn: '0', assisted: true },
   { name: 'quarter', enabled: true, steps: 1, countIn: '1', assisted: true },
   { name: 'eighth', enabled: true, steps: 2, countIn: '0', assisted: false },
+  { name: 'eighth triplet', enabled: true, steps: 3, countIn: '1', assisted: true },
   { name: 'sixteenth', enabled: true, steps: 4, countIn: '1', assisted: false },
 ]) {
   test(`Coach offbeat drill checks and restores a ${scenario.name} click`, async ({ page }) => {
@@ -492,6 +493,25 @@ for (const scenario of [
       passes: 5,
       beatsPerPass: 8,
       plans: [late, late, late, clean, scenario.assisted ? late : clean],
+    });
+    await page.evaluate(() => {
+      const runtime = window as any;
+      runtime.__offbeatUnmatchedMarkers = 0;
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type !== 'childList') continue;
+          for (const node of record.addedNodes) {
+            if (
+              node instanceof Element &&
+              (node.matches('.unmatched-hit-marker') || node.querySelector('.unmatched-hit-marker'))
+            ) {
+              runtime.__offbeatUnmatchedMarkers += 1;
+            }
+          }
+        }
+      });
+      observer.observe(document.body, { subtree: true, childList: true });
+      runtime.__offbeatUnmatchedObserver = observer;
     });
     await page.locator('.start-button').click();
     const status = page.locator('.adaptive-status');
@@ -520,15 +540,31 @@ for (const scenario of [
     // A late outgoing hit from focused pass 1 drains into pass 2 while the
     // targeted click stays active.
     await expect(status).toContainText('Focused pass 2 of 2');
+    // The outgoing focused pass's drained final strike is matched once as Late
+    // to that attempt: its settled observation reports one late, not missed.
+    await expect(guidance).toContainText('7 of 8 on time.');
+    await expect(guidance).toContainText('One late in bar 1.');
+    expect(await guidance.textContent()).not.toMatch(/\b(missed|extra)\b/);
     await expect.poll(click).toEqual({
       enabled: true,
       positions: positions(scenario.assisted ? 2 : scenario.steps),
     });
     await expect(status).toContainText('Play the original selection once');
+    // The successor focused pass is clean: the drained strike did not become
+    // one of its hits or an extra.
+    await expect(guidance).toContainText('8 of 8 on time.');
+    expect(await guidance.textContent()).not.toMatch(/\b(late|missed|extra)\b/);
     await expect(guidance).not.toContainText(instruction);
     await expect.poll(click).toEqual({ enabled: scenario.enabled, positions: positions(scenario.steps) });
     expect(await playback).toEqual({ consumed: 40, delivered: 40 });
     await expectCoachFinished(page);
+    expect(
+      await page.evaluate(() => {
+        const runtime = window as any;
+        runtime.__offbeatUnmatchedObserver?.disconnect();
+        return runtime.__offbeatUnmatchedMarkers as number;
+      }),
+    ).toBe(0);
     await expect(status).toContainText(scenario.assisted ? '7 of 8 on time (was 7)' : '8 of 8 on time (was 7). Held.');
     if (scenario.assisted) {
       await expect(status).toContainText('assisted');
@@ -550,6 +586,107 @@ for (const scenario of [
     }
   });
 }
+
+test('a muted offbeat click falls back to the marked-target drill', async ({ page }) => {
+  test.setTimeout(75_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page, false, false, 120, undefined, 1, true);
+  await setMetronome(page, true);
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover .metronome-subdivision select').selectOption('2');
+  await page.locator('#metronome-popover .metronome-mix summary').click();
+  await page.locator('#metronome-popover .metronome-mix-grid label', { hasText: 'Offbeat eighth' })
+    .locator('input')
+    .evaluate((element) => {
+      (element as HTMLInputElement).value = '0';
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  await setCountIn(page, '0');
+  await page.getByLabel('Close metronome settings').click();
+  await enableWrittenNoteReference(page);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.selectedMidiInputId())).toBe('adaptive-kit');
+  await page.getByRole('button', { name: 'Coach' }).click();
+
+  const late = { lateBeats: [3.5] };
+  const clean = { lateBeats: [] };
+  const playback = drivePasses(page, {
+    passes: 5,
+    beatsPerPass: 8,
+    plans: [late, late, clean, clean, clean],
+  });
+  await page.locator('.start-button').click();
+  const status = page.locator('.adaptive-status');
+  const guidance = page.locator('.coach-guidance');
+  const instruction = 'Count 1 and 2 and. I’ll play the offbeats this time.';
+  const click = () => page.evaluate(() => {
+    const audio = (window as any).rudiment.audioDiagnostics();
+    const entries = audio.metronomeClickSchedule
+      .filter((event: { performanceTime: number; beat: number }) =>
+        event.performanceTime >= audio.originPerformanceMs - 40 && event.beat >= 0 && event.beat < 1)
+      .map((event: { beat: number; level: number }) => ({ beat: event.beat, level: event.level }));
+    return { enabled: audio.runMetronome, entries };
+  });
+
+  await expect(status).toContainText('Focused pass 1 of 2', { timeout: 20_000 });
+  await expect(guidance).toContainText('landed late twice');
+  await expect(guidance).not.toContainText(instruction);
+  await expect.poll(async () => (await click()).entries).toEqual([
+    { beat: 0, level: 1 },
+    { beat: 0.5, level: 0 },
+  ]);
+  await expect(status).toContainText('Play the original selection once');
+  expect(await playback).toEqual({ consumed: 40, delivered: 40 });
+  await expectCoachFinished(page);
+  await expect(status).toContainText('8 of 8 on time (was 7). Held.');
+  expect(await status.textContent()).not.toContain('assisted');
+});
+
+test('an assisted retry click does not survive an exercise reset', async ({ page }) => {
+  test.setTimeout(75_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page, false, false, 120, undefined, 1, true);
+  await setMetronome(page, false);
+  await enableWrittenNoteReference(page);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.selectedMidiInputId())).toBe('adaptive-kit');
+  await page.getByRole('button', { name: 'Coach' }).click();
+
+  const late = { lateBeats: [3.5] };
+  const clean = { lateBeats: [] };
+  const playback = drivePasses(page, {
+    passes: 5,
+    beatsPerPass: 8,
+    plans: [late, late, clean, clean, late],
+  });
+  await page.locator('.start-button').click();
+  const status = page.locator('.adaptive-status');
+  const click = () => page.evaluate(() => {
+    const audio = (window as any).rudiment.audioDiagnostics();
+    const firstBeat = audio.metronomeClickSchedule
+      .filter((event: { performanceTime: number; beat: number }) =>
+        event.performanceTime >= audio.originPerformanceMs - 40 && event.beat >= 0 && event.beat < 1)
+      .map((event: { beat: number }) => event.beat);
+    return { enabled: audio.runMetronome, positions: [...new Set<number>(firstBeat)] };
+  });
+
+  expect(await playback).toEqual({ consumed: 40, delivered: 40 });
+  await expectCoachFinished(page);
+  await page.getByRole('button', { name: 'Retry with eighth-note click' }).click();
+  await expect.poll(click).toEqual({ enabled: true, positions: [0, 0.5] });
+  await page.keyboard.press('Shift+R');
+  const dialog = page.locator('#reset-exercise-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Reset exercise' }).click();
+  await expect(dialog).toHaveCount(0);
+  // A drum hit starts a fresh lesson from idle: it uses the saved off click,
+  // not the cancelled retry's eighth-note click.
+  await page.keyboard.press('j');
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await expect.poll(click).toEqual({ enabled: false, positions: [0] });
+  await expect(status).toBeVisible();
+  await page.getByRole('button', { name: 'Pause' }).click();
+});
 
 test('two clean four-note passes finish without starting a third attempt', async ({ page }) => {
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');

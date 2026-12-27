@@ -58,8 +58,9 @@ pub use mechanisms::{
 };
 pub use observation::{
     AttemptObservation, AttemptOutcome, BarObservation, BarPattern, BarRange,
-    CanonicalAttemptResult, CanonicalWindows, MetronomeSupport, MusicalPattern, NoteTimingOutcome,
-    NoteTimingRecord, ObservationReplay, PatternNote, PatternSignature, PracticeConditions,
+    CanonicalAttemptResult, CanonicalWindows, ClickAudibility, MetronomeSupport, MusicalPattern,
+    NoteTimingOutcome, NoteTimingRecord, ObservationReplay, PatternNote, PatternSignature,
+    PracticeConditions,
 };
 pub use patterns::{
     AreaLocalisation, LocalisationKind, PatternEvidenceGroup, PatternOccurrence,

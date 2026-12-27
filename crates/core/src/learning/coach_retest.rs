@@ -43,6 +43,14 @@ pub(super) fn straight_eighth_offbeat(
     {
         return false;
     }
+    let target_beat = (target.offset_micro_beats / MICRO_BEAT) as usize;
+    if observation
+        .click_audibility
+        .as_ref()
+        .is_some_and(|audibility| !audibility.half_beat_audible(target_beat))
+    {
+        return false;
+    }
 
     let complete_grid = |bar| {
         let Some(BarPattern {
@@ -309,5 +317,43 @@ mod tests {
             non_late,
             BarRange::new(2, 2),
         ));
+    }
+
+    #[test]
+    fn targeted_eighth_click_requires_an_audible_half_beat() {
+        use crate::learning::ClickAudibility;
+        use crate::practice::{BeatPattern, BeatState, ClickMix, GapCycle};
+
+        let observation = straight_eighth_observation();
+        let prior = observation.note_timing.clone();
+        let eligible = |audibility: ClickAudibility| {
+            let mut observation = observation.clone();
+            observation.click_audibility = Some(audibility);
+            straight_eighth_offbeat(&observation, &prior, target(), BarRange::new(2, 2))
+        };
+        assert!(eligible(ClickAudibility::default()));
+
+        let mut muted_mix = ClickMix::default();
+        muted_mix.subdivisions[0] = 0.0;
+        assert!(!eligible(ClickAudibility::new(
+            muted_mix,
+            BeatPattern::default(),
+            GapCycle::default(),
+        )));
+
+        let mut muted_beat = BeatPattern::default();
+        muted_beat.set(0, BeatState::Muted);
+        assert!(!eligible(ClickAudibility::new(
+            ClickMix::default(),
+            muted_beat,
+            GapCycle::default(),
+        )));
+
+        let quiet_gap = GapCycle::new(2, 1).expect("valid gap cycle");
+        assert!(!eligible(ClickAudibility::new(
+            ClickMix::default(),
+            BeatPattern::default(),
+            quiet_gap,
+        )));
     }
 }

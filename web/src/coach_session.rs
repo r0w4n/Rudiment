@@ -3,10 +3,10 @@ use crate::coach_status::splash_bpm;
 use crate::coach_trend::CompletedTimingTrend;
 use crate::{AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings};
 use rudiment_core::learning::{
-    AttemptObservation, AttemptQuality, BarRange, CoachSpeedControls, DecisionGuidance,
-    LearningPolicyConfig, LearningSession, MetronomeRequest, MetronomeSupport, PracticeConditions,
-    PracticeIntent, PracticeScope, PrecisionCommand, PrecisionMechanism, PrecisionRequest,
-    SteadyCoachPolicy, TempoRequest,
+    AttemptObservation, AttemptQuality, BarRange, ClickAudibility, CoachSpeedControls,
+    DecisionGuidance, LearningPolicyConfig, LearningSession, MetronomeRequest, MetronomeSupport,
+    PracticeConditions, PracticeIntent, PracticeScope, PrecisionCommand, PrecisionMechanism,
+    PrecisionRequest, SteadyCoachPolicy, TempoRequest,
 };
 use rudiment_core::{ExpectedHit, SessionSummary};
 use std::collections::BTreeMap;
@@ -138,6 +138,8 @@ pub(super) struct AdaptiveSession {
     selected_track: usize,
     source_note_order: Option<BTreeMap<String, usize>>,
     patterns: Vec<rudiment_core::learning::BarPattern>,
+    click_audibility: ClickAudibility,
+    retry_with_eighth_click: bool,
     attempt: u64,
     phase: AdaptivePhase,
     current_bpm: f64,
@@ -206,6 +208,8 @@ impl AdaptiveSession {
             selected_track: 0,
             source_note_order: None,
             patterns: Vec::new(),
+            click_audibility: ClickAudibility::default(),
+            retry_with_eighth_click: false,
             attempt: 0,
             phase: AdaptivePhase::Inactive,
             current_bpm: target_bpm,
@@ -239,10 +243,24 @@ impl AdaptiveSession {
         self.patterns = rudiment_core::learning::bar_patterns(exercise, &self.selection);
     }
 
-    /// Click conditions the latest learning decision requested for the next
-    /// attempt. The Coach applies them to the run it launches without
-    /// mutating the player's saved click preferences.
+    pub(super) fn set_click_audibility(&mut self, audibility: ClickAudibility) {
+        self.click_audibility = audibility;
+    }
+
+    /// Scope the assisted eighth-note click retry to this lesson until it
+    /// completes or the session is cancelled.
+    pub(super) fn set_retry_with_eighth_click(&mut self, enabled: bool) {
+        self.retry_with_eighth_click = enabled;
+    }
+
+    /// Click conditions requested for the next attempt: the assisted retry
+    /// click while that retry lesson owns the session, otherwise the latest
+    /// learning decision's guidance. The Coach applies them to the run it
+    /// launches without mutating the player's saved click preferences.
     pub(super) fn requested_click(&self) -> Option<(MetronomeSupport, u8)> {
+        if self.retry_with_eighth_click {
+            return Some((MetronomeSupport::Subdivision, 2));
+        }
         let guidance = &self.learning.state().last_decision()?.guidance;
         Some((guidance.next.metronome, guidance.next.click_subdivision))
     }
@@ -456,6 +474,7 @@ impl AdaptiveSession {
             .filter(|pattern| performed.contains(&pattern.bar))
             .cloned()
             .collect();
+        observation.click_audibility = Some(self.click_audibility.clone());
         observation
     }
 

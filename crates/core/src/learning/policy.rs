@@ -1192,8 +1192,7 @@ impl LearningPolicy for SteadyCoachPolicy {
                 format!("bars {} into {}", range.start + 1, range.end + 1)
             };
             next.scope = PracticeScope::Section(range);
-            let eighth_click_assisted = observation.conditions.metronome
-                != MetronomeSupport::Subdivision
+            let eighth_click_assisted = !straight_eighth_click_active(observation.conditions)
                 && prior.is_some_and(|prior| {
                     straight_eighth_offbeat(observation, &prior.note_timing, target, range)
                 });
@@ -1291,6 +1290,15 @@ pub fn requested_tolerance(request: PrecisionRequest) -> Option<f64> {
         PrecisionRequest::Hold => None,
         PrecisionRequest::SetToleranceMs(tolerance) => Some(tolerance),
     }
+}
+
+/// Whether the active click grid already supplies the marked half-beat click.
+/// Triplet grids (`Subdivision/3`) sound at thirds of a beat, not at the
+/// straight eighth, so they do not count as already supporting it.
+fn straight_eighth_click_active(conditions: PracticeConditions) -> bool {
+    conditions.metronome == MetronomeSupport::Subdivision
+        && conditions.click_subdivision > 1
+        && conditions.click_subdivision.is_multiple_of(2)
 }
 
 fn set_metronome_request(
@@ -1543,6 +1551,7 @@ mod tests {
             (MetronomeSupport::Off, 1, true),
             (MetronomeSupport::Click, 1, true),
             (MetronomeSupport::Subdivision, 2, false),
+            (MetronomeSupport::Subdivision, 3, true),
             (MetronomeSupport::Subdivision, 4, false),
         ] {
             let mut session =
