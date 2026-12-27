@@ -169,7 +169,7 @@
 
     #[test]
     fn full_reset_discards_the_focused_trial_without_restoring_its_context() {
-        // #393: confirming a full reset while a focused trial runs must not
+        // #393: a full reset while a focused trial runs must not
         // leave the trial alive to restore its pre-trial tempo, selection and
         // loops on Exit or at the next boundary.
         let conditions = PracticeConditions::new(45.0, MetronomeSupport::Off, 30.0, 80.0);
