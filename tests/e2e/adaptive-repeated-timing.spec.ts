@@ -527,10 +527,19 @@ for (const scenario of [
       await expect(status).toContainText('assisted');
       await expect(status).toContainText('Retry the full selection with an eighth-note click');
       const retry = page.getByRole('button', { name: 'Retry with eighth-note click' });
+      const retryPlayback = drivePasses(page, {
+        passes: 2,
+        beatsPerPass: 8,
+        plans: [{ lateBeats: [] }, { lateBeats: [] }],
+      });
       await retry.click();
       await expect.poll(click).toEqual({ enabled: true, positions: positions(2) });
-      await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
-      await page.getByRole('button', { name: 'Pause' }).click();
+      await expect(status).toContainText('Pass 1 of 2', { timeout: 30_000 });
+      await expect.poll(click).toEqual({ enabled: true, positions: positions(2) });
+      expect(await retryPlayback).toEqual({ consumed: 16, delivered: 16 });
+      await expectCoachFinished(page);
+      await expect(status).toContainText('Two steady passes');
+      await expect(guidance).toContainText('8 of 8 on time');
     }
   });
 }

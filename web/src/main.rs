@@ -2372,7 +2372,6 @@ fn App() -> impl IntoView {
                 .filter(|_| adaptive_session_for_launch.get_untracked())
                 .and_then(AdaptiveSession::focused_click_subdivision);
             let retry_with_eighth_click = coach_retry_with_eighth_click.get_untracked();
-            coach_retry_with_eighth_click.set(false);
             let click_enabled =
                 coach_click.is_some() || retry_with_eighth_click || metronome.get_untracked();
             let click_subdivision = if retry_with_eighth_click {
@@ -3867,6 +3866,7 @@ fn App() -> impl IntoView {
             phase.set("idle".into());
         }
         if adaptive_session_active.get_untracked() {
+            coach_retry_with_eighth_click.set(false);
             adaptive_session_active.set(false);
             adaptive_bars.set(None);
             adaptive_status.set(None);
@@ -4679,6 +4679,7 @@ fn App() -> impl IntoView {
         bpm_signal: bpm,
         adaptive_bars_signal: adaptive_bars,
         adaptive_status_signal: adaptive_status,
+        retry_with_eighth_click: coach_retry_with_eighth_click,
         adaptive_splash_signal: adaptive_splash,
         phase,
         run_generation,

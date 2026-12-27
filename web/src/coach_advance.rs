@@ -34,6 +34,7 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) bpm_signal: RwSignal<f64>,
     pub(super) adaptive_bars_signal: RwSignal<Option<Vec<usize>>>,
     pub(super) adaptive_status_signal: RwSignal<Option<AdaptiveStatus>>,
+    pub(super) retry_with_eighth_click: RwSignal<bool>,
     pub(super) adaptive_splash_signal: RwSignal<Option<AdaptiveSplash>>,
     pub(super) phase: RwSignal<String>,
     pub(super) run_generation: RwSignal<u64>,
@@ -92,6 +93,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         bpm_signal,
         adaptive_bars_signal,
         adaptive_status_signal,
+        retry_with_eighth_click,
         adaptive_splash_signal,
         phase,
         run_generation,
@@ -209,6 +211,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
             adaptive_status_signal.set(Some(AdaptiveStatus::from_decision(&decision)));
             drop(controller_ref);
             if decision.action == AdaptiveAction::Finish {
+                retry_with_eighth_click.set(false);
                 pending_launch_for_advance.borrow_mut().take();
                 filler_active_for_advance.set(false);
                 adaptive_splash_signal.set(None);
