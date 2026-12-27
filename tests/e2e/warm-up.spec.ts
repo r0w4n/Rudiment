@@ -92,6 +92,40 @@ async function seedPriorImport(page: Page) {
   });
 }
 
+async function holdImportRestore(page: Page, hash: string) {
+  await page.addInitScript((targetHash) => {
+    let releaseRead!: () => void;
+    const readGate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    const hold = { requested: false, release: () => releaseRead() };
+    Object.defineProperty(window, '__savedImportReadHold', { configurable: true, value: hold });
+
+    let api: any;
+    Object.defineProperty(window, 'rudiment', {
+      configurable: true,
+      get: () => api,
+      set: (value) => {
+        api = value;
+        const loadImport = value.loadImport;
+        value.loadImport = async (requestedHash: string) => {
+          if (requestedHash === targetHash) {
+            hold.requested = true;
+            await readGate;
+          }
+          return loadImport(requestedHash);
+        };
+        Object.defineProperty(window, 'rudiment', {
+          configurable: true,
+          enumerable: true,
+          writable: true,
+          value,
+        });
+      },
+    });
+  }, hash);
+}
+
 onboardingTest('a new player can generate one foundational warm-up from startup', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
@@ -177,6 +211,21 @@ test('a restored import does not override a personalized warm-up', async ({ page
   await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
 });
 
+test('a current exercise choice supersedes a delayed restored import', async ({ page }) => {
+  await page.goto('/');
+  await seedPriorImport(page);
+  await holdImportRestore(page, 'startup-prior-import');
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__savedImportReadHold?.requested);
+
+  await page.locator('#midi-library-trigger').click();
+  await page.locator('.bundled-entry .library-load').filter({ hasText: 'Singles - eighths' }).click();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - eighths');
+
+  await page.evaluate(() => (window as any).__savedImportReadHold.release());
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - eighths');
+});
+
 test('a missing restored import does not block the saved learning path', async ({ page }) => {
   await page.goto('/');
   await saveStartupPath(page);
@@ -185,10 +234,36 @@ test('a missing restored import does not block the saved learning path', async (
     await app.saveLastImport('no-longer-available');
   });
   await expect
-    .poll(async () =>
-      page.evaluate(async () => (await (window as any).rudiment.loadSettings()).lastImportHash),
-    )
+    .poll(async () => page.evaluate(async () => (await (window as any).rudiment.loadSettings()).lastImportHash))
     .toBe('no-longer-available');
+  await page.reload();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
+});
+
+test('a legacy default Foundations setting does not start an unchosen path', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
+  await page.waitForTimeout(500);
+  await page.evaluate(async () => {
+    await (window as any).rudiment.saveSettings({ learningPath: 'foundations' });
+  });
+  await page.reload();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
+});
+
+test('an explicitly saved Foundations path survives exiting its active pathway', async ({ page }) => {
+  await page.goto('/');
+  await saveStartupPath(page);
+  const modal = page.getByRole('dialog', { name: 'Learning paths' });
+  await modal.getByRole('button', { name: 'Exit Pathway · Foundations' }).click();
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const activePathway = (await (window as any).rudiment.loadSettings()).activePathway;
+        return activePathway === null || activePathway === undefined;
+      }),
+    )
+    .toBe(true);
   await page.reload();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
 });

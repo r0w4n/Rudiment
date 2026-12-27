@@ -1796,6 +1796,7 @@ fn App() -> impl IntoView {
         learning_path: selected_learning_path_saved
             .get()
             .then(|| selected_learning_path.get()),
+        learning_path_explicit: Some(selected_learning_path_saved.get()),
         active_pathway: active_pathway.get(),
         precision: Some(precision_for_snapshot.borrow().state().clone()),
         diagnosis_enabled: Some(
@@ -5843,7 +5844,12 @@ fn App() -> impl IntoView {
                 imports_restored.set(true);
                 return;
             };
-            match JsFuture::from(load_import(&hash)).await {
+            let restored_import = JsFuture::from(load_import(&hash)).await;
+            if startup_session_chosen.get_untracked() {
+                imports_restored.set(true);
+                return;
+            }
+            match restored_import {
                 Ok(value) if !value.is_null() && !value.is_undefined() => {
                     match serde_wasm_bindgen::from_value::<SavedMidiImport>(value) {
                         Ok(saved) => {
@@ -5971,6 +5977,7 @@ fn App() -> impl IntoView {
                     return;
                 }
                 let saved = recovered.settings;
+                let has_explicit_learning_path = saved.has_explicit_learning_path();
                 if !recovered.rejected.is_empty() {
                     settings_error.set(Some(format!(
                         "Ignored malformed saved settings: {}",
@@ -6044,9 +6051,10 @@ fn App() -> impl IntoView {
                 if let Some(v) = saved.adaptive {
                     adaptive_settings.set(v);
                 }
-                if let Some(v) = saved
-                    .learning_path
-                    .filter(|v| learning_paths::path(v).is_some())
+                if has_explicit_learning_path
+                    && let Some(v) = saved
+                        .learning_path
+                        .filter(|v| learning_paths::path(v).is_some())
                 {
                     selected_learning_path.set(v);
                     selected_learning_path_saved.set(true);
