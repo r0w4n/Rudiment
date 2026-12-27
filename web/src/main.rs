@@ -5469,6 +5469,9 @@ fn App() -> impl IntoView {
                             "offset_micro_beats": target.offset_micro_beats,
                             "instrument": target.instrument,
                             "authored_order": target.authored_order,
+                            "expected_id": exercise.with_untracked(|exercise| {
+                                exercise.hits.get(target.authored_order).map(|hit| hit.id.clone())
+                            }),
                             "instruction": repeated_target_sentence(target, guidance.next.metronome),
                         })
                     })

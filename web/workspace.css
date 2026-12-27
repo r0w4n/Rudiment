@@ -720,6 +720,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .highway-grid-bar line{stroke:var(--muted);stroke-opacity:.55;stroke-width:1}
 .highway-grid-bar text{fill:var(--muted);font:700 10px var(--font-ui);letter-spacing:.08em}
 .highway-note rect{fill:transparent;stroke:var(--ink);stroke-width:2}
+.highway-repeated-target{fill:none;stroke:var(--ink);stroke-width:2;stroke-dasharray:4 3;pointer-events:none}
 .highway-note[data-judgement=perfect] rect{fill:var(--feedback-perfect);stroke:var(--feedback-perfect)}
 .highway-note[data-judgement=good] rect{fill:var(--feedback-good);stroke:var(--feedback-good)}
 .highway-note[data-judgement=early] rect{fill:var(--feedback-early);stroke:var(--feedback-early)}
