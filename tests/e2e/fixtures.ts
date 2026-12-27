@@ -96,7 +96,7 @@ export const test = baseTest.extend<{
   preserveAutomaticStartup: boolean;
   skipOnboarding: boolean;
 }>({
-  preserveAutomaticStartup: [false, { option: true }],
+  preserveAutomaticStartup: [true, { option: true }],
   skipOnboarding: [true, { option: true }],
   page: async ({ page, preserveAutomaticStartup, skipOnboarding }, use) => {
     if (skipOnboarding) {
@@ -124,6 +124,10 @@ export const test = baseTest.extend<{
 
 export const startupTest = test.extend({
   preserveAutomaticStartup: true,
+});
+
+export const fixedExerciseTest = test.extend({
+  preserveAutomaticStartup: false,
 });
 
 // A page without the opted-out profile: first-run onboarding stays visible.

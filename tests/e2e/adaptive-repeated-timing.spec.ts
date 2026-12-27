@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, selectDisplayMode, setCountIn } from './fixtures';
+import { fixedExerciseTest as test, expect, selectDisplayMode, setCountIn } from './fixtures';
 import { installMidiDrumInput } from './adaptive-input';
 
 // Issue #677 (Coach C05b1): after two comparable passes the boundary result

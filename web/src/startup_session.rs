@@ -16,12 +16,14 @@ pub(super) enum StartupSession {
 pub(super) fn select(
     history: &[SessionRecord],
     favourites: &Favourites,
-    path_id: &str,
+    path_id: Option<&str>,
 ) -> StartupSession {
     if let Some(plan) = warm_up::personalized_plan(history, favourites) {
         return StartupSession::WarmUp(plan);
     }
-    if let Some(step) = learning_paths::next_recommended_step(path_id, history) {
+    if let Some(path_id) = path_id
+        && let Some(step) = learning_paths::next_recommended_step(path_id, history)
+    {
         return StartupSession::LearningPath {
             path_id: step.path_id,
             exercise_id: step.exercise_id,
@@ -41,15 +43,15 @@ mod tests {
             personal: vec![],
         };
         assert!(matches!(
-            select(&[], &favourites, "foundations"),
+            select(&[], &favourites, Some("foundations")),
             StartupSession::WarmUp(_)
         ));
     }
 
     #[test]
-    fn selects_the_next_path_step_when_warm_up_is_not_personalized() {
+    fn selects_the_next_step_of_a_saved_path_when_warm_up_is_not_personalized() {
         assert_eq!(
-            select(&[], &Favourites::default(), "foundations"),
+            select(&[], &Favourites::default(), Some("foundations")),
             StartupSession::LearningPath {
                 path_id: "foundations",
                 exercise_id: "f01_singles_quarters",
@@ -58,9 +60,17 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_existing_default_when_neither_fallback_resolves() {
+    fn keeps_the_existing_default_when_no_path_is_selected() {
         assert_eq!(
-            select(&[], &Favourites::default(), "unknown-path"),
+            select(&[], &Favourites::default(), None),
+            StartupSession::ExistingDefault
+        );
+    }
+
+    #[test]
+    fn keeps_the_existing_default_when_the_selected_path_has_no_step() {
+        assert_eq!(
+            select(&[], &Favourites::default(), Some("unknown-path")),
             StartupSession::ExistingDefault
         );
     }

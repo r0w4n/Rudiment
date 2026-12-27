@@ -2,6 +2,58 @@
 import { BUILTIN_EXERCISE_COUNT, expandLibraryFilters, test, expect } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 
+test('dropping a MIDI file supersedes a pending automatic path load', async ({ page }) => {
+  let releaseStartupFetch!: () => void;
+  let reportStartupFetch!: () => void;
+  const heldFetch = new Promise<void>((resolve) => {
+    releaseStartupFetch = resolve;
+  });
+  const startupFetch = new Promise<void>((resolve) => {
+    reportStartupFetch = resolve;
+  });
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const app = (window as any).rudiment;
+    const settings = await app.loadSettings();
+    settings.learningPath = 'foundations';
+    settings.loops = 4;
+    await app.saveSettings(settings);
+  });
+  await page.route('**/public/exercises/rudiments/f01_singles_quarters.mid', async (route) => {
+    reportStartupFetch();
+    await heldFetch;
+    await route.continue();
+  });
+  await page.reload();
+  await startupFetch;
+  const bytes = await page.evaluate(async () => {
+    const response = await fetch('public/exercises/quarter-note-reference.mid');
+    return Array.from(new Uint8Array(await response.arrayBuffer()));
+  });
+  await page.locator('#score-card').evaluate((element, fileBytes) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(
+      new File([new Uint8Array(fileBytes)], 'quarter-note-reference.mid', {
+        type: 'audio/midi',
+      }),
+    );
+    element.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
+    );
+  }, bytes);
+  await expect(page.locator('.score-note[data-written-duration="q"]')).toHaveCount(8);
+  await expect(page.locator('#loop-control-trigger')).toHaveAttribute(
+    'aria-label',
+    'Loops: 1/4 LOOPS',
+  );
+  releaseStartupFetch();
+  await expect(page.locator('.score-note[data-written-duration="q"]')).toHaveCount(8);
+  await expect(page.locator('#loop-control-trigger')).toHaveAttribute(
+    'aria-label',
+    'Loops: 1/4 LOOPS',
+  );
+});
+
 test('built-in and personal MIDI import paths remain distinct and broken files explain failure', async ({ page }) => {
   await page.goto('/');
   const libraryTrigger = page.locator('#midi-library-trigger');

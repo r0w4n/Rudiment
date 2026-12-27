@@ -1,5 +1,5 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
-import { test, expect, setCountIn } from './fixtures';
+import { fixedExerciseTest as test, expect, setCountIn } from './fixtures';
 import { selectLoops, setTempo } from './rudiment-helpers';
 
 test('loop and restart restart practice with the same loop settings', async ({ page }) => {

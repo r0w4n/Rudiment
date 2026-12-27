@@ -38,39 +38,7 @@ async function installMidiInput(page: Page) {
   });
 }
 
-onboardingTest('a new player can generate one foundational warm-up from startup', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
-  await page.locator('#onboarding-warm-up').click();
-  await expect(page.locator('#onboarding')).toBeHidden();
-  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
-  await expect(page.locator('#notation svg')).toBeVisible();
-  await expect(page.locator('#bar-selection-current')).toContainText('/ 10');
-  expect(await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length)).toBe(0);
-});
-
-onboardingTest('a failed onboarding warm-up shows an error and still allows ordinary practice', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
-  await page.route('**/public/exercises/rudiments/*.mid', (route) =>
-    route.fulfill({ status: 503, body: 'Unavailable' }),
-  );
-  await page.locator('#onboarding-warm-up').click();
-  await expect(page.locator('#onboarding [role="alert"]')).toContainText('Warm-up could not load');
-  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
-  await page.locator('#onboarding-enter').click();
-  await expect(page.locator('#onboarding')).toBeHidden();
-  await expect(page.locator('.score-note').first()).toBeVisible();
-});
-
-test('a player without personalized warm-up data starts at the next learning-path step', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-});
-
-test('a personalized warm-up loads automatically without a dialog', async ({ page }) => {
-  await page.goto('/');
+async function seedPersonalizedSession(page: Page) {
   await page.evaluate(async () => {
     await (window as any).rudiment.saveSession({
       id: 'startup-warm-up-source',
@@ -101,10 +69,146 @@ test('a personalized warm-up loads automatically without a dialog', async ({ pag
       mode: 'performance',
     });
   });
+}
+
+async function saveStartupPath(page: Page, pathId: string) {
+  await page.evaluate(async (id) => {
+    const app = (window as any).rudiment;
+    const settings = await app.loadSettings();
+    settings.learningPath = id;
+    await app.saveSettings(settings);
+  }, pathId);
+}
+
+async function seedPriorImport(page: Page) {
+  await page.evaluate(async () => {
+    const response = await fetch('public/exercises/quarter-note-reference.mid');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const app = (window as any).rudiment;
+    await app.saveImport('startup-prior-import', 'Prior import.mid', bytes, {});
+    await app.saveLastImport('startup-prior-import');
+  });
+}
+
+onboardingTest('a new player can generate one foundational warm-up from startup', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
+  await page.locator('#onboarding-warm-up').click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
+  await expect(page.locator('#notation svg')).toBeVisible();
+  await expect(page.locator('#bar-selection-current')).toContainText('/ 10');
+  expect(await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length)).toBe(0);
+});
+
+onboardingTest('a failed onboarding warm-up shows an error and still allows ordinary practice', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
+  await page.route('**/public/exercises/rudiments/*.mid', (route) =>
+    route.fulfill({ status: 503, body: 'Unavailable' }),
+  );
+  await page.locator('#onboarding-warm-up').click();
+  await expect(page.locator('#onboarding [role="alert"]')).toContainText('Warm-up could not load');
+  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
+  await page.locator('#onboarding-enter').click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.locator('.score-note').first()).toBeVisible();
+});
+
+onboardingTest('automatic warm-up preparation waits until onboarding is dismissed', async ({ page }) => {
+  await page.goto('/');
+  await seedPersonalizedSession(page);
+  let releaseWarmUpFetch!: () => void;
+  let reportWarmUpFetch!: () => void;
+  const heldFetch = new Promise<void>((resolve) => {
+    releaseWarmUpFetch = resolve;
+  });
+  const warmUpFetch = new Promise<void>((resolve) => {
+    reportWarmUpFetch = resolve;
+  });
+  let requested = false;
+  await page.route('**/public/exercises/rudiments/*.mid', async (route) => {
+    requested = true;
+    reportWarmUpFetch();
+    await heldFetch;
+    await route.continue();
+  });
+  await page.reload();
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
+  await page.evaluate(async () => (window as any).rudiment.loadSettings());
+  expect(requested).toBe(false);
+  await page.locator('#onboarding-enter').click();
+  await warmUpFetch;
+  await expect(page.locator('#onboarding')).toBeHidden();
+  releaseWarmUpFetch();
+  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
+});
+
+test('a player without a saved learning path keeps the existing default exercise', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('a saved learning path starts at its next recommended step', async ({ page }) => {
+  await page.goto('/');
+  await saveStartupPath(page, 'foundations');
+  await page.reload();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
+});
+
+test('a personalized warm-up loads automatically without a dialog', async ({ page }) => {
+  await page.goto('/');
+  await seedPersonalizedSession(page);
   await page.reload();
   await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.warm-up-offer')).toHaveCount(0);
+});
+
+test('a restored import does not override a personalized warm-up', async ({ page }) => {
+  await page.goto('/');
+  await seedPersonalizedSession(page);
+  await seedPriorImport(page);
+  await page.reload();
+  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
+});
+
+test('a missing restored import does not block the saved learning path', async ({ page }) => {
+  await page.goto('/');
+  await saveStartupPath(page, 'foundations');
+  await page.evaluate(async () => {
+    const app = (window as any).rudiment;
+    const settings = await app.loadSettings();
+    settings.lastImportHash = 'no-longer-available';
+    await app.saveSettings(settings);
+  });
+  await page.reload();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
+});
+
+test('a failed automatic warm-up falls through to the saved learning path', async ({ page }) => {
+  await page.goto('/');
+  await seedPersonalizedSession(page);
+  await saveStartupPath(page, 'foundations');
+  await page.route('**/public/exercises/rudiments/f05_doubles_eighths.mid', (route) =>
+    route.fulfill({ status: 503, body: 'Unavailable' }),
+  );
+  await page.reload();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
+});
+
+test('a failed automatic warm-up without a saved path keeps the existing default', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await seedPersonalizedSession(page);
+  await page.route('**/public/exercises/rudiments/*.mid', (route) =>
+    route.fulfill({ status: 503, body: 'Unavailable' }),
+  );
+  await page.reload();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
 });
 
 test('an explicit exercise choice during startup is not replaced when its default finishes loading', async ({
@@ -118,12 +222,14 @@ test('an explicit exercise choice during startup is not replaced when its defaul
   const startupFetch = new Promise<void>((resolve) => {
     reportStartupFetch = resolve;
   });
+  await page.goto('/');
+  await saveStartupPath(page, 'foundations');
   await page.route('**/public/exercises/rudiments/f01_singles_quarters.mid', async (route) => {
     reportStartupFetch();
     await heldFetch;
     await route.continue();
   });
-  await page.goto('/');
+  await page.reload();
   await startupFetch;
   await page.locator('#midi-library-trigger').click();
   await page
@@ -144,12 +250,14 @@ test('a practice-setting choice during startup cancels the pending default load'
   const startupFetch = new Promise<void>((resolve) => {
     reportStartupFetch = resolve;
   });
+  await page.goto('/');
+  await saveStartupPath(page, 'foundations');
   await page.route('**/public/exercises/rudiments/f01_singles_quarters.mid', async (route) => {
     reportStartupFetch();
     await heldFetch;
     await route.continue();
   });
-  await page.goto('/');
+  await page.reload();
   await startupFetch;
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('120');
@@ -167,7 +275,7 @@ test('a returning player can skip the optional warm-up', async ({ page }) => {
   await expect(page.locator('#workspace-warm-up')).toBeVisible();
   await page.locator('#workspace-skip-warm-up').click();
   await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
-  await expect(page.locator('.exercise-heading')).toContainText('Singles - quarters');
+  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
 });
 
 test('starting normal practice dismisses the warm-up offer', async ({ page }) => {
@@ -175,7 +283,7 @@ test('starting normal practice dismisses the warm-up offer', async ({ page }) =>
   await expect(page.locator('#workspace-warm-up')).toBeVisible();
   await page.getByRole('button', { name: /Start performance/ }).click();
   await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
-  await expect(page.locator('.exercise-heading')).toContainText('Singles - quarters');
+  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
 });
 
 test('a MIDI drum-started run cancels an unfinished warm-up preparation', async ({ page }) => {
@@ -235,7 +343,7 @@ test('a MIDI drum-started run cancels an unfinished warm-up preparation', async 
   // Let the final fetch and its async assembly continuation settle before
   // checking that the ordinary run was not replaced.
   await page.waitForTimeout(250);
-  await expect(page.locator('.exercise-heading')).toContainText('Singles - quarters');
+  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
 
