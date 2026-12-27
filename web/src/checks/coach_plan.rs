@@ -8,7 +8,7 @@ fn coach_plan_names_the_exact_selection_tempo_and_first_objective() {
     assert_eq!(plan.headline(), "Bars 2, 5 \u{00b7} 70 BPM");
     assert_eq!(
         plan.detail(),
-        "Practice, no stars. Play once. I'll check those bars."
+        "Practice, no stars. Play those bars twice at this tempo."
     );
     assert!(
         !plan.headline().contains("2\u{2013}5"),
@@ -26,7 +26,7 @@ fn coach_plan_keeps_consecutive_spans_and_distinguishes_the_full_selection() {
     assert_eq!(all.headline(), "Bars 1\u{2013}8 \u{00b7} 60 BPM");
     assert_eq!(
         all.detail(),
-        "Practice, no stars. Play once. I'll check your timing."
+        "Practice, no stars. Play two passes at this tempo. I'll check your timing."
     );
 }
 

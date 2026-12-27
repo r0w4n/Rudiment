@@ -132,14 +132,10 @@ pub fn select_repeated_timing_target(
     let comparable: Vec<&AttemptRecord> = attempts
         .iter()
         .filter(|record| {
-            record.exercise == current.exercise
-                && record.content_hash == current.content_hash
-                && record.selected_track == current.selected_track
-                && record.performed_bars == current.performed_bars
+            record.matches_comparison(current)
                 && record.canonical.expected > 0
                 && record.canonical.matched() > 0
                 && record.outcome.is_settled()
-                && record.conditions.comparable_with(current.conditions)
         })
         .collect();
     let comparable_passes = comparable.len() as u32;
@@ -329,6 +325,7 @@ mod tests {
             performed_bars: observation.performed_bars.clone(),
             conditions: observation.conditions,
             canonical: observation.canonical,
+            sustained_drift: observation.sustained_drift,
             familiarisation: false,
             progression_eligible: true,
             bar_failures: Vec::new(),

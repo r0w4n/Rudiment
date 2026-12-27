@@ -24,7 +24,8 @@ use crate::coach_session::{
 use crate::coach_status::AdaptiveStatus;
 use crate::{
     AdaptiveAction, AdaptiveAdvance, AdaptiveAttempt, AdaptivePhase, AdaptiveSplash,
-    PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, stop_audio,
+    PendingAdaptiveLaunch, PendingLaunchSlot, StartRun, scroll_score_to_beat, set_practice_active,
+    stop_audio,
 };
 
 /// Free handles the adaptive boundary consumer reads from `App`.
@@ -35,6 +36,10 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) adaptive_bars_signal: RwSignal<Option<Vec<usize>>>,
     pub(super) adaptive_status_signal: RwSignal<Option<AdaptiveStatus>>,
     pub(super) adaptive_splash_signal: RwSignal<Option<AdaptiveSplash>>,
+    pub(super) phase: RwSignal<String>,
+    pub(super) run_generation: RwSignal<u64>,
+    pub(super) progress: RwSignal<f64>,
+    pub(super) timeline_beat: RwSignal<f64>,
     pub(super) pending_launch_for_advance: PendingLaunchSlot,
     pub(super) filler_active_for_advance: Rc<Cell<bool>>,
     pub(super) metronome_for_advance: RwSignal<bool>,
@@ -90,6 +95,10 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         adaptive_bars_signal,
         adaptive_status_signal,
         adaptive_splash_signal,
+        phase,
+        run_generation,
+        progress,
+        timeline_beat,
         pending_launch_for_advance,
         filler_active_for_advance,
         metronome_for_advance,
@@ -125,6 +134,9 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 stop_audio();
                 return;
             };
+            if controller.phase() == AdaptivePhase::Finished {
+                return;
+            }
             let performed = bar_sequence.get_untracked().bars().to_vec();
             let performed_for_placeholder = performed.clone();
             let current_bpm = bpm_signal.get_untracked();
@@ -191,6 +203,34 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
             precision_for_advance.set(step.precision.tolerance_ms);
             adaptive_status_signal.set(Some(AdaptiveStatus::from_decision(&decision)));
             drop(controller_ref);
+            if decision.action == AdaptiveAction::Finish {
+                pending_launch_for_advance.borrow_mut().take();
+                filler_active_for_advance.set(false);
+                adaptive_splash_signal.set(None);
+                run_generation.update(|generation| *generation += 1);
+                set_practice_active(false);
+                stop_audio();
+                if let Some(target) = decision
+                    .guidance
+                    .as_ref()
+                    .and_then(|guidance| guidance.repeated_timing)
+                {
+                    let sequence = bar_sequence.get_untracked();
+                    if let Some(index) = sequence.bars().iter().position(|bar| *bar == target.bar) {
+                        let offset = target.offset_micro_beats as f64 / 1_000_000.0;
+                        let beat = sequence.origin() + index as f64 * sequence.bar_beats() + offset;
+                        // Position the stopped score at the next note to try;
+                        // this is display state, not a transport seek.
+                        progress.set(beat);
+                        timeline_beat.set(beat);
+                        scroll_score_to_beat(sequence.display_beat(beat));
+                    }
+                }
+                // Keep the settled Coach result visible. Only an explicit
+                // restart or Start may begin another check.
+                phase.set("coach_finished".into());
+                return;
+            }
             // The learning policy's metronome request is applied through the
             // same bridge-backed controls the user owns; it never schedules
             // audio itself. A run's click is fixed when it launches, so a
@@ -300,7 +340,11 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
             }
             bpm_signal.set(decision.bpm);
             adaptive_bars_signal.set(Some(decision.bars));
+            let boundary_generation = run_generation.get_untracked();
             spawn_local(async move {
+                if run_generation.get_untracked() != boundary_generation {
+                    return;
+                }
                 // An adaptive successor attempt adopts the still-running
                 // transport so a repeated bar continues seamlessly at the
                 // musical boundary (issue 127); full-sheet attempts (issue

@@ -7,24 +7,11 @@ import {
   startKeyboardHitter,
 } from './adaptive-input';
 
-// Issue #513 (Coach 1/4): the Adaptive toggle must drive
-// `LearningSession<AdaptiveLearningPolicy>` end to end - attempt ->
-// observation -> decision -> applied scope/tempo/metronome at the attempt
-// boundary - with no legacy controller in that path.
-//
-// This is the full-session browser proof: a real adaptive session runs with no
-// player input (a legitimate learner case), and the recorded decision stream
-// is checked against the *policy's* observable contract rather than the old
-// controller's wording:
-// - familiarisation decisions come first and change nothing;
-// - once evidence is assessed, a tempo decision changes only the tempo (the
-//   metronome state stays put at that boundary: one difficulty dimension at a
-//   time), and the announced BPM is actually applied;
-// - bar practice scope is applied to the notation focus;
-// - the session keeps running and making decisions afterwards.
+// Coach decisions use the real scorer and are applied only when each
+// attempt settles. The finite plan keeps the selected setup for every pass.
 
 type Sample = {
-  t: number;
+  active: boolean;
   status: string;
   tempo: string;
   metronome: boolean;
@@ -129,7 +116,7 @@ function clickPhrase(click: boolean): string {
   return click ? 'with the click' : 'without the click';
 }
 
-test('a full adaptive session applies the learning policy decisions at attempt boundaries', async ({
+test('Coach settles difficult passes at the same tempo and finishes without isolation', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -146,34 +133,18 @@ test('a full adaptive session applies the learning policy decisions at attempt b
   await expect(libraryDialog).toHaveCount(0);
   await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
 
-  // Count-in off keeps every boundary a pure musical handoff. The minimum is
-  // clamped just below the starting tempo so the policy reaches its stable
-  // guided-bar hold quickly.
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#metronome-popover .metronome-count-in select').evaluate((select) => {
-    (select as HTMLSelectElement).value = '0';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await page
-    .locator('#settings-dialog label', { hasText: 'Minimum BPM' })
-    .locator('input[type="range"]')
-    .evaluate((element) => {
-      const input = element as HTMLInputElement;
-      input.value = '100';
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  const click = await setCountInOff(page);
 
   await page.evaluate(() => {
     const runtime = window as unknown as {
-      rudiment?: { audioDiagnostics?(): { runMetronome: boolean } };
+      rudiment?: { audioDiagnostics?(): { activeRun: boolean; runMetronome: boolean } };
       __sessionSamples?: Sample[];
     };
     runtime.__sessionSamples = [];
     const tick = () => {
       const diagnostics = runtime.rudiment?.audioDiagnostics?.();
       (runtime.__sessionSamples as Sample[]).push({
-        t: performance.now(),
+        active: diagnostics?.activeRun ?? false,
         status: document.querySelector('.adaptive-status')?.textContent?.trim() ?? '',
         tempo: document.querySelector('.visual-metronome-label')?.textContent?.trim() ?? '',
         metronome: diagnostics?.runMetronome ?? false,
@@ -191,30 +162,14 @@ test('a full adaptive session applies the learning policy decisions at attempt b
   // missing input, which Coach C04 never turns into a tempo decision.
   await startIncompleteHitter(page);
 
-  // Wait until the policy has applied a tempo decision and then kept running
-  // in guided bar practice.
-  await expect(page.locator('.adaptive-status')).toContainText('reducing tempo', {
-    timeout: 150_000,
-  });
-  await expect(page.locator('.visual-metronome-label')).toHaveText('110 BPM', {
-    timeout: 15_000,
-  });
-  await expect(page.locator('#notation svg')).toHaveAttribute('data-adaptive-focus-bar', '0', {
-    timeout: 30_000,
-  });
-  // A later decision proves the session continues after the cutover.
-  await expect(page.locator('.adaptive-status')).toContainText('Focused bars', {
-    timeout: 60_000,
-  });
-  await expect(page.locator('.adaptive-status')).toContainText('Practice conditions changed', {
-    timeout: 30_000,
-  });
+  await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.coach-guidance')).toContainText('This run is finished.');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
 
   const samples = await page.evaluate(
     () => (window as unknown as { __sessionSamples: Sample[] }).__sessionSamples,
   );
 
-  // Familiarisation comes first and changes nothing.
   const firstStatuses = samples
     .map((sample) => sample.status)
     .filter((status, index, all) => status.length > 0 && status !== all[index - 1]);
@@ -234,56 +189,12 @@ test('a full adaptive session applies the learning policy decisions at attempt b
       expect(status.startsWith(`${phase} · `), `phase name ${phase} in ${status}`).toBe(false);
     }
   }
-  const firstNonFamiliar = firstStatuses.findIndex(
-    (status) => !status.includes('Familiarisation') && !status.includes('Coach ready'),
-  );
-  expect(firstNonFamiliar).toBeGreaterThanOrEqual(1);
-  expect(firstStatuses.slice(0, firstNonFamiliar).join('\n')).toContain('Familiarisation: 2');
-  expect(firstStatuses.slice(0, firstNonFamiliar).join('\n')).toContain('Familiarisation: 1');
-  for (const status of firstStatuses.slice(0, firstNonFamiliar)) {
-    expect(status).not.toContain('Focused bars');
-  }
-  const familiarTempos = samples
-    .filter((sample) => sample.status.includes('Familiarisation'))
-    .map((sample) => sample.tempo);
-  expect(new Set(familiarTempos)).toEqual(new Set(['120 BPM']));
-  const familiarMetronome = samples
-    .filter((sample) => sample.status.includes('Familiarisation'))
-    .map((sample) => sample.metronome);
-  expect(new Set(familiarMetronome).size).toBe(1);
-
-  // The tempo decision is applied at the boundary and changes exactly one
-  // difficulty dimension: the metronome state around it never changes.
-  const reduction = samples.find((sample) => sample.status.includes('reducing tempo'));
-  expect(reduction, 'a tempo reduction decision was observed').toBeDefined();
-  const reductionAt = reduction!.t;
-  const before = samples.filter((sample) => sample.t < reductionAt).at(-1)!;
-  const after = samples.filter(
-    (sample) => sample.t > reductionAt + 200 && sample.t < reductionAt + 1_500,
-  );
-  expect(after.length).toBeGreaterThan(0);
-  // The decided tempo is applied at the next musical boundary (the filler's
-  // own handoff), and no other difficulty dimension changes meanwhile.
-  const tempoChange = samples.find(
-    (sample) => sample.t > reductionAt && sample.tempo !== '120 BPM',
-  );
-  expect(tempoChange, 'the decided tempo was applied').toBeDefined();
-  expect(tempoChange!.tempo).toBe('110 BPM');
-  const metronomeDuringTransition = samples
-    .filter((sample) => sample.t > reductionAt - 500 && sample.t < tempoChange!.t)
-    .map((sample) => sample.metronome);
-  expect(new Set(metronomeDuringTransition).size, 'one difficulty dimension at a time').toBe(1);
-  expect(metronomeDuringTransition[0]).toBe(familiarMetronome[0]);
-
-  // The bar-practice scope is applied to the notation focus.
-  expect(samples.some((sample) => sample.focus === '0')).toBe(true);
-
-  // The session is still alive: decisions continue after the applied change.
-  const laterStatuses = samples
-    .filter((sample) => sample.t > reductionAt + 2_000)
-    .map((sample) => sample.status)
-    .filter((status, index, all) => status.length > 0 && status !== all[index - 1]);
-  expect(laterStatuses.length, 'the adaptive session keeps deciding').toBeGreaterThan(0);
+  expect(firstStatuses.join('\n')).toContain('Pass 1 of 2');
+  expect(new Set(samples.map((sample) => sample.tempo))).toEqual(new Set(['120 BPM']));
+  expect(samples.every((sample) => sample.focus === null)).toBe(true);
+  const playing = samples.filter((sample) => sample.active);
+  expect(playing.length).toBeGreaterThan(0);
+  expect(new Set(playing.map((sample) => sample.metronome))).toEqual(new Set([click]));
 });
 
 test('a silent attempt offers input recovery and never changes difficulty', async ({ page }) => {
@@ -413,8 +324,8 @@ test('one matched note asks for a note-count check without a trend', async ({ pa
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  // The first completed pass reports the short result; it is still inside
-  // familiarisation, so tempo, support and precision must be untouched.
+  // The first completed pass reports the short result and keeps the setup
+  // unchanged for the second pass.
   const handle = await page.waitForFunction(
     () => {
       const guidance = document.querySelector('.coach-guidance')?.textContent?.trim() ?? '';
@@ -430,7 +341,7 @@ test('one matched note asks for a note-count check without a trend', async ({ pa
     { timeout: 60_000 },
   );
   const snapshot = (await handle.jsonValue()) as CoachSnapshot;
-  expect(snapshot.status).toContain('Familiarisation');
+  expect(snapshot.status).toContain('Pass 1 of 2');
   expect(snapshot.tempo).toBe('120 BPM');
   expect(snapshot.guidance).toContain('1 of 4 matched; too few matched notes for a trend.');
   expect(snapshot.guidance).toContain('Check the note count for this bar, then retry.');
