@@ -12,13 +12,21 @@ test('dropping a MIDI file supersedes a pending automatic path load', async ({ p
     reportStartupFetch = resolve;
   });
   await page.goto('/');
-  await page.evaluate(async () => {
-    const app = (window as any).rudiment;
-    const settings = await app.loadSettings();
-    settings.learningPath = 'foundations';
-    settings.loops = 4;
-    await app.saveSettings(settings);
-  });
+  await page.locator('#loop-control-trigger').click();
+  await page.getByRole('dialog', { name: 'Loop count' }).getByRole('button', { name: '4 LOOPS' }).click();
+  await page.locator('#learning-paths-trigger').click();
+  await page
+    .getByRole('dialog', { name: 'Learning paths' })
+    .getByRole('button', { name: 'Continue Foundations → Advanced' })
+    .click();
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const settings = await (window as any).rudiment.loadSettings();
+        return [settings.activePathway, settings.loops];
+      }),
+    )
+    .toEqual(['foundations', 4]);
   await page.route('**/public/exercises/rudiments/f01_singles_quarters.mid', async (route) => {
     reportStartupFetch();
     await heldFetch;
@@ -26,6 +34,10 @@ test('dropping a MIDI file supersedes a pending automatic path load', async ({ p
   });
   await page.reload();
   await startupFetch;
+  await expect(page.locator('#loop-control-trigger')).toHaveAttribute(
+    'aria-label',
+    'Loops: 1/4 LOOPS',
+  );
   const bytes = await page.evaluate(async () => {
     const response = await fetch('public/exercises/quarter-note-reference.mid');
     return Array.from(new Uint8Array(await response.arrayBuffer()));

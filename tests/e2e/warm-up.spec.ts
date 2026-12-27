@@ -71,13 +71,15 @@ async function seedPersonalizedSession(page: Page) {
   });
 }
 
-async function saveStartupPath(page: Page, pathId: string) {
-  await page.evaluate(async (id) => {
-    const app = (window as any).rudiment;
-    const settings = await app.loadSettings();
-    settings.learningPath = id;
-    await app.saveSettings(settings);
-  }, pathId);
+async function saveStartupPath(page: Page) {
+  await page.locator('#learning-paths-trigger').click();
+  const modal = page.getByRole('dialog', { name: 'Learning paths' });
+  await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => (await (window as any).rudiment.loadSettings()).activePathway),
+    )
+    .toBe('foundations');
 }
 
 async function seedPriorImport(page: Page) {
@@ -153,7 +155,7 @@ test('a player without a saved learning path keeps the existing default exercise
 
 test('a saved learning path starts at its next recommended step', async ({ page }) => {
   await page.goto('/');
-  await saveStartupPath(page, 'foundations');
+  await saveStartupPath(page);
   await page.reload();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
 });
@@ -177,13 +179,16 @@ test('a restored import does not override a personalized warm-up', async ({ page
 
 test('a missing restored import does not block the saved learning path', async ({ page }) => {
   await page.goto('/');
-  await saveStartupPath(page, 'foundations');
+  await saveStartupPath(page);
   await page.evaluate(async () => {
     const app = (window as any).rudiment;
-    const settings = await app.loadSettings();
-    settings.lastImportHash = 'no-longer-available';
-    await app.saveSettings(settings);
+    await app.saveLastImport('no-longer-available');
   });
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => (await (window as any).rudiment.loadSettings()).lastImportHash),
+    )
+    .toBe('no-longer-available');
   await page.reload();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
 });
@@ -191,7 +196,7 @@ test('a missing restored import does not block the saved learning path', async (
 test('a failed automatic warm-up falls through to the saved learning path', async ({ page }) => {
   await page.goto('/');
   await seedPersonalizedSession(page);
-  await saveStartupPath(page, 'foundations');
+  await saveStartupPath(page);
   await page.route('**/public/exercises/rudiments/f05_doubles_eighths.mid', (route) =>
     route.fulfill({ status: 503, body: 'Unavailable' }),
   );
@@ -223,7 +228,7 @@ test('an explicit exercise choice during startup is not replaced when its defaul
     reportStartupFetch = resolve;
   });
   await page.goto('/');
-  await saveStartupPath(page, 'foundations');
+  await saveStartupPath(page);
   await page.route('**/public/exercises/rudiments/f01_singles_quarters.mid', async (route) => {
     reportStartupFetch();
     await heldFetch;
@@ -251,7 +256,7 @@ test('a practice-setting choice during startup cancels the pending default load'
     reportStartupFetch = resolve;
   });
   await page.goto('/');
-  await saveStartupPath(page, 'foundations');
+  await saveStartupPath(page);
   await page.route('**/public/exercises/rudiments/f01_singles_quarters.mid', async (route) => {
     reportStartupFetch();
     await heldFetch;
