@@ -2370,6 +2370,7 @@ fn App() -> impl IntoView {
                 click_mix.get_untracked(),
                 beat_pattern.get_untracked(),
                 gap_cycle.get_untracked(),
+                click_volume.get_untracked(),
             );
             let coach_click = {
                 let mut controller = adaptive_controller_for_handoff.borrow_mut();
@@ -3903,8 +3904,12 @@ fn App() -> impl IntoView {
             metronome.get(),
             count_in.get(),
             subdivision.get(),
-            beat_pattern.get(),
-            gap_cycle.get(),
+            (
+                click_volume.get(),
+                click_mix.get(),
+                beat_pattern.get(),
+                gap_cycle.get(),
+            ),
             on_time_ms.get(),
             excellent_ms.get(),
             latency_ms.get(),

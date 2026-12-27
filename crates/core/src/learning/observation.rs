@@ -451,25 +451,44 @@ impl AttemptOutcome {
 
 /// Saved click settings that decide whether a requested half-beat click can
 /// be heard. Coach checks it before offering or crediting an audible aid.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ClickAudibility {
     pub mix: ClickMix,
     pub beat_pattern: BeatPattern,
     pub gap: GapCycle,
+    /// Master metronome volume. The bridge multiplies every scheduled click
+    /// by this gain, so zero silences all clicks regardless of the mix.
+    pub click_volume: f64,
+}
+
+impl Default for ClickAudibility {
+    fn default() -> Self {
+        Self {
+            mix: ClickMix::default(),
+            beat_pattern: BeatPattern::default(),
+            gap: GapCycle::default(),
+            click_volume: 1.0,
+        }
+    }
 }
 
 impl ClickAudibility {
-    pub fn new(mix: ClickMix, beat_pattern: BeatPattern, gap: GapCycle) -> Self {
+    pub fn new(mix: ClickMix, beat_pattern: BeatPattern, gap: GapCycle, click_volume: f64) -> Self {
         Self {
             mix,
             beat_pattern,
             gap,
+            click_volume,
         }
     }
 
     /// Whether the half-beat click inside `beat` of a bar is audible above
-    /// zero gain under the saved click mix, beat pattern and gap cycle.
+    /// zero gain under the saved click mix, beat pattern, gap cycle and
+    /// master metronome volume.
     pub fn half_beat_audible(&self, beat: usize) -> bool {
+        if !self.click_volume.is_finite() || self.click_volume <= 0.0 {
+            return false;
+        }
         if self.beat_pattern.state(beat) == BeatState::Muted {
             return false;
         }

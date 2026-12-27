@@ -333,12 +333,20 @@ mod tests {
         };
         assert!(eligible(ClickAudibility::default()));
 
+        assert!(!eligible(ClickAudibility::new(
+            ClickMix::default(),
+            BeatPattern::default(),
+            GapCycle::default(),
+            0.0,
+        )));
+
         let mut muted_mix = ClickMix::default();
         muted_mix.subdivisions[0] = 0.0;
         assert!(!eligible(ClickAudibility::new(
             muted_mix,
             BeatPattern::default(),
             GapCycle::default(),
+            1.0,
         )));
 
         let mut muted_beat = BeatPattern::default();
@@ -347,6 +355,7 @@ mod tests {
             ClickMix::default(),
             muted_beat,
             GapCycle::default(),
+            1.0,
         )));
 
         let quiet_gap = GapCycle::new(2, 1).expect("valid gap cycle");
@@ -354,6 +363,7 @@ mod tests {
             ClickMix::default(),
             BeatPattern::default(),
             quiet_gap,
+            1.0,
         )));
     }
 }
