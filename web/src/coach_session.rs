@@ -1,15 +1,15 @@
+use crate::coach_observation::diagnosis_observation_with_order;
 use crate::coach_status::splash_bpm;
-use crate::{
-    AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings,
-    diagnosis_observation,
-};
-use rudiment_core::SessionSummary;
+use crate::coach_trend::CompletedTimingTrend;
+use crate::{AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings};
 use rudiment_core::learning::{
-    AdaptiveLearningPolicy, AttemptObservation, AttemptQuality, BarRange, DecisionGuidance,
+    AttemptObservation, AttemptQuality, BarRange, CoachSpeedControls, DecisionGuidance,
     LearningPolicyConfig, LearningSession, MetronomeRequest, MetronomeSupport, PracticeConditions,
     PracticeIntent, PracticeScope, PrecisionCommand, PrecisionMechanism, PrecisionRequest,
-    TempoPolicyConfig, TempoRequest,
+    SteadyCoachPolicy, TempoRequest,
 };
+use rudiment_core::{ExpectedHit, SessionSummary};
+use std::collections::BTreeMap;
 
 /// Count-in bars for an automatic adaptive attempt transition.
 ///
@@ -65,12 +65,13 @@ pub(super) fn adaptive_count_in_bars(
             }
             AdaptiveAction::Start
             | AdaptiveAction::Repeat
+            | AdaptiveAction::Finish
             | AdaptiveAction::AdvanceBar
             | AdaptiveAction::BeginConsolidation
             | AdaptiveAction::BeginReassessment
             | AdaptiveAction::BeginDiagnostic => 0,
         },
-        AdaptivePhase::Inactive => 0,
+        AdaptivePhase::Inactive | AdaptivePhase::Finished => 0,
     }
 }
 
@@ -118,23 +119,23 @@ pub(super) struct AdaptiveStep {
 /// This is the runtime boundary the architecture reserves for the
 /// application: it assembles an [`AttemptObservation`] from authoritative
 /// scoring evidence and the actual attempt conditions, feeds
-/// [`LearningSession<AdaptiveLearningPolicy>`], and translates the returned
+/// [`LearningSession<SteadyCoachPolicy>`], and translates the returned
 /// [`LearningDecision`] into the existing execution settings at the attempt
 /// boundary. It never matches hits, scores, schedules audio or owns the
 /// transport clock. The learning policy owns the practice-only tolerance:
 /// `PrecisionMechanism` only applies its safety bounds, context cap and
 /// tempo-change hold, and the legacy tracker is no longer consulted here.
 pub(super) struct AdaptiveSession {
-    pub(super) learning: LearningSession<AdaptiveLearningPolicy>,
+    pub(super) learning: LearningSession<SteadyCoachPolicy>,
     pub(super) precision: PrecisionMechanism,
     previous_attempt_bpm: Option<f64>,
     /// The user's active selection, in score order.
     selection: Vec<usize>,
-    total_bars: usize,
     bar_beats: f64,
     exercise: String,
     content_hash: String,
     selected_track: usize,
+    source_note_order: Option<BTreeMap<String, usize>>,
     attempt: u64,
     phase: AdaptivePhase,
     current_bpm: f64,
@@ -168,23 +169,21 @@ impl AdaptiveSession {
         if selection.is_empty() {
             selection = (0..total_bars).collect();
         }
-        let min_bpm = settings.min_bpm.min(target_bpm);
-        let max_bpm = settings.max_bpm.max(target_bpm);
         let config = LearningPolicyConfig {
-            max_consecutive_reductions: settings.failures_before_slowdown,
-            tempo: TempoPolicyConfig {
-                start_bpm: target_bpm,
-                min_bpm,
-                max_bpm,
-                step_bpm: settings.tempo_increase_bpm,
-            },
+            familiarisation_attempts: 0,
             ..LearningPolicyConfig::default()
         };
-        // The normalized settings keep the start tempo inside its range and
-        // the default acceptance/precision parameters are valid, so this only
-        // fails if the defaults themselves become invalid.
-        let mut learning = LearningSession::new(AdaptiveLearningPolicy, config)
-            .expect("adaptive settings must produce a valid learning configuration");
+        let policy = SteadyCoachPolicy {
+            speed: CoachSpeedControls {
+                min_bpm: settings.min_bpm,
+                max_bpm: settings.max_bpm,
+                increase_bpm: settings.tempo_increase_bpm,
+                slowdown_bpm: settings.slowdown_bpm,
+                failures_before_slowing: settings.failures_before_slowdown,
+            },
+        };
+        let mut learning =
+            LearningSession::new(policy, config).expect("the default Coach configuration is valid");
         // Coach 2/4 (#514): the adaptive session always cuts precision over to
         // the learning policy. There is no opt-in switch and no second owner:
         // after this point the legacy tracker may not move the tolerance.
@@ -199,11 +198,11 @@ impl AdaptiveSession {
             previous_attempt_bpm: None,
             scope: selection.clone(),
             selection,
-            total_bars,
             bar_beats: bar_beats.max(0.000_001),
             exercise: String::new(),
             content_hash: String::new(),
             selected_track: 0,
+            source_note_order: None,
             attempt: 0,
             phase: AdaptivePhase::Inactive,
             current_bpm: target_bpm,
@@ -224,8 +223,30 @@ impl AdaptiveSession {
         self.selected_track = selected_track;
     }
 
+    pub(super) fn set_source_note_order(&mut self, hits: &[ExpectedHit]) {
+        self.source_note_order = Some(
+            hits.iter()
+                .enumerate()
+                .map(|(index, hit)| (hit.id.clone(), index))
+                .collect(),
+        );
+    }
+
     pub(super) fn phase(&self) -> AdaptivePhase {
         self.phase
+    }
+
+    pub(super) fn may_finish_at_next_boundary(&self) -> bool {
+        self.attempt > 0 && !self.repeats_focus_at_next_boundary()
+    }
+
+    pub(super) fn repeats_focus_at_next_boundary(&self) -> bool {
+        self.phase == AdaptivePhase::BarPractice
+            && self
+                .learning
+                .state()
+                .last_decision()
+                .is_some_and(|decision| decision.guidance.success.remaining_attempts > 2)
     }
 
     /// Begin a fresh adaptive session with the full selection at the original
@@ -247,7 +268,7 @@ impl AdaptiveSession {
             self.target_bpm,
             bars,
             format!(
-                "Coach ready at {} BPM: play the whole selection; the first decision follows your attempt.",
+                "Coach ready at {} BPM: play the whole selection for a two-pass check.",
                 splash_bpm(self.target_bpm)
             ),
             None,
@@ -256,10 +277,22 @@ impl AdaptiveSession {
 
     /// Consume one completed attempt and apply the learning decision to the
     /// next attempt's scope, tempo and metronome support.
+    #[cfg(test)]
     pub(super) fn observe(
         &mut self,
         attempt: &AdaptiveAttempt,
         conditions: PracticeConditions,
+    ) -> AdaptiveStep {
+        self.observe_with_timing(attempt, conditions, CompletedTimingTrend::default())
+    }
+
+    /// Consume one completed attempt and attach the captured live timing trend
+    /// to its boundary guidance without creating another estimator.
+    pub(super) fn observe_with_timing(
+        &mut self,
+        attempt: &AdaptiveAttempt,
+        conditions: PracticeConditions,
+        timing: CompletedTimingTrend,
     ) -> AdaptiveStep {
         self.attempt += 1;
         self.last_attempt_bpm = conditions.bpm;
@@ -268,7 +301,12 @@ impl AdaptiveSession {
         let performed = attempt.performed_bars.clone();
         let full_scope = performed.len() == self.selection.len()
             && self.selection.iter().all(|bar| performed.contains(bar));
-        let observation = self.observation(&attempt.summary, &performed, conditions);
+        let mut observation = self.observation(&attempt.summary, &performed, conditions);
+        observation.sustained_drift = matches!(
+            timing.cue,
+            rudiment_core::timing_cue::TimingCue::Rushing
+                | rudiment_core::timing_cue::TimingCue::Dragging
+        );
         if full_scope {
             let accuracy = observation.canonical.accuracy_pct();
             self.last_attempt_accuracy = Some(accuracy);
@@ -304,24 +342,35 @@ impl AdaptiveSession {
             explanation,
             guidance,
         ) = match learning_result {
-            Ok(decision) => (
-                decision.intent,
-                decision.scope,
-                decision.tempo,
-                decision.metronome,
-                decision.precision,
-                decision.explanation.summary,
-                Some(decision.guidance),
-            ),
-            Err(_) => (
-                PracticeIntent::Hold,
-                PracticeScope::FullSelection,
-                TempoRequest::Hold,
-                MetronomeRequest::Hold,
-                PrecisionRequest::Hold,
-                "Holding the current practice conditions at this boundary.".to_string(),
-                Some(self.learning.fallback_guidance(&observation)),
-            ),
+            Ok(mut decision) => {
+                decision.guidance = decision
+                    .guidance
+                    .with_timing_trend(timing.snapshot, timing.cue);
+                (
+                    decision.intent,
+                    decision.scope,
+                    decision.tempo,
+                    decision.metronome,
+                    decision.precision,
+                    decision.explanation.summary,
+                    Some(decision.guidance),
+                )
+            }
+            Err(_) => {
+                let guidance = self
+                    .learning
+                    .fallback_guidance(&observation)
+                    .with_timing_trend(timing.snapshot, timing.cue);
+                (
+                    PracticeIntent::Hold,
+                    PracticeScope::FullSelection,
+                    TempoRequest::Hold,
+                    MetronomeRequest::Hold,
+                    PrecisionRequest::Hold,
+                    "Holding the current practice conditions at this boundary.".to_string(),
+                    Some(guidance),
+                )
+            }
         };
         // The policy is the only precision authority after cutover; the
         // mechanism applies its request within the safety bounds, the material
@@ -371,13 +420,14 @@ impl AdaptiveSession {
         performed: &[usize],
         conditions: PracticeConditions,
     ) -> AttemptObservation {
-        let mut observation = diagnosis_observation(
+        let mut observation = diagnosis_observation_with_order(
             self.attempt,
             &self.exercise,
             performed,
             conditions,
             self.bar_beats,
             summary,
+            self.source_note_order.as_ref(),
         );
         observation.content_hash = self.content_hash.clone();
         observation.selected_track = self.selected_track;
@@ -391,17 +441,10 @@ impl AdaptiveSession {
             .copied()
             .filter(|bar| range.contains(*bar))
             .collect::<Vec<_>>();
-        if !selected.is_empty() {
-            return selected;
-        }
-        let within_material = range
-            .bars()
-            .filter(|bar| *bar < self.total_bars)
-            .collect::<Vec<_>>();
-        if within_material.is_empty() {
+        if selected.is_empty() {
             self.selection.clone()
         } else {
-            within_material
+            selected
         }
     }
 
@@ -456,7 +499,7 @@ pub(super) fn phase_for_decision(
             }
         }
         PracticeIntent::AddSupport | PracticeIntent::RemoveSupport => previous_phase,
-        PracticeIntent::Complete => AdaptivePhase::Consolidation,
+        PracticeIntent::Complete => AdaptivePhase::Finished,
     }
 }
 
@@ -479,7 +522,7 @@ fn action_for_decision(
     }
     match intent {
         PracticeIntent::Consolidate => AdaptiveAction::BeginConsolidation,
-        PracticeIntent::Complete => AdaptiveAction::BeginReassessment,
+        PracticeIntent::Complete => AdaptiveAction::Finish,
         _ if matches!(scope, PracticeScope::Section(_)) => {
             if bars != previous_bars && bars.len() == 1 {
                 AdaptiveAction::AdvanceBar

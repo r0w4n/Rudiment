@@ -9,16 +9,14 @@ import { test, expect, setCountIn} from './fixtures';
 // future timestamps. These specs import exercises of sixteen snare
 // sixteenths per bar at 60 BPM and dispatch every expected onset at its
 // actual audible performance time (including the final note after the
-// boundary handoff has fired), then require the authoritative consequences:
-// a clean pass raises the tempo, which the decision table only grants for
-// 100% accuracy with no erroneous extra hits.
+// boundary handoff has fired). The final Coach decision and focused-pass
+// counts verify which scorer received the boundary hits.
 //
 // With Count-in Off, an assessment attempt whose results are still
 // incomplete at the handoff must complete through its scoring tail on the
-// done path: the decided tempo change lands within the scoring tail of the
-// boundary, not one full playthrough later, and a decision that changes the
-// upcoming attempt (tempo, scope or a configured count-in) is adopted only
-// at a musical boundary - the assessment filler's own handoff.
+// done path so the finite decision lands in the scoring tail, not one full
+// playthrough later. Within focus, an unchanged repeat can continue on the
+// same grid while the outgoing scorer settles.
 
 type BeatSample = { t: number; active: boolean; beat: number | null };
 const SIXTEENTH_MS = 250; // 60 BPM: one bar of 4/4 lasts 4 s.
@@ -409,18 +407,14 @@ async function installBeatRecorder(page: Page) {
 // inside the page.
 type HandoffSample = Omit<HandoffOutcome, 'boundary' | 'earningAttempt' | 'earningBpm'>;
 
-async function playUntilTempoAdvance(
-  page: Page,
-  { spacingBars = 1, anchor = 'metronome' }: { spacingBars?: number; anchor?: 'metronome' | 'reference' } = {},
-): Promise<HandoffOutcome> {
+async function playUntilCoachFinish(page: Page): Promise<HandoffOutcome> {
   const sample = await page.evaluate(
-    ({ attemptSpacingBars, notesPerBar, anchor }) =>
+    (notesPerBar) =>
       new Promise<HandoffSample>((resolve, reject) => {
         const runtime = window as unknown as {
           __denseInput: { dispatch: (data: number[], timestamp?: number) => void };
           rudiment: {
             audioDiagnostics(): {
-              metronomeClickSchedule: { beat: number; performanceTime: number }[];
               referenceSchedule: { beat: number; performanceTime: number }[];
               transportBpm: number;
             };
@@ -453,7 +447,8 @@ async function playUntilTempoAdvance(
         };
         const observer = new MutationObserver(() => {
           const status = document.querySelector('.adaptive-status')?.textContent ?? '';
-          if (status.includes('advancing to')) finish(performance.now());
+          if (status.includes('Two steady passes at your chosen tempo')) finish(performance.now());
+          else if (document.querySelector('.start-button[aria-label="Retry Coach check"]')) finish(null);
         });
         observer.observe(document.body, {
           subtree: true,
@@ -469,7 +464,7 @@ async function playUntilTempoAdvance(
           const startedAt = performance.now();
 
           while (!stopped) {
-            if (performance.now() - startedAt > 220_000) {
+            if (performance.now() - startedAt > 35_000) {
               finish(null);
               return;
             }
@@ -478,11 +473,7 @@ async function playUntilTempoAdvance(
                 const check = () => {
                   if (stopped) return;
                   const diagnostics = runtime.rudiment.audioDiagnostics();
-                  const schedule =
-                    anchor === 'reference'
-                      ? diagnostics.referenceSchedule
-                      : diagnostics.metronomeClickSchedule;
-                  const next = schedule.find(
+                  const next = diagnostics.referenceSchedule.find(
                     (entry) => entry.beat === 0 && entry.performanceTime > performance.now() + 20,
                   );
                   if (next) resolveBeat(next.performanceTime);
@@ -514,20 +505,13 @@ async function playUntilTempoAdvance(
               if (stopped) return;
               // The event carries its scheduled onset as the Web MIDI
               // timestamp: delivery may be a frame late under load, but the
-              // strike is judged at the time it was due. The small constant
-              // bias keeps the strike inside the Good window while giving the
-              // legacy precision projection a stable estimate sooner.
+              // strike is judged at the time it was due.
               dispatches.push({ attempt: attempts, index, onset, at: performance.now() });
               record.notes += 1;
-              runtime.__denseInput.dispatch([0x99, 38, 108], onset + 45);
+              runtime.__denseInput.dispatch([0x99, 38, 108], onset);
             }
             record.settledBpm = runtime.rudiment.audioDiagnostics().transportBpm;
-            downbeat =
-              anchor === 'reference' ? null : downbeat + attemptSpacingBars * 4 * (60_000 / bpm);
-            if (attempts >= 25) {
-              finish(null);
-              return;
-            }
+            downbeat = null;
           }
           finish(null);
         })().catch((error: unknown) => {
@@ -537,7 +521,7 @@ async function playUntilTempoAdvance(
           reject(error instanceof Error ? error : new Error(String(error)));
         });
       }),
-    { attemptSpacingBars: spacingBars, notesPerBar: NOTES_PER_BAR, anchor },
+    NOTES_PER_BAR,
   );
   const earning = sample.advanceAt === null ? null : attributeEarningAttempt(sample.attemptsLog, sample.advanceAt);
   return {
@@ -554,27 +538,20 @@ async function playUntilTempoAdvance(
 // the same monotonic clock as the announcement. The upper bound is the
 // policy's strict 3000 ms scoring tail; the lower bound only rules out an
 // announcement before that attempt ended (one frame of timestamp slack).
-function expectAdvanceWithinScoringTail(outcome: HandoffOutcome) {
-  expect(outcome.advanceAt, 'the policy announced a tempo advance').not.toBeNull();
+function expectFinishWithinScoringTail(outcome: HandoffOutcome) {
+  expect(outcome.advanceAt, 'Coach announced completion').not.toBeNull();
   expect(outcome.boundary, 'the earning attempt has a musical end').not.toBeNull();
   expect(Number.isFinite(outcome.advanceAt as number)).toBe(true);
   expect(Number.isFinite(outcome.boundary as number)).toBe(true);
   const earning = outcome.attemptsLog.find((entry) => entry.attempt === outcome.earningAttempt);
   expect(earning, 'the earning attempt is identified').toBeDefined();
   expect(earning?.notes, 'the earning attempt dispatched every note').toBe(NOTES_PER_BAR);
-  // Attribution proof: every completed attempt after the earning one runs at
-  // the new tempo, so the deadline cannot have been reassigned to a
-  // following attempt once the advance settled. Vacuous in a healthy run: the
-  // successor is still in flight at the announcement and is excluded below,
-  // so this only bites when successors actually completed - the late
-  // announcement this check exists to reject.
+  // Finishing consumes the second clean pass, never an extra completed pass.
+  expect(outcome.earningAttempt).toBe(2);
   const settled = outcome.attemptsLog.filter(
     (entry) => (earning ? entry.attempt > earning.attempt : true) && entry.settledBpm !== null,
   );
-  expect(
-    settled.every((entry) => (earning ? Math.abs((entry.settledBpm as number) - earning.bpm) > 0.01 : false)),
-    'every completed attempt after the earning one runs at a different tempo',
-  ).toBe(true);
+  expect(settled).toHaveLength(0);
   const gap = (outcome.advanceAt as number) - (outcome.boundary as number);
   expect(gap, 'the announcement is not before the earning attempt ended').toBeGreaterThanOrEqual(-ONE_FRAME_MS);
   expect(gap, 'the decision lands in the scoring tail, not a playthrough later').toBeLessThan(3_000);
@@ -626,12 +603,19 @@ function describeOffenders(outcome: HandoffOutcome): string {
   ].join('\n');
 }
 
-test('sixteen on-time sixteenths score cleanly across the adaptive handoff and raise the tempo', async ({ page }) => {
+async function enableReferenceNotes(page: Page) {
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#settings-dialog').getByLabel('Reference drum timing').selectOption('notes');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+}
+
+test('sixteen on-time sixteenths score cleanly across the handoff and finish at the same tempo', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiInput(page);
   await importMidi(page, 'dense-bar.mid', denseBarMidi());
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountIn(page);
+  await enableReferenceNotes(page);
   await installJudgementRecorder(page);
 
   await page.getByRole('button', { name: 'Coach' }).click();
@@ -643,18 +627,15 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
   // intermittent non-clean judgement seen in CI. With the driver already
   // polling, the first scheduled downbeat is captured the moment the run
   // publishes it.
-  const outcomePromise = playUntilTempoAdvance(page);
+  const outcomePromise = playUntilCoachFinish(page);
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
   const outcome = await outcomePromise;
 
   // Every judgement the projection showed during the driven attempts was an
-  // on-time clean hit (Perfect or Good both count as 100% adaptive accuracy);
-  // the tempo raise below is the authoritative complete-scoring check. The
-  // snapshot was frozen when the advance was announced, after the tested
-  // attempt's final feedback, so the unplayed successor cannot pollute it
-  // (#634). The detailed trace is only composed when an offender exists.
+  // on-time clean hit (Perfect and Good both count toward Coach accuracy).
+  // The snapshot freezes when the settled completion is announced.
   const { snapshot } = outcome.trace;
   const bad = Object.keys(snapshot.log).filter((key) => !['perfect', 'good'].includes(key));
   expect(bad, describeOffenders(outcome)).toEqual([]);
@@ -663,9 +644,10 @@ test('sixteen on-time sixteenths score cleanly across the adaptive handoff and r
   // The complete decision lands during the scoring tail of the finished
   // attempt, not one full playthrough later, measured from the attempt that
   // earned it (R07).
-  expectAdvanceWithinScoringTail(outcome);
-  await expect(page.locator('.adaptive-status')).toContainText('advancing to 70 BPM');
-  await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM', { timeout: 6_500 });
+  expectFinishWithinScoringTail(outcome);
+  await expect(page.locator('.adaptive-status')).toContainText('Two steady passes');
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible();
 });
 
 test('a configured count-in successor follows the drained handoff decision', async ({ page }) => {
@@ -677,66 +659,29 @@ test('a configured count-in successor follows the drained handoff decision', asy
   // full-sheet attempt at the decided tempo and must begin with its own
   // count-in lead-in (issue 131).
   await setCountIn(page, '1');
-  // Reference notes on the written score are a scheduling anchor that
-  // survives the policy toggling metronome support.
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.locator('#settings-dialog').getByLabel('Reference drum timing').selectOption('notes');
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await enableReferenceNotes(page);
   await installJudgementRecorder(page);
   await installBeatRecorder(page);
 
   await page.getByRole('button', { name: 'Coach' }).click();
   // Arm before Start for the same first-downbeat reason as the count-in-off
   // sibling (#634): the reference anchor is also only published ~100 ms ahead.
-  const outcomePromise = playUntilTempoAdvance(page, { anchor: 'reference' });
+  const outcomePromise = playUntilCoachFinish(page);
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
   const outcome = await outcomePromise;
-  expectAdvanceWithinScoringTail(outcome);
-  await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM', { timeout: 6_500 });
-
-  // After the raise, the successor begins with the configured count-in: the
-  // transport beat goes negative before the next scored attempt starts.
-  const advanceAt = outcome.advanceAt as number;
-  const sawCountInLead = await page.evaluate(
-    (since) =>
-      new Promise<boolean>((resolve) => {
-        const deadline = performance.now() + 30_000;
-        const check = () => {
-          const diagnostics = (
-            window as unknown as {
-              rudiment?: { audioDiagnostics?: () => { activeRun: boolean; currentBeat: number } };
-            }
-          ).rudiment?.audioDiagnostics?.();
-          const log = (window as unknown as { __beatLog?: BeatSample[] }).__beatLog ?? [];
-          if (
-            log.some(
-              (entry) =>
-                entry.t > since &&
-                entry.active &&
-                entry.beat !== null &&
-                (entry.beat as number) < -0.5,
-            ) ||
-            (diagnostics?.activeRun && diagnostics.currentBeat < -0.5)
-          ) {
-            resolve(true);
-            return;
-          }
-          if (performance.now() > deadline) {
-            resolve(false);
-            return;
-          }
-          requestAnimationFrame(check);
-        };
-        check();
-      }),
-    advanceAt,
-  );
+  expectFinishWithinScoringTail(outcome);
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  const sawCountInLead = await page.evaluate(({ end, next }) => {
+    const log = (window as unknown as { __beatLog?: BeatSample[] }).__beatLog ?? [];
+    return log.some(entry => entry.active && entry.beat !== null && entry.beat < -0.5 && entry.t > end && entry.t < next);
+  }, { end: outcome.attemptsLog[0].end, next: outcome.attemptsLog[1].downbeat });
   expect(sawCountInLead, 'the decided successor starts with its configured count-in').toBe(true);
+  await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible();
 });
 
-test('a low assessment defers the bar-practice scope change to the filler boundary', async ({ page }) => {
+test('the focused bar repeats seamlessly and keeps a late final hit in its outgoing pass', async ({ page }) => {
   test.setTimeout(180_000);
   await installMidiInput(page);
   // Two dense bars: the final bar's last sixteenth sits after the handoff,
@@ -744,7 +689,7 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
   await importMidi(page, 'dense-two-bars.mid', denseBarsMidi(2));
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountIn(page);
-  await installBeatRecorder(page);
+  await enableReferenceNotes(page);
 
   await page.getByRole('button', { name: 'Coach' }).click();
 
@@ -758,10 +703,13 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
       rudiment: {
         audioDiagnostics(): {
           metronomeClickSchedule: { beat: number; performanceTime: number }[];
+          referenceSchedule: { beat: number; performanceTime: number }[];
+          originProvisional: boolean;
           transportBpm: number;
         };
       };
       __decisionAt?: number;
+      __focusStarts?: number[];
     };
     const waitForTime = (target: number) =>
       new Promise<void>((resolveWait) => {
@@ -773,7 +721,7 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
       });
     const observer = new MutationObserver(() => {
       const status = document.querySelector('.adaptive-status')?.textContent ?? '';
-      if (runtime.__decisionAt === undefined && status.includes('reducing tempo')) {
+      if (runtime.__decisionAt === undefined && status.includes('Focused pass 1 of 2')) {
         runtime.__decisionAt = performance.now();
       }
     });
@@ -781,8 +729,12 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
     void (async () => {
       let attempts = 0;
       while (runtime.__decisionAt === undefined && attempts < 20) {
-        const downbeat = await new Promise<number>((resolveBeat) => {
+        const downbeat = await new Promise<number | null>((resolveBeat) => {
           const check = () => {
+            if (runtime.__decisionAt !== undefined) {
+              resolveBeat(null);
+              return;
+            }
             const clicks = runtime.rudiment.audioDiagnostics().metronomeClickSchedule;
             const next = clicks.find(
               (click) => click.beat === 0 && click.performanceTime > performance.now() + 20,
@@ -792,13 +744,44 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
           };
           check();
         });
+        if (downbeat === null) break;
         const sixteenth = 60_000 / runtime.rudiment.audioDiagnostics().transportBpm / 4;
-        for (let index = 0; index < notesPerBar; index += 1) {
+        for (let index = 0; index < notesPerBar + 4; index += 1) {
           const onset = downbeat + index * sixteenth;
           await waitForTime(onset);
           runtime.__denseInput.dispatch([0x99, 38, 108], onset);
         }
         attempts += 1;
+      }
+      const focusStarts: number[] = [];
+      runtime.__focusStarts = focusStarts;
+      for (let pass = 0; pass < 2; pass += 1) {
+        const start = await new Promise<number>((resolveStart) => {
+          const check = () => {
+            const run = runtime.rudiment.audioDiagnostics();
+            const notes = run.referenceSchedule.slice(-notesPerBar);
+            const first = notes[0]?.performanceTime;
+            if (
+              notes.length === notesPerBar &&
+              !run.originProvisional &&
+              first > (focusStarts.at(-1) ?? (runtime.__decisionAt ?? 0) - 150)
+            ) {
+              resolveStart(first);
+            } else {
+              requestAnimationFrame(check);
+            }
+          };
+          check();
+        });
+        focusStarts.push(start);
+        for (let note = 0; note < notesPerBar; note += 1) {
+          // The first focused pass's final hit is late but still matchable.
+          // At this density it lands after the continuation callback.
+          const delay = pass === 0 && note === notesPerBar - 1 ? 85 : 0;
+          const onset = start + note * 250 + delay;
+          await waitForTime(onset);
+          runtime.__denseInput.dispatch([0x99, 38, 108], onset);
+        }
       }
     })();
   }, NOTES_PER_BAR);
@@ -806,67 +789,22 @@ test('a low assessment defers the bar-practice scope change to the filler bounda
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  // Play the first bar on time and skip the second bar entirely on every
-  // attempt: the policy keeps failing bar 2 and eventually isolates it. The
-  // scope change must be adopted only at the placeholder filler's own
-  // musical boundary, never by restarting the transport mid-bar.
+  // Playing the entry moves the first repeated miss into bar 2 itself;
+  // no lead-in is needed for this note.
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __decisionAt?: number }).__decisionAt ?? -1), {
       timeout: 120_000,
       intervals: [100],
     })
     .toBeGreaterThan(0);
-  const decisionAt = await page.evaluate(() => (window as unknown as { __decisionAt: number }).__decisionAt);
-  await expect(page.locator('.adaptive-status')).toContainText('Focused bars');
-  await expect
-    .poll(async () => page.locator('.visual-metronome-label').textContent(), { timeout: 10_000, intervals: [100] })
-    .toBe('50 BPM');
-
-  // The decided single-bar attempt is adopted at the placeholder filler's
-  // own boundary: a fresh run start after the decision (the filler starts
-  // immediately, the decided scope one filler bar later) rather than an
-  // immediate mid-bar restart.
-  await expect
-    .poll(
-      () =>
-        page.evaluate((decision) => {
-          const runtime = window as unknown as {
-            __beatLog?: BeatSample[];
-            __scopeAdoptedAt?: number;
-          };
-          if (runtime.__scopeAdoptedAt === undefined) {
-            const log = runtime.__beatLog ?? [];
-            for (let index = 1; index < log.length; index += 1) {
-              const previous = log[index - 1];
-              const entry = log[index];
-              const fresh =
-                entry.active &&
-                entry.beat !== null &&
-                (!previous.active || previous.beat === null || entry.beat < (previous.beat as number) - 2);
-              if (fresh && entry.t > decision + 500) {
-                runtime.__scopeAdoptedAt = entry.t;
-                break;
-              }
-            }
-          }
-          return (runtime.__scopeAdoptedAt ?? Number.NEGATIVE_INFINITY) - decision;
-        }, decisionAt),
-      { timeout: 25_000, intervals: [60] },
-    )
-    .toBeGreaterThan(500);
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          (decision) =>
-            ((window as unknown as { __scopeAdoptedAt?: number }).__scopeAdoptedAt ?? Number.POSITIVE_INFINITY) -
-            decision,
-          decisionAt,
-        ),
-      { timeout: 5_000, intervals: [60] },
-    )
-    .toBeLessThan(5_000);
-  // The isolated bar is the skipped one (displayed bar 2), emphasised while
-  // the decided scope runs.
+  await expect(page.locator('.coach-guidance')).toContainText(/Bar 2:.*missed twice/);
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await expect(page.locator('#notation svg')).toHaveAttribute('data-adaptive-focus-bar', '1');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.locator('.adaptive-status')).toContainText('Focused pass 2 of 2');
+  await expect(page.locator('.coach-guidance')).toContainText('15 of 16 on time. One late in bar 2.');
+  await expect(page.locator('.adaptive-status')).toContainText('Play the original selection once');
+  const starts = await page.evaluate(() => (window as unknown as { __focusStarts: number[] }).__focusStarts);
+  expect(starts).toHaveLength(2);
+  expect(Math.abs(starts[1] - starts[0] - 4_000)).toBeLessThan(100);
 });

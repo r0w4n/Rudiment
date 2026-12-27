@@ -210,6 +210,10 @@ pub fn evaluate_acceptance(
 
 /// Detect a trailing run of comparable success or difficulty at `current`
 /// conditions.
+pub(super) fn is_difficult(accuracy_pct: f64, failed_required: usize, threshold_pct: f64) -> bool {
+    accuracy_pct < threshold_pct || failed_required > 0
+}
+
 pub fn detect_sustained(
     evidence: &EvidenceWindow,
     success_threshold_pct: f64,
@@ -237,7 +241,11 @@ pub fn detect_sustained(
         .iter()
         .rev()
         .take_while(|sample| {
-            sample.accuracy_pct < difficulty_threshold_pct || sample.bar_failures > 0
+            is_difficult(
+                sample.accuracy_pct,
+                sample.bar_failures,
+                difficulty_threshold_pct,
+            )
         })
         .count() as u32;
     if difficulty >= min_attempts {

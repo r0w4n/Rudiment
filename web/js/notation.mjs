@@ -69,6 +69,86 @@ function applySelectedBarRange(){
 }
 function setSelectedBars(bars){selectedBars=new Set(Array.isArray(bars)?bars.map(Number):[]);applySelectedBarRange();}
 function bindScoreSelection(callback){scoreSelectionCallback=callback;}
+// C05b4 (#680): the one Rust-selected repeated timing target, marked on the
+// authored expected note only. `null` clears it. The marker is presentation
+// state derived from the decision; it never parses MIDI, decides scoring or
+// schedules audio, and no per-hit work happens here — one boundary sets or
+// clears a single dashed ring around the authored notehead. The accessible
+// instruction lives on the ring itself, so per-hit judgement feedback keeps
+// managing the notehead's own role and label without conflict.
+let repeatedTarget=null;
+function repeatedTargetKey(target){
+  if(!target)return null;
+  return `${target.bar}|${target.offset_micro_beats}|${target.instrument}|${target.authored_order}`;
+}
+function clearRepeatedTargetMarker(){
+  const svg=scoreData.svg;
+  if(!svg)return;
+  for(const group of svg.querySelectorAll('.score-note[data-repeated-target="true"]')){
+    delete group.dataset.repeatedTarget;
+    delete group.dataset.targetOffsetMicroBeats;
+    delete group.dataset.targetInstrument;
+    delete group.dataset.targetAuthoredOrder;
+    delete group.dataset.targetHeadIndex;
+    for(const ring of group.querySelectorAll('.repeated-target-ring'))ring.remove();
+  }
+}
+function applyRepeatedTargetMarker(target){
+  const svg=scoreData.svg;
+  if(!svg)return;
+  clearRepeatedTargetMarker();
+  if(!target)return;
+  // The source index identifies the exact authored event even when playback
+  // omits earlier bars or engraving quantizes its onset into another bar.
+  const authoredOrder=Number(target.authored_order);
+  const chosen=scoreData.notes.find(meta=>meta.authoredOrder===authoredOrder&&!meta.hit.grace);
+  if(!chosen||instrumentForHit(chosen.hit)!==target.instrument)return;
+  const {group,notehead,headBounds:bounds,headText}=chosen;
+  if(!group||!notehead)return;
+  const ring=document.createElementNS('http://www.w3.org/2000/svg','ellipse');
+  if(bounds){
+    ring.setAttribute('cx',String(bounds.cx));
+    ring.setAttribute('cy',String(bounds.cy));
+    ring.setAttribute('rx',String(bounds.r*1.45));
+    ring.setAttribute('ry',String(bounds.r*1.2));
+  }else{
+    if(!headText)return;
+    const box=headText.getBBox(),r=Math.max(6,box.width*.84);
+    ring.setAttribute('cx',String(box.x+box.width/2));
+    ring.setAttribute('cy',String(box.y+box.height/2));
+    ring.setAttribute('rx',String(r*1.45));
+    ring.setAttribute('ry',String(r*1.2));
+  }
+  ring.setAttribute('class','repeated-target-ring');
+  ring.setAttribute('fill','none');
+  ring.setAttribute('stroke','currentColor');
+  ring.setAttribute('stroke-width','2.2');
+  ring.setAttribute('stroke-dasharray','4 3');
+  ring.setAttribute('role','img');
+  ring.setAttribute('aria-label',String(target.instruction??'Repeated timing target'));
+  group.dataset.repeatedTarget='true';
+  group.dataset.targetOffsetMicroBeats=String(target.offset_micro_beats);
+  group.dataset.targetInstrument=target.instrument;
+  group.dataset.targetAuthoredOrder=String(authoredOrder);
+  group.dataset.targetHeadIndex=String(chosen.headIndex);
+  notehead.appendChild(ring);
+}
+function setRepeatedTarget(target){
+  const next=target??null;
+  if(repeatedTargetKey(repeatedTarget)===repeatedTargetKey(next)){
+    const nextInstruction=String(next?.instruction??'Repeated timing target');
+    const currentInstruction=String(repeatedTarget?.instruction??'Repeated timing target');
+    if(next&&nextInstruction!==currentInstruction){
+      repeatedTarget=next;
+      const ring=scoreData.svg?.querySelector('.repeated-target-ring');
+      if(ring)ring.setAttribute('aria-label',nextInstruction);
+      else applyRepeatedTargetMarker(next);
+    }
+    return;
+  }
+  repeatedTarget=next;
+  applyRepeatedTargetMarker(next);
+}
 let scoreResizeObserver=null;
 let scoreScrollContainer=null;
 const handText = hand => hand === 'R' ? 'R' : hand === 'L' ? 'L' : '·';
@@ -131,6 +211,10 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   const profileStart=performanceProfile.enabled&&layoutPass===0?performance.now():0;
   const element = document.getElementById('notation'); if (!element) return;
   const isResize=scoreData.exercise===exercise;
+  const previousExercise=scoreData.exercise;
+  if(previousExercise&&(previousExercise.id!==exercise.id||
+    previousExercise.content_hash!==exercise.content_hash||
+    previousExercise.selected_track!==exercise.selected_track))repeatedTarget=null;
   const active=document.activeElement;
   const focusBar=focusBarOverride??(isResize&&element.contains(active)&&active?.classList.contains('score-bar-highlight')?Number(active.dataset.scoreBar):null);
   element.innerHTML = '';
@@ -141,6 +225,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   const lastBeat=hits.reduce((last,hit)=>Math.max(last,hit.notation_beat??hit.beat),0);
   const barCount=Math.max(1,Math.floor(lastBeat/metersPerBar)+1);
   const onsetGroupsByBar=Array.from({length:barCount},()=>new Map()),onsetBuckets=new Map(),graceHits=[];
+  const authoredOrderByHit=new Map(hits.map((hit,index)=>[hit,index]));
   for(const hit of hits){
     const position=hit.notation_beat??hit.beat;
     if(!Number.isFinite(position))continue;
@@ -239,14 +324,14 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
         // VexFlow renders articulations as plain text inside the notehead group.
         if(group.hits.some(hit=>hit.accent)){note.rudimentAccent=new Articulation('a>').setPosition(3);note.addModifier(note.rudimentAccent,0);}
         barSlotBeats.set(note,group.position);barSlotDurations.set(note,value);slots.push(note);
-        for(const hit of group.hits){const key=pitchForHit(hit),meta={note,beat:hit.beat,notationBeat:group.position,durationBeats:value,hit,key,headIndex:Math.max(0,keys.indexOf(key)),row,bar};notesMeta.push(meta);firstNoteByRow[row]??=meta;}
+        for(const hit of group.hits){const key=pitchForHit(hit),meta={note,beat:hit.beat,notationBeat:group.position,durationBeats:value,hit,key,headIndex:Math.max(0,keys.indexOf(key)),authoredOrder:authoredOrderByHit.get(hit),row,bar};notesMeta.push(meta);firstNoteByRow[row]??=meta;}
         const ornamentHits=group.graceHits;
         if(ornamentHits.length){
           const graceNotes=ornamentHits.map(hit=>{
             const key=pitchForHit(hit),graceNote=new GraceNote({keys:[key],duration:'16',clef:'percussion',stemDirection:1,slash:true});
             if(hit.hand==='R'||hit.hand==='L')graceNote.addModifier(new Annotation(handText(hit.hand)).setVerticalJustification(STICKING_PLACEMENT).setFont('Inter',8,'600'),0);
             eventHitsByNote.set(graceNote,[hit]);
-            const meta={note:graceNote,beat:hit.beat,notationBeat:group.position,durationBeats:.125,hit,key,headIndex:0,row,bar};notesMeta.push(meta);firstNoteByRow[row]??=meta;
+            const meta={note:graceNote,beat:hit.beat,notationBeat:group.position,durationBeats:.125,hit,key,headIndex:0,authoredOrder:authoredOrderByHit.get(hit),row,bar};notesMeta.push(meta);firstNoteByRow[row]??=meta;
             return graceNote;
           });
           const graceGroup=new GraceNoteGroup(graceNotes,false);
@@ -479,6 +564,7 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
       const noteheads=group.querySelectorAll('.vf-notehead');
       const notehead=noteheads[meta.headIndex??0]??noteheads[0];
       meta.group=group;meta.noteheads=noteheads;meta.notehead=notehead;
+      if(notehead)notehead.dataset.authoredOrder=String(meta.authoredOrder);
       meta.headText=notehead?.querySelector(':scope > text')??null;
     }
     const head=meta.headText;
@@ -568,6 +654,9 @@ function renderScore(exercise, minimumRowHeightOverride=0, layoutPass=0, focusBa
   }
   applySelectedBarRange();
   applyAdaptiveFocusBar();
+  // A re-render rebuilds the score tree, so the repeated-target marker must
+  // be re-engraved from its decision data; the target identity is unchanged.
+  applyRepeatedTargetMarker(repeatedTarget);
   applyJudgements(previousJudgements);updateScore(previousBeat,null);
   if(focusBar!==null)svg?.querySelector(`.score-bar-highlight[data-score-bar="${focusBar}"]`)?.focus({preventScroll:true});
   if(typeof ResizeObserver!=='undefined'){
@@ -1202,6 +1291,7 @@ function clearScoreFeedbackPreserveViewport(){clearScoreFeedback(true);}
     renderScore,
     setSelectedBars,
     setAdaptiveFocusBar,
+    setRepeatedTarget,
     bindScoreSelection,
     scrollScoreToBeat,
     updateScore,

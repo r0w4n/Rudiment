@@ -92,11 +92,17 @@ export interface Playback {
   barAttempt?: number;
 }
 
+export interface RepeatedTarget {
+  readonly expected_id: string;
+  readonly instruction: string;
+}
+
 export interface Presentation {
   lanes: readonly Lane[];
   notes: readonly (Note & { position: number; iteration: number; judgement: string | null })[];
   boundaries: readonly { position: number; kind: string; bar: number }[];
   unmatched: readonly { id: string; instrument: Instrument; lane: string; judgement: Assessment; iteration: number; position: number }[];
+  repeatedTarget: RepeatedTarget | null;
   position: number;
   playback: Playback;
   timeline: { bars: readonly number[]; origin: number; endBeat: number; iteration: number };
