@@ -56,6 +56,7 @@ mod calibration;
 mod catalogue;
 mod coach_advance;
 mod coach_clue;
+mod coach_lesson;
 mod coach_observation;
 mod coach_plan;
 mod coach_preview;

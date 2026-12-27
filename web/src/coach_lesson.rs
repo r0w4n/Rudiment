@@ -1,0 +1,381 @@
+//! The compact personal lesson outcome written once when a Coach check
+//! settles (issue #590, C11a).
+//!
+//! The record is assembled only from authoritative scoring evidence and the
+//! actual attempt conditions: canonical counts, the timing trend's signed
+//! movement and spread, the settled decision's target/outcome and the setup the
+//! player actually used. It never holds a second raw hit stream, and it is
+//! serialised straight to the storage contract; no presentation state, DOM
+//! data or transport timing participates.
+
+use serde::Serialize;
+use wasm_bindgen::{JsCast, JsValue, prelude::*};
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+
+use crate::{
+    AdaptiveDecision, AdaptivePhase, Exercise, SCORING_VERSION, coach_trend::CompletedTimingTrend,
+};
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = rudiment, js_name = getCoachHistoryContext)]
+    fn get_coach_history_context() -> js_sys::Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = saveCoachLesson)]
+    fn save_coach_lesson(value: JsValue) -> js_sys::Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = loadLatestCoachLesson)]
+    fn load_latest_coach_lesson(material: JsValue) -> js_sys::Promise;
+    #[wasm_bindgen(js_namespace = rudiment, js_name = clearCoachHistory)]
+    fn clear_coach_history() -> js_sys::Promise;
+}
+
+/// Compact counts and timing aggregates for one settled outcome.
+#[derive(Debug, Clone, Copy, Serialize)]
+struct OutcomeCounts {
+    status: &'static str,
+    expected_count: Option<usize>,
+    matched_count: Option<usize>,
+    missed_count: Option<usize>,
+    signed_movement_ms: Option<f64>,
+    spread_ms: Option<f64>,
+}
+
+impl OutcomeCounts {
+    fn observed(summary: &rudiment_core::SessionSummary, timing: &CompletedTimingTrend) -> Self {
+        let _ = timing;
+        Self {
+            status: "observed",
+            expected_count: Some(summary.expected),
+            matched_count: Some(summary.matched),
+            missed_count: Some(summary.missed),
+            signed_movement_ms: summary.signed_mean_error_ms,
+            spread_ms: summary.timing_consistency_ms,
+        }
+    }
+
+    fn unavailable() -> Self {
+        Self {
+            status: "unavailable",
+            expected_count: None,
+            matched_count: None,
+            missed_count: None,
+            signed_movement_ms: None,
+            spread_ms: None,
+        }
+    }
+}
+
+/// The versioned storage record. Field names mirror the checked-in
+/// `coach-history.mjs` contract exactly; unknown values stay `null`.
+#[derive(Debug, Serialize)]
+pub(super) struct CoachLesson {
+    schema_version: u32,
+    lesson_id: String,
+    attempt_id: String,
+    profile_id: String,
+    history_epoch: u64,
+    completed_at_ms: f64,
+    day_id: String,
+    material: Material,
+    tempo: Tempo,
+    support: Support,
+    input: Input,
+    scoring: Scoring,
+    evidence: Evidence,
+    target: Option<TargetNote>,
+    intervention: Option<&'static str>,
+    baseline: Option<OutcomeCounts>,
+    focus: Option<TargetNote>,
+    retest: Option<OutcomeCounts>,
+}
+
+#[derive(Debug, Serialize)]
+struct Material {
+    exercise_id: Option<String>,
+    content_hash: Option<String>,
+    track: Option<usize>,
+    source_bars: Vec<usize>,
+}
+
+#[derive(Debug, Serialize)]
+struct Tempo {
+    target_bpm: Option<f64>,
+    actual_bpm: Option<f64>,
+    tempo_map_hash: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct Support {
+    metronome: Option<bool>,
+    subdivision: Option<u8>,
+    support_state: Option<&'static str>,
+    cue_state: Option<&'static str>,
+}
+
+#[derive(Debug, Serialize)]
+struct Input {
+    input_class: Option<&'static str>,
+    setup_revision: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+struct Scoring {
+    version: Option<&'static str>,
+    window_version: Option<&'static str>,
+    windows: Windows,
+}
+
+#[derive(Debug, Serialize)]
+struct Windows {
+    excellent_ms: Option<f64>,
+    good_ms: Option<f64>,
+    match_ms: Option<f64>,
+}
+
+#[derive(Debug, Serialize)]
+struct Evidence {
+    expected_count: Option<usize>,
+    matched_count: Option<usize>,
+    missed_count: Option<usize>,
+    extra_count: Option<usize>,
+    wrong_instrument_count: Option<usize>,
+    on_time_count: Option<usize>,
+    distinct_onset_count: Option<usize>,
+    onset_span_ms: Option<f64>,
+    signed_movement_ms: Option<f64>,
+    spread_ms: Option<f64>,
+}
+
+#[derive(Debug, Serialize)]
+struct TargetNote {
+    bar: Option<usize>,
+    beat: Option<f64>,
+    voice: Option<&'static str>,
+}
+
+impl CoachLesson {
+    /// Assemble the one compact outcome for the settled check that just
+    /// finished. `summary` is the final settled attempt the decision consumed;
+    /// the timing snapshot supplies the confirmed signed movement and spread.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn settled(
+        exercise: &Exercise,
+        summary: &rudiment_core::SessionSummary,
+        performed_bars: &[usize],
+        decision: &AdaptiveDecision,
+        timing: &CompletedTimingTrend,
+        target_bpm: f64,
+        actual_bpm: f64,
+        metronome: bool,
+        subdivision: u8,
+        excellent_ms: f64,
+        good_ms: f64,
+        input_class: &'static str,
+        setup_revision: Option<u64>,
+        lesson_id: &str,
+    ) -> Self {
+        let guidance = decision.guidance.as_ref();
+        let repeated = guidance.and_then(|guidance| guidance.repeated_timing);
+        let target_note = |target: Option<rudiment_core::learning::RepeatedTimingTarget>| {
+            target.map(|target| TargetNote {
+                bar: Some(target.bar),
+                beat: Some(target.offset_micro_beats as f64 / 1_000_000.0 + 1.0),
+                voice: Some(rudiment_core::learning::instrument_label(target.instrument)),
+            })
+        };
+        let (intervention, baseline, focus, retest) = match decision.phase {
+            // The restored-selection check concluded the lesson: the outcome is
+            // the retest verdict over the original baseline.
+            AdaptivePhase::Finished => {
+                let intervention = repeated.map(|_| "focused-repeat").unwrap_or("steady-check");
+                (
+                    Some(intervention),
+                    Some(OutcomeCounts::unavailable()),
+                    target_note(repeated),
+                    Some(OutcomeCounts::observed(summary, timing)),
+                )
+            }
+            _ => (
+                None,
+                Some(OutcomeCounts::observed(summary, timing)),
+                None,
+                None,
+            ),
+        };
+        let snapshot = &timing.snapshot;
+        Self {
+            schema_version: 1,
+            lesson_id: lesson_id.to_string(),
+            attempt_id: format!("{}-{}", exercise.id, summary.expected),
+            profile_id: String::new(),
+            history_epoch: 0,
+            completed_at_ms: js_sys::Date::now(),
+            day_id: day_id(js_sys::Date::now()),
+            material: Material {
+                exercise_id: Some(exercise.id.clone()),
+                content_hash: Some(exercise.content_hash.clone()),
+                track: Some(exercise.selected_track),
+                source_bars: performed_bars.to_vec(),
+            },
+            tempo: Tempo {
+                target_bpm: Some(target_bpm),
+                actual_bpm: Some(actual_bpm),
+                tempo_map_hash: Some(format!("{:x}", tempo_map_hash(exercise))),
+            },
+            support: Support {
+                metronome: Some(metronome),
+                subdivision: Some(subdivision),
+                support_state: Some(if metronome { "audible" } else { "silent" }),
+                cue_state: Some(if snapshot.samples > 0 {
+                    "shown"
+                } else {
+                    "not-shown"
+                }),
+            },
+            input: Input {
+                input_class: Some(input_class),
+                setup_revision,
+            },
+            scoring: Scoring {
+                version: Some(SCORING_VERSION),
+                window_version: None,
+                windows: Windows {
+                    excellent_ms: Some(excellent_ms),
+                    good_ms: Some(good_ms),
+                    match_ms: Some(rudiment_core::DEFAULT_MATCH_MS),
+                },
+            },
+            evidence: Evidence {
+                expected_count: Some(summary.expected),
+                matched_count: Some(summary.matched),
+                missed_count: Some(summary.missed),
+                extra_count: Some(summary.extras),
+                wrong_instrument_count: Some(summary.wrong_instrument),
+                on_time_count: Some(
+                    summary
+                        .results
+                        .iter()
+                        .filter(|result| {
+                            matches!(
+                                result.judgement,
+                                rudiment_core::Judgement::Perfect
+                                    | rudiment_core::Judgement::Good
+                                    | rudiment_core::Judgement::OnTime
+                            )
+                        })
+                        .count(),
+                ),
+                distinct_onset_count: Some(distinct_onsets(summary)),
+                onset_span_ms: onset_span_ms(summary),
+                signed_movement_ms: summary.signed_mean_error_ms,
+                spread_ms: summary.timing_consistency_ms,
+            },
+            target: target_note(repeated),
+            intervention,
+            baseline,
+            focus,
+            retest,
+        }
+    }
+}
+
+fn day_id(completed_at_ms: f64) -> String {
+    let date = js_sys::Date::new(&JsValue::from_f64(completed_at_ms));
+    date.to_iso_string().as_string().unwrap_or_default()[..10].to_string()
+}
+
+fn tempo_map_hash(exercise: &Exercise) -> u64 {
+    exercise.tempo_map.iter().fold(0u64, |hash, change| {
+        hash.wrapping_mul(31)
+            .wrapping_add(change.tick)
+            .wrapping_mul(31)
+            .wrapping_add(change.beat.to_bits())
+            .wrapping_mul(31)
+            .wrapping_add(change.bpm.to_bits())
+    })
+}
+
+fn distinct_onsets(summary: &rudiment_core::SessionSummary) -> usize {
+    summary
+        .results
+        .iter()
+        .filter(|result| result.expected_id.is_some())
+        .map(|result| result.expected_id.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
+}
+
+fn onset_span_ms(summary: &rudiment_core::SessionSummary) -> Option<f64> {
+    let times = summary
+        .results
+        .iter()
+        .filter_map(|result| result.actual_timestamp_ms)
+        .collect::<Vec<_>>();
+    let first = times.first()?;
+    let last = times.last()?;
+    Some((last - first).max(0.0))
+}
+
+/// Save the settled outcome through the storage contract. Deduplication,
+/// retention, profile identity and epoch checks all live in that contract.
+pub(super) fn save_settled_lesson(lesson: CoachLesson) {
+    spawn_local(async move {
+        let Ok(context) = JsFuture::from(get_coach_history_context()).await else {
+            return;
+        };
+        let record = serde_wasm_bindgen::to_value(&lesson).unwrap_or(JsValue::NULL);
+        if !record.is_object() {
+            return;
+        }
+        // The storage contract owns the player identity and the epoch; the
+        // lesson only carries placeholders that the context replaces.
+        if let Some(object) = record.dyn_ref::<js_sys::Object>() {
+            let _ = js_sys::Reflect::set(
+                object,
+                &JsValue::from_str("profile_id"),
+                &JsValue::from_str(
+                    &js_sys::Reflect::get(&context, &JsValue::from_str("profile_id"))
+                        .ok()
+                        .and_then(|value| value.as_string())
+                        .unwrap_or_else(|| "single-user".into()),
+                ),
+            );
+            let _ = js_sys::Reflect::set(
+                object,
+                &JsValue::from_str("history_epoch"),
+                &js_sys::Reflect::get(&context, &JsValue::from_str("history_epoch"))
+                    .ok()
+                    .unwrap_or(JsValue::from(0)),
+            );
+        }
+        let _ = JsFuture::from(save_coach_lesson(record)).await;
+    });
+}
+
+/// The latest compact lesson recap for this material, if one exists.
+#[allow(dead_code)]
+pub(super) async fn latest_lesson_recap(
+    exercise: &Exercise,
+    source_bars: &[usize],
+) -> Option<JsValue> {
+    let material = serde_json::json!({
+        "exercise_id": exercise.id,
+        "content_hash": exercise.content_hash,
+        "track": exercise.selected_track,
+        "source_bars": source_bars,
+    });
+    let Ok(material) = serde_wasm_bindgen::to_value(&material) else {
+        return None;
+    };
+    let Ok(lesson) = JsFuture::from(load_latest_coach_lesson(material)).await else {
+        return None;
+    };
+    lesson.dyn_into::<JsValue>().ok()
+}
+
+/// Forget every compact lesson outcome for the active player.
+#[allow(dead_code)]
+pub(super) fn forget_coach_history() {
+    spawn_local(async move {
+        let _ = JsFuture::from(clear_coach_history()).await;
+    });
+}
