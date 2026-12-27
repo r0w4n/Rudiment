@@ -526,13 +526,13 @@ extern "C" {
 struct AdaptiveSettings {
     /// Lowest tempo the session may reach through slowdowns.
     min_bpm: f64,
-    /// Highest supported tempo; progression stops here without ending.
+    /// Highest tempo the next speed block may use.
     max_bpm: f64,
-    /// Tempo added after each clean whole-piece pass.
+    /// Tempo added when a clean check offers a faster block.
     tempo_increase_bpm: f64,
-    /// Consecutive failures on one bar before the tempo drops.
+    /// Consecutive eligible difficult passes needed to recommend slowing.
     failures_before_slowdown: u32,
-    /// Tempo removed after each group of consecutive failures.
+    /// Tempo removed when Coach offers a slower block.
     slowdown_bpm: f64,
 }
 
@@ -3856,6 +3856,7 @@ fn App() -> impl IntoView {
             on_time_ms.get(),
             excellent_ms.get(),
             latency_ms.get(),
+            adaptive_settings.get(),
         );
         if let Some(previous) = previous
             && previous != comparison
@@ -4337,6 +4338,25 @@ fn App() -> impl IntoView {
         })
     };
     *start_holder.borrow_mut() = Some(start_new_run.clone());
+    let start_coach_speed_block = {
+        let start = start_new_run.clone();
+        let set_tempo = change_tempo.clone();
+        StoredValue::new_local(move |bpm| {
+            if phase.get_untracked() != "coach_finished" {
+                return;
+            }
+            set_tempo(bpm);
+            input_mode.set(if selected_midi.get_untracked().is_some() {
+                InputSource::Midi
+            } else {
+                InputSource::Demo
+            });
+            start(ExecutionStart::resolve(
+                CountIn::from_stored(count_in.get_untracked()),
+                false,
+            ));
+        })
+    };
     // #362: boundary consumer for the focused trial. A handoff whose results
     // are complete calls it before the boundary; a retained ledger calls it
     // from the successor's drain. It records exactly the observation the
@@ -6773,6 +6793,14 @@ fn App() -> impl IntoView {
                 <Show when=move || phase.get()=="coach_finished">
                   <button class="coach-finish" type="button" on:click=move |_|finish_coach.with_value(|finish|finish())>"Finish"</button>
                 </Show>
+                {move || adaptive_status.get()
+                  .filter(|_| phase.get()=="coach_finished")
+                  .and_then(|status| status.guidance.and_then(|guidance| guidance.speed_offer))
+                  .map(|offer| view! {
+                    <button class="coach-finish" type="button" on:click=move |_| start_coach_speed_block.with_value(|start|start(offer.bpm))>
+                      {format!("New check at {} BPM", coach_status::splash_bpm(offer.bpm))}
+                    </button>
+                  })}
               </div>
             </section>
           </section>
@@ -6910,7 +6938,7 @@ fn App() -> impl IntoView {
               <p class="help">"Coach checks the selected bars at your chosen tempo with your current click settings. Two steady passes finish the check. If the same note needs work, Coach marks it, plays up to two focused passes, then checks the original selection once. Other mixed results get one final pass. Switching Coach during a pass stops the current check."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Maximum BPM · {}", adaptive_settings.get().max_bpm)}<input type="range" min="100" max="250" step="1" prop:value=move || adaptive_settings.get().max_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(250.0); adaptive_settings.update(|s| s.max_bpm=v); save_adaptive_settings();}/></label>
-              <label>{move || format!("Tempo increase after a clean pass · {} BPM", adaptive_settings.get().tempo_increase_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().tempo_increase_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(10.0); adaptive_settings.update(|s| s.tempo_increase_bpm=v); save_adaptive_settings();}/></label>
+              <label>{move || format!("Tempo increase after a clean check · {} BPM", adaptive_settings.get().tempo_increase_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().tempo_increase_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(10.0); adaptive_settings.update(|s| s.tempo_increase_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Failures before slowing · {}", adaptive_settings.get().failures_before_slowdown)}<input type="range" min="1" max="5" step="1" prop:value=move || adaptive_settings.get().failures_before_slowdown on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(3); adaptive_settings.update(|s| s.failures_before_slowdown=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Slowdown · {} BPM", adaptive_settings.get().slowdown_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().slowdown_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(5.0); adaptive_settings.update(|s| s.slowdown_bpm=v); save_adaptive_settings();}/></label>
               <button on:click=move |_|{adaptive_settings.set(AdaptiveSettings::default()); save_adaptive_settings();}>"Restore defaults"</button>
