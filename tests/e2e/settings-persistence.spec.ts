@@ -62,6 +62,23 @@ async function readSettings(page: Page) {
   return (await readStore(page, 'settings', 'app')) as { value?: Record<string, unknown> } | undefined;
 }
 
+test('auto-reset defaults off and persists when toggled from the stopped Reset button', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const reset = page.locator('#restart-button');
+  await expect(reset).toHaveAttribute('aria-pressed', 'false');
+  expect((await readSettings(page))?.value?.autoResetOnMiss).not.toBe(true);
+
+  await reset.click();
+  await expect(reset).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await readSettings(page))?.value?.autoResetOnMiss).toBe(true);
+
+  await page.reload();
+  await expect(page.locator('#restart-button')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#restart-button')).toHaveClass(/auto-reset-armed/);
+});
+
 test('a malformed saved field keeps valid settings and is not overwritten by autosave', async ({ page }) => {
   await seed(page, {
     settings: {

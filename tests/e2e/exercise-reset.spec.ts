@@ -1,10 +1,8 @@
 import type { Page } from '@playwright/test';
 import { test, expect, setCountIn } from './fixtures';
 
-// Issue 393: Reset keeps its established single-press restart behaviour, while
-// a rapid second activation offers a confirmed full reset of the loaded
-// exercise. The full reset restores the exercise's own tempo, every bar and a
-// single pass, but never touches saved progress or other exercises.
+// Issue 393: Reset keeps its active-session restart behaviour, while Shift+R
+// offers a confirmed full reset. When idle, the same control toggles auto-reset.
 
 const restart = (page: Page) => page.locator('.restart-button');
 const tempoLabel = (page: Page) => page.locator('.visual-metronome-label');
@@ -35,7 +33,7 @@ async function setLoops(page: Page, option: string) {
 }
 
 async function openFullReset(page: Page) {
-  await restart(page).dblclick();
+  await page.keyboard.press('Shift+R');
   await expect(resetDialog(page)).toBeVisible();
 }
 
@@ -45,6 +43,8 @@ test('single Reset keeps the practised tempo and restarts without a full-reset d
   await page.goto('/');
   await disableCountIn(page);
   await setTempo(page, '90');
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
   await restart(page).click();
 
@@ -53,7 +53,61 @@ test('single Reset keeps the practised tempo and restarts without a full-reset d
   await expect(resetDialog(page)).toHaveCount(0);
 });
 
-test('rapid double activation opens one confirmation and Cancel changes nothing', async ({
+test('auto-reset restarts after the first missed note through the configured count-in', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await setTempo(page, '120');
+  await restart(page).click();
+  await expect(restart(page)).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  const metronome = page.locator('#visual-metronome');
+  await expect(metronome).toHaveClass(/count-in/);
+  await expect(metronome).not.toHaveClass(/count-in/, { timeout: 5_000 });
+  // The first expected note is left unplayed. Its settled miss re-enters the
+  // same configured count-in instead of waiting for the bar to finish.
+  await expect(metronome).toHaveClass(/count-in/, { timeout: 5_000 });
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+});
+
+test('auto-reset off leaves a missed first note in the normal run', async ({ page }) => {
+  await page.goto('/');
+  await setTempo(page, '240');
+  await disableCountIn(page);
+  await expect(restart(page)).toHaveAttribute('aria-pressed', 'false');
+
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat()), {
+      timeout: 5_000,
+    })
+    .toBeGreaterThan(2.5);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+});
+
+test('Reset while paused restarts the active session without toggling auto-reset', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await disableCountIn(page);
+  const reset = restart(page);
+  await reset.click();
+  await expect(reset).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await expect(page.getByRole('button', { name: /Resume/ })).toBeVisible();
+
+  await reset.click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await openFullReset(page);
+  await resetDialog(page).getByRole('button', { name: 'Reset exercise' }).click();
+  await expect(reset).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('idle Reset toggles auto-reset; Shift+R opens the defaults confirmation', async ({
   page,
 }) => {
   await page.goto('/');
@@ -62,16 +116,24 @@ test('rapid double activation opens one confirmation and Cancel changes nothing'
   await selectBar(page, 'Bar 2');
   await setLoops(page, '2 LOOPS');
 
-  await openFullReset(page);
+  const reset = restart(page);
+  await expect(reset).toHaveAttribute('aria-pressed', 'false');
+  await expect(reset.locator('.restart-auto-reset-visible')).toHaveText('Reset toggles auto-reset');
+  await reset.click();
+  await expect(reset).toHaveAttribute('aria-pressed', 'true');
+  await expect(reset).toHaveClass(/auto-reset-armed/);
+  await reset.click();
+  await expect(reset).toHaveAttribute('aria-pressed', 'false');
 
-  await expect(page.getByRole('heading', { name: 'Reset exercise to defaults?' })).toBeVisible();
-  await expect(resetDialog(page)).toHaveCount(1);
-  // The double gesture is not two restarts: no playback or count-in started.
+  // Idle Reset is a settings toggle, not a delayed restart or a second
+  // gesture. Defaults remain available through the explicit keyboard route.
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
     .toBe(false);
 
+  await openFullReset(page);
+  await expect(page.getByRole('heading', { name: 'Reset exercise to defaults?' })).toBeVisible();
   await resetDialog(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(resetDialog(page)).toBeHidden();
   await expect(tempoLabel(page)).toHaveText('90 BPM');
@@ -130,7 +192,8 @@ test('double activation during active practice never starts a second transport',
   await page.getByRole('button', { name: /Start performance/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  await openFullReset(page);
+  await restart(page).dblclick();
+  await expect(resetDialog(page)).toBeVisible();
   // The already-running attempt continues behind the confirmation, exactly
   // once; the deferred first press never relaunched it.
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
@@ -150,16 +213,22 @@ test('a visible hint appears only while the exercise differs from its defaults',
   page,
 }) => {
   await page.goto('/');
-  const hint = page.locator('.restart-defaults-visible');
-  await expect(hint).toBeHidden();
+  const defaultsHint = page.locator('.restart-defaults-visible');
+  const autoResetHint = page.locator('.restart-auto-reset-visible');
+  await expect(autoResetHint).toBeVisible();
+  await expect(defaultsHint).toBeHidden();
 
   await setTempo(page, '90');
-  await expect(hint).toBeVisible();
-  await expect(hint).toHaveText('Double-tap for defaults');
+  await expect(defaultsHint).toBeHidden();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(defaultsHint).toBeVisible();
+  await expect(defaultsHint).toHaveText('Double-tap for defaults');
 
   await openFullReset(page);
   await resetDialog(page).getByRole('button', { name: 'Reset exercise' }).click();
-  await expect(hint).toBeHidden();
+  await expect(defaultsHint).toBeHidden();
+  await expect(autoResetHint).toBeVisible();
 });
 
 test('full reset drops transient adaptive overrides but keeps Adaptive selected', async ({
@@ -173,7 +242,8 @@ test('full reset drops transient adaptive overrides but keeps Adaptive selected'
   await page.locator('.start-button').click();
   await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
 
-  await openFullReset(page);
+  await restart(page).dblclick();
+  await expect(resetDialog(page)).toBeVisible();
   await resetDialog(page).getByRole('button', { name: 'Reset exercise' }).click();
 
   // The mode stays selected, but its session, scope and status are gone so the
