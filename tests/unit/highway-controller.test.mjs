@@ -218,6 +218,40 @@ test('a faulty optional renderer detaches without keeping presentation active', 
   host.unbind();
 });
 
+test('the host preserves one target across renderer mounts and clears it on exercise change', () => {
+  const host = createPresentationHost(() => null);
+  const models = [];
+  const renderer = {
+    initialize() {},
+    update(model) { models.push(model); },
+    resize() {},
+    dispose() {},
+  };
+  host.bind(() => ({
+    exercise: exercise(),
+    config: { bars: [0, 2], endBeat: 16, position: 4, phase: 'paused', tempoBpm: 60, loops: 2, repeatUntilGood: false, barAttempt: 0 },
+    judgements: [],
+  }));
+  const target = { expected_id: 'note-3', instruction: 'Bar 3: Place the snare with the pulse.' };
+  host.setRepeatedTarget(target);
+  assert.equal(models.length, 0);
+  const handle = host.mount(renderer);
+  const first = models.at(-1);
+  assert.deepEqual(first.repeatedTarget, target);
+  assert.ok(Object.isFrozen(first.repeatedTarget));
+  assert.equal(first.notes.find(note => note.id === 'note-3').position, 4);
+  host.setRepeatedTarget({ ...target, instruction: 'Bar 3: Play the snare on beat 1.' });
+  assert.equal(models.at(-1).notes, first.notes);
+  assert.equal(models.at(-1).position, first.position);
+  assert.equal(models.at(-1).timeline, first.timeline);
+  handle.dispose();
+  const remounted = host.mount(renderer);
+  assert.equal(models.at(-1).repeatedTarget.instruction, 'Bar 3: Play the snare on beat 1.');
+  host.exerciseChanged();
+  assert.equal(models.at(-1).repeatedTarget, null);
+  remounted.dispose();
+});
+
 test('a renderer that fails during initialization is disposed', () => {
   let disposed = 0;
   assert.throws(() => createHighwayController({

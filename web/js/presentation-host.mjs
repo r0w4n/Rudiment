@@ -8,6 +8,7 @@ import { createHighwayController } from './highway-controller.mjs';
 /** @typedef {import('./presentation-types.mjs').Snapshot} Snapshot */
 /** @typedef {import('./presentation-types.mjs').Configuration} Configuration */
 /** @typedef {import('./presentation-types.mjs').Judgement} Judgement */
+/** @typedef {import('./presentation-types.mjs').RepeatedTarget} RepeatedTarget */
 /** @typedef {ReturnType<typeof createHighwayController>} Controller */
 /** @param {() => {beat: number; tempoBpm: number} | null} currentPosition
  * @param {(error: unknown) => void} onError
@@ -17,6 +18,8 @@ export function createPresentationHost(currentPosition, onError = () => {}) {
   let snapshot = null;
   /** @type {Controller | null} */
   let active = null;
+  /** @type {RepeatedTarget | null} */
+  let repeatedTarget = null;
   let timelineSignature = '';
 
   function dispose() {
@@ -57,7 +60,7 @@ export function createPresentationHost(currentPosition, onError = () => {}) {
   return Object.freeze({
     /** @param {() => Snapshot} provider */
     bind(provider) { snapshot = provider; },
-    unbind() { snapshot = null; dispose(); },
+    unbind() { snapshot = null; repeatedTarget = null; dispose(); },
     isActive() { return active !== null; },
     /** @param {Renderer} renderer
      * @param {readonly Lane[]} [lanes]
@@ -73,6 +76,7 @@ export function createPresentationHost(currentPosition, onError = () => {}) {
         controller.setVisibleSpan(6, 6);
         configure(controller, state.config);
         controller.setJudgements(state.judgements);
+        controller.setRepeatedTarget(repeatedTarget);
       } catch (error) {
         try { controller.dispose(); } catch (disposeError) { console.error('Presentation disposal failed', disposeError); }
         timelineSignature = '';
@@ -86,6 +90,7 @@ export function createPresentationHost(currentPosition, onError = () => {}) {
       });
     },
     exerciseChanged() {
+      repeatedTarget = null;
       const provider = snapshot;
       if (!provider) return;
       forward(controller => {
@@ -100,6 +105,11 @@ export function createPresentationHost(currentPosition, onError = () => {}) {
     configure(config) { forward(controller => configure(controller, config)); },
     /** @param {Judgement[]} results */
     judgements(results) { forward(controller => controller.setJudgements(results)); },
+    /** @param {RepeatedTarget | null} target */
+    setRepeatedTarget(target) {
+      repeatedTarget = target;
+      forward(controller => controller.setRepeatedTarget(target));
+    },
     /** @param {number} beat
      * @param {number} tempoBpm
      */

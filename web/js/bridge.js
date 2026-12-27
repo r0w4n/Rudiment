@@ -1587,7 +1587,14 @@ try { audio.preload(); }
 catch(error) { audio.state='unavailable';audio.lastSnareError=audioErrorMessage(error); }
 
 const notation=createNotation({diagnosticsDefault,diagnostics,performanceProfile,audio,audibleBeat,tempoAtBeat,visualMetronome,playheadHud,setHighwayMode,savedHighwayMode,downloadText});
-const {positionAtBeat,playheadDebug,setDiagnostic,resetDiagnostics,renderScore,setSelectedBars,setAdaptiveFocusBar,setRepeatedTarget,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback:queueNotationFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport}=notation;
+const {positionAtBeat,playheadDebug,setDiagnostic,resetDiagnostics,renderScore,setSelectedBars,setAdaptiveFocusBar,bindScoreSelection,scrollScoreToBeat,updateScore,queueScoreFeedback:queueNotationFeedback,flushScoreFeedback,clearScoreFeedback,clearScoreFeedbackPreserveViewport}=notation;
+function setRepeatedTarget(target) {
+  notation.setRepeatedTarget(target);
+  presentation.setRepeatedTarget(target?.expected_id ? {
+    expected_id: target.expected_id,
+    instruction: target.instruction,
+  } : null);
+}
 // D5: live timing feedback inside a quiet bar reveals the pulse, so when the
 // owning attempt's gap cycle hides visual support, its judgements are
 // dropped from the display payloads only. Rust classifies each judgement at

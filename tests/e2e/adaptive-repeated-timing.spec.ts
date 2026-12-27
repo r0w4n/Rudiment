@@ -292,6 +292,30 @@ async function expectRepeatedTargetMarker(
 async function expectNoRepeatedTargetMarker(page: Page): Promise<void> {
   await expect(page.locator(`.score-note[data-repeated-target="true"]`)).toHaveCount(0);
   await expect(page.locator('.repeated-target-ring')).toHaveCount(0);
+  await expect(page.locator('.highway-repeated-target')).toHaveCount(0);
+}
+
+async function expectHighwayTarget(page: Page, lane: string, position: number, instruction: string) {
+  const ring = page.locator('.highway-repeated-target');
+  await expect(ring).toHaveCount(1, { timeout: 15_000 });
+  const note = page.locator(`.highway-note[data-lane="${lane}"][data-position="${position}"]`).filter({ has: ring });
+  await expect(note).toHaveCount(1);
+  await expect(note).toHaveAttribute('aria-label', new RegExp(instruction.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  const geometry = await note.evaluate((group) => {
+    const body = group.querySelector('rect')!.getBoundingClientRect();
+    const ring = group.querySelector('.highway-repeated-target')!.getBoundingClientRect();
+    const lane = group.closest('svg')!.querySelector(`.highway-lane[data-lane="${group.getAttribute('data-lane')}"]`)!.getBoundingClientRect();
+    return {
+      width: ring.width,
+      height: ring.height,
+      xError: ring.left + ring.width / 2 - (body.left + body.width / 2),
+      yError: ring.top + ring.height / 2 - (lane.top + lane.height / 2),
+    };
+  });
+  expect(geometry.width).toBeGreaterThan(0);
+  expect(geometry.height).toBeGreaterThan(0);
+  expect(geometry.xError).toBeCloseTo(0, 1);
+  expect(geometry.yError).toBeCloseTo(0, 1);
 }
 
 // Drives whole passes of scripted MIDI snare hits against the app's own
@@ -459,6 +483,14 @@ async function pauseRun(page: Page): Promise<void> {
   await page.waitForTimeout(1_000);
 }
 
+async function pauseNearTarget(page: Page, beat: number) {
+  await expect.poll(
+    () => page.evaluate((target) => Math.abs((window as any).rudiment.audioDiagnostics().currentBeat - target), beat),
+    { timeout: 15_000 },
+  ).toBeLessThan(1.25);
+  await pauseRun(page);
+}
+
 test('two comparable passes with the same late snare name it once in both views', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
@@ -501,24 +533,40 @@ test('two comparable passes with the same late snare name it once in both views'
   await expect(chord.locator('.vf-notehead[data-authored-order="11"]')).toHaveCount(1);
   await expect(chord.locator('.vf-notehead[data-authored-order="11"] .repeated-target-ring')).toHaveCount(0);
   await expect(page.locator('.score-note[data-beat="13"] .repeated-target-ring')).toHaveCount(0);
-  await pauseRun(page);
   // The same single line survives the view switch unchanged, in both score
   // views, with no duplicate.
   await selectDisplayMode(page, 'Highway');
+  await pauseNearTarget(page, 10);
+  const instruction = 'Bar 3: The snare on beat 3 landed late twice. Place it with the click.';
+  await expectHighwayTarget(page, 'snare', 10, instruction);
+  await expect(page.locator('.highway-note[data-lane="hi_hat"][data-position="10"]')).toHaveCount(1);
+  await expect(page.locator('.highway-note[data-lane="hi_hat"][data-position="10"] .highway-repeated-target')).toHaveCount(0);
+  await expect(page.locator('.highway-note[data-position="13"] .highway-repeated-target')).toHaveCount(0);
+  await page.setViewportSize({ width: 500, height: 900 });
+  await expectHighwayTarget(page, 'snare', 10, instruction);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await expect(page.locator('.coach-guidance')).toHaveCount(1);
   await expect(page.locator('.coach-guidance')).toContainText(
     'The snare on beat 3 landed late twice. Place it with the click.',
   );
   await expect(page.locator('.coach-guidance')).toContainText('Bar 3');
+  const readTransport = () => page.evaluate(() => {
+    const { currentBeat, transportTicks, transportBpm, continuationAdoptions } = (window as any).rudiment.audioDiagnostics();
+    return { currentBeat, transportTicks, transportBpm, continuationAdoptions };
+  });
+  const beforeSwitch = await readTransport();
   await selectDisplayMode(page, 'Notation');
   await expect(page.locator('.coach-guidance')).toHaveCount(1);
   await expect(page.locator('.coach-guidance')).toContainText('landed late twice');
+  expect(await readTransport()).toEqual(beforeSwitch);
 
   // Compact width keeps the instruction visible on its own row.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.coach-guidance')).toBeVisible();
   await expect(page.locator('.coach-guidance')).toContainText('landed late twice');
   await page.setViewportSize({ width: 1280, height: 720 });
+  await selectDisplayMode(page, 'Highway');
+  await expectHighwayTarget(page, 'snare', 10, instruction);
   await page.getByRole('button', { name: 'Coach' }).click();
   await expectNoRepeatedTargetMarker(page);
 });
@@ -549,8 +597,11 @@ test('two recurring kick misses outrank a repeated late snare in both views', as
   });
   expect(await guidance.textContent()).not.toContain('landed late twice');
 
-  await pauseRun(page);
+  const instruction = 'Bar 4: The kick on beat 1 was missed twice. Play it on beat 1.';
+  await expectRepeatedTargetMarker(page, { bar: 3, beat: 1, instrument: 'kick', authoredOrder: 12, instruction });
+  await pauseNearTarget(page, 12);
   await selectDisplayMode(page, 'Highway');
+  await expectHighwayTarget(page, 'kick', 12, instruction);
   await expect(page.locator('.coach-guidance')).toContainText('The kick on beat 1 was missed twice.');
   await selectDisplayMode(page, 'Notation');
   await expect(page.locator('.coach-guidance')).toContainText('The kick on beat 1 was missed twice.');
@@ -687,7 +738,9 @@ test('with the click off the instruction refers to the pulse', async ({ page }) 
   });
   // The pulse wording never claims an audible click.
   expect(await guidance.textContent()).not.toContain('with the click');
-  await pauseRun(page);
+  await pauseNearTarget(page, 10);
+  await selectDisplayMode(page, 'Highway');
+  await expectHighwayTarget(page, 'snare', 10, 'Bar 3: The snare on beat 3 landed late twice. Place it with the pulse.');
 });
 
 test('a repeated miss in a noncontiguous selection marks the source bar', async ({ page }) => {
@@ -717,7 +770,9 @@ test('a repeated miss in a noncontiguous selection marks the source bar', async 
   await expect(page.locator('.coach-guidance')).toContainText(instruction, { timeout: 15_000 });
   await expectRepeatedTargetMarker(page, { bar: 2, beat: 3, instrument: 'snare', authoredOrder: 10, instruction });
 
-  await pauseRun(page);
+  await pauseNearTarget(page, 6);
+  await selectDisplayMode(page, 'Highway');
+  await expectHighwayTarget(page, 'snare', 6, instruction);
   await page.evaluate(() => (window as any).rudiment.selectMidi('alternate-kit'));
   await expectNoRepeatedTargetMarker(page);
 });
@@ -742,6 +797,8 @@ test('one comparable pass alone is a fact and names no recurrence', async ({ pag
   await expect(guidance).toContainText('of 16 on time', { timeout: 15_000 });
   await expect(guidance).toContainText('late in bar 4');
   expect(await guidance.textContent()).not.toContain('landed late twice');
+  await expectNoRepeatedTargetMarker(page);
+  await selectDisplayMode(page, 'Highway');
   await expectNoRepeatedTargetMarker(page);
   await pauseRun(page);
 });
@@ -772,6 +829,8 @@ test('disjoint late positions across passes never earn "twice"', async ({ page }
   expect(text).not.toContain('The snare is landing');
   expect(text).not.toContain('Overall timing');
   // No repeated target was selected, so no note is marked.
+  await expectNoRepeatedTargetMarker(page);
+  await selectDisplayMode(page, 'Highway');
   await expectNoRepeatedTargetMarker(page);
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm)).toBe(
     bpmBefore,
@@ -865,6 +924,41 @@ test('authored order marks the second same-position snare head, not the stable h
   await expectNoRepeatedTargetMarker(page);
 });
 
+test('Highway replaces a target and clears it on restart and exercise change', async ({ page }) => {
+  await page.goto('/');
+  await importExercise(page);
+  await selectDisplayMode(page, 'Highway');
+  const first = page.locator('.highway-note[data-position="0"][data-lane="snare"]');
+  const second = page.locator('.highway-note[data-position="1"][data-lane="snare"]');
+  const setTarget = async (note: typeof first, authoredOrder: number, instruction: string) => {
+    const expectedId = await note.getAttribute('data-note-id');
+    await page.evaluate((target) => (window as any).rudiment.setRepeatedTarget(target), {
+      bar: 0,
+      offset_micro_beats: authoredOrder * 1_000_000,
+      instrument: 'snare',
+      authored_order: authoredOrder,
+      expected_id: expectedId,
+      instruction,
+    });
+  };
+  await setTarget(first, 0, 'Bar 1: Play the first snare.');
+  await expectHighwayTarget(page, 'snare', 0, 'Bar 1: Play the first snare.');
+  await setTarget(second, 1, 'Bar 1: Play the second snare.');
+  await expectHighwayTarget(page, 'snare', 1, 'Bar 1: Play the second snare.');
+  await expect(first).not.toHaveAttribute('aria-label', /Play the first snare/);
+  await setTarget(second, 1, 'Bar 1: Place the second snare with the pulse.');
+  await expectHighwayTarget(page, 'snare', 1, 'Bar 1: Place the second snare with the pulse.');
+
+  await page.locator('.restart-button').click();
+  await expectNoRepeatedTargetMarker(page);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await pauseRun(page);
+  await setTarget(second, 1, 'Bar 1: Play the second snare.');
+  await expectHighwayTarget(page, 'snare', 1, 'Bar 1: Play the second snare.');
+  await importExercise(page, true);
+  await expectNoRepeatedTargetMarker(page);
+});
+
 test('a kick-only offset is localized and survives both score views', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
@@ -895,6 +989,7 @@ test('a kick-only offset is localized and survives both score views', async ({ p
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.coach-guidance')).toHaveCount(1);
   await expect(page.locator('.coach-guidance')).toContainText('The kick is landing early. Place it with the click.');
+  await expectNoRepeatedTargetMarker(page);
   await selectDisplayMode(page, 'Notation');
   await expect(page.locator('.coach-guidance')).toHaveCount(1);
   await expect(page.locator('.coach-guidance')).toContainText('The kick is landing early. Place it with the click.');
