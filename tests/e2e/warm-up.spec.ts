@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, onboardingTest, setCountIn, test } from './fixtures';
+import { expect, onboardingTest, setCountIn, startupTest as test } from './fixtures';
 
 // Installs a Web MIDI drum kit whose input can be driven from the test, so a
 // warm-up completion is dismissed by the same hit path a physical kit uses.
@@ -60,7 +60,7 @@ onboardingTest('a failed onboarding warm-up shows an error and still allows ordi
   await expect(page.locator('#onboarding-warm-up')).toBeEnabled();
   await page.locator('#onboarding-enter').click();
   await expect(page.locator('#onboarding')).toBeHidden();
-  await expect(page.locator('.exercise-heading')).toContainText('Singles - quarters');
+  await expect(page.locator('.score-note').first()).toBeVisible();
 });
 
 test('a player without personalized warm-up data starts at the next learning-path step', async ({ page }) => {

@@ -13,6 +13,7 @@ const BRIDGE_SURFACE: Record<string, string> = {
   bindPresentationSnapshot: 'function',
   bindScoreSelection: 'function',
   bridgeBuild: 'function',
+  cancelExerciseLoad: 'function',
   chooseMidi: 'function',
   clearCoachHistory: 'function',
   clearHistory: 'function',

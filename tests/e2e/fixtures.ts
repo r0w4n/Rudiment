@@ -92,16 +92,38 @@ export async function selectDisplayMode(page: Page, mode: 'Highway' | 'Notation'
 // covers the fresh-profile flow itself. Specs that need the onboarding
 // calibration surface can either use `onboardingTest` or set
 // `test.use({ skipOnboarding: false })`.
-export const test = baseTest.extend<{ skipOnboarding: boolean }>({
+export const test = baseTest.extend<{
+  preserveAutomaticStartup: boolean;
+  skipOnboarding: boolean;
+}>({
+  preserveAutomaticStartup: [false, { option: true }],
   skipOnboarding: [true, { option: true }],
-  page: async ({ page, skipOnboarding }, use) => {
+  page: async ({ page, preserveAutomaticStartup, skipOnboarding }, use) => {
     if (skipOnboarding) {
       await page.addInitScript(() => {
         localStorage.setItem('rudiment-onboarding-skipped', 'true');
       });
     }
+    if (!preserveAutomaticStartup) {
+      await page.addInitScript(() => {
+        const observer = new MutationObserver(() => {
+          const workspace = document.querySelector<HTMLElement>('main.app');
+          if (workspace) {
+            observer.disconnect();
+            setTimeout(() => {
+              workspace.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            }, 0);
+          }
+        });
+        observer.observe(document, { childList: true, subtree: true });
+      });
+    }
     await use(page);
   },
+});
+
+export const startupTest = test.extend({
+  preserveAutomaticStartup: true,
 });
 
 // A page without the opted-out profile: first-run onboarding stays visible.
