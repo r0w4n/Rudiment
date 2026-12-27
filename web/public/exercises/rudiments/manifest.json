@@ -2859,7 +2859,7 @@
     {
       "id": "pas04_multiple_bounce_roll",
       "title": "Multiple Bounce Roll",
-      "description": "PAS 4: Multiple Bounce Roll. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 4: Multiple Bounce Roll. Four-bar fixed-tempo practice arrangement. Multiple-bounce cue: sustain a buzz on every hand pulse; timing is scored per hand-pulse onset (one note per stick activation). Rebound count and quality are not measured.",
       "difficulty": "Beginner",
       "exercise_type": "Rudiment",
       "technique_tags": [
@@ -2911,7 +2911,7 @@
         }
       ],
       "grace_note_count": 0,
-      "limitations": "Buzz-roll activation proxy: one note per stick activation. Sustain/rebound count and sound are not encoded or assessable.",
+      "limitations": "Buzz-roll activation proxy: one note per stick activation. Multiple-bounce cue on each hand pulse; rebound count/quality unmeasured. Extra rebound inputs are unscored technique, not scored micro-hits.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas04_multiple_bounce_roll",
@@ -5482,7 +5482,7 @@
       "gm_notes": [
         38
       ],
-      "sha256": "23c9ebf55ea04744324f497ae7f03e96f61264cb335885e46c9996775a89d385",
+      "sha256": "e31c5b2860da802fcb783cbaba6967add8c97d7326f997035a88e68922941cb7",
       "note_count": 48,
       "pas_number": 19,
       "pas_family": "diddle",
@@ -5529,7 +5529,7 @@
         },
         {
           "tick": 720,
-          "hand": "R",
+          "hand": "L",
           "velocity": 110,
           "ornament": null
         },
@@ -5559,7 +5559,7 @@
         },
         {
           "tick": 1320,
-          "hand": "L",
+          "hand": "R",
           "velocity": 80,
           "ornament": null
         }
