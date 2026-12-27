@@ -3,10 +3,10 @@ use crate::coach_status::splash_bpm;
 use crate::coach_trend::CompletedTimingTrend;
 use crate::{AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings};
 use rudiment_core::learning::{
-    AttemptObservation, AttemptQuality, BarRange, DecisionGuidance, LearningPolicyConfig,
-    LearningSession, MetronomeRequest, MetronomeSupport, PracticeConditions, PracticeIntent,
-    PracticeScope, PrecisionCommand, PrecisionMechanism, PrecisionRequest, SteadyCoachPolicy,
-    TempoPolicyConfig, TempoRequest,
+    AttemptObservation, AttemptQuality, BarRange, CoachSpeedControls, DecisionGuidance,
+    LearningPolicyConfig, LearningSession, MetronomeRequest, MetronomeSupport, PracticeConditions,
+    PracticeIntent, PracticeScope, PrecisionCommand, PrecisionMechanism, PrecisionRequest,
+    SteadyCoachPolicy, TempoRequest,
 };
 use rudiment_core::{ExpectedHit, SessionSummary};
 use std::collections::BTreeMap;
@@ -169,24 +169,21 @@ impl AdaptiveSession {
         if selection.is_empty() {
             selection = (0..total_bars).collect();
         }
-        let min_bpm = settings.min_bpm.min(target_bpm);
-        let max_bpm = settings.max_bpm.max(target_bpm);
         let config = LearningPolicyConfig {
             familiarisation_attempts: 0,
-            max_consecutive_reductions: settings.failures_before_slowdown,
-            tempo: TempoPolicyConfig {
-                start_bpm: target_bpm,
-                min_bpm,
-                max_bpm,
-                step_bpm: settings.tempo_increase_bpm,
-            },
             ..LearningPolicyConfig::default()
         };
-        // The normalized settings keep the start tempo inside its range and
-        // the default acceptance/precision parameters are valid, so this only
-        // fails if the defaults themselves become invalid.
-        let mut learning = LearningSession::new(SteadyCoachPolicy, config)
-            .expect("adaptive settings must produce a valid learning configuration");
+        let policy = SteadyCoachPolicy {
+            speed: CoachSpeedControls {
+                min_bpm: settings.min_bpm,
+                max_bpm: settings.max_bpm,
+                increase_bpm: settings.tempo_increase_bpm,
+                slowdown_bpm: settings.slowdown_bpm,
+                failures_before_slowing: settings.failures_before_slowdown,
+            },
+        };
+        let mut learning =
+            LearningSession::new(policy, config).expect("the default Coach configuration is valid");
         // Coach 2/4 (#514): the adaptive session always cuts precision over to
         // the learning policy. There is no opt-in switch and no second owner:
         // after this point the legacy tracker may not move the tolerance.

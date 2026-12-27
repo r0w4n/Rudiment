@@ -214,6 +214,8 @@ pub struct DecisionGuidance {
     /// available, and instrument-localised when the live trend has one
     /// defensible voice or conflicting voices.
     pub timing_advice: Option<TimingBoundaryAdvice>,
+    /// Optional new lesson; never an instruction to change the current run.
+    pub speed_offer: Option<super::CoachSpeedOffer>,
 }
 
 impl DecisionGuidance {
@@ -319,6 +321,7 @@ impl DecisionGuidance {
                 observation,
             ),
             timing_advice: None,
+            speed_offer: None,
         }
     }
 

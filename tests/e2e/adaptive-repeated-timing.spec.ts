@@ -502,6 +502,61 @@ test('two clean four-note passes finish without starting a third attempt', async
 });
 
 for (const scenario of [
+  { start: 60, next: 55, floor: 30, ceiling: 250, difficult: true, earlyOffer: true },
+  { start: 70, next: 65, floor: 30, ceiling: 250, difficult: true },
+  { start: 62, next: 60, floor: 60, ceiling: 250, difficult: true },
+  { start: 70, next: 80, floor: 30, ceiling: 250, difficult: false },
+  { start: 96, next: 100, floor: 30, ceiling: 100, difficult: false },
+]) {
+  test(`a new Coach check visibly schedules ${scenario.start} to ${scenario.next} BPM`, async ({ page }) => {
+    await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+    await page.goto('/');
+    await importExercise(page);
+    await page.getByLabel('Select bars').click();
+    await page.getByLabel('Bar 1', { exact: true }).check();
+    await page.getByLabel('Close bar selection').click();
+    await setMetronome(page, true);
+    await page.locator('#visual-metronome').click();
+    await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill(String(scenario.start));
+    await page.getByLabel('Close metronome settings').click();
+    await enableWrittenNoteReference(page);
+    await page.getByRole('button', { name: 'Open settings' }).click();
+    const settings = page.locator('#settings-dialog');
+    for (const [label, bpm] of [['Minimum BPM', scenario.floor], ['Maximum BPM', scenario.ceiling]] as const) {
+      await settings.locator('label', { hasText: label }).locator('input').fill(String(bpm));
+    }
+    await page.getByRole('button', { name: 'Close settings' }).first().click();
+    await startCoachedRun(page);
+
+    const earlyOffer = 'earlyOffer' in scenario && scenario.earlyOffer;
+    const plans = scenario.difficult
+      ? [0, 1, 2].map((beat) => ({ lateBeats: [], missedBeats: [beat] }))
+      : [{ lateBeats: [] }, { lateBeats: [] }];
+    if (earlyOffer) plans[0] = { lateBeats: [], missedBeats: [] };
+    expect(await drivePasses(page, { passes: plans.length, beatsPerPass: 4, plans }))
+      .toEqual({ consumed: plans.length * 4, delivered: scenario.difficult ? 9 + Number(earlyOffer) : 8 });
+    await expectCoachFinished(page);
+    await expect(page.locator('.visual-metronome-label')).toHaveText(`${scenario.start} BPM`);
+    if (earlyOffer) {
+      await expect(page.locator('.adaptive-status')).toContainText('before the slowdown threshold');
+    }
+    await page.getByRole('button', { name: `New check at ${scenario.next} BPM` }).click();
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect(page.locator('.visual-metronome-label')).toHaveText(`${scenario.next} BPM`);
+    await expect.poll(() => page.evaluate(() => {
+      const audio = (window as any).rudiment.audioDiagnostics();
+      // The click diagnostic is a ring buffer across runs. Reference notes
+      // are the scheduled audio for the current run only.
+      const notes = audio.referenceSchedule;
+      return !audio.activeRun || notes.length < 2 ? null : {
+        bpm: Math.round(audio.transportBpm),
+        spacing: Math.round(notes[1].performanceTime - notes[0].performanceTime),
+      };
+    })).toEqual({ bpm: scenario.next, spacing: Math.round(60_000 / scenario.next) });
+  });
+}
+
+for (const scenario of [
   { title: 'all five bars', selection: [], fullNotes: 20, focusNotes: 8, countIn: '0', focusText: 'bars 4 into 5' },
   { title: 'disjoint bars 2 and 5', selection: [2, 5], fullNotes: 8, focusNotes: 4, countIn: '1', focusText: 'bar 5' },
   { title: 'bar 5 alone', selection: [5], fullNotes: 4, focusNotes: 4, countIn: '0', focusText: 'bar 5' },

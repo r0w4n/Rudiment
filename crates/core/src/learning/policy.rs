@@ -13,6 +13,7 @@
 use std::fmt;
 
 use super::coach_retest::{CoachRetest, CoachRetestBaseline};
+use super::coach_speed::CoachSpeedControls;
 use super::guidance::{
     DecisionGuidance, GuidanceAction, GuidanceOutcome, ObservedCounts, missing_prerequisite,
 };
@@ -978,8 +979,10 @@ fn decision(
 /// Coach's finite check at the player's chosen tempo. A recurring issue
 /// earns a short focused block and one check back in the original selection.
 /// Only scope changes; the player's tempo and support stay fixed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct SteadyCoachPolicy;
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SteadyCoachPolicy {
+    pub speed: CoachSpeedControls,
+}
 
 impl LearningPolicy for SteadyCoachPolicy {
     fn id(&self) -> &'static str {
@@ -1185,6 +1188,27 @@ impl LearningPolicy for SteadyCoachPolicy {
             next.intent = PracticeIntent::Complete;
             next.guidance.action = GuidanceAction::Finish;
             next.guidance.outcome = GuidanceOutcome::Finish;
+            if let Some(correction) = self.speed.correction(observation.conditions.bpm) {
+                next.explanation.summary.push(' ');
+                next.explanation.summary.push_str(&correction);
+            } else {
+                let bpm = observation.conditions.bpm;
+                next.guidance.speed_offer =
+                    if steady && next.explanation.code == ExplanationCode::Complete {
+                        self.speed.faster(bpm)
+                    } else {
+                        self.speed
+                            .slower(state, observation, config.difficulty_accuracy_pct, true)
+                    };
+                if let Some(offer) = next.guidance.speed_offer
+                    && offer.before_failure_threshold
+                {
+                    next.explanation.summary.push_str(&format!(
+                        " This check is finished before the slowdown threshold. You can choose a new block at {} BPM.",
+                        offer.bpm
+                    ));
+                }
+            }
         }
         next
     }
@@ -1227,7 +1251,7 @@ mod tests {
     #[test]
     fn steady_coach_finishes_two_clean_short_passes_without_changing_conditions() {
         let mut session =
-            crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
+            crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config()).unwrap();
         let first = session
             .observe(&observation(1, 80.0, MetronomeSupport::Click, 4, 4))
             .unwrap();
@@ -1248,7 +1272,7 @@ mod tests {
     #[test]
     fn steady_coach_stops_after_one_final_mixed_check_and_ignores_interruptions() {
         let mut session =
-            crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
+            crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config()).unwrap();
         let mut interrupted = observation(2, 80.0, MetronomeSupport::Off, 16, 16);
         interrupted.outcome = AttemptOutcome::Aborted;
         let mut difficult = observation(3, 80.0, MetronomeSupport::Off, 14, 16);
@@ -1274,7 +1298,7 @@ mod tests {
     #[test]
     fn steady_coach_requires_comparable_conditions_and_counts_drift_as_mixed() {
         let mut session =
-            crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
+            crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config()).unwrap();
         session
             .observe(&observation(1, 80.0, MetronomeSupport::Click, 4, 4))
             .unwrap();
@@ -1295,7 +1319,7 @@ mod tests {
     fn steady_coach_focuses_a_recurring_late_note_before_one_original_check() {
         use crate::learning::{NoteTimingOutcome, NoteTimingRecord};
         let mut session =
-            crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
+            crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config()).unwrap();
         let mut first = observation(1, 80.0, MetronomeSupport::Click, 14, 16);
         first.canonical.late = 2;
         first.note_timing = vec![NoteTimingRecord {
@@ -1352,7 +1376,8 @@ mod tests {
             (vec![4], BarRange::new(4, 4)),
         ] {
             let mut session =
-                crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
+                crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config())
+                    .unwrap();
             let mut pass = observation(1, 80.0, MetronomeSupport::Click, 3, 4);
             pass.performed_bars = selected.clone();
             pass.canonical.late = 1;
@@ -1380,7 +1405,7 @@ mod tests {
     fn steady_coach_only_schedules_one_focused_pass_after_a_third_full_pass() {
         use crate::learning::{NoteTimingOutcome, NoteTimingRecord};
         let mut session =
-            crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
+            crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config()).unwrap();
         let mut difficult = observation(1, 80.0, MetronomeSupport::Click, 14, 16);
         difficult.canonical.late = 2;
         difficult.note_timing = vec![NoteTimingRecord {
@@ -1426,7 +1451,7 @@ mod tests {
             authored_order: 10,
         };
         let mut session =
-            crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
+            crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config()).unwrap();
         let mut baseline = observation(1, 80.0, MetronomeSupport::Click, 14, 16);
         baseline.canonical.late = 2;
         baseline.note_timing = vec![target];
