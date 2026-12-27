@@ -291,7 +291,7 @@ const CONTINUOUS_LOOP_CHUNK: u8 = 240;
 
 const RESULT_DISMISS_GRACE_MS: f64 = 500.0;
 /// Issue 393: two activations of Reset within this window are one deliberate
-/// double gesture (opening the full-exercise confirmation) rather than two
+/// double gesture (restoring the loaded exercise's defaults) rather than two
 /// independent restarts. The first activation is deferred until the window
 /// expires so a double gesture never starts playback in between.
 const RESTART_DOUBLE_ACTIVATION_MS: i32 = 400;
@@ -704,21 +704,6 @@ fn restore_settings_focus() {
         .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
     {
         let _ = button.focus();
-    }
-}
-
-fn focus_reset_exercise_cancel() {
-    let callback = Closure::once_into_js(|| {
-        if let Some(button) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id("reset-exercise-cancel"))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = button.focus();
-        }
-    });
-    if let Some(window) = web_sys::window() {
-        let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
 
@@ -1252,10 +1237,6 @@ fn App() -> impl IntoView {
     let pending_clear_history = RwSignal::new(false);
     let history_import_status = RwSignal::new(None::<String>);
     let pending_reset_settings = RwSignal::new(false);
-    // Issue 393: a rapid double activation of Reset asks whether to restore the
-    // loaded exercise's own configuration. The dialog is only a request: no
-    // full-reset change is applied until it is confirmed.
-    let pending_exercise_reset = RwSignal::new(false);
     // One unified list: a compact source filter replaces the former tabs.
     // Filter selections are restored from local storage before the derived
     // memos are created, so a reload reopens the library already filtered.
@@ -4513,13 +4494,13 @@ fn App() -> impl IntoView {
     });
     *auto_restart_holder.borrow_mut() = Some(restart_run.clone());
 
-    // Issue 393: Reset keeps its single-press restart behaviour, while a rapid
-    // second activation opens a confirmation to restore the loaded exercise's
-    // own configuration. From idle, the first activation waits for the
+    // Issue 393/745: Reset keeps its single-press restart behaviour, while a
+    // rapid second activation immediately restores the loaded exercise's own
+    // configuration. From idle, the first activation waits for the
     // double-activation window so the gesture never starts playback (or a
     // count-in) in between. While a run is already in flight, Reset stays
     // immediate as established: the window only decides whether a second
-    // activation upgrades to the confirmation.
+    // activation upgrades to the full reset.
     let pending_restart_timer: Rc<Cell<Option<i32>>> = Rc::new(Cell::new(None));
     let cancel_restart_timer: Rc<dyn Fn()> = {
         let pending = pending_restart_timer.clone();
@@ -4531,26 +4512,13 @@ fn App() -> impl IntoView {
             }
         })
     };
-    let close_exercise_reset: Rc<dyn Fn()> = Rc::new(move || {
-        pending_exercise_reset.set(false);
-        restore_restart_focus();
-    });
-    let request_exercise_reset: Rc<dyn Fn()> = {
-        let cancel = cancel_restart_timer.clone();
-        Rc::new(move || {
-            cancel();
-            pending_exercise_reset.set(true);
-            focus_reset_exercise_cancel();
-        })
-    };
-    let confirm_exercise_reset: Rc<dyn Fn()> = {
+    let reset_exercise_defaults: Rc<dyn Fn()> = {
         let reset_transport = reset_run.clone();
         let cancel_path = cancel_path_advance.clone();
         let controller = adaptive_controller.clone();
         let filler = filler_sequence_slot.clone();
         let placeholder = placeholder_is_filler.clone();
         let save = save_current_settings.clone();
-        let close = close_exercise_reset.clone();
         let trial_session = trial_session.clone();
         let trial_pending = trial_pending.clone();
         let trial_placeholder_stage = trial_placeholder_stage.clone();
@@ -4606,20 +4574,22 @@ fn App() -> impl IntoView {
                 AppMode::Performance
             });
             save();
-            close();
+            restore_restart_focus();
         })
     };
     let restart_activation: Rc<dyn Fn()> = {
         let pending = pending_restart_timer.clone();
         let restart = restart_run.clone();
-        let request = request_exercise_reset.clone();
+        let full_reset = reset_exercise_defaults.clone();
         let cancel = cancel_restart_timer.clone();
         let auto_reset = auto_reset_on_miss;
         let save = save_current_settings.clone();
         Rc::new(move || {
-            if pending_exercise_reset.get_untracked() {
-                return;
-            }
+            // #742: while stopped (idle/complete, no adaptive session) the
+            // control is the auto-reset toggle, so each activation toggles it
+            // and never starts a restart or the double-tap reset gesture. The
+            // double-tap-to-defaults gesture applies whenever Reset restarts a
+            // run, and Shift+R always reaches the full reset directly.
             if auto_reset_toggle_available(
                 &phase.get_untracked(),
                 adaptive_session_active.get_untracked(),
@@ -4635,12 +4605,12 @@ fn App() -> impl IntoView {
             };
             if let Some(handle) = pending.take() {
                 window.clear_timeout_with_handle(handle);
-                request();
+                full_reset();
                 return;
             }
             // Only the idle first activation is deferred: it is the one that
-            // would otherwise start a count-in before a double gesture opens
-            // the confirmation. An active run keeps the immediate restart.
+            // would otherwise start a count-in before a double gesture resets.
+            // An active run keeps the immediate restart.
             let idle = phase.get_untracked() == "idle";
             let pending_for_timeout = pending.clone();
             let restart_for_timeout = restart.clone();
@@ -4650,11 +4620,7 @@ fn App() -> impl IntoView {
                 // A newer activation or a run started inside the window
                 // supersedes this deferred restart: relaunching here would
                 // reset it and start a second count-in over the user's start.
-                if scheduled
-                    && idle
-                    && !pending_exercise_reset.get_untracked()
-                    && phase.get_untracked() == "idle"
-                {
+                if scheduled && idle && phase.get_untracked() == "idle" {
                     restart_for_timeout();
                 }
             });
@@ -4684,12 +4650,7 @@ fn App() -> impl IntoView {
                 || repeat_bar_until_good.get()
                 || repeat_tolerance.get() != RepeatTolerance::Standard)
     };
-    let request_exercise_reset_for_keys = request_exercise_reset.clone();
-    // The view closure is Send, so it can only capture Send handles: keep the
-    // Rc callbacks in StoredValues (the established pattern for the
-    // calibration actions) and resolve them inside the event handlers.
-    let close_exercise_reset_view = StoredValue::new_local(close_exercise_reset.clone());
-    let confirm_exercise_reset_view = StoredValue::new_local(confirm_exercise_reset.clone());
+    let reset_exercise_defaults_for_keys = reset_exercise_defaults.clone();
 
     let adaptive_advance = build_adaptive_advance(AdaptiveAdvanceInputs {
         start: start_new_run.clone(),
@@ -4786,10 +4747,6 @@ fn App() -> impl IntoView {
             }
             if pending_reset_settings.get_untracked() {
                 pending_reset_settings.set(false);
-                return;
-            }
-            if pending_exercise_reset.get_untracked() {
-                close_exercise_reset_view.get_value()();
                 return;
             }
             if library_open.get_untracked() {
@@ -6406,9 +6363,10 @@ fn App() -> impl IntoView {
             "r" => {
                 event.prevent_default();
                 if event.shift_key() {
-                    // Issue 393: an explicit keyboard route to the full reset,
-                    // so the double gesture is never the only way to reach it.
-                    request_exercise_reset_for_keys();
+                    // Issue 393/745: an explicit keyboard route to the full
+                    // reset, so the double gesture is never the only way to
+                    // reach it. It applies immediately without a confirmation.
+                    reset_exercise_defaults_for_keys();
                 } else {
                     key_reset_run();
                 }
@@ -6916,26 +6874,6 @@ fn App() -> impl IntoView {
               </div>
             </section>
           </section>
-
-            <Show when=move || pending_exercise_reset.get()>
-              <div class="delete-confirm-backdrop" on:click=move |_|{let cancel=close_exercise_reset_view.get_value();cancel();}>
-                <section id="reset-exercise-dialog" class="delete-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reset-exercise-title" aria-describedby="reset-exercise-description" on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
-                  match event.key().as_str(){
-                    "Escape"=>{event.prevent_default();event.stop_propagation();let cancel=close_exercise_reset_view.get_value();cancel();},
-                    "Tab"=>{trap_dialog_tab(&event,"#reset-exercise-dialog");},
-                    _=>{event.stop_propagation();},
-                  }
-                }>
-                  <span class="eyebrow">"EXERCISE RESET"</span>
-                  <h2 id="reset-exercise-title">"Reset exercise to defaults?"</h2>
-                  <p id="reset-exercise-description">"Restore the original tempo, select all bars and reset looping. Your saved scores and learning progress will be kept."</p>
-                  <div class="delete-confirm-actions">
-                    <button id="reset-exercise-cancel" on:click=move |_|{let cancel=close_exercise_reset_view.get_value();cancel();}>"Cancel"</button>
-                    <button id="reset-exercise-confirm" class="delete-confirm-danger" on:click=move |_|{let confirm=confirm_exercise_reset_view.get_value();confirm();}>"Reset exercise"</button>
-                  </div>
-                </section>
-              </div>
-            </Show>
 
             {library_ui::library_dialog(
               library.clone(),

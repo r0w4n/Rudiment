@@ -2,7 +2,9 @@ import type { Page } from '@playwright/test';
 import { test, expect, setCountIn } from './fixtures';
 
 // Issue 393: Reset keeps its active-session restart behaviour, while Shift+R
-// offers a confirmed full reset. When idle, the same control toggles auto-reset.
+// and a rapid second activation restore the loaded exercise's defaults
+// immediately without a confirmation. When idle, the same control toggles
+// auto-reset.
 
 const restart = (page: Page) => page.locator('.restart-button');
 const tempoLabel = (page: Page) => page.locator('.visual-metronome-label');
@@ -32,9 +34,16 @@ async function setLoops(page: Page, option: string) {
   await page.locator('#loop-selection-popover').getByRole('button', { name: option, exact: true }).click();
 }
 
-async function openFullReset(page: Page) {
-  await page.keyboard.press('Shift+R');
-  await expect(resetDialog(page)).toBeVisible();
+async function expectRestoredDefaults(page: Page) {
+  // The paradiddle's own metadata is 60 BPM; no hard-coded reset value.
+  await expect(tempoLabel(page)).toHaveText('60 BPM');
+  await expect(loopLabel(page)).toHaveText('1/1 LOOPS');
+  await page.getByLabel('Select bars').click();
+  await expect(page.getByLabel('Bar 2', { exact: true })).not.toBeChecked();
+  await expect(page.locator('#bar-selection-popover')).toContainText(
+    'All bars · Performance when played once',
+  );
+  await page.getByLabel('Close bar selection').click();
 }
 
 test('single Reset keeps the practised tempo and restarts without a full-reset dialog', async ({
@@ -102,12 +111,12 @@ test('Reset while paused restarts the active session without toggling auto-reset
 
   await reset.click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await openFullReset(page);
-  await resetDialog(page).getByRole('button', { name: 'Reset exercise' }).click();
+  await page.keyboard.press('Shift+R');
   await expect(reset).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
 });
 
-test('idle Reset toggles auto-reset; Shift+R opens the defaults confirmation', async ({
+test('idle Reset toggles auto-reset; Shift+R resets defaults immediately without a modal', async ({
   page,
 }) => {
   await page.goto('/');
@@ -131,19 +140,18 @@ test('idle Reset toggles auto-reset; Shift+R opens the defaults confirmation', a
   await expect
     .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
     .toBe(false);
-
-  await openFullReset(page);
-  await expect(page.getByRole('heading', { name: 'Reset exercise to defaults?' })).toBeVisible();
-  await resetDialog(page).getByRole('button', { name: 'Cancel' }).click();
-  await expect(resetDialog(page)).toBeHidden();
   await expect(tempoLabel(page)).toHaveText('90 BPM');
-  await expect(loopLabel(page)).toHaveText('1/2 LOOPS');
-  await page.getByLabel('Select bars').click();
-  await expect(page.getByLabel('Bar 2', { exact: true })).toBeChecked();
-  await page.getByLabel('Close bar selection').click();
+
+  await page.keyboard.press('Shift+R');
+  await expect(resetDialog(page)).toHaveCount(0);
+  await expectRestoredDefaults(page);
+  // Full sheet plus one pass is the performance configuration, ready at its
+  // start without automatic playback.
+  await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
 });
 
-test('confirming full reset restores original tempo, all bars and single-pass looping together', async ({
+test('double-tap Reset resets the exercise immediately without a confirmation modal', async ({
   page,
 }) => {
   await page.goto('/');
@@ -151,37 +159,31 @@ test('confirming full reset restores original tempo, all bars and single-pass lo
   await setTempo(page, '90');
   await selectBar(page, 'Bar 2');
   await setLoops(page, '2 LOOPS');
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
-  await openFullReset(page);
-  await resetDialog(page).getByRole('button', { name: 'Reset exercise' }).click();
+  await restart(page).dblclick();
 
-  await expect(resetDialog(page)).toBeHidden();
-  // The paradiddle's own metadata is 60 BPM; no hard-coded reset value.
-  await expect(tempoLabel(page)).toHaveText('60 BPM');
-  await expect(loopLabel(page)).toHaveText('1/1 LOOPS');
-  await page.getByLabel('Select bars').click();
-  await expect(page.getByLabel('Bar 2', { exact: true })).not.toBeChecked();
-  await expect(page.locator('#bar-selection-popover')).toContainText(
-    'All bars · Performance when played once',
-  );
-  await page.getByLabel('Close bar selection').click();
-  // Full sheet plus one pass is the performance configuration, ready at its
-  // start without automatic playback.
-  await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
+  // No confirmation appears at any point; the reset applies straight away.
+  await expect(resetDialog(page)).toHaveCount(0);
+  await expectRestoredDefaults(page);
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
+    .toBe(false);
 });
 
-test('Shift+R provides the keyboard route and Escape cancels it', async ({ page }) => {
+test('Shift+R provides the keyboard route to the full reset immediately', async ({ page }) => {
   await page.goto('/');
+  await disableCountIn(page);
   await setTempo(page, '90');
+  await selectBar(page, 'Bar 2');
+  await setLoops(page, '2 LOOPS');
 
   await page.keyboard.press('Shift+R');
-  await expect(resetDialog(page)).toBeVisible();
-  await expect(resetDialog(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
 
-  await page.keyboard.press('Escape');
-  await expect(resetDialog(page)).toBeHidden();
-  await expect(tempoLabel(page)).toHaveText('90 BPM');
+  await expect(resetDialog(page)).toHaveCount(0);
+  await expectRestoredDefaults(page);
 });
 
 test('double activation during active practice never starts a second transport', async ({
@@ -193,15 +195,10 @@ test('double activation during active practice never starts a second transport',
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
   await restart(page).dblclick();
-  await expect(resetDialog(page)).toBeVisible();
-  // The already-running attempt continues behind the confirmation, exactly
-  // once; the deferred first press never relaunched it.
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
-    .toBe(true);
 
-  await resetDialog(page).getByRole('button', { name: 'Reset exercise' }).click();
+  // The second activation performs the full reset instead of leaving the
+  // first restart running; no confirmation or second transport appears.
+  await expect(resetDialog(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
@@ -225,8 +222,7 @@ test('a visible hint appears only while the exercise differs from its defaults',
   await expect(defaultsHint).toBeVisible();
   await expect(defaultsHint).toHaveText('Double-tap for defaults');
 
-  await openFullReset(page);
-  await resetDialog(page).getByRole('button', { name: 'Reset exercise' }).click();
+  await page.keyboard.press('Shift+R');
   await expect(defaultsHint).toBeHidden();
   await expect(autoResetHint).toBeVisible();
 });
@@ -243,8 +239,7 @@ test('full reset drops transient adaptive overrides but keeps Adaptive selected'
   await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
 
   await restart(page).dblclick();
-  await expect(resetDialog(page)).toBeVisible();
-  await resetDialog(page).getByRole('button', { name: 'Reset exercise' }).click();
+  await expect(resetDialog(page)).toHaveCount(0);
 
   // The mode stays selected, but its session, scope and status are gone so the
   // cleared tempo/range cannot be reapplied by a stale remediation.
