@@ -97,7 +97,7 @@ test('non-adaptive reset stays standard and keeps the tempo', async ({ page }) =
   await page.keyboard.press('r');
   expect(await sessionActive(page)).toBe(false);
 
-  await page.getByRole('button', { name: /Restart/ }).click();
+  await page.getByRole('button', { name: /Start performance/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(false);
   await expect(tempoLabel(page)).toHaveText(initial!);

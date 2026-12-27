@@ -624,12 +624,14 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .app :is(.drawer-head,.stats-modal-header,.summary-header,.summary-card) :is(h2,h3){font-family:var(--font-ui)}
 .metronome-popover .inline-select button,.start-button small{font-family:var(--font-ui)}
 .transport :is(.start-button,.adaptive-button,.restart-button){font-family:var(--font-ui)!important}
-/* #393: a visible, touch-friendly hint that the double activation exists.
-   It appears only while the loaded exercise differs from its defaults, so the
-   transport stays uncluttered in the normal configuration. */
+/* #393: hints remain visible for the action Reset currently performs. */
 .restart-defaults-visible{display:none;margin-top:3px;max-width:100%;font:700 8px/1.1 var(--font-ui);letter-spacing:.02em;text-align:center;color:inherit;opacity:.82}
 .restart-button.exercise-modified .restart-defaults-visible{display:block}
+.restart-auto-reset-visible{display:none;margin-top:3px;max-width:100%;font:700 8px/1.1 var(--font-ui);letter-spacing:.02em;text-align:center;color:inherit;opacity:.82}
+.restart-button.idle-reset-toggle .restart-auto-reset-visible{display:block}
+.transport .restart-button.auto-reset-armed{border-color:#63f4dc;background:linear-gradient(145deg,#16423a,#0f2a24);color:#7ff0da;box-shadow:inset 0 1px #63f4dc33,0 10px 26px #24d8bd1f}
 @media(max-width:700px){.restart-defaults-visible{font-size:7px;line-height:1.05}}
+@media(max-width:700px){.restart-auto-reset-visible{font-size:7px;line-height:1.05}}
 .bar-selection-popover label,.metronome-popover .tempo-field,.bar-selection-popover small{color:var(--muted-raised)}
 .bar-selection-popover button:active,.transport .restart-button:active{filter:brightness(.93)}
 .bar-selection-popover button:disabled,.transport button:disabled{cursor:not-allowed;opacity:.6}
