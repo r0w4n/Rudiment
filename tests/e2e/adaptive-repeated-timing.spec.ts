@@ -1322,6 +1322,26 @@ test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, 
   await expect(page.locator('.coach-lesson-recap')).toContainText('Last lesson', { timeout: 15_000 });
   await expect(page.locator('.coach-lesson-recap')).toContainText('4 of 4 on time');
 
+  // A later check on the same material is a distinct attempt and replaces
+  // the compact recap rather than colliding with the first attempt.
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  expect(await drivePasses(page, {
+    passes: 2,
+    beatsPerPass: 4,
+    plans: [{ lateBeats: [] }, { lateBeats: [] }],
+  })).toEqual({ consumed: 8, delivered: 8 });
+  await expectCoachFinished(page);
+  await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.', { timeout: 15_000 });
+  const repeatedSaveResults = await page.evaluate(() => (window as any).__coachSaveResults);
+  expect(repeatedSaveResults).toHaveLength(2);
+  expect(repeatedSaveResults[1].r).toMatchObject({ saved: true });
+  expect(repeatedSaveResults[1].value.attempt_id).not.toBe(repeatedSaveResults[0].value.attempt_id);
+  expect(await page.evaluate(async () => {
+    const lesson = (window as any).__coachSaveResults[1].value;
+    return (window as any).rudiment.loadLatestCoachLesson(lesson.material);
+  })).toMatchObject({ lesson_id: repeatedSaveResults[1].value.lesson_id });
+
   // Forget Coach history independently of Performance history.
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Forget Coach history' }).click();
