@@ -25,6 +25,7 @@
 //! without changing any practice setting.
 
 mod coach_retest;
+mod coach_speed;
 pub mod diagnosis;
 pub mod guidance;
 pub mod mechanisms;
@@ -37,6 +38,7 @@ pub mod support;
 pub mod tempo;
 pub mod trial;
 
+pub use coach_speed::{CoachSpeedControls, CoachSpeedOffer};
 pub use diagnosis::{
     DiagnosisChoice, DiagnosisConfigError, DiagnosisEvidence, DiagnosisOutcome, DiagnosisPolicy,
     DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, DiagnosisSuppression,
