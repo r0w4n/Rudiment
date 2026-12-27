@@ -86,6 +86,7 @@ mod presentation;
 mod progress;
 mod records;
 mod settings;
+mod startup_session;
 mod tempo_controls;
 mod warm_up;
 
@@ -437,6 +438,8 @@ extern "C" {
     fn load_bundled(url: &str, callback: &Function, save_to_library: bool, display_name: &str);
     #[wasm_bindgen(js_namespace = rudiment, js_name = loadBundledFromLibrary)]
     fn load_bundled_from_library(url: &str, display_name: &str, builtin_id: &str);
+    #[wasm_bindgen(js_namespace = rudiment, js_name = cancelExerciseLoad)]
+    fn cancel_exercise_load();
     #[wasm_bindgen(js_namespace = rudiment, js_name = fetchBundledMidi)]
     fn fetch_bundled_midi(url: &str) -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = bindDrop)]
@@ -1191,6 +1194,9 @@ fn App() -> impl IntoView {
     let warm_up_favourites_ready = RwSignal::new(false);
     let warm_up_sessions = RwSignal::new(Vec::<WarmUpSessionRecord>::new());
     let warm_up_plan = RwSignal::new(None::<crate::warm_up::WarmUpPlan>);
+    let startup_session_decided = RwSignal::new(false);
+    let startup_session_chosen = RwSignal::new(false);
+    let startup_session_loading = RwSignal::new(false);
     // Issue 279: the result modal shows the exercise's best-ever achievement
     // rather than the latest session's stars. The history signal already
     // contains the just-saved attempt when it was eligible, so a fresh
@@ -1327,6 +1333,7 @@ fn App() -> impl IntoView {
     // bridge after first paint; the blocking picker opens only when several
     // players are active and none has been chosen for this launch.
     let profile_registry = RwSignal::new(ProfileRegistry::default());
+    let profile_registry_ready = RwSignal::new(false);
     let profile_picker_open = RwSignal::new(false);
     let profile_error = RwSignal::new(None::<String>);
     let profile_prompt = RwSignal::new(None::<ProfilePrompt>);
@@ -4211,6 +4218,12 @@ fn App() -> impl IntoView {
         let trial_pending_for_start = trial_pending.clone();
         let timing_trend_for_start = timing_trend.clone();
         Rc::new(move |execution: ExecutionStart| {
+            startup_session_chosen.set(true);
+            if startup_session_loading.get_untracked() {
+                startup_session_loading.set(false);
+                pending_path_load.set(None);
+                cancel_exercise_load();
+            }
             // Every launch - manual, adaptive, trial, restart and selection
             // change - is a new measured segment.
             timing_trend_for_start.reset_for(TimingTrendBoundary::AttemptStart);
@@ -5064,6 +5077,10 @@ fn App() -> impl IntoView {
               error: String,
               save_to_library: JsValue,
               builtin_id: String| {
+            startup_session_chosen.set(true);
+            let automatic_startup_path_load = startup_session_loading.get_untracked()
+                && pending_path_load.get_untracked().is_some();
+            startup_session_loading.set(false);
             // Every load replaces the exercise (library, import, restore or
             // pathway): clear the live cue and trend before the new content
             // arrives, even when the previous attempt had already completed.
@@ -5126,7 +5143,7 @@ fn App() -> impl IntoView {
                     } else {
                         warm_up_plan.set(None);
                     }
-                    if !restoring_import.get_untracked() {
+                    if !restoring_import.get_untracked() && !automatic_startup_path_load {
                         bpm.set(Tempo::clamped(parsed.tempo_bpm).bpm().round());
                     }
                     import_error.set(None);
@@ -5243,9 +5260,15 @@ fn App() -> impl IntoView {
     )
         as Box<dyn FnMut(Uint8Array, String, String, JsValue, String)>));
 
-    let start_warm_up: Rc<dyn Fn()> = {
+    let start_warm_up: Rc<dyn Fn(Option<crate::warm_up::WarmUpPlan>)> = {
         let callback = file_callback.clone();
-        Rc::new(move || {
+        Rc::new(move |planned| {
+            startup_session_chosen.set(true);
+            if planned.is_none() && startup_session_loading.get_untracked() {
+                startup_session_loading.set(false);
+                pending_path_load.set(None);
+                cancel_exercise_load();
+            }
             if warm_up_loading.get_untracked()
                 || !warm_up_history_ready.get_untracked()
                 || !warm_up_favourites_ready.get_untracked()
@@ -5256,7 +5279,9 @@ fn App() -> impl IntoView {
             warm_up_loading.set(true);
             let request = warm_up_request.get_untracked() + 1;
             warm_up_request.set(request);
-            let plan = warm_up::plan(&history.get_untracked(), &favourites.get_untracked());
+            let plan = planned.unwrap_or_else(|| {
+                warm_up::plan(&history.get_untracked(), &favourites.get_untracked())
+            });
             warm_up_plan.set(Some(plan.clone()));
             let callback = callback.clone();
             spawn_local(async move {
@@ -5304,6 +5329,7 @@ fn App() -> impl IntoView {
                     Err,
                 );
                 warm_up_loading.set(false);
+                startup_session_loading.set(false);
                 match bytes {
                     Ok(bytes) => {
                         warm_up_error.set(None);
@@ -5329,6 +5355,52 @@ fn App() -> impl IntoView {
             });
         })
     };
+
+    Effect::new({
+        let start_warm_up = start_warm_up.clone();
+        move |_| {
+            if startup_session_decided.get()
+                || startup_session_chosen.get()
+                || !warm_up_history_ready.get()
+                || !warm_up_favourites_ready.get()
+                || !settings_loaded.get()
+                || !imports_restored.get()
+                || !profile_registry_ready.get()
+                || profile_picker_open.get()
+                || phase.get() != "idle"
+                || selected_import.get().is_some()
+            {
+                return;
+            }
+            let path_id = active_pathway
+                .get()
+                .unwrap_or_else(|| selected_learning_path.get());
+            match startup_session::select(&history.get(), &favourites.get(), &path_id) {
+                startup_session::StartupSession::WarmUp(plan) => {
+                    startup_session_decided.set(true);
+                    startup_session_loading.set(true);
+                    start_warm_up(Some(plan));
+                }
+                startup_session::StartupSession::LearningPath {
+                    path_id,
+                    exercise_id,
+                } => {
+                    startup_session_decided.set(true);
+                    startup_session_chosen.set(true);
+                    startup_session_loading.set(true);
+                    pending_path_load.set(Some(path_id.to_string()));
+                    let url = format!("public/exercises/rudiments/{exercise_id}.mid");
+                    let title = learning_paths::catalogue_entry(exercise_id)
+                        .map(|entry| entry.title.clone())
+                        .unwrap_or_else(|| exercise_id.to_string());
+                    load_bundled_from_library(&url, &format!("{title}.mid"), exercise_id);
+                }
+                startup_session::StartupSession::ExistingDefault => {
+                    startup_session_decided.set(true);
+                }
+            }
+        }
+    });
 
     let save_for_midi = save_current_settings.clone();
     let midi_hit = hit_input.clone();
@@ -5702,6 +5774,7 @@ fn App() -> impl IntoView {
                 imports_restored.set(true);
                 return;
             };
+            startup_session_chosen.set(true);
             match JsFuture::from(load_import(&hash)).await {
                 Ok(value) if !value.is_null() && !value.is_undefined() => {
                     match serde_wasm_bindgen::from_value::<SavedMidiImport>(value) {
@@ -5801,6 +5874,7 @@ fn App() -> impl IntoView {
                 error.as_string().unwrap_or_else(|| format!("{error:?}"))
             ))),
         }
+        profile_registry_ready.set(true);
     });
     let drain_for_saved_settings = drain_slot.clone();
     spawn_local(async move {
@@ -6555,7 +6629,7 @@ fn App() -> impl IntoView {
           </Show>
           <label class="toggle-row onboarding-skip"><input type="checkbox" prop:checked=move || onboarding_skip.get() on:change=move |event|onboarding_skip.set(event_target_checked(&event))/><span>"Don't show me this again"</span></label>
           <div class="onboarding-actions">
-            <button id="onboarding-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_onboarding.get_value()()>{move || if warm_up_loading.get(){"Preparing warm-up…"}else{"Start personalised warm-up"}}</button>
+            <button id="onboarding-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_onboarding.get_value()(None)>{move || if warm_up_loading.get(){"Preparing warm-up…"}else{"Start personalised warm-up"}}</button>
             <button id="onboarding-enter" class="primary" on:click=move |_|enter_practice_action()>"Enter practice workspace"</button>
           </div>
           <Show when=move || warm_up_error.get().is_some()>
@@ -6605,7 +6679,27 @@ fn App() -> impl IntoView {
           {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
         </div>
       </section>
-      <main class="app" inert=move || onboarding_open.get() || profile_picker_open.get()>
+      <main class="app" inert=move || onboarding_open.get() || profile_picker_open.get() on:click=move |_|startup_session_chosen.set(true) on:pointerdown=move |_|{
+        startup_session_chosen.set(true);
+        if startup_session_loading.get_untracked(){
+          startup_session_loading.set(false);
+          pending_path_load.set(None);
+          warm_up_request.update(|request|*request+=1);
+          warm_up_loading.set(false);
+          cancel_exercise_load();
+        }
+      } on:keydown=move |event:web_sys::KeyboardEvent|{
+        if !matches!(event.key().as_str(),"Tab"|"Shift"|"Control"|"Alt"|"Meta"){
+          startup_session_chosen.set(true);
+          if startup_session_loading.get_untracked(){
+            startup_session_loading.set(false);
+            pending_path_load.set(None);
+            warm_up_request.update(|request|*request+=1);
+            warm_up_loading.set(false);
+            cancel_exercise_load();
+          }
+        }
+      }>
         <p class="exercise-heading sr-only" role="status"><span class="eyebrow">"CURRENT EXERCISE"</span><strong>{move || exercise.get().title}</strong></p>
 
           <section class=move || if highway.get() && !diagnostic_highway_disabled.get(){"workspace highway-workspace"}else{"workspace"}>
@@ -6613,7 +6707,7 @@ fn App() -> impl IntoView {
               <Show when=move || warm_up_offer.get() && !onboarding_open.get()>
                 <aside class="warm-up-offer" aria-label="Optional warm-up">
                   <span>"Start with a short session built from familiar exercises."</span>
-                  <button id="workspace-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_workspace.get_value()()>{move || if warm_up_loading.get(){"Preparing…"}else{"Warm up"}}</button>
+                  <button id="workspace-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_workspace.get_value()(None)>{move || if warm_up_loading.get(){"Preparing…"}else{"Warm up"}}</button>
                   <button id="workspace-skip-warm-up" type="button" on:click=move |_|{warm_up_request.update(|request|*request+=1);warm_up_loading.set(false);warm_up_offer.set(false);}>"Skip"</button>
                 </aside>
               </Show>

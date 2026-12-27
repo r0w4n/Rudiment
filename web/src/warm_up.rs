@@ -138,6 +138,11 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
     }
 }
 
+pub fn personalized_plan(history: &[SessionRecord], favourites: &Favourites) -> Option<WarmUpPlan> {
+    let personalized = plan(history, favourites);
+    (personalized != plan(&[], &Favourites::default())).then_some(personalized)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +192,23 @@ mod tests {
                 "f02_singles_eighths",
                 "f01_singles_quarters"
             ]
+        );
+    }
+
+    #[test]
+    fn no_player_data_does_not_make_a_personalized_plan() {
+        assert_eq!(personalized_plan(&[], &Favourites::default()), None);
+    }
+
+    #[test]
+    fn favourites_can_personalize_a_plan_without_history() {
+        let favourites = Favourites {
+            builtin: vec!["f05_doubles_eighths".into()],
+            personal: vec![],
+        };
+        assert!(
+            personalized_plan(&[], &favourites)
+                .is_some_and(|plan| plan.exercise_ids.contains(&"f05_doubles_eighths".into()))
         );
     }
 

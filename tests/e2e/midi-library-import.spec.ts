@@ -233,6 +233,10 @@ test('MIDI file picker and drop preflight use the parser size boundary before re
     };
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /MIDI library/ }).click();
+  await page.locator('.bundled-entry .library-load')
+    .filter({ hasText: 'Single Paradiddle - startup' })
+    .click();
   await expect(page.locator('.score-note')).toHaveCount(32);
   const chooserPromise = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: /MIDI library/ }).click();
