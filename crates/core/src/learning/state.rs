@@ -8,6 +8,7 @@
 use super::observation::{
     AttemptObservation, AttemptOutcome, BarPattern, CanonicalAttemptResult, PracticeConditions,
 };
+use super::policy::LearningDecision;
 
 /// Maximum attempts retained for practice-area diagnosis. Older attempts are
 /// evicted first; evidence and mastery have their own bounded storage.
@@ -57,6 +58,7 @@ pub struct AttemptRecord {
     pub performed_bars: Vec<usize>,
     pub conditions: PracticeConditions,
     pub canonical: CanonicalAttemptResult,
+    pub sustained_drift: bool,
     pub familiarisation: bool,
     pub progression_eligible: bool,
     pub bar_failures: Vec<BarFailureRecord>,
@@ -69,6 +71,14 @@ pub struct AttemptRecord {
 }
 
 impl AttemptRecord {
+    pub(super) fn matches_comparison(&self, current: &AttemptObservation) -> bool {
+        self.exercise == current.exercise
+            && self.content_hash == current.content_hash
+            && self.selected_track == current.selected_track
+            && self.performed_bars == current.performed_bars
+            && self.conditions.comparable_with(current.conditions)
+    }
+
     pub fn accuracy_pct(&self) -> f64 {
         self.canonical.accuracy_pct()
     }
@@ -237,6 +247,7 @@ pub enum InvalidationReason {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LearningState {
     attempts: Vec<AttemptRecord>,
+    last_decision: Option<LearningDecision>,
     familiarisation_completed: u32,
     evidence: EvidenceWindow,
     mastery: Vec<MasteryEvidence>,
@@ -250,6 +261,7 @@ impl LearningState {
     pub fn new(evidence_capacity: usize) -> Self {
         Self {
             attempts: Vec::new(),
+            last_decision: None,
             familiarisation_completed: 0,
             evidence: EvidenceWindow::new(evidence_capacity),
             mastery: Vec::new(),
@@ -330,6 +342,7 @@ impl LearningState {
             performed_bars: observation.performed_bars.clone(),
             conditions: observation.conditions,
             canonical: observation.canonical,
+            sustained_drift: observation.sustained_drift,
             familiarisation,
             progression_eligible: !familiarisation,
             bar_failures,
@@ -375,6 +388,14 @@ impl LearningState {
 
     pub fn attempts(&self) -> &[AttemptRecord] {
         &self.attempts
+    }
+
+    pub fn last_decision(&self) -> Option<&LearningDecision> {
+        self.last_decision.as_ref()
+    }
+
+    pub(super) fn record_decision(&mut self, decision: &LearningDecision) {
+        self.last_decision = Some(decision.clone());
     }
 
     pub fn latest_attempt(&self) -> Option<&AttemptRecord> {
@@ -452,6 +473,9 @@ impl LearningState {
     /// history.
     pub fn invalidate_mastery(&mut self, reason: InvalidationReason) {
         self.mastery.clear();
+        if reason == InvalidationReason::MaterialChanged {
+            self.last_decision = None;
+        }
         self.invalidation_generation = self.invalidation_generation.saturating_add(1);
         self.invalidation_reason = Some(reason);
     }

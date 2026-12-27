@@ -41,6 +41,8 @@ export function createHighwaySvg(viewport, record = null) {
   const strikeNodes = new Map();
   /** @type {Map<string, SVGElement>} */
   const gridNodes = new Map();
+  /** @type {SVGElement | null} */
+  let targetRing = null;
 
   /** @param {string} lane
    * @param {Presentation} presentation
@@ -88,6 +90,22 @@ export function createHighwaySvg(viewport, record = null) {
   }
 
   /** @param {Presentation} presentation */
+  function drawRepeatedTarget(presentation) {
+    const target = presentation.repeatedTarget;
+    const note = target && noteNodes.get(`${presentation.timeline.iteration}:${target.expected_id}`);
+    const previous = targetRing?.parentNode;
+    if (previous instanceof SVGElement && previous !== note) {
+      previous.setAttribute('aria-label', previous.lastChild?.textContent ?? '');
+      targetRing?.remove();
+    }
+    if (!target || !note) return;
+    targetRing ??= element('ellipse', { class: 'highway-repeated-target', cx: 0, cy: 0, rx: 14, ry: 16, 'aria-hidden': 'true' });
+    if (previous !== note) note.prepend(targetRing);
+    const label = `${note.lastChild?.textContent ?? ''} · ${target.instruction}`;
+    if (note.getAttribute('aria-label') !== label) note.setAttribute('aria-label', label);
+  }
+
+  /** @param {Presentation} presentation */
   function draw(presentation) {
     if (!svg) return;
     model = presentation;
@@ -97,6 +115,10 @@ export function createHighwaySvg(viewport, record = null) {
     // changes. Most frames need only move the already painted SVG group.
     if (painted && painted.notes === presentation.notes && painted.boundaries === presentation.boundaries
       && painted.unmatched === presentation.unmatched && painted.lanes === presentation.lanes) {
+      if (painted.repeatedTarget !== presentation.repeatedTarget || painted.timeline.iteration !== presentation.timeline.iteration) {
+        drawRepeatedTarget(presentation);
+        painted = presentation;
+      }
       if (record) record(performance.now() - start);
       return;
     }
@@ -200,6 +222,7 @@ export function createHighwaySvg(viewport, record = null) {
       marker.setAttribute('aria-label', `${hit.instrument} unmatched strike · ${hit.judgement.replace('_', ' ')}`);
     }
     for (const [key, node] of strikeNodes) if (!visibleStrikes.has(key)) { node.remove(); strikeNodes.delete(key); }
+    drawRepeatedTarget(presentation);
     painted = presentation;
     if (record) record(performance.now() - start);
   }
@@ -216,6 +239,6 @@ export function createHighwaySvg(viewport, record = null) {
     },
     update: draw,
     resize(size) { width = Math.max(1, size.width); height = Math.max(1, size.height); layout(); },
-    dispose() { svg?.remove(); noteNodes.clear(); strikeNodes.clear(); gridNodes.clear(); model = null; painted = null; laneSignature = ''; svg = null; },
+    dispose() { svg?.remove(); noteNodes.clear(); strikeNodes.clear(); gridNodes.clear(); model = null; painted = null; targetRing = null; laneSignature = ''; svg = null; },
   };
 }
