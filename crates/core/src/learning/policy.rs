@@ -12,6 +12,7 @@
 
 use std::fmt;
 
+use super::coach_retest::{CoachRetest, CoachRetestBaseline};
 use super::guidance::{
     DecisionGuidance, GuidanceAction, GuidanceOutcome, ObservedCounts, missing_prerequisite,
 };
@@ -405,6 +406,7 @@ pub struct LearningDecision {
     /// Structured facts for the player: observed counts, missing input, the
     /// single next action, the successor's conditions and the success measure.
     pub guidance: DecisionGuidance,
+    pub(super) coach_retest: Option<CoachRetestBaseline>,
 }
 
 impl LearningDecision {
@@ -969,6 +971,7 @@ fn decision(
             metronome,
             precision,
         ),
+        coach_retest: None,
     }
 }
 
@@ -1047,17 +1050,51 @@ impl LearningPolicy for SteadyCoachPolicy {
         );
         let mut finished = usable && (steady || final_check);
         let remaining = if previous.is_some_and(|step| step.intent == PracticeIntent::Consolidate) {
-            next.guidance.repeated_timing = None;
-            next.explanation.summary = if usable {
-                "Original-selection check complete. Finish here or retry.".into()
+            let baseline = previous.and_then(|step| step.coach_retest);
+            let original = baseline.and_then(|baseline| {
+                state
+                    .attempts()
+                    .iter()
+                    .find(|pass| pass.attempt == baseline.attempt)
+            });
+            let verdict = baseline
+                .zip(original)
+                .map_or(CoachRetest::Inconclusive, |(baseline, original)| {
+                    baseline.compare(original, observation)
+                });
+            let takeaway = match verdict {
+                CoachRetest::Held => "Held. You can finish or play the full selection again.",
+                CoachRetest::TargetUnresolved => {
+                    "Still difficult. Retry the selection and place the marked note on its beat."
+                }
+                CoachRetest::OtherErrors => {
+                    "Still difficult. Retry the full selection and keep every required note."
+                }
+                CoachRetest::Inconclusive => {
+                    "Inconclusive. Retry the original selection with the same setup."
+                }
+            };
+            next.guidance.repeated_timing = (verdict != CoachRetest::Held)
+                .then(|| baseline.map(|baseline| baseline.target))
+                .flatten();
+            next.explanation.summary = if let Some(original) =
+                original.filter(|_| verdict != CoachRetest::Inconclusive)
+            {
+                let before = original.canonical.perfect + original.canonical.good;
+                let after = observation.canonical.perfect + observation.canonical.good;
+                format!(
+                    "Original-selection check complete: {after} of {} on time (was {before}). {takeaway}",
+                    observation.canonical.expected
+                )
             } else {
-                "Original-selection check did not count. Finish here or retry.".into()
+                format!("Original-selection check complete. {takeaway}")
             };
             finished = true;
             0
         } else if let Some(previous) = previous
             && let PracticeScope::Section(range) = previous.scope
         {
+            next.coach_retest = previous.coach_retest;
             if previous.guidance.success.remaining_attempts > 2 {
                 next.scope = PracticeScope::Section(range);
                 next.guidance.repeated_timing = previous.guidance.repeated_timing;
@@ -1099,6 +1136,10 @@ impl LearningPolicy for SteadyCoachPolicy {
                 format!("bars {} into {}", range.start + 1, range.end + 1)
             };
             next.scope = PracticeScope::Section(range);
+            next.coach_retest = Some(CoachRetestBaseline {
+                attempt: observation.attempt,
+                target,
+            });
             next.guidance.action = GuidanceAction::HoldConditions;
             next.explanation.summary = format!("Focused pass 1 of {focused_passes}. Play {bars}.");
             finished = false;
@@ -1371,6 +1412,76 @@ mod tests {
             session.observe(&check).unwrap().intent,
             PracticeIntent::Complete
         );
+    }
+
+    #[test]
+    fn steady_coach_retest_needs_the_original_target_without_new_errors() {
+        use crate::learning::{NoteTimingOutcome, NoteTimingRecord};
+        let target = NoteTimingRecord {
+            bar: 2,
+            offset_micro_beats: 2_000_000,
+            instrument: crate::Instrument::Snare,
+            outcome: NoteTimingOutcome::Late,
+            count: 1,
+            authored_order: 10,
+        };
+        let mut session =
+            crate::learning::LearningSession::new(SteadyCoachPolicy, config()).unwrap();
+        let mut baseline = observation(1, 80.0, MetronomeSupport::Click, 14, 16);
+        baseline.canonical.late = 2;
+        baseline.note_timing = vec![target];
+        session.observe(&baseline).unwrap();
+        baseline.attempt = 2;
+        session.observe(&baseline).unwrap();
+        let mut focus = observation(3, 80.0, MetronomeSupport::Click, 4, 4);
+        focus.performed_bars = vec![2];
+        session.observe(&focus).unwrap();
+        focus.attempt = 4;
+        let restore = session.observe(&focus).unwrap();
+        assert_eq!(restore.intent, PracticeIntent::Consolidate);
+        assert!(restore.guidance.repeated_timing.is_none());
+
+        let mut held = observation(5, 80.0, MetronomeSupport::Click, 16, 16);
+        held.note_timing = vec![NoteTimingRecord {
+            outcome: NoteTimingOutcome::OnTime,
+            ..target
+        }];
+        let mut repeated = held.clone();
+        repeated.canonical.perfect = 14;
+        repeated.canonical.late = 2;
+        repeated.note_timing = vec![target];
+        let mut missed = held.clone();
+        missed.canonical.perfect = 15;
+        missed.canonical.missed = 1;
+        missed.note_timing.push(NoteTimingRecord {
+            bar: 3,
+            authored_order: 14,
+            outcome: NoteTimingOutcome::Missed,
+            ..target
+        });
+        let mut extra = held.clone();
+        extra.canonical.extra = 1;
+        let mut incomparable = held.clone();
+        incomparable.conditions.click_subdivision += 1;
+
+        for (check, takeaway, marked) in [
+            (held, "16 of 16 on time (was 14). Held.", false),
+            (
+                repeated,
+                "14 of 16 on time (was 14). Still difficult.",
+                true,
+            ),
+            (missed, "15 of 16 on time (was 14). Still difficult.", true),
+            (extra, "16 of 16 on time (was 14). Still difficult.", true),
+            (incomparable, "Inconclusive.", true),
+        ] {
+            let mut branch = session.clone();
+            let finish = branch.observe(&check).unwrap();
+            assert_eq!(finish.intent, PracticeIntent::Complete);
+            assert_eq!(finish.guidance.repeated_timing.is_some(), marked);
+            assert!(finish.explanation.summary.contains(takeaway));
+            assert!(branch.state().mastery().is_empty());
+        }
     }
 
     fn config() -> LearningPolicyConfig {
@@ -1646,6 +1757,7 @@ mod tests {
                 mastery_under_conditions: false,
             },
             guidance: test_guidance(current),
+            coach_retest: None,
         };
         assert_eq!(
             decision.validate(&config, current, PrecisionAuthority::PolicyOwned),
@@ -1683,6 +1795,7 @@ mod tests {
                 mastery_under_conditions: false,
             },
             guidance: test_guidance(current),
+            coach_retest: None,
         };
         assert_eq!(
             decision.validate(&config, current, PrecisionAuthority::LegacyAutonomous),

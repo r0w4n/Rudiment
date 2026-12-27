@@ -33,9 +33,9 @@ impl CoachPlan {
             && sorted.last() == Some(&(total_bars - 1));
         let bars = capitalize(&displayed_bar_list(&sorted));
         let objective = if all_bars {
-            "Play two passes at this tempo. I'll check your timing."
+            "Play once to start. If a problem repeats, we'll focus on it, then check all bars."
         } else {
-            "Play those bars twice at this tempo."
+            "Play the selected bars once to start. If a problem repeats, we'll focus, then check the selection."
         };
         Self {
             bars,

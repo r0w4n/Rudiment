@@ -552,6 +552,56 @@ for (const scenario of [
   });
 }
 
+for (const scenario of [
+  { name: 'held', final: { lateBeats: [] }, result: '16 of 16 on time (was 14). Held.', marked: false },
+  { name: 'same late notes', final: { lateBeats: [10, 13] }, result: '14 of 16 on time (was 14). Still difficult.', marked: true },
+  { name: 'a new miss', final: { lateBeats: [], missedBeats: [1] }, result: '15 of 16 on time (was 14). Still difficult.', marked: true },
+  { name: 'no comparable input', final: { lateBeats: [], missedBeats: Array.from({ length: 16 }, (_, index) => index) }, result: 'Inconclusive.', marked: true },
+]) {
+  test(`the original-selection retest reports ${scenario.name} after two clean focused passes`, async ({ page }) => {
+    test.setTimeout(75_000);
+    await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+    await page.goto('/');
+    await importExercise(page);
+    await setMetronome(page, true);
+    await enableWrittenNoteReference(page);
+    await startCoachedRun(page);
+
+    const playback = drivePasses(page, {
+      passes: 5,
+      plans: [
+        { lateBeats: [10, 13] },
+        { lateBeats: [10, 13] },
+        { lateBeats: [], noteCount: 4 },
+        { lateBeats: [], noteCount: 4 },
+        scenario.final,
+      ],
+    });
+    const status = page.locator('.adaptive-status');
+    await expect(status).toContainText('Focused pass 1 of 2', { timeout: 22_000 });
+    await expect(status).toContainText('Focused pass 2 of 2');
+    await expect(status).toContainText('Play the original selection once');
+    await expectNoRepeatedTargetMarker(page);
+    expect(await playback).toEqual({
+      consumed: 56,
+      delivered: 56 - (scenario.final.missedBeats?.length ?? 0),
+    });
+    await expect(status).toContainText(scenario.result);
+    await expectCoachFinished(page);
+    if (scenario.marked) {
+      await expect(page.locator('.repeated-target-ring')).toHaveCount(1);
+    } else {
+      await expectNoRepeatedTargetMarker(page);
+    }
+    await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Session Complete' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Finish', exact: true }).click();
+    await expectCoachFinished(page);
+    await expect(page.locator('.adaptive-status')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+  });
+}
+
 test('two comparable passes with the same late snare name it once in both views', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
