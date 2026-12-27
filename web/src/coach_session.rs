@@ -136,6 +136,7 @@ pub(super) struct AdaptiveSession {
     content_hash: String,
     selected_track: usize,
     source_note_order: Option<BTreeMap<String, usize>>,
+    patterns: Vec<rudiment_core::learning::BarPattern>,
     attempt: u64,
     phase: AdaptivePhase,
     current_bpm: f64,
@@ -203,6 +204,7 @@ impl AdaptiveSession {
             content_hash: String::new(),
             selected_track: 0,
             source_note_order: None,
+            patterns: Vec::new(),
             attempt: 0,
             phase: AdaptivePhase::Inactive,
             current_bpm: target_bpm,
@@ -230,6 +232,20 @@ impl AdaptiveSession {
                 .map(|(index, hit)| (hit.id.clone(), index))
                 .collect(),
         );
+    }
+
+    pub(super) fn set_patterns(&mut self, exercise: &rudiment_core::Exercise) {
+        self.patterns = rudiment_core::learning::bar_patterns(exercise, &self.selection);
+    }
+
+    pub(super) fn focused_click_subdivision(&self) -> Option<u8> {
+        if self.phase != AdaptivePhase::BarPractice {
+            return None;
+        }
+        let guidance = &self.learning.state().last_decision()?.guidance;
+        guidance
+            .targeted_click
+            .map(|_| guidance.next.click_subdivision)
     }
 
     pub(super) fn phase(&self) -> AdaptivePhase {
@@ -431,6 +447,12 @@ impl AdaptiveSession {
         );
         observation.content_hash = self.content_hash.clone();
         observation.selected_track = self.selected_track;
+        observation.patterns = self
+            .patterns
+            .iter()
+            .filter(|pattern| performed.contains(&pattern.bar))
+            .cloned()
+            .collect();
         observation
     }
 

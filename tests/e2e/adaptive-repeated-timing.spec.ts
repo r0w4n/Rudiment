@@ -8,8 +8,8 @@ import { installMidiDrumInput } from './adaptive-input';
 // the authoritative audio clock through the actual attempt boundary, then
 // reads the rendered `.coach-guidance` line in both score views.
 
-// Quarter-note snares in 4/4 at 120 BPM.
-function snareMidi(bars: number): Buffer {
+// Straight snares in 4/4 at 120 BPM.
+function snareMidi(bars: number, eighths = false): Buffer {
   const ppq = 480;
   const header = Buffer.alloc(14);
   header.write('MThd', 0);
@@ -18,14 +18,15 @@ function snareMidi(bars: number): Buffer {
   header.writeUInt16BE(1, 10);
   header.writeUInt16BE(ppq, 12);
   const halfBeat = [0x81, 0x70]; // 240 MIDI ticks in variable-length encoding
+  const noteGate = eighths ? [120] : halfBeat;
   const track: number[] = [];
   track.push(0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20); // 120 BPM
   track.push(0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08); // 4/4
-  for (let note = 0; note < 4 * bars; note += 1) {
-    track.push(...(note === 0 ? [0] : halfBeat), 0x99, 38, 100);
-    track.push(...halfBeat, 0x89, 38, 0);
+  for (let note = 0; note < (eighths ? 8 : 4) * bars; note += 1) {
+    track.push(...(note === 0 ? [0] : noteGate), 0x99, 38, 100);
+    track.push(...noteGate, 0x89, 38, 0);
   }
-  track.push(...halfBeat, 0xff, 0x2f, 0x00);
+  track.push(...noteGate, 0xff, 0x2f, 0x00);
   const trackData = Buffer.from(track);
   const trackHeader = Buffer.alloc(8);
   trackHeader.write('MTrk', 0);
@@ -162,6 +163,7 @@ async function importExercise(
   kickHatBpm = 120,
   polyphonic?: 'stable-hat' | 'duplicate-snare',
   snareBars = 4,
+  eighths = false,
 ): Promise<void> {
   await page.locator('#midi-library-trigger').click();
   const library = page.getByRole('dialog', { name: 'MIDI library' });
@@ -184,7 +186,7 @@ async function importExercise(
         ? fourBarKickHatMidi(kickHatBpm)
         : mixedDrums
           ? fourBarMixedDrumMidi()
-          : snareMidi(snareBars),
+          : snareMidi(snareBars, eighths),
   });
   await expect(library).toHaveCount(0);
 }
@@ -462,6 +464,70 @@ async function pauseFocusedPass(page: Page) {
   await expect(page.locator('.adaptive-status')).toContainText('Focused pass 1');
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+}
+
+for (const scenario of [
+  { name: 'off', enabled: false, steps: 4, countIn: '0', assisted: true },
+  { name: 'quarter', enabled: true, steps: 1, countIn: '1', assisted: true },
+  { name: 'eighth', enabled: true, steps: 2, countIn: '0', assisted: false },
+  { name: 'sixteenth', enabled: true, steps: 4, countIn: '1', assisted: false },
+]) {
+  test(`Coach offbeat drill checks and restores a ${scenario.name} click`, async ({ page }) => {
+    test.setTimeout(75_000);
+    await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+    await page.goto('/');
+    await importExercise(page, false, false, 120, undefined, 1, true);
+    await setMetronome(page, scenario.enabled);
+    await page.locator('#visual-metronome').click();
+    await page.locator('#metronome-popover .metronome-subdivision select').selectOption(String(scenario.steps));
+    await setCountIn(page, scenario.countIn);
+    await page.getByLabel('Close metronome settings').click();
+    await enableWrittenNoteReference(page);
+    await expect.poll(() => page.evaluate(() => (window as any).rudiment.selectedMidiInputId())).toBe('adaptive-kit');
+    await page.getByRole('button', { name: 'Coach' }).click();
+
+    const late = { lateBeats: [3.5] };
+    const clean = { lateBeats: [] };
+    const playback = drivePasses(page, {
+      passes: 5,
+      beatsPerPass: 8,
+      plans: [late, late, clean, clean, scenario.assisted ? late : clean],
+    });
+    await page.locator('.start-button').click();
+    const status = page.locator('.adaptive-status');
+    const guidance = page.locator('.coach-guidance');
+    const instruction = 'Count 1 and 2 and. I’ll play the offbeats this time.';
+    const click = () => page.evaluate(() => {
+      const audio = (window as any).rudiment.audioDiagnostics();
+      const firstBeat = audio.metronomeClickSchedule
+        .filter((event: { performanceTime: number; beat: number }) =>
+          event.performanceTime >= audio.originPerformanceMs - 40 && event.beat >= 0 && event.beat < 1)
+        .map((event: { beat: number }) => event.beat);
+      return { enabled: audio.runMetronome, positions: [...new Set<number>(firstBeat)] };
+    });
+    const positions = (steps: number) => Array.from({ length: steps }, (_, i) => i / steps);
+
+    await expect(status).toContainText('Focused pass 1 of 2', { timeout: 20_000 });
+    if (scenario.assisted) {
+      await expect(guidance).toContainText(instruction);
+    } else {
+      await expect(guidance).not.toContainText(instruction);
+    }
+    await expect.poll(click).toEqual({
+      enabled: true,
+      positions: positions(scenario.assisted ? 2 : scenario.steps),
+    });
+    await expect(status).toContainText('Play the original selection once');
+    await expect(guidance).not.toContainText(instruction);
+    await expect.poll(click).toEqual({ enabled: scenario.enabled, positions: positions(scenario.steps) });
+    expect(await playback).toEqual({ consumed: 40, delivered: 40 });
+    await expectCoachFinished(page);
+    await expect(status).toContainText(scenario.assisted ? '7 of 8 on time (was 7)' : '8 of 8 on time (was 7). Held.');
+    if (scenario.assisted) {
+      await expect(status).toContainText('assisted');
+      await expect(status).toContainText('Retry the selection and place the marked note');
+    }
+  });
 }
 
 test('two clean four-note passes finish without starting a third attempt', async ({ page }) => {

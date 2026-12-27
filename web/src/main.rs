@@ -106,14 +106,14 @@ use catalogue::{
 };
 use coach_advance::{AdaptiveAdvanceInputs, build_adaptive_advance};
 #[cfg(test)]
+use coach_observation::diagnosis_bar_observations;
+#[cfg(test)]
 use coach_observation::diagnosis_note_timing;
 use coach_observation::{
-    ContinuousRepetitionDiagnosis, DiagnosisPromptSignals, RepetitionDiagnosisContext,
-    diagnosis_metronome_support, diagnosis_observation, diagnosis_prompt_suppressed,
-    record_repetition_summaries,
+    AttemptClick, ContinuousRepetitionDiagnosis, DiagnosisPromptSignals,
+    RepetitionDiagnosisContext, diagnosis_metronome_support, diagnosis_observation,
+    diagnosis_prompt_suppressed, record_repetition_summaries,
 };
-#[cfg(test)]
-use coach_observation::{attempt_metronome_support, diagnosis_bar_observations};
 #[cfg(test)]
 use coach_observation::{diagnosis_prompt_key, diagnosis_recommendation_identity};
 use coach_plan::CoachPlan;
@@ -229,7 +229,7 @@ struct DrainLedger {
     completed_timing: Option<coach_trend::CompletedTimingTrend>,
     /// Metronome conditions the owning attempt launched with. The successor may
     /// already play different support, so the drain must not borrow its state.
-    metronome: MetronomeSupport,
+    metronome: AttemptClick,
     /// Setup evidence belongs to this scorer until settlement. A setup change
     /// while it drains contaminates it independently of the successor.
     input_setup_evidence: coach_run::InputSetupEvidence,
@@ -1115,8 +1115,8 @@ fn App() -> impl IntoView {
     // Metronome conditions captured when the current run was launched. The
     // click is scheduled at launch, so an attempt must be observed with what
     // it actually played even if support changes while it is still running.
-    let run_metronome = Rc::new(Cell::new(diagnosis_metronome_support(
-        metronome.get_untracked(),
+    let run_metronome = Rc::new(Cell::new((
+        diagnosis_metronome_support(metronome.get_untracked(), subdivision.get_untracked()),
         subdivision.get_untracked(),
     )));
     // Input identity is an attempt condition just like the scheduled click:
@@ -1126,7 +1126,7 @@ fn App() -> impl IntoView {
     let input_setup_evidence = RwSignal::new(coach_run::InputSetupEvidence::default());
     // A retained attempt's launch-time metronome, set just before its drained
     // summary is handed to the advance callback.
-    let drained_metronome: Rc<Cell<Option<MetronomeSupport>>> = Rc::new(Cell::new(None));
+    let drained_metronome = Rc::new(Cell::new(None));
     // Consume the retained attempt's setup evidence with its drained summary;
     // changes during its scoring tail have already invalidated that evidence.
     let drained_input_revision: Rc<Cell<Option<Option<u64>>>> = Rc::new(Cell::new(None));
@@ -1958,7 +1958,7 @@ fn App() -> impl IntoView {
                     bpm: current_bpm,
                     // What this attempt actually launched with, not a support
                     // change applied while it was still playing.
-                    metronome: run_metronome_for_finish.get(),
+                    metronome: run_metronome_for_finish.get().0,
                     practice_tolerance_ms: precision_tolerance.get_untracked(),
                     context_cap_ms: context_cap_ms(
                         &current_exercise.hits,
@@ -1978,7 +1978,7 @@ fn App() -> impl IntoView {
                             .wrapping_mul(31)
                             .wrapping_add(c.bpm.to_bits())
                     }),
-                    click_subdivision: subdivision.get_untracked(),
+                    click_subdivision: run_metronome_for_finish.get().1,
                     input_revision: input_setup_evidence_for_finish.get_untracked().revision(),
                     scoring_version: SCORING_VERSION,
                 };
@@ -2351,9 +2351,17 @@ fn App() -> impl IntoView {
             // and the input identity with the run for honest attempt
             // observations. Input is captured here, not at settlement,
             // because the learner can change MIDI ports during playback.
-            run_metronome_for_launch.set(diagnosis_metronome_support(
-                metronome.get_untracked(),
-                subdivision.get_untracked(),
+            let coach_click = adaptive_controller_for_handoff
+                .borrow()
+                .as_ref()
+                .filter(|_| adaptive_session_for_launch.get_untracked())
+                .and_then(AdaptiveSession::focused_click_subdivision);
+            let click_enabled = coach_click.is_some() || metronome.get_untracked();
+            let click_subdivision = coach_click
+                .unwrap_or_else(|| Subdivision::from_stored(subdivision.get_untracked()).steps());
+            run_metronome_for_launch.set((
+                diagnosis_metronome_support(click_enabled, click_subdivision),
+                click_subdivision,
             ));
             input_setup_evidence_for_launch.set(
                 input_setup_evidence_for_launch.get_untracked().launch(
@@ -2387,7 +2395,7 @@ fn App() -> impl IntoView {
                         patterns: bar_patterns(&current_exercise, sequence.bars()),
                         conditions: PracticeConditions {
                             bpm: launch_bpm,
-                            metronome: run_metronome_for_launch.get(),
+                            metronome: run_metronome_for_launch.get().0,
                             practice_tolerance_ms: precision_tolerance.get_untracked(),
                             context_cap_ms: context_cap_ms(
                                 &current_exercise.hits,
@@ -2407,7 +2415,7 @@ fn App() -> impl IntoView {
                                     .wrapping_mul(31)
                                     .wrapping_add(c.bpm.to_bits())
                             }),
-                            click_subdivision: subdivision.get_untracked(),
+                            click_subdivision,
                             input_revision: input_setup_evidence_for_launch
                                 .get_untracked()
                                 .revision(),
@@ -2466,7 +2474,7 @@ fn App() -> impl IntoView {
                 cycle: gap,
                 bar_origin: gap_bar_origin,
             });
-            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":Subdivision::from_stored(subdivision.get_untracked()).steps(),"metronome":metronome.get_untracked(),"timbre":timbre.get_untracked(),"clickMix":serde_json::to_value(click_mix.get_untracked()).unwrap_or(serde_json::Value::Null),"beatPattern":beat_pattern.get_untracked().codes(),"gap":gap_launch,"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
+            let options=json_compatible(&serde_json::json!({"bpm":bpm.get_untracked(),"sourceBpm":current_exercise.tempo_bpm,"tempoMap":tempo_events,"countInBeats":count_beats,"meter":bar_beats,"exerciseBeats":exercise_length,"displayRangeStart":range_start,"displayRangeBeats":sequence.length(),"displayBars":sequence.bars(),"totalBeats":segment_end,"offsetBeat":offset,"immediate":immediate,"continuation":continuation,"continuationCandidate":continuation_candidate,"subdivision":click_subdivision,"metronome":click_enabled,"timbre":timbre.get_untracked(),"clickMix":serde_json::to_value(click_mix.get_untracked()).unwrap_or(serde_json::Value::Null),"beatPattern":beat_pattern.get_untracked().codes(),"gap":gap_launch,"referenceNotes":reference_notes,"scoringTailBeats":scoring_tail_beats})).unwrap_or(JsValue::NULL);
             let origin_set = Rc::new(Cell::new(false));
             let tracking_started = Rc::new(Cell::new(false));
             let initial_visible_loop = sequence.repetition_at(offset);
@@ -4235,6 +4243,7 @@ fn App() -> impl IntoView {
                         current_exercise.selected_track,
                     );
                     controller.set_source_note_order(&current_exercise.hits);
+                    controller.set_patterns(&current_exercise);
                     let decision = controller.start();
                     adaptive_original_bpm.set(target_bpm);
                     if !adaptive_session_active.get_untracked() {
@@ -4355,7 +4364,6 @@ fn App() -> impl IntoView {
         count_in,
         excellent_ms,
         on_time_ms,
-        subdivision,
     }));
     // Local handle for the trial's start button: the view closure must stay
     // Send, so it cannot capture the Rc directly.
@@ -4584,8 +4592,6 @@ fn App() -> impl IntoView {
         timeline_beat,
         pending_launch_for_advance: pending_launch.clone(),
         filler_active_for_advance: placeholder_is_filler.clone(),
-        metronome_for_advance: metronome,
-        subdivision_for_advance: subdivision,
         run_metronome_for_advance: run_metronome.clone(),
         drained_metronome_for_advance: drained_metronome.clone(),
         input_setup_evidence_for_advance: input_setup_evidence,
@@ -7443,7 +7449,7 @@ mod tests {
             sequence: Arc::new(BarSequence::new(&paradiddle(), &[0])),
             completion: Repetition::Fixed(1).completion(),
             completed_timing: trend.completed_context(),
-            metronome: MetronomeSupport::Off,
+            metronome: (MetronomeSupport::Off, 1),
             input_setup_evidence: coach_run::InputSetupEvidence::default().launch(10, false),
             gap: GapFeedbackContext {
                 cycle: GapCycle::default(),
@@ -7497,7 +7503,7 @@ mod tests {
             sequence: Arc::new(BarSequence::new(&paradiddle(), &[0])),
             completion: Repetition::Fixed(1).completion(),
             completed_timing: None,
-            metronome: MetronomeSupport::Click,
+            metronome: (MetronomeSupport::Click, 1),
             input_setup_evidence: coach_run::InputSetupEvidence::default().launch(10, false),
             gap: GapFeedbackContext {
                 cycle: GapCycle::default(),
