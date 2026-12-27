@@ -107,7 +107,8 @@ pub(super) fn placeholder_matches_decision(
 
 /// The execution-relevant result of one learning decision. The adaptive
 /// advance applies the scope and tempo through the existing practice
-/// execution and the metronome request through the bridge-backed signals.
+/// execution and the launch path applies the requested click conditions
+/// without changing the player's saved click preferences.
 pub(super) struct AdaptiveStep {
     pub(super) decision: AdaptiveDecision,
     pub(super) metronome: MetronomeRequest,
@@ -238,14 +239,12 @@ impl AdaptiveSession {
         self.patterns = rudiment_core::learning::bar_patterns(exercise, &self.selection);
     }
 
-    pub(super) fn focused_click_subdivision(&self) -> Option<u8> {
-        if self.phase != AdaptivePhase::BarPractice {
-            return None;
-        }
+    /// Click conditions the latest learning decision requested for the next
+    /// attempt. The Coach applies them to the run it launches without
+    /// mutating the player's saved click preferences.
+    pub(super) fn requested_click(&self) -> Option<(MetronomeSupport, u8)> {
         let guidance = &self.learning.state().last_decision()?.guidance;
-        guidance
-            .targeted_click
-            .map(|_| guidance.next.click_subdivision)
+        Some((guidance.next.metronome, guidance.next.click_subdivision))
     }
 
     pub(super) fn phase(&self) -> AdaptivePhase {

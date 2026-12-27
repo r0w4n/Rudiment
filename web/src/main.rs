@@ -2370,16 +2370,17 @@ fn App() -> impl IntoView {
                 .borrow()
                 .as_ref()
                 .filter(|_| adaptive_session_for_launch.get_untracked())
-                .and_then(AdaptiveSession::focused_click_subdivision);
+                .and_then(AdaptiveSession::requested_click);
             let retry_with_eighth_click = coach_retry_with_eighth_click.get_untracked();
-            let click_enabled =
-                coach_click.is_some() || retry_with_eighth_click || metronome.get_untracked();
-            let click_subdivision = if retry_with_eighth_click {
-                Subdivision::Eighth.steps()
+            let (click_enabled, click_subdivision) = if retry_with_eighth_click {
+                (true, Subdivision::Eighth.steps())
+            } else if let Some((support, steps)) = coach_click {
+                (support != MetronomeSupport::Off, steps.max(1))
             } else {
-                coach_click.unwrap_or_else(|| {
-                    Subdivision::from_stored(subdivision.get_untracked()).steps()
-                })
+                (
+                    metronome.get_untracked(),
+                    Subdivision::from_stored(subdivision.get_untracked()).steps(),
+                )
             };
             run_metronome_for_launch.set((
                 diagnosis_metronome_support(click_enabled, click_subdivision),

@@ -491,7 +491,7 @@ for (const scenario of [
     const playback = drivePasses(page, {
       passes: 5,
       beatsPerPass: 8,
-      plans: [late, late, clean, clean, scenario.assisted ? late : clean],
+      plans: [late, late, late, clean, scenario.assisted ? late : clean],
     });
     await page.locator('.start-button').click();
     const status = page.locator('.adaptive-status');
@@ -513,6 +513,13 @@ for (const scenario of [
     } else {
       await expect(guidance).not.toContainText(instruction);
     }
+    await expect.poll(click).toEqual({
+      enabled: true,
+      positions: positions(scenario.assisted ? 2 : scenario.steps),
+    });
+    // A late outgoing hit from focused pass 1 drains into pass 2 while the
+    // targeted click stays active.
+    await expect(status).toContainText('Focused pass 2 of 2');
     await expect.poll(click).toEqual({
       enabled: true,
       positions: positions(scenario.assisted ? 2 : scenario.steps),
