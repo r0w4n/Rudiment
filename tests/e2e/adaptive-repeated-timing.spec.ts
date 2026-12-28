@@ -658,7 +658,7 @@ for (const scenario of [
   });
 }
 
-test('ordinary Performance after the assisted Coach retry matches a clean replay', async ({ page, browser }) => {
+test('ordinary Performance after assisted Coach and cancelled speed work matches a clean replay', async ({ page, browser }) => {
   test.setTimeout(180_000);
   const fullLate = { noteCount: 32, lateBeats: [2.5, 3.5] };
   const focusedLate = { noteCount: 8, lateBeats: [2.5] };
@@ -785,8 +785,20 @@ test('ordinary Performance after the assisted Coach retry matches a clean replay
     await expect(status).toContainText('Two steady passes');
     await expect(coachedPage.getByRole('button', { name: /Build speed/ })).toHaveCount(0);
 
-    // Leave Coach after the retry override was active and replay the exact same
-    // ordinary Performance fixture and timestamped hit plan.
+    // An unassisted check with the player's click off can earn a speed step.
+    const unassistedPlayback = drivePasses(coachedPage, {
+      passes: 2,
+      beatsPerPass: 32,
+      plans: [fullClean, fullClean],
+    });
+    await coachedPage.getByRole('button', { name: 'Retry Coach check' }).click();
+    await expect.poll(() => click(coachedPage)).toEqual({ enabled: false, halfBeat: false });
+    expect(await unassistedPlayback).toEqual({ consumed: 64, delivered: 64 });
+    await expectCoachFinished(coachedPage);
+    await coachedPage.getByRole('button', { name: 'Build speed to 130 BPM' }).click();
+    await expect(coachedPage.locator('.visual-metronome-label')).toHaveText('130 BPM');
+
+    // Cancel speed work and replay the exact ordinary Performance fixture.
     await coachedPage.getByRole('button', { name: 'Coach', exact: true }).click();
     await expect(coachedPage.getByRole('button', { name: 'Coach', exact: true }))
       .toHaveAttribute('aria-pressed', 'false');
@@ -794,6 +806,7 @@ test('ordinary Performance after the assisted Coach retry matches a clean replay
       'aria-label',
       /^Start performance/,
     );
+    await expect(coachedPage.locator('.visual-metronome-label')).toHaveText('120 BPM');
     await coachedPage.locator('.start-button').click();
     await expect.poll(() => click(coachedPage)).toEqual({ enabled: false, halfBeat: false });
     expect(await drivePasses(coachedPage, {
