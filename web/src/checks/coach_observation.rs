@@ -172,17 +172,14 @@
 
     #[test]
     fn a_drained_attempt_keeps_its_launch_time_metronome() {
+        use crate::coach_observation::attempt_metronome_support;
         // A seamless successor may already play new support when the previous
         // attempt's scoring tail drains. The drained attempt is observed with
         // what it launched with; an ordinary attempt uses its own launch.
-        assert_eq!(
-            attempt_metronome_support(Some(MetronomeSupport::Click), MetronomeSupport::Subdivision,),
-            MetronomeSupport::Click
-        );
-        assert_eq!(
-            attempt_metronome_support(None, MetronomeSupport::Subdivision),
-            MetronomeSupport::Subdivision
-        );
+        let outgoing = (MetronomeSupport::Subdivision, 4);
+        let successor = (MetronomeSupport::Subdivision, 2);
+        assert_eq!(attempt_metronome_support(Some(outgoing), successor), outgoing);
+        assert_eq!(attempt_metronome_support(None, successor), successor);
     }
 
     fn diagnosis_summary(fail_bar_one: bool) -> SessionSummary {

@@ -17,7 +17,7 @@ use std::rc::Rc;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::coach_observation::{
-    attempt_metronome_support, diagnosis_metronome_support, diagnosis_observation,
+    AttemptClick, attempt_metronome_support, diagnosis_metronome_support, diagnosis_observation,
 };
 use crate::coach_trial::{
     TrialBoundaryAction, TrialPrompt, apply_metronome_support, resolve_practice_tolerance,
@@ -285,8 +285,8 @@ pub(super) struct TrialAdvanceInputs {
     pub(super) placeholder_stage: Rc<Cell<Option<TrialStage>>>,
     pub(super) pending: Rc<RefCell<Option<ExecutionStart>>>,
     pub(super) start: StartRun,
-    pub(super) run_metronome: Rc<Cell<rudiment_core::learning::MetronomeSupport>>,
-    pub(super) drained_metronome: Rc<Cell<Option<rudiment_core::learning::MetronomeSupport>>>,
+    pub(super) run_metronome: Rc<Cell<AttemptClick>>,
+    pub(super) drained_metronome: Rc<Cell<Option<AttemptClick>>>,
     pub(super) input_setup_evidence: RwSignal<InputSetupEvidence>,
     pub(super) drained_input_revision: Rc<Cell<Option<Option<u64>>>>,
     pub(super) exercise: RwSignal<Exercise>,
@@ -297,7 +297,6 @@ pub(super) struct TrialAdvanceInputs {
     pub(super) count_in: RwSignal<u8>,
     pub(super) excellent_ms: RwSignal<f64>,
     pub(super) on_time_ms: RwSignal<f64>,
-    pub(super) subdivision: RwSignal<u8>,
 }
 
 /// #362: boundary consumer for the focused trial.
@@ -327,12 +326,12 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
         count_in,
         excellent_ms,
         on_time_ms,
-        subdivision,
     } = inputs;
     Rc::new(move |summary, placeholder_running, _completed_timing| {
         // Consume any retained-attempt conditions first so an early return
         // can never leave them to be attributed to a later attempt.
-        let drained_metronome = drained_metronome.take();
+        let (metronome, click_subdivision) =
+            attempt_metronome_support(drained_metronome.take(), run_metronome.get());
         let input_revision = drained_input_revision
             .take()
             .unwrap_or_else(|| input_setup_evidence.get_untracked().revision());
@@ -361,7 +360,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
             bpm: current_bpm,
             // A drained attempt is observed with the metronome it
             // launched with, not support applied while its successor runs.
-            metronome: attempt_metronome_support(drained_metronome, run_metronome.get()),
+            metronome,
             practice_tolerance_ms: precision_tolerance.get_untracked(),
             context_cap_ms: cap,
             canonical: CanonicalWindows {
@@ -377,7 +376,7 @@ pub(super) fn build_trial_advance(inputs: TrialAdvanceInputs) -> AdaptiveAdvance
                     .wrapping_mul(31)
                     .wrapping_add(c.bpm.to_bits())
             }),
-            click_subdivision: subdivision.get_untracked(),
+            click_subdivision,
             input_revision,
             scoring_version: SCORING_VERSION,
         };

@@ -80,6 +80,89 @@ test('auto-reset restarts after the first missed note through the configured cou
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
 
+test('auto-reset armed glow and reset hint persist through performance', async ({ page }) => {
+  await page.goto('/');
+  await disableCountIn(page);
+  const reset = restart(page);
+  const autoResetHint = reset.locator('.restart-auto-reset-visible');
+  const resetHint = reset.locator('.restart-defaults-visible');
+  await expect(reset).not.toHaveClass(/auto-reset-armed/);
+
+  await reset.click();
+  await expect(reset).toHaveAttribute('aria-pressed', 'true');
+  await expect(reset).toHaveClass(/auto-reset-armed/);
+  await expect(autoResetHint).toBeVisible();
+  await expect(autoResetHint).toHaveText('Reset toggles auto-reset');
+
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(reset).toHaveClass(/auto-reset-armed/);
+  await expect(resetHint).toBeVisible();
+  await expect(resetHint).toHaveText('Double-tap to reset the exercise');
+  await expect(autoResetHint).toBeHidden();
+
+  // Returning to the stopped state keeps the glow while the toggle stays on.
+  await page.keyboard.press('Shift+R');
+  await expect(reset).toHaveClass(/auto-reset-armed/);
+  await expect(autoResetHint).toBeVisible();
+
+  // Toggling auto-reset off removes the glow.
+  await reset.click();
+  await expect(reset).toHaveAttribute('aria-pressed', 'false');
+  await expect(reset).not.toHaveClass(/auto-reset-armed/);
+});
+
+test('auto-reset off shows no armed glow before or during performance', async ({ page }) => {
+  await page.goto('/');
+  await disableCountIn(page);
+  const reset = restart(page);
+  const resetHint = reset.locator('.restart-defaults-visible');
+  await expect(reset).not.toHaveClass(/auto-reset-armed/);
+  await expect(resetHint).toBeHidden();
+
+  // #748: the reset action hint shows during performance even when the
+  // exercise matches its defaults and auto-reset is off.
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(reset).not.toHaveClass(/auto-reset-armed/);
+  await expect(resetHint).toBeVisible();
+  await expect(resetHint).toHaveText('Double-tap to reset the exercise');
+});
+
+test('the compact reset button contains the reset hint during performance', async ({ page }) => {
+  for (const size of [
+    { name: 'small portrait', width: 320, height: 568 },
+    { name: 'short landscape', width: 568, height: 320 },
+    { name: 'wide phone landscape', width: 844, height: 390 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await disableCountIn(page);
+    const reset = restart(page);
+    await reset.click();
+    await page.getByRole('button', { name: /Start performance/ }).click();
+    await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+
+    const hint = reset.locator('.restart-defaults-visible');
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveText('Double-tap to reset the exercise');
+    const fit = await reset.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const inside = (selector: string) => {
+        const child = button.querySelector(selector)!.getBoundingClientRect();
+        return (
+          child.top >= box.top - 0.5 &&
+          child.bottom <= box.bottom + 0.5 &&
+          child.left >= box.left - 0.5 &&
+          child.right <= box.right + 0.5
+        );
+      };
+      return { icon: inside('.transport-icon'), hint: inside('.restart-defaults-visible') };
+    });
+    expect(fit, size.name).toEqual({ icon: true, hint: true });
+  }
+});
+
 test('auto-reset off leaves a missed first note in the normal run', async ({ page }) => {
   await page.goto('/');
   await setTempo(page, '240');
@@ -206,9 +289,7 @@ test('double activation during active practice never starts a second transport',
   await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
 });
 
-test('a visible hint appears only while the exercise differs from its defaults', async ({
-  page,
-}) => {
+test('the reset hint shows during performance and hides in idle', async ({ page }) => {
   await page.goto('/');
   const defaultsHint = page.locator('.restart-defaults-visible');
   const autoResetHint = page.locator('.restart-auto-reset-visible');
@@ -220,7 +301,7 @@ test('a visible hint appears only while the exercise differs from its defaults',
   await page.getByRole('button', { name: /Start performance/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect(defaultsHint).toBeVisible();
-  await expect(defaultsHint).toHaveText('Double-tap for defaults');
+  await expect(defaultsHint).toHaveText('Double-tap to reset the exercise');
 
   await page.keyboard.press('Shift+R');
   await expect(defaultsHint).toBeHidden();
