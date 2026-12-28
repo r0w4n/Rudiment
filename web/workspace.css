@@ -91,7 +91,7 @@
 /* Practice transport mirrors the simple dark/teal controls used in the reference UI. */
 .transport{height:82px;grid-template-columns:minmax(56px,.35fr) minmax(240px,1fr) minmax(104px,.45fr) fit-content(400px);border:0;background:transparent;padding:6px 0}.transport button{border-radius:18px}.transport .restart-button{border:1px solid #3b4a44;background:linear-gradient(145deg,#202a26,#121916);color:#f1f5f2;box-shadow:inset 0 1px #ffffff0a,0 10px 26px #0003}.transport .restart-button:hover{border-color:#53665d;background:linear-gradient(145deg,#27332e,#17201c);color:#fff}.transport .adaptive-button{border:1px solid #3b4a44;background:linear-gradient(145deg,#202a26,#121916);color:#f1f5f2;box-shadow:inset 0 1px #ffffff0a,0 10px 26px #0003;font-weight:800;padding:10px 8px}.transport .adaptive-button .transport-action-label{gap:6px}.transport .adaptive-button:not([aria-pressed=true]):hover{border-color:#53665d;background:linear-gradient(145deg,#27332e,#17201c);color:#fff}.transport .adaptive-button[aria-pressed=true]{border-color:#63f4dc;background:linear-gradient(145deg,#16423a,#0f2a24);color:#7ff0da;box-shadow:inset 0 1px #63f4dc33,0 10px 26px #24d8bd1f}.transport .start-button{border:1px solid #63f4dc;background:linear-gradient(180deg,#4cf3d9,#25d8be)!important;color:#06251f!important;box-shadow:0 10px 30px #24d8bd29}.transport .start-button:hover{background:linear-gradient(180deg,#65f8e2,#31e2c8)!important}.transport-action-label{display:flex;align-items:center;justify-content:center;gap:12px;line-height:1}.transport-icon{width:24px;display:inline-grid;place-items:center;font-size:24px;font-weight:500}.start-button .transport-icon{font-size:21px}.start-button small{color:#174a40;opacity:.82}.start-button .start-instruction{font-size:9px;line-height:1.1;opacity:.9}.timing-key{height:54px;margin-left:18px;padding:0 16px;display:flex;align-items:center;gap:15px;border:1px solid #34443d;border-radius:15px;background:#18231f;color:#aebbb5;box-shadow:inset 0 1px #ffffff0b;white-space:nowrap;font:600 10px Manrope,sans-serif}.timing-key span{display:flex;align-items:center;gap:6px}.timing-key i{width:10px;height:10px;flex:none;border-radius:50%;box-shadow:0 0 7px currentColor}.timing-key .perfect i{color:#2fcf88;background:currentColor}.timing-key .good i{color:#73d993;background:currentColor}.timing-key .early i{color:#ef8a3e;background:currentColor}.timing-key .late i{color:#a879dd;background:currentColor}.timing-key .unmatched i{color:#d83d35;background:currentColor}
 @media(max-width:1000px){.transport{grid-template-columns:minmax(52px,.35fr) minmax(220px,1fr) minmax(96px,.45fr) fit-content(400px);gap:10px}.timing-key{margin-left:4px;padding-inline:10px;gap:6px;font-size:8px}.timing-key i{width:8px;height:8px}}
-@media(max-width:700px){.transport{height:72px;grid-template-columns:44px minmax(0,1fr) minmax(0,auto);padding:6px 8px;gap:6px}.transport button{border-radius:15px;padding:6px;font-size:12px!important}.transport .adaptive-button{padding:6px}.transport-action-label{gap:6px}.transport-icon{width:18px;font-size:19px}.start-button .transport-icon{font-size:16px}.timing-key{display:none}}
+@media(max-width:700px){.transport{height:72px;grid-template-columns:64px minmax(0,1fr) minmax(0,auto);padding:6px 8px;gap:6px}.transport button{border-radius:15px;padding:6px;font-size:12px!important}.transport .adaptive-button{padding:6px}.transport-action-label{gap:6px}.transport-icon{width:18px;font-size:19px}.start-button .transport-icon{font-size:16px}.timing-key{display:none}}
 @media(max-height:600px){.transport{height:58px;padding:4px 0}.transport button{border-radius:12px}.transport-action-label{gap:6px}.transport-icon{font-size:17px}.start-button .transport-icon{font-size:14px}}
 html,body{height:100%;min-height:0;overflow:hidden}
 body{min-height:0}
@@ -380,6 +380,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .timing-diagnostics{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;padding-top:10px;border-top:1px solid #2a3932;color:#a8b6af;font:600 11px Manrope,sans-serif}
 .timing-diagnostics span{display:inline-flex;align-items:baseline;gap:6px}
 .timing-diagnostics strong{color:#8b9992;font:800 9px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.dynamics-result{margin:12px 0 0;padding-top:10px;border-top:1px solid #2a3932;color:#b7c3bd;font:600 12px/1.5 Manrope,sans-serif}
 .progress-card{padding:14px 20px 10px}
 .progress-card>p{margin:5px 0 4px;color:#829089;font-size:11px}
 .progress-chart{display:block;width:100%;height:170px;overflow:visible}
@@ -623,12 +624,20 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .app :is(.drawer-head,.stats-modal-header,.summary-header,.summary-card) :is(h2,h3){font-family:var(--font-ui)}
 .metronome-popover .inline-select button,.start-button small{font-family:var(--font-ui)}
 .transport :is(.start-button,.adaptive-button,.restart-button){font-family:var(--font-ui)!important}
-/* #393: a visible, touch-friendly hint that the double activation exists.
-   It appears only while the loaded exercise differs from its defaults, so the
-   transport stays uncluttered in the normal configuration. */
+/* #393: hints remain visible for the action Reset currently performs.
+   #748: the armed auto-reset glow persists through performance, where the
+   reset hint instead describes the double-tap reset action. */
 .restart-defaults-visible{display:none;margin-top:3px;max-width:100%;font:700 8px/1.1 var(--font-ui);letter-spacing:.02em;text-align:center;color:inherit;opacity:.82}
-.restart-button.exercise-modified .restart-defaults-visible{display:block}
+.restart-button:not(.idle-reset-toggle) .restart-defaults-visible{display:block}
+.restart-auto-reset-visible{display:none;margin-top:3px;max-width:100%;font:700 8px/1.1 var(--font-ui);letter-spacing:.02em;text-align:center;color:inherit;opacity:.82}
+.restart-button.idle-reset-toggle .restart-auto-reset-visible{display:block}
+.transport .restart-button.auto-reset-armed{border-color:#63f4dc;background:linear-gradient(145deg,#16423a,#0f2a24);color:#7ff0da;box-shadow:inset 0 1px #63f4dc33,0 10px 26px #24d8bd1f}
 @media(max-width:700px){.restart-defaults-visible{font-size:7px;line-height:1.05}}
+@media(max-width:700px){.restart-auto-reset-visible{font-size:7px;line-height:1.05}}
+/* #748: the compact reset button fits the longer reset hint under its icon. */
+@media(max-width:700px){.restart-button .transport-icon svg{width:18px;height:18px}.restart-button .restart-defaults-visible,.restart-button .restart-auto-reset-visible{margin-top:2px}}
+@media(orientation:landscape) and (max-height:600px) and (max-width:700px){.transport{grid-template-columns:72px minmax(0,1fr) minmax(0,auto)}.transport .restart-button{padding-inline:4px}}
+@media(orientation:landscape) and (max-height:600px){.restart-button .transport-icon svg{width:16px;height:16px}.restart-button .restart-defaults-visible,.restart-button .restart-auto-reset-visible{font-size:7px;line-height:1.05;margin-top:2px}}
 .bar-selection-popover label,.metronome-popover .tempo-field,.bar-selection-popover small{color:var(--muted-raised)}
 .bar-selection-popover button:active,.transport .restart-button:active{filter:brightness(.93)}
 .bar-selection-popover button:disabled,.transport button:disabled{cursor:not-allowed;opacity:.6}
@@ -719,6 +728,7 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .highway-grid-bar line{stroke:var(--muted);stroke-opacity:.55;stroke-width:1}
 .highway-grid-bar text{fill:var(--muted);font:700 10px var(--font-ui);letter-spacing:.08em}
 .highway-note rect{fill:transparent;stroke:var(--ink);stroke-width:2}
+.highway-repeated-target{fill:none;stroke:var(--ink);stroke-width:2;stroke-dasharray:4 3;pointer-events:none}
 .highway-note[data-judgement=perfect] rect{fill:var(--feedback-perfect);stroke:var(--feedback-perfect)}
 .highway-note[data-judgement=good] rect{fill:var(--feedback-good);stroke:var(--feedback-good)}
 .highway-note[data-judgement=early] rect{fill:var(--feedback-early);stroke:var(--feedback-early)}

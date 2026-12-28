@@ -6,7 +6,7 @@
 /web/public/bridge.js
 /web/public/exercises/*.mid
 /web/public/exercises/performance/*.mid
-/.DS_Store
+.DS_Store
 *.log
 /test-results/
 /performance-results/

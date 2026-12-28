@@ -6,6 +6,7 @@
 //! that later conclusions about competence can never be detached from the
 //! circumstances under which they were demonstrated.
 
+use crate::practice::{BeatPattern, BeatState, ClickMix, GapCycle};
 use crate::{Articulation, Hand, HitResult, Instrument, Judgement, ScoringConfig};
 
 /// Inclusive range of source bars.
@@ -135,6 +136,17 @@ pub struct PracticeConditions {
     /// [`crate::precision::context_cap_ms`] or an equivalent mechanism.
     pub context_cap_ms: f64,
     pub canonical: CanonicalWindows,
+    /// Hash of the actual tempo map used for the attempt, so a changed
+    /// tempo map is never treated as comparable.
+    pub tempo_map_hash: u64,
+    /// Exact click subdivision used, beyond the coarse metronome category.
+    pub click_subdivision: u8,
+    /// Revision of the input/setup used for the attempt.
+    /// `None` means the input/setup changed during the attempt, so its
+    /// evidence cannot be compared with any other pass.
+    pub input_revision: Option<u64>,
+    /// Scoring version the attempt was judged against.
+    pub scoring_version: &'static str,
 }
 
 impl PracticeConditions {
@@ -150,6 +162,10 @@ impl PracticeConditions {
             practice_tolerance_ms,
             context_cap_ms,
             canonical: CanonicalWindows::default(),
+            tempo_map_hash: 0,
+            click_subdivision: 1,
+            input_revision: Some(1),
+            scoring_version: "v4",
         }
     }
 
@@ -169,14 +185,20 @@ impl PracticeConditions {
                 <= TOLERANCE_EPSILON_MS
             && (self.context_cap_ms - other.context_cap_ms).abs() <= TOLERANCE_EPSILON_MS
             && self.canonical == other.canonical
+            && self.tempo_map_hash == other.tempo_map_hash
+            && self.click_subdivision == other.click_subdivision
+            && self.input_revision.is_some()
+            && self.input_revision == other.input_revision
+            && self.scoring_version == other.scoring_version
     }
 }
 
-/// Timing outcome of one canonically matched expected note.
+/// Outcome attached to one required expected note.
 ///
-/// Only canonically matched hits carry a timing outcome: a missed note has no
-/// observed time, and extra or wrong-instrument hits have no expected beat, so
-/// neither can ever be located on an expected note.
+/// Matched hits carry their canonical timing outcome. A confirmed required
+/// miss is also recorded against its expected-note identity, but has no
+/// observed hit time. Extra and wrong-instrument hits do not identify an
+/// expected note and therefore never produce a record here.
 ///
 /// Storage bound: one record per distinct (source bar, within-bar
 /// offset, instrument, outcome) for up to `ATTEMPT_HISTORY_CAPACITY`
@@ -193,6 +215,8 @@ pub enum NoteTimingOutcome {
     Early,
     /// Canonically matched after the beat.
     Late,
+    /// A confirmed required note that was missed (no matched hit).
+    Missed,
 }
 
 impl NoteTimingOutcome {
@@ -201,24 +225,31 @@ impl NoteTimingOutcome {
         matches!(self, Self::Early | Self::Late)
     }
 
+    /// Whether this outcome is a confirmed required miss.
+    pub fn is_miss(self) -> bool {
+        matches!(self, Self::Missed)
+    }
+
     /// The player-facing direction word.
     pub fn direction_word(self) -> &'static str {
         match self {
             Self::OnTime => "on time",
             Self::Early => "early",
             Self::Late => "late",
+            Self::Missed => "missed",
         }
     }
 }
 
 /// One expected note's aggregated timing outcome for one attempt, carrying the
-/// original expected note identity (#677).
+/// original expected note identity and authored sequence order (#677–#678).
 ///
 /// `bar` is the source bar (0-based) so a non-contiguous selection keeps its
 /// authored numbering, and `offset_micro_beats` is the note's position inside
 /// that bar as integer micro-beats, so identity is deterministic and free of
 /// floating-point ordering. Notes that repeat at the same bar position with the
-/// same instrument are aggregated in `count`.
+/// same instrument and outcome are aggregated in `count`; `authored_order`
+/// preserves the expected-note sequence for simultaneous-note tie breaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NoteTimingRecord {
     pub bar: usize,
@@ -226,6 +257,9 @@ pub struct NoteTimingRecord {
     pub instrument: Instrument,
     pub outcome: NoteTimingOutcome,
     pub count: u32,
+    /// Stable position in the authored expected-note sequence. Used only to
+    /// break ties between simultaneous source notes.
+    pub authored_order: usize,
 }
 
 impl NoteTimingRecord {
@@ -415,6 +449,57 @@ impl AttemptOutcome {
     }
 }
 
+/// Saved click settings that decide whether a requested half-beat click can
+/// be heard. Coach checks it before offering or crediting an audible aid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClickAudibility {
+    pub mix: ClickMix,
+    pub beat_pattern: BeatPattern,
+    pub gap: GapCycle,
+    /// Master metronome volume. The bridge multiplies every scheduled click
+    /// by this gain, so zero silences all clicks regardless of the mix.
+    pub click_volume: f64,
+}
+
+impl Default for ClickAudibility {
+    fn default() -> Self {
+        Self {
+            mix: ClickMix::default(),
+            beat_pattern: BeatPattern::default(),
+            gap: GapCycle::default(),
+            click_volume: 1.0,
+        }
+    }
+}
+
+impl ClickAudibility {
+    pub fn new(mix: ClickMix, beat_pattern: BeatPattern, gap: GapCycle, click_volume: f64) -> Self {
+        Self {
+            mix,
+            beat_pattern,
+            gap,
+            click_volume,
+        }
+    }
+
+    /// Whether the half-beat click inside `beat` of a bar is audible above
+    /// zero gain under the saved click mix, beat pattern, gap cycle and
+    /// master metronome volume.
+    pub fn half_beat_audible(&self, beat: usize) -> bool {
+        if !self.click_volume.is_finite() || self.click_volume <= 0.0 {
+            return false;
+        }
+        if self.beat_pattern.state(beat) == BeatState::Muted {
+            return false;
+        }
+        if self.gap.is_active() && self.gap.quiet_volume <= 0.0 {
+            return false;
+        }
+        // A straight-eighth click sits at position 1 of 2 within its beat.
+        self.mix.level(1, false) > 0.0
+    }
+}
+
 /// One completed attempt, complete enough to replay deterministically.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttemptObservation {
@@ -433,6 +518,8 @@ pub struct AttemptObservation {
     pub performed_bars: Vec<usize>,
     pub conditions: PracticeConditions,
     pub canonical: CanonicalAttemptResult,
+    /// Confirmed rushing or dragging from the existing timing-trend cue.
+    pub sustained_drift: bool,
     /// Per-bar evidence; may omit rest-only bars.
     pub bars: Vec<BarObservation>,
     /// Per-note matched timing outcomes with expected note identity (#677).
@@ -441,6 +528,9 @@ pub struct AttemptObservation {
     pub note_timing: Vec<NoteTimingRecord>,
     /// Optional expected-content keys for conservative pattern equivalence.
     pub patterns: Vec<BarPattern>,
+    /// Saved click settings when recorded. `None` leaves the half-beat click
+    /// assumed audible for callers that do not supply them.
+    pub click_audibility: Option<ClickAudibility>,
     /// Whether this run is a fully settled result.
     pub outcome: AttemptOutcome,
 }
@@ -460,9 +550,11 @@ impl AttemptObservation {
             performed_bars,
             conditions,
             canonical: CanonicalAttemptResult::default(),
+            sustained_drift: false,
             bars: Vec::new(),
             note_timing: Vec::new(),
             patterns: Vec::new(),
+            click_audibility: None,
             outcome: AttemptOutcome::Completed,
         }
     }

@@ -24,6 +24,9 @@
 //! settled comparable attempts and reports a persistent difficult section
 //! without changing any practice setting.
 
+mod coach_retest;
+pub use coach_retest::{CoachRetest, CoachRetestResult};
+mod coach_speed;
 pub mod diagnosis;
 pub mod guidance;
 pub mod mechanisms;
@@ -36,6 +39,7 @@ pub mod support;
 pub mod tempo;
 pub mod trial;
 
+pub use coach_speed::{CoachSpeedControls, CoachSpeedOffer};
 pub use diagnosis::{
     DiagnosisChoice, DiagnosisConfigError, DiagnosisEvidence, DiagnosisOutcome, DiagnosisPolicy,
     DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, DiagnosisSuppression,
@@ -43,7 +47,7 @@ pub use diagnosis::{
 };
 pub use guidance::{
     BarHitCount, ConditionChange, DecisionGuidance, GuidanceAction, GuidanceOutcome,
-    MissingPrerequisite, NextConditions, ObservedCounts, SuccessMeasure,
+    MissingPrerequisite, NextConditions, ObservedCounts, SuccessMeasure, TimingBoundaryAdvice,
 };
 pub use mechanisms::{
     Acceptance, AcceptanceCriteria, AttemptQuality, MechanismError, PersistentPracticeArea,
@@ -54,8 +58,9 @@ pub use mechanisms::{
 };
 pub use observation::{
     AttemptObservation, AttemptOutcome, BarObservation, BarPattern, BarRange,
-    CanonicalAttemptResult, CanonicalWindows, MetronomeSupport, MusicalPattern, NoteTimingOutcome,
-    NoteTimingRecord, ObservationReplay, PatternNote, PatternSignature, PracticeConditions,
+    CanonicalAttemptResult, CanonicalWindows, ClickAudibility, MetronomeSupport, MusicalPattern,
+    NoteTimingOutcome, NoteTimingRecord, ObservationReplay, PatternNote, PatternSignature,
+    PracticeConditions,
 };
 pub use patterns::{
     AreaLocalisation, LocalisationKind, PatternEvidenceGroup, PatternOccurrence,
@@ -65,7 +70,7 @@ pub use policy::{
     AdaptiveLearningPolicy, ConfigError, DecisionError, DecisionEvidence, DecisionExplanation,
     DifficultyDimension, ExplanationCode, FixedRepeatPolicy, LearningDecision, LearningPolicy,
     LearningPolicyConfig, MetronomePolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope,
-    PrecisionPolicyConfig, PrecisionRequest, TempoPolicyConfig, TempoRequest,
+    PrecisionPolicyConfig, PrecisionRequest, SteadyCoachPolicy, TempoPolicyConfig, TempoRequest,
 };
 pub use recurrence::{
     MIN_REPEATED_TIMING_PASSES, RepeatedTimingTarget, instrument_label, placement_word,
@@ -180,6 +185,7 @@ impl<P: LearningPolicy> LearningSession<P> {
             observation.conditions,
             self.precision.authority(),
         )?;
+        self.state.record_decision(&decision);
         if observation.outcome.is_settled()
             && matches!(
                 decision.explanation.code,
@@ -402,6 +408,7 @@ mod tests {
                     MetronomeRequest::Hold,
                     PrecisionRequest::SetToleranceMs(52.0),
                 ),
+                coach_retest: None,
             }
         }
     }

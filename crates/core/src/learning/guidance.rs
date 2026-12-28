@@ -9,13 +9,31 @@
 //! it never parses the policy's English summary, and no field promises that a
 //! further pass will be accepted.
 
-use super::observation::{AttemptObservation, AttemptOutcome, MetronomeSupport};
+use super::observation::{AttemptObservation, AttemptOutcome, MetronomeSupport, NoteTimingOutcome};
 use super::policy::{
     LearningPolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope, PrecisionRequest,
     TempoRequest,
 };
 use super::recurrence::RepeatedTimingTarget;
 use super::state::LearningState;
+use crate::timing_cue::TimingCue;
+use crate::timing_trend::{
+    TIMING_TREND_MIN_VOICE_SAMPLES, TIMING_TREND_VOICE_CONFLICT_MS, TimingTrendSnapshot,
+    TimingVoice,
+};
+
+/// Boundary-only timing advice. It is selected from the already-running
+/// confirmed-hit trend after higher-priority repeated-note evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimingBoundaryAdvice {
+    /// One supported instrument family has a stable signed placement offset.
+    VoicePlacement {
+        voice: TimingVoice,
+        direction: NoteTimingOutcome,
+    },
+    /// The existing global live cue is eligible and voices are aligned.
+    Global(TimingCue),
+}
 
 /// Hits of one timing direction concentrated in one source bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,8 +153,15 @@ pub enum GuidanceAction {
     CheckNoteCount,
     AddClick,
     RemoveClick,
-    RaiseTempo { bpm: f64 },
-    LowerTempo { bpm: f64 },
+    RaiseTempo {
+        bpm: f64,
+    },
+    LowerTempo {
+        bpm: f64,
+    },
+    /// The unassisted check repeated the marked error after the eighth-click
+    /// focus; retry the full selection with that click held for the lesson.
+    RetryWithEighthClick,
     HoldConditions,
     Finish,
 }
@@ -146,8 +171,17 @@ pub enum GuidanceAction {
 pub struct NextConditions {
     pub bpm: f64,
     pub metronome: MetronomeSupport,
+    /// Exact click subdivision requested for the queued successor. The coarse
+    /// support level cannot distinguish an eighth-note click from sixteenths.
+    pub click_subdivision: u8,
     pub scope: PracticeScope,
     pub tolerance_ms: f64,
+}
+
+/// A specifically classified audible aid for the next focused pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetedClick {
+    StraightEighthOffbeats,
 }
 
 /// What will be re-checked, and how much evidence is still outstanding.
@@ -192,6 +226,16 @@ pub struct DecisionGuidance {
     /// The one repeated matched timing error selected across comparable
     /// passes (#677), if any. Presentation renders it; it never parses it.
     pub repeated_timing: Option<RepeatedTimingTarget>,
+    /// Lower-priority trend advice. Suppressed whenever a repeated note is
+    /// available, and instrument-localised when the live trend has one
+    /// defensible voice or conflicting voices.
+    pub timing_advice: Option<TimingBoundaryAdvice>,
+    /// Optional new lesson; never an instruction to change the current run.
+    pub speed_offer: Option<super::CoachSpeedOffer>,
+    /// Specific click task selected from settled musical evidence, if any.
+    pub targeted_click: Option<TargetedClick>,
+    /// The settled result of returning to the original selection after focus.
+    pub coach_retest_result: Option<super::CoachRetestResult>,
 }
 
 impl DecisionGuidance {
@@ -245,6 +289,14 @@ impl DecisionGuidance {
                 MetronomeRequest::Hold => current.metronome,
                 MetronomeRequest::Set(metronome) => metronome,
             },
+            click_subdivision: match metronome {
+                MetronomeRequest::Hold => current.click_subdivision,
+                MetronomeRequest::Set(MetronomeSupport::Off) => current.click_subdivision,
+                MetronomeRequest::Set(MetronomeSupport::Click) => 1,
+                MetronomeRequest::Set(MetronomeSupport::Subdivision) => {
+                    current.click_subdivision.max(2)
+                }
+            },
             scope,
             tolerance_ms: match precision {
                 PrecisionRequest::Hold => current.practice_tolerance_ms,
@@ -296,7 +348,20 @@ impl DecisionGuidance {
                 state.attempts(),
                 observation,
             ),
+            timing_advice: None,
+            speed_offer: None,
+            targeted_click: None,
+            coach_retest_result: None,
         }
+    }
+
+    /// Add the current live trend to this settled boundary. The trend is the
+    /// same confirmed-hit estimator used by the live cue; no second estimator
+    /// or retained per-hit evidence is created here.
+    pub fn with_timing_trend(mut self, snapshot: TimingTrendSnapshot, live_cue: TimingCue) -> Self {
+        self.timing_advice =
+            select_boundary_timing_advice(self.repeated_timing, snapshot, live_cue);
+        self
     }
 
     /// What the attempt actually contained: real counts and the bar where a
@@ -358,6 +423,9 @@ impl DecisionGuidance {
         if let Some(target) = &self.repeated_timing {
             text.push(' ');
             text.push_str(&repeated_timing_sentence(target, self.next.metronome));
+        } else if let Some(advice) = self.timing_advice {
+            text.push(' ');
+            text.push_str(&timing_boundary_sentence(advice, self.next.metronome));
         }
         if !self.changed.is_empty() {
             text.push(' ');
@@ -370,6 +438,13 @@ impl DecisionGuidance {
     /// successors are labelled "Next" so they are never confused with what is
     /// playing now.
     pub fn next_text(&self) -> String {
+        if self.targeted_click == Some(TargetedClick::StraightEighthOffbeats) {
+            return format!(
+                "Next: Count 1 and 2 and. I’ll play the offbeats this time. Play {} at {} with the eighth-note click.",
+                scope_text(self.next.scope),
+                tempo_word(self.next.bpm),
+            );
+        }
         match self.action {
             GuidanceAction::RepeatSame => {
                 if self.next.metronome == MetronomeSupport::Off {
@@ -394,6 +469,9 @@ impl DecisionGuidance {
             GuidanceAction::RemoveClick => "Next: play it again without the click.".into(),
             GuidanceAction::RaiseTempo { bpm } | GuidanceAction::LowerTempo { bpm } => {
                 format!("Next: {} BPM.", tempo_word(bpm))
+            }
+            GuidanceAction::RetryWithEighthClick => {
+                "Next: retry the full selection with an eighth-note click, then check whether the marked note stays on time.".into()
             }
             GuidanceAction::HoldConditions => {
                 format!("Next: play it again at {}.", tempo_word(self.next.bpm))
@@ -435,6 +513,14 @@ impl DecisionGuidance {
                     tempo_word(self.next.bpm),
                     click_phrase(self.next.metronome),
                 );
+                if self.next.metronome == MetronomeSupport::Subdivision
+                    && self.next.click_subdivision > 2
+                {
+                    text.push_str(&format!(
+                        " Click subdivision: {} notes per beat.",
+                        self.next.click_subdivision
+                    ));
+                }
                 // Compare with the attempt just played, not with an earlier
                 // pass: only a successor whose window actually differs is worth
                 // announcing.
@@ -592,6 +678,82 @@ fn scope_text(scope: PracticeScope) -> String {
     }
 }
 
+fn select_boundary_timing_advice(
+    repeated_timing: Option<RepeatedTimingTarget>,
+    snapshot: TimingTrendSnapshot,
+    live_cue: TimingCue,
+) -> Option<TimingBoundaryAdvice> {
+    if repeated_timing.is_some() {
+        return None;
+    }
+
+    let supported = TimingVoice::ALL
+        .into_iter()
+        .filter_map(|voice| {
+            let samples = snapshot.voice_sample_count(voice);
+            let bias = snapshot.voice_bias(voice);
+            (samples >= TIMING_TREND_MIN_VOICE_SAMPLES
+                && bias.abs() >= TIMING_TREND_VOICE_CONFLICT_MS)
+                .then_some((voice, samples, bias))
+        })
+        .collect::<Vec<_>>();
+    let has_early = supported.iter().any(|(_, _, bias)| *bias < 0.0);
+    let has_late = supported.iter().any(|(_, _, bias)| *bias > 0.0);
+    let voice_conflict = snapshot.conflicting_voices || (has_early && has_late);
+
+    if !supported.is_empty() {
+        if !voice_conflict
+            && supported.len() > 1
+            && matches!(live_cue, TimingCue::Rushing | TimingCue::Dragging)
+        {
+            return Some(TimingBoundaryAdvice::Global(live_cue));
+        }
+
+        // Resolve a conflicting or single-voice trend by strongest confirmed
+        // support, then absolute offset, then stable core instrument order.
+        let (voice, _, bias) = supported.into_iter().max_by(|a, b| {
+            a.1.cmp(&b.1)
+                .then_with(|| a.2.abs().total_cmp(&b.2.abs()))
+                .then_with(|| b.0.cmp(&a.0))
+        })?;
+        return Some(TimingBoundaryAdvice::VoicePlacement {
+            voice,
+            direction: if bias < 0.0 {
+                NoteTimingOutcome::Early
+            } else {
+                NoteTimingOutcome::Late
+            },
+        });
+    }
+
+    if !voice_conflict && live_cue != TimingCue::Neutral {
+        return Some(TimingBoundaryAdvice::Global(live_cue));
+    }
+    None
+}
+
+fn timing_boundary_sentence(advice: TimingBoundaryAdvice, metronome: MetronomeSupport) -> String {
+    let placement = super::recurrence::placement_word(metronome);
+    match advice {
+        TimingBoundaryAdvice::VoicePlacement { voice, direction } => format!(
+            "The {} is landing {}. Place it with the {}.",
+            voice.label(),
+            direction.direction_word(),
+            placement,
+        ),
+        TimingBoundaryAdvice::Global(TimingCue::Rushing) => {
+            format!("Overall timing is early. Ease back with the {placement}.")
+        }
+        TimingBoundaryAdvice::Global(TimingCue::Dragging) => {
+            format!("Overall timing is late. Pick up with the {placement}.")
+        }
+        TimingBoundaryAdvice::Global(TimingCue::Placement) => {
+            format!("Overall placement is offset. Match the {placement}.")
+        }
+        TimingBoundaryAdvice::Global(TimingCue::Neutral) => String::new(),
+    }
+}
+
 fn click_phrase(metronome: MetronomeSupport) -> &'static str {
     if metronome == MetronomeSupport::Off {
         "without the click"
@@ -605,15 +767,26 @@ fn click_phrase(metronome: MetronomeSupport) -> &'static str {
 /// happened and where to place it. With no audible click it refers to the
 /// pulse instead of claiming a click.
 fn repeated_timing_sentence(target: &RepeatedTimingTarget, metronome: MetronomeSupport) -> String {
-    format!(
-        "Bar {}: The {} on beat {} landed {} {}. Place it with the {}.",
-        target.bar + 1,
-        super::recurrence::instrument_label(target.instrument),
-        target.beat_label(),
-        target.direction.direction_word(),
-        super::recurrence::times_word(target.observed_count),
-        super::recurrence::placement_word(metronome),
-    )
+    if target.direction == NoteTimingOutcome::Missed {
+        format!(
+            "Bar {}: The {} on beat {} was missed {}. Play it on beat {}.",
+            target.bar + 1,
+            super::recurrence::instrument_label(target.instrument),
+            target.beat_label(),
+            super::recurrence::times_word(target.observed_count),
+            target.beat_label(),
+        )
+    } else {
+        format!(
+            "Bar {}: The {} on beat {} landed {} {}. Place it with the {}.",
+            target.bar + 1,
+            super::recurrence::instrument_label(target.instrument),
+            target.beat_label(),
+            target.direction.direction_word(),
+            super::recurrence::times_word(target.observed_count),
+            super::recurrence::placement_word(metronome),
+        )
+    }
 }
 
 fn hit_bar_sentence(bars: &[BarHitCount], direction: &str) -> String {
@@ -714,6 +887,7 @@ mod repeated_timing_tests {
                     instrument: crate::Instrument::Snare,
                     outcome,
                     count: 1,
+                    authored_order: bar * 4 + beat as usize - 1,
                 });
             }
         }
@@ -837,5 +1011,115 @@ mod repeated_timing_tests {
             guidance.observation_text(),
             "This pass was not completed. The last result is unchanged."
         );
+    }
+
+    fn voice_trend(voices: &[(TimingVoice, u16, f32)], conflict: bool) -> TimingTrendSnapshot {
+        let mut snapshot = TimingTrendSnapshot {
+            conflicting_voices: conflict,
+            ..TimingTrendSnapshot::default()
+        };
+        for (voice, samples, bias) in voices {
+            let index = TimingVoice::ALL
+                .iter()
+                .position(|candidate| candidate == voice)
+                .unwrap();
+            snapshot.voice_samples[index] = *samples;
+            snapshot.voice_bias_ms[index] = *bias;
+        }
+        snapshot
+    }
+
+    #[test]
+    fn isolated_kick_early_trend_is_localised_as_pulse_placement() {
+        let snapshot = voice_trend(
+            &[(TimingVoice::Kick, 8, -24.0), (TimingVoice::HiHat, 8, 1.0)],
+            false,
+        );
+        let advice = select_boundary_timing_advice(None, snapshot, TimingCue::Rushing).unwrap();
+        assert_eq!(
+            advice,
+            TimingBoundaryAdvice::VoicePlacement {
+                voice: TimingVoice::Kick,
+                direction: NoteTimingOutcome::Early,
+            }
+        );
+        assert_eq!(
+            timing_boundary_sentence(advice, MetronomeSupport::Off),
+            "The kick is landing early. Place it with the pulse."
+        );
+        assert_eq!(
+            timing_boundary_sentence(advice, MetronomeSupport::Click),
+            "The kick is landing early. Place it with the click."
+        );
+    }
+
+    #[test]
+    fn opposing_supported_voices_suppress_global_speed_and_choose_deterministically() {
+        let snapshot = voice_trend(
+            &[(TimingVoice::Snare, 6, 22.0), (TimingVoice::Kick, 6, -22.0)],
+            true,
+        );
+        let first = select_boundary_timing_advice(None, snapshot, TimingCue::Neutral);
+        let second = select_boundary_timing_advice(None, snapshot, TimingCue::Dragging);
+        assert_eq!(first, second);
+        assert_eq!(
+            first,
+            Some(TimingBoundaryAdvice::VoicePlacement {
+                voice: TimingVoice::Snare,
+                direction: NoteTimingOutcome::Late,
+            })
+        );
+        let sentence = timing_boundary_sentence(first.unwrap(), MetronomeSupport::Click);
+        assert!(sentence.contains("snare"));
+        assert!(sentence.contains("Place it with the click"));
+        assert!(!sentence.contains("Pick up"));
+        assert!(!sentence.contains("beat"));
+    }
+
+    #[test]
+    fn aligned_supported_drift_keeps_the_global_speed_correction() {
+        let snapshot = voice_trend(
+            &[(TimingVoice::Snare, 6, 24.0), (TimingVoice::Kick, 6, 18.0)],
+            false,
+        );
+        assert_eq!(
+            select_boundary_timing_advice(None, snapshot, TimingCue::Dragging),
+            Some(TimingBoundaryAdvice::Global(TimingCue::Dragging))
+        );
+    }
+
+    #[test]
+    fn sparse_or_unconfirmed_voice_evidence_does_not_invent_drift() {
+        let snapshot = voice_trend(
+            &[(TimingVoice::Kick, 2, -40.0), (TimingVoice::HiHat, 8, -4.0)],
+            false,
+        );
+        assert_eq!(
+            select_boundary_timing_advice(None, snapshot, TimingCue::Neutral),
+            None
+        );
+    }
+
+    #[test]
+    fn repeated_misses_and_late_notes_both_outrank_a_confirmed_global_trend() {
+        let snapshot = voice_trend(&[(TimingVoice::Kick, 8, -24.0)], false);
+        for direction in [NoteTimingOutcome::Missed, NoteTimingOutcome::Late] {
+            let repeated = RepeatedTimingTarget {
+                bar: 3,
+                offset_micro_beats: 0,
+                instrument: crate::Instrument::Kick,
+                authored_order: 12,
+                direction,
+                affected_passes: 2,
+                observed_count: 2,
+                opportunities: 2,
+                comparable_passes: 2,
+            };
+            assert_eq!(
+                select_boundary_timing_advice(Some(repeated), snapshot, TimingCue::Rushing),
+                None,
+                "{direction:?} recurrence must outrank a confirmed live trend"
+            );
+        }
     }
 }

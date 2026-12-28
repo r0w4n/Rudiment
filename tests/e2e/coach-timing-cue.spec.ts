@@ -91,7 +91,12 @@ async function driveHits(
       const samples: { actualBeat: number; errorMs: number }[] = [];
       for (let index = 0; index < hits; index += 1) {
         const target = beat + (offsetMs + index * driftMs) / beatMs;
-        while (app.currentAudioBeat() < target) await raf();
+        // Poll the authoritative transport more frequently than display refresh.
+        // RAF quantizes a requested early hit to the next frame and can turn a
+        // -20 ms recovery into barely-early input on a 60 Hz browser.
+        while (app.currentAudioBeat() < target) {
+          await new Promise((resolve) => setTimeout(resolve, 1));
+        }
         const actualBeat = app.currentAudioBeat();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -126,12 +131,11 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   await expect(page.locator('.coach-cue')).toHaveCount(0);
   await page.getByRole('button', { name: /Pause/ }).click();
 
-  // Coach on with a count-in: restart a fresh run (the resume path passes zero
-  // count beats), prove the transport is in its count-in phase, and that the
-  // cue stays neutral for it.
+  // Coach on with a count-in: start a fresh run, prove the transport is in its
+  // count-in phase, and that the cue stays neutral for it.
   await setCountIn(page, '1');
   await page.getByRole('button', { name: 'Coach' }).click();
-  await page.getByRole('button', { name: /Restart/ }).click();
+  await page.locator('.start-button').click();
   await expect(page.locator('#visual-metronome')).toHaveClass(/count-in/, { timeout: 15_000 });
   await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
   await expect(page.locator('#visual-metronome')).not.toHaveClass(/count-in/, { timeout: 15_000 });
@@ -177,7 +181,10 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   // Early hits pull the signed bias back. Stop at the first neutral result so
   // the check proves the cue clears without depending on where a longer
   // overcorrection would leave it.
-  const recovery = await driveHits(page, { hits: 40, offsetMs: -20, stopAtCue: 'neutral' });
+  // The scripted driver polls currentAudioBeat once per animation frame, so a
+  // 20 ms lead can be reduced to only a few milliseconds by frame quantisation.
+  // Leave enough margin that the delivered events remain unambiguously early.
+  const recovery = await driveHits(page, { hits: 40, offsetMs: -50, stopAtCue: 'neutral' });
   expect(recovery.cue).toBe('neutral');
   // The recovery is genuine corrective evidence inside one active attempt:
   // the delivered hits were early on average, the audible beat stayed

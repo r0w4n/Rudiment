@@ -74,6 +74,7 @@ pub(super) struct Settings {
     pub(super) midi_bindings: Option<Vec<MidiBinding>>,
     pub(super) last_import_hash: Option<String>,
     pub(super) auto_show_statistics: Option<bool>,
+    pub(super) auto_reset_on_miss: Option<bool>,
     pub(super) adaptive: Option<AdaptiveSettings>,
     pub(super) selected_track: Option<usize>,
     pub(super) learning_path: Option<String>,
@@ -177,6 +178,7 @@ pub(super) fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSet
     field!("midiBindings", midi_bindings, Vec<MidiBinding>);
     field!("lastImportHash", last_import_hash, String);
     field!("autoShowStatistics", auto_show_statistics, bool);
+    field!("autoResetOnMiss", auto_reset_on_miss, bool);
     field!("adaptive", adaptive, AdaptiveSettings);
     field!("selectedTrack", selected_track, usize);
     field!("learningPath", learning_path, String);

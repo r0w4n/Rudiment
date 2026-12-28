@@ -227,8 +227,8 @@ test('the loop indicator counts passes through a repeated two-bar selection', as
   // The final configured pass reads 4 / 4.
   await expect(loopProgress).toHaveText('4/4 LOOPS', { timeout: 15_000 });
   await expect.poll(() => page.evaluate(() => !(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
-  // Restart immediately starts a fresh run at 1 / 4 with the same loop count.
-  await page.getByRole('button', { name: /Restart/ }).click();
+  // Start begins a fresh run at 1 / 4 with the same loop count.
+  await page.getByRole('button', { name: /Start practice/ }).click();
   await expect(loopProgress).toHaveText('1/4 LOOPS');
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await page.getByRole('button', { name: /Pause/ }).click();

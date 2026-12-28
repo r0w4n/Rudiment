@@ -71,35 +71,12 @@ async function nextRunStart(page: Page, cursor: { index: number }, countInExpect
   return firstBeat;
 }
 
-// Points the cursor at the newest recorded sample so later scans only cover
-// samples recorded after this moment.
-async function syncCursor(page: Page, cursor: { index: number }) {
-  const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
-  cursor.index = Math.max(cursor.index, log.length - 1);
-}
-
-// Drives a range setting to an exact value: range inputs do not support
-// Playwright's fill(), so set the value and dispatch the input event a drag
-// produces.
-async function setRangeInSettings(page: Page, labelText: string, value: string) {
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  await page
-    .locator('#settings-dialog label', { hasText: labelText })
-    .locator('input[type="range"]')
-    .evaluate((element, next) => {
-      const input = element as HTMLInputElement;
-      input.value = next;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    }, value);
-  await page.getByRole('button', { name: 'Close settings' }).first().click();
-}
-
 // Measures the transport beat rate (beats per second) after the recorded
 // cursor, from the first logged sample at or after `fromBeat` up to `toBeat`,
 // using a least-squares fit over the audio-clock beats. The window stops at
 // the first time gap or backwards jump so it never spans two runs. Used to
 // verify that the transport — and with it the metronome, playhead and scoring
-// clock — actually runs at the new BPM once a post-change count-in finishes.
+// clock — actually runs at the chosen BPM once the count-in finishes.
 async function beatRateBetween(
   page: Page,
   cursor: { index: number },
@@ -183,8 +160,8 @@ function oneBarMidi(): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-test('adaptive tempo changes count in at the new BPM and unchanged bar repeats stay continuous', async ({ page }) => {
-  test.setTimeout(240_000);
+test('the second Coach pass counts in at the chosen tempo and the finish stays stopped', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.goto('/');
   await installBeatRecorder(page);
   const cursor = { index: -1 };
@@ -197,11 +174,6 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
   await (await chooser).setFiles({ name: 'one-bar.mid', mimeType: 'audio/midi', buffer: oneBarMidi() });
   await expect(libraryDialog).toHaveCount(0);
   await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
-
-  // Clamp the supported minimum to the lowest settable value: after a few
-  // reductions the policy settles into a stable guided-bar hold, so the
-  // unchanged-tempo bar repeats below are observed deterministically.
-  await setRangeInSettings(page, 'Minimum BPM', '100');
 
   // The initial full-sheet attempt has a count-in.
   await page.getByRole('button', { name: 'Coach' }).click();
@@ -218,43 +190,10 @@ test('adaptive tempo changes count in at the new BPM and unchanged bar repeats s
   expect(repeatStart, 'same-tempo full-sheet repeat begins with a count-in').toBeLessThan(START_THRESHOLD);
   await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
 
-  // Sustained difficulty reduces the tempo to the supported floor: the status
-  // line announces the reduction and the next attempt counts in at the new
-  // BPM.
-  await expect
-    .poll(async () => page.locator('.visual-metronome-label').textContent(), {
-      timeout: 120_000,
-      intervals: [100],
-    })
-    .toBe('110 BPM');
-  await expect(page.locator('.adaptive-status')).toContainText('reducing tempo');
-  await syncCursor(page, cursor);
-  const slowedStart = await nextRunStart(page, cursor);
-  expect(slowedStart, 'a tempo decrease begins with a count-in').toBeLessThan(START_THRESHOLD);
   const rate = await beatRateBetween(page, cursor, 0.3, 3.3);
-  expect(rate, 'beats after the count-in advance at the new 110 BPM').toBeGreaterThan((110 * 0.94) / 60);
-  expect(rate, 'beats after the count-in advance at the new 110 BPM').toBeLessThan((110 * 1.06) / 60);
-
-  // The policy keeps reducing until the supported floor, where the guided bar
-  // repeats at unchanged conditions. Those repeats continue seamlessly
-  // without a count-in.
-  await expect
-    .poll(async () => page.locator('.visual-metronome-label').textContent(), {
-      timeout: 180_000,
-      intervals: [100],
-    })
-    .toBe('100 BPM');
-  await syncCursor(page, cursor);
-  let seamlessRepeat = false;
-  while (!seamlessRepeat) {
-    const nextStart = await nextRunStart(page, cursor, false);
-    if (nextStart >= START_THRESHOLD) {
-      const status = await page.locator('.adaptive-status').textContent();
-      seamlessRepeat = status?.includes('Focused bars') ?? false;
-    }
-  }
-  const secondSeamlessStart = await nextRunStart(page, cursor, false);
-  expect(secondSeamlessStart, 'the next unchanged-tempo repeat also runs without a count-in').toBeGreaterThanOrEqual(
-    START_THRESHOLD,
-  );
+  expect(rate).toBeGreaterThan(1.88);
+  expect(rate).toBeLessThan(2.12);
+  await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.adaptive-splash')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(false);
 });

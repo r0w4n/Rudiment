@@ -1,3 +1,117 @@
+    fn auto_reset_expected() -> Vec<ScoringHit> {
+        ["first", "second", "third"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, id)| ScoringHit {
+                id: id.into(),
+                beat: index as f64,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Center,
+                velocity: 100,
+                note: 38,
+            })
+            .collect()
+    }
+
+    fn auto_reset_feedback(id: &str, judgement: Judgement, missed: bool) -> ScoringFeedback {
+        ScoringFeedback {
+            result: HitResult {
+                expected_id: Some(id.into()),
+                expected_beat: Some(0.0),
+                expected_timestamp_ms: Some(1_000.0),
+                observed_ms: None,
+                actual_timestamp_ms: None,
+                error_ms: None,
+                window_ms: 60.0,
+                instrument: Instrument::Snare,
+                midi_note: Some(38),
+                judgement,
+                excellent: false,
+                note_score: 0.0,
+                missed,
+            },
+            confirmed: true,
+        }
+    }
+
+    #[test]
+    fn auto_reset_toggle_is_available_when_practice_is_idle_or_complete() {
+        assert!(auto_reset_toggle_available("idle", false));
+        assert!(auto_reset_toggle_available("complete", false));
+        assert!(!auto_reset_toggle_available("idle", true));
+        assert!(!auto_reset_toggle_available("complete", true));
+        for active_phase in ["starting", "count_in", "running", "paused", "coach_finished"] {
+            assert!(!auto_reset_toggle_available(active_phase, false));
+        }
+    }
+
+    #[test]
+    fn auto_reset_only_triggers_for_a_missed_first_or_second_expected_note() {
+        let expected = auto_reset_expected();
+        for id in ["first", "second"] {
+            assert!(first_two_note_missed(
+                &[auto_reset_feedback(id, Judgement::Missed, true)],
+                &expected,
+                &[],
+                0.0,
+            ));
+        }
+        assert!(!first_two_note_missed(
+            &[auto_reset_feedback("third", Judgement::Missed, true)],
+            &expected,
+            &[],
+            0.0,
+        ));
+    }
+
+    #[test]
+    fn auto_reset_does_not_trigger_after_both_first_notes_are_played() {
+        let expected = auto_reset_expected();
+        let feedback = [
+            auto_reset_feedback("first", Judgement::Perfect, false),
+            auto_reset_feedback("second", Judgement::Late, false),
+        ];
+        assert!(!first_two_note_missed(&feedback, &expected, &[], 0.0));
+    }
+
+    #[test]
+    fn auto_reset_treats_any_drum_strike_inside_the_hit_window_as_played() {
+        let expected = auto_reset_expected();
+        let mut wrong_drum = observed_at(1_020.0);
+        wrong_drum.instrument = Instrument::Kick;
+        assert!(!first_two_note_missed(
+            &[auto_reset_feedback("first", Judgement::Missed, true)],
+            &expected,
+            &[wrong_drum],
+            20.0,
+        ));
+
+        assert!(first_two_note_missed(
+            &[auto_reset_feedback("first", Judgement::Missed, true)],
+            &expected,
+            &[observed_at(1_081.0)],
+            20.0,
+        ));
+    }
+
+    #[test]
+    fn auto_reset_does_not_treat_an_early_or_late_judgement_as_a_miss() {
+        assert!(!first_two_note_missed(
+            &[auto_reset_feedback("first", Judgement::Late, false)],
+            &auto_reset_expected(),
+            &[],
+            0.0,
+        ));
+        let mut provisional = auto_reset_feedback("first", Judgement::Missed, true);
+        provisional.confirmed = false;
+        assert!(!first_two_note_missed(
+            &[provisional],
+            &auto_reset_expected(),
+            &[],
+            0.0,
+        ));
+    }
+
     #[test]
     fn live_feedback_reports_only_physical_hits_and_never_synthesises_misses() {
         let expected = two_note_bar();
@@ -351,6 +465,15 @@
         assert!(actual_record.bar_timing.is_empty());
         expected_record.bar_timing.clear();
         actual_record.bar_timing.clear();
+        // The aggregate keeps the per-pass authored sequence position. A
+        // concatenated summary has only a global result index, so compare the
+        // shared occurrence/count evidence independently of that tie-breaker.
+        for note in &mut expected_record.note_timing {
+            note.authored_order = 0;
+        }
+        for note in &mut actual_record.note_timing {
+            note.authored_order = 0;
+        }
         assert_eq!(actual_record, expected_record);
     }
 
