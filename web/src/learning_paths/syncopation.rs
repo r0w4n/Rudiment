@@ -283,6 +283,7 @@ pub(super) fn syncopation_definition() -> LearningPathDefinition {
             }],
             family_order: Vec::new(),
             curated_order: Vec::new(),
+            stage_programme: None,
         },
         stages: vec![
             LearningStageDefinition {

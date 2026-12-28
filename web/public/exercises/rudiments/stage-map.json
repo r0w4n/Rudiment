@@ -123,11 +123,11 @@
         "limb-independence"
       ],
       "first_teaching_ids": [
-        "f07_singles_kick_quarters",
         "s01_on_beat_omission",
         "s01_on_beat_omission_placement",
         "s03_isolated_offbeat",
-        "l01_two_limb_reading"
+        "l01_two_limb_reading",
+        "f07_singles_kick_quarters"
       ],
       "consolidation_application_ids": [
         "f08_singles_kick_eighths",
@@ -236,11 +236,11 @@
       ],
       "first_teaching_ids": [
         "f11_accent_displacement_eighths",
+        "f12_accent_displacement_sixteenths",
         "f13_accent_ghost_control",
         "s04_eighth_displacement"
       ],
       "consolidation_application_ids": [
-        "f12_accent_displacement_sixteenths",
         "pas02_single_stroke_four",
         "pas03_single_stroke_seven",
         "pas05_triple_stroke_roll",
@@ -626,7 +626,7 @@
       "id": "f12_accent_displacement_sixteenths",
       "disposition": "primary",
       "stage": 4,
-      "role": "consolidation_application",
+      "role": "first_teaching",
       "outcome_key": "accent-displacement",
       "family": "foundations-dynamics",
       "reason": "Primary consolidation application for stage 4 outcome accent-displacement."

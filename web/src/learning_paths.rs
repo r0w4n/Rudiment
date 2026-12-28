@@ -113,12 +113,31 @@ pub struct PoolView {
     /// final ranking input for composite ordering. It orders the view; it does
     /// not decide membership.
     pub curated_order: Vec<&'static str>,
+    /// Optional binding to the versioned interleaved stage programme (#717).
+    /// Focused paths leave this `None`; the stage map UI resolves the bound
+    /// programme through the same catalogue and history selectors.
+    pub stage_programme: Option<StageProgrammeBinding>,
     /// Authored relative order for each teaching family. Under composite
     /// ordering each listed block sorts at its first entry's difficulty
     /// position, in block order, so an extended variant cannot overtake the
     /// entry it extends when the composite scores them backwards. It orders
     /// the view; it does not decide membership.
     pub family_order: Vec<&'static [&'static str]>,
+}
+
+/// Versioned binding from a canonical pool view to a stage programme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StageProgrammeBinding {
+    pub key: &'static str,
+    pub version: u16,
+}
+
+/// Stable occurrence role inside the interleaved stage programme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StageOccurrenceRole {
+    FirstTeaching,
+    ConsolidationApplication,
+    Revisit,
 }
 
 /// Restriction of the pool to a subset of its metadata.
@@ -347,10 +366,10 @@ fn valid_feature_bounds(bounds: &[FeatureBound]) -> bool {
 }
 
 /// A resolved, catalogue-backed step of a path in overall path order.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathStep {
     pub path_id: &'static str,
-    pub stage_id: &'static str,
+    pub stage_id: String,
     /// Zero-based stage index within the path.
     pub stage_index: usize,
     /// Zero-based position across the whole path.
@@ -358,6 +377,16 @@ pub struct PathStep {
     pub exercise_id: &'static str,
     /// Official PAS number when the step is a PAS rudiment.
     pub pas_number: Option<u32>,
+    /// Stable stage key when the step comes from the stage programme.
+    pub stage_key: Option<String>,
+    /// Stable occurrence key when the step comes from the stage programme.
+    pub occurrence_key: Option<String>,
+    /// Occurrence role: first teaching, consolidation or explicit revisit.
+    pub role: Option<StageOccurrenceRole>,
+    /// Intended skill taken from the exercise's authored skill weights.
+    pub intended_skill: Option<SkillTag>,
+    /// Explicit revisit objective for a revisit occurrence.
+    pub revisit_objective: Option<String>,
 }
 
 /// Best-ever star state of one step (0–3 gold stars; 3 means complete).
@@ -709,11 +738,16 @@ fn steps_of_in(
         .enumerate()
         .map(|(position, (stage_index, _, entry))| PathStep {
             path_id: definition.id,
-            stage_id: definition.stages[stage_index].id,
+            stage_id: definition.stages[stage_index].id.to_string(),
             stage_index,
             position,
             exercise_id: entry.id.as_str(),
             pas_number: entry.pas_number,
+            stage_key: Some(definition.stages[stage_index].id.to_string()),
+            occurrence_key: None,
+            role: None,
+            intended_skill: definition.stages[stage_index].focus_skill,
+            revisit_objective: None,
         })
         .collect()
 }
@@ -1258,6 +1292,7 @@ mod tests {
                 excludes: Vec::new(),
                 family_order: Vec::new(),
                 curated_order: exercise_ids.to_vec(),
+                stage_programme: None,
             },
             stages: vec![LearningStageDefinition {
                 id: "fixture-stage",
@@ -1282,6 +1317,7 @@ mod tests {
                 excludes: Vec::new(),
                 family_order: Vec::new(),
                 curated_order: exercise_ids.to_vec(),
+                stage_programme: None,
             },
             stages: vec![LearningStageDefinition {
                 id: "curated-stage",
@@ -1524,6 +1560,7 @@ mod tests {
             excludes: Vec::new(),
             family_order: Vec::new(),
             curated_order: Vec::new(),
+            stage_programme: None,
         };
         let entries = view_entries(&view);
         static REST_BOUNDS: [FeatureBound; 1] = [FeatureBound::at_least(
@@ -1620,6 +1657,7 @@ mod tests {
                 excludes: Vec::new(),
                 family_order: Vec::new(),
                 curated_order: Vec::new(),
+                stage_programme: None,
             },
             stages: vec![
                 stage("empty", StageSelector::Features(&EMPTY)),
@@ -2071,6 +2109,7 @@ mod tests {
             excludes: Vec::new(),
             family_order: Vec::new(),
             curated_order: foundations::FOUNDATIONS_ORDER.to_vec(),
+            stage_programme: None,
         };
         let entries = view_entries(&view);
         // 43 two-limb entries, the two L03 three-limb systems (#575), the
@@ -2190,6 +2229,7 @@ mod tests {
             }],
             family_order: Vec::new(),
             curated_order: Vec::new(),
+            stage_programme: None,
         };
         let entries = view_entries(&view);
         assert!(
@@ -2213,6 +2253,7 @@ mod tests {
             excludes: Vec::new(),
             family_order: Vec::new(),
             curated_order: Vec::new(),
+            stage_programme: None,
         };
         let entries = view_entries(&pinned_only);
         assert_eq!(entries.len(), 1);
@@ -2267,6 +2308,7 @@ mod tests {
                     "f01_singles_quarters",
                     "f01_singles_quarters",
                 ],
+                stage_programme: None,
             },
             stages: vec![stage],
         };
@@ -2331,6 +2373,7 @@ mod tests {
                 excludes: Vec::new(),
                 family_order: Vec::new(),
                 curated_order: Vec::new(),
+                stage_programme: None,
             },
             stages: vec![LearningStageDefinition {
                 id: "empty-stage",

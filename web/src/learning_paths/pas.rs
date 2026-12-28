@@ -18,6 +18,7 @@ pub(super) fn pas_definition() -> LearningPathDefinition {
             // `pas_learning_order`, so no ID list is duplicated here.
             family_order: Vec::new(),
             curated_order: Vec::new(),
+            stage_programme: None,
         },
         stages: vec![
             LearningStageDefinition {

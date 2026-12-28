@@ -86,6 +86,7 @@ mod presentation;
 mod progress;
 mod records;
 mod settings;
+mod stage_programme;
 mod startup_session;
 mod tempo_controls;
 mod warm_up;
