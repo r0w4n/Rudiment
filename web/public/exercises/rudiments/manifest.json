@@ -10372,6 +10372,386 @@
           }
         }
       }
+    },
+    {
+      "id": "g06_short_snare_pickup",
+      "title": "Short snare pickup",
+      "description": "Four-bar groove with a short 4& snare pickup in bar 3 and a complete groove bar 4",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/g06_short_snare_pickup.mid",
+      "provenance": "Issue #721, original practice arrangement",
+      "instruments": ["kick", "snare", "closed hi-hat"],
+      "gm_notes": [36, 38, 42],
+      "sha256": "a62ad48b12d43ddc1f513f15e6d13060533b0c6d954905ce50d04291be23611f",
+      "note_count": 48,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g06_short_snare_pickup",
+        "skill_tags": [
+          {
+            "tag": "fills",
+            "weight": 90
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 15
+          },
+          {
+            "tag": "groove",
+            "weight": 15
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 15
+          },
+          {
+            "tag": "reading",
+            "weight": 10
+          },
+          {
+            "tag": "syncopation",
+            "weight": 10
+          }
+        ],
+        "style_tags": ["rock", "funk"],
+        "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
+        "prerequisites": ["g03_ghost_groove_1and_3and"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["bass-drum", "bass-drum-pedal", "hi-hat", "snare-drum"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Play the hand pattern on a practice pad and tap the foot pattern on the floor. Use distinct pad zones for tom strokes."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #721, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0,
+            "peak_density": 6.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.333333,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.666667,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.410256,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.811278,
+            "repetition_share": 0.5,
+            "phrase_length": 3,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.5
+          }
+        }
+      }
+    },
+    {
+      "id": "g06_tom_fill_transfer",
+      "title": "Tom fill transfer",
+      "description": "Four-bar groove with a beat-3 to beat-4 descending tom fill and a complete groove bar 4",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/g06_tom_fill_transfer.mid",
+      "provenance": "Issue #721, original practice arrangement",
+      "instruments": ["kick", "snare", "closed hi-hat", "high tom", "mid tom", "floor tom"],
+      "gm_notes": [36, 38, 42, 43, 47, 50],
+      "sha256": "d2b948be7b24aee14c5d8dbd8ef407fdc209628bf07020b4d19803a89cc1ecbd",
+      "note_count": 45,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g06_tom_fill_transfer",
+        "skill_tags": [
+          {
+            "tag": "fills",
+            "weight": 90
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 15
+          },
+          {
+            "tag": "groove",
+            "weight": 15
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 15
+          },
+          {
+            "tag": "reading",
+            "weight": 10
+          },
+          {
+            "tag": "syncopation",
+            "weight": 10
+          }
+        ],
+        "style_tags": ["rock", "funk"],
+        "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
+        "prerequisites": ["g06_short_snare_pickup"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["bass-drum", "bass-drum-pedal", "hi-hat", "snare-drum", "tom"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Play the hand pattern on a practice pad and tap the foot pattern on the floor. Use distinct pad zones for tom strokes."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #721, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.625,
+            "peak_density": 6.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.311111,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.666667,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.5,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.811278,
+            "repetition_share": 0.5,
+            "phrase_length": 3,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.5
+          }
+        }
+      }
+    },
+    {
+      "id": "g06_long_phrase_return",
+      "title": "Long fill phrase return",
+      "description": "Eight-bar phrase with a full fill in bar 4, pickup fill in bar 7 and groove returns in bars 5 and 8",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/g06_long_phrase_return.mid",
+      "provenance": "Issue #721, original practice arrangement",
+      "instruments": ["kick", "snare", "closed hi-hat", "high tom", "mid tom", "floor tom"],
+      "gm_notes": [36, 38, 42, 43, 47, 50],
+      "sha256": "473045a908ebd5fbe07e9b3c5ffe1a4ca48db058a5df03421d7a90e6a4779435",
+      "note_count": 97,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g06_long_phrase_return",
+        "skill_tags": [
+          {
+            "tag": "fills",
+            "weight": 90
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 15
+          },
+          {
+            "tag": "groove",
+            "weight": 15
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 15
+          },
+          {
+            "tag": "reading",
+            "weight": 10
+          },
+          {
+            "tag": "syncopation",
+            "weight": 10
+          }
+        ],
+        "style_tags": ["rock", "funk"],
+        "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
+        "prerequisites": ["g06_tom_fill_transfer"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["bass-drum", "bass-drum-pedal", "hi-hat", "snare-drum", "tom"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Play the hand pattern on a practice pad and tap the foot pattern on the floor. Use distinct pad zones for tom strokes."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #721, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.0625,
+            "peak_density": 9.0,
+            "subdivision_depth": 4,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.371134,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.597938,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.5,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.061278,
+            "repetition_share": 0.625,
+            "phrase_length": 7,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.375
+          }
+        }
+      }
+    },
+    {
+      "id": "g06_pickup_entry_shift",
+      "title": "Pickup entry shift",
+      "description": "Four-bar groove with a two-beat snare pickup entering on beat 3 and complete groove bars after",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/g06_pickup_entry_shift.mid",
+      "provenance": "Issue #721, original practice arrangement",
+      "instruments": ["kick", "snare", "closed hi-hat"],
+      "gm_notes": [36, 38, 42],
+      "sha256": "f1fae2b3a4e5ac757e09ac3d35a4da11f624a9815c805fc43a20206965035937",
+      "note_count": 47,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g06_pickup_entry_shift",
+        "skill_tags": [
+          {
+            "tag": "fills",
+            "weight": 90
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 15
+          },
+          {
+            "tag": "groove",
+            "weight": 15
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 15
+          },
+          {
+            "tag": "reading",
+            "weight": 10
+          },
+          {
+            "tag": "syncopation",
+            "weight": 10
+          }
+        ],
+        "style_tags": ["rock", "funk"],
+        "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
+        "prerequisites": ["g06_short_snare_pickup"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["bass-drum", "bass-drum-pedal", "hi-hat", "snare-drum"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Play the hand pattern on a practice pad and tap the foot pattern on the floor. Use distinct pad zones for tom strokes."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #721, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.875,
+            "peak_density": 6.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.340426,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.638298,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.473684,
+            "longest_same_hand_run": 4,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.811278,
+            "repetition_share": 0.5,
+            "phrase_length": 3,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.5
+          }
+        }
+      }
     }
   ]
 }
