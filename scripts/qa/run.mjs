@@ -5,6 +5,15 @@ import path from 'node:path';
 import { browserProjects, chromeShardSpecs } from './browser-shards.mjs';
 import { evidenceFileName, recordEvidence } from './browser-evidence.mjs';
 import { accessibilitySuites, browserSuites, jsUnitTests } from './suites.mjs';
+import {
+  acquireQaLock,
+  gateCacheKey,
+  headTree,
+  readGateCache,
+  recordGateCache,
+  releaseQaLock,
+  worktreeIsClean,
+} from './gate-state.mjs';
 
 const checks = {
   eslint: { label: 'JavaScript/TypeScript lint', command: 'npm', args: ['run', 'lint'] },
@@ -65,20 +74,7 @@ const profiles = {
   browser: ['build', 'browser'],
   a11y: ['build', 'a11y'],
   performance: ['build', 'performance'],
-  'pre-push': [
-    'eslint',
-    'format',
-    'rust-fmt',
-    'rust-check',
-    'rust-clippy',
-    'unit',
-    'js-unit',
-    'build',
-    'npm-audit',
-    'cargo-audit',
-    'browser',
-    'a11y',
-  ],
+  'pre-push': ['eslint', 'format', 'rust-fmt', 'rust-check', 'rust-clippy', 'unit', 'js-unit', 'build'],
   full: [
     'eslint',
     'format',
@@ -114,7 +110,7 @@ for (const name of requested) {
 
 const skipBuild = process.argv.includes('--skip-build');
 const selected = requested.filter((name) => !(skipBuild && name === 'build'));
-if (profile === 'pre-push' && process.env.RUDIMENT_PRE_PUSH_PERF === '1') selected.push('performance');
+const gateMode = process.argv.includes('--fail-fast');
 const playwrightWorkers = process.env.RUDIMENT_PLAYWRIGHT_WORKERS;
 if (
   playwrightWorkers !== undefined &&
@@ -185,12 +181,40 @@ function playwrightInvocation(name) {
 const resultDirectory = path.resolve('quality-results');
 const logDirectory = path.join(resultDirectory, 'logs');
 await mkdir(logDirectory, { recursive: true });
+
+const lock = await acquireQaLock();
+if (!lock.acquired) {
+  console.error(
+    `Another QA run is active in this worktree: ${lock.activeDescription}\nLock: ${path.relative(process.cwd(), lock.lockPath)}`,
+  );
+  process.exit(1);
+}
+
+let cacheHit = false;
+let cacheTree = null;
 const startedAt = new Date();
 const results = [];
+const cacheKey = gateCacheKey(profile, selected);
+
+if (gateMode && worktreeIsClean()) {
+  cacheTree = headTree();
+  const cache = await readGateCache();
+  if (cache[cacheKey]?.tree === cacheTree) {
+    cacheHit = true;
+    results.push({
+      name: '__cache__',
+      label: `${profile} gate cache`,
+      status: 'passed',
+      mandatory: true,
+      durationMs: 0,
+      reason: `Cache hit for HEAD^{tree} ${cacheTree}.`,
+    });
+  }
+}
 
 const tail = (value, lines = 30) => value.trim().split('\n').slice(-lines).join('\n');
 
-for (const name of selected) {
+for (const name of cacheHit ? [] : selected) {
   const check = checks[name];
   const dependencyFailure = check.dependsOn?.find(
     (dependency) =>
@@ -215,7 +239,7 @@ for (const name of selected) {
   const scope = playwright
     ? `${playwright.role}${playwright.shard ? ` shard ${playwright.shard}` : ''}${playwright.projects ? ` [${playwright.projects.join(',')}]` : ''}`
     : '';
-  console.log(`RUN  ${check.label}${scope ? ` (${scope})` : ''}`);
+  if (!gateMode) console.log(`RUN  ${check.label}${scope ? ` (${scope})` : ''}`);
   // Stream subprocess output live (visible in CI while long checks run) and
   // accumulate the same text for the per-check log file.
   const execution = await new Promise((resolve) => {
@@ -234,7 +258,7 @@ for (const name of selected) {
     const forward = (chunk) => {
       const text = chunk.toString();
       collected += text;
-      process.stdout.write(text);
+      if (!gateMode) process.stdout.write(text);
     };
     child.stdout?.on('data', forward);
     child.stderr?.on('data', forward);
@@ -289,8 +313,14 @@ for (const name of selected) {
     ...(reason ? { reason } : {}),
   });
   console.log(`${passed ? 'PASS' : 'FAIL'} ${check.label} (${((Date.now() - checkStarted) / 1000).toFixed(1)}s)`);
+  if (gateMode && !passed) {
+    console.error(`Log: ${path.relative(process.cwd(), logPath)}`);
+  }
   if (!passed && output.trim()) console.error(tail(output));
   if (!passed && reason) console.error(reason);
+  if (gateMode && !passed) {
+    break;
+  }
 }
 
 async function recordCoverage({ role, shard, projects, suites, report }) {
@@ -359,8 +389,16 @@ await writeFile(path.join(resultDirectory, 'latest.json'), `${JSON.stringify(rep
 await writeFile(path.join(resultDirectory, 'latest.md'), markdown);
 if (process.env.GITHUB_STEP_SUMMARY) await writeFile(process.env.GITHUB_STEP_SUMMARY, markdown, { flag: 'a' });
 
-console.log(
-  `\nQA ${report.gate.toUpperCase()}: ${results.filter((result) => result.status === 'passed').length} passed, ${failed.length} failed, ${results.filter((result) => result.status === 'skipped').length} skipped.`,
-);
+if (cacheHit) {
+  console.log(`\nQA PASS: cached for unchanged HEAD^{tree} ${cacheTree}.`);
+} else {
+  console.log(
+    `\nQA ${report.gate.toUpperCase()}: ${results.filter((result) => result.status === 'passed').length} passed, ${failed.length} failed, ${results.filter((result) => result.status === 'skipped').length} skipped.`,
+  );
+}
 console.log(`Reports: quality-results/latest.{json,md}`);
+if (report.gate === 'passed' && gateMode && worktreeIsClean()) {
+  await recordGateCache(cacheKey, headTree());
+}
+await releaseQaLock(lock.lockPath);
 if (report.gate !== 'passed') process.exitCode = 1;
