@@ -1,5 +1,5 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
-import { BUILTIN_EXERCISE_COUNT, test, expect, setCountIn } from './fixtures';
+import { BUILTIN_EXERCISE_COUNT, fixedExerciseTest as test, expect, setCountIn } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

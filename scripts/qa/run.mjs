@@ -115,6 +115,13 @@ for (const name of requested) {
 const skipBuild = process.argv.includes('--skip-build');
 const selected = requested.filter((name) => !(skipBuild && name === 'build'));
 if (profile === 'pre-push' && process.env.RUDIMENT_PRE_PUSH_PERF === '1') selected.push('performance');
+const playwrightWorkers = process.env.RUDIMENT_PLAYWRIGHT_WORKERS;
+if (
+  playwrightWorkers !== undefined &&
+  (!/^[1-9]\d*$/.test(playwrightWorkers) || !Number.isSafeInteger(Number(playwrightWorkers)))
+) {
+  throw new Error('RUDIMENT_PLAYWRIGHT_WORKERS must be a positive safe integer.');
+}
 
 // Browser suites run as one of the hosted validation roles: a Chrome shard
 // (`--chrome-shard=<n>`), a single Playwright project (`--project=<name>`) or
@@ -170,6 +177,7 @@ function playwrightInvocation(name) {
       `--output=test-results/${name}`,
       '--reporter=list,json',
       ...(effectiveProjects ? [`--project=${effectiveProjects.join(',')}`] : []),
+      ...(playwrightWorkers ? [`--workers=${playwrightWorkers}`] : []),
     ],
   };
 }

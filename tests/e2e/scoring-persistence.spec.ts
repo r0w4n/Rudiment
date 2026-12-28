@@ -1,5 +1,5 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
-import { test, expect, setCountIn } from './fixtures';
+import { fixedExerciseTest as test, expect, setCountIn } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 
 test('a keyboard hit dismisses Statistics without starting practice', async ({ page }) => {

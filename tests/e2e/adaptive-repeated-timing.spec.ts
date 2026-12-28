@@ -1,5 +1,11 @@
 import type { Page } from '@playwright/test';
-import { test, expect, selectDisplayMode, setCountIn } from './fixtures';
+import {
+  fixedExerciseTest as test,
+  startupTest,
+  expect,
+  selectDisplayMode,
+  setCountIn,
+} from './fixtures';
 import { installMidiDrumInput } from './adaptive-input';
 
 // Issue #677 (Coach C05b1): after two comparable passes the boundary result
@@ -2033,7 +2039,7 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
   await pauseRun(page);
 });
 
-test('the stored lesson becomes a fresh follow-up check, outranks the clue, and retires after a clean run', async ({
+startupTest('the stored lesson becomes a fresh follow-up check, outranks the clue, and retires after a clean run', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -2077,6 +2083,12 @@ test('the stored lesson becomes a fresh follow-up check, outranks the clue, and 
   const savedLesson = await page.evaluate(() => (window as any).__lastCoachLesson);
   expect(savedLesson.retest.status).toBe('target_unresolved');
   expect(savedLesson.target.bar).toBe(2);
+  // The stored record distinguishes the player's original click from any
+  // focused assistance, and carries the target note's own late error rather
+  // than only the whole-run signed mean.
+  expect(savedLesson.support).toMatchObject({ metronome: true, subdivision: 1 });
+  expect(typeof savedLesson.support.focused_eighth_click).toBe('boolean');
+  expect(savedLesson.retest.target_signed_error_ms).toBeGreaterThan(0);
 
   // Finish and re-enter Coach: the follow-up hint replaces the generic recap.
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
@@ -2222,7 +2234,7 @@ test('the stored lesson becomes a fresh follow-up check, outranks the clue, and 
   await expect(page.locator('.coach-followup')).toHaveCount(0);
 });
 
-test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, and reports a failed save', async ({ page }) => {
+startupTest('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, and reports a failed save', async ({ page }) => {
   test.setTimeout(75_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');

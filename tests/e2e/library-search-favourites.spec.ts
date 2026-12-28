@@ -79,6 +79,14 @@ async function openLibrary(page: import('@playwright/test').Page) {
   return library;
 }
 
+async function selectStartupParadiddle(page: import('@playwright/test').Page) {
+  const library = await openLibrary(page);
+  await library.locator('.bundled-entry .library-load')
+    .filter({ hasText: 'Single Paradiddle - startup' })
+    .click();
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle - startup');
+}
+
 test('search narrows the list, updates counts, shows empty states and resets', async ({ page }) => {
   await page.goto('/');
   const library = await openLibrary(page);
@@ -250,6 +258,7 @@ test('difficulty, type and instrument filters combine and facet filters exclude 
 test('favourites toggle with aria-pressed, persist after reload and span both catalogues', async ({ page }) => {
   await seedFavourites(page);
   await page.goto('/');
+  await selectStartupParadiddle(page);
   const library = await openLibrary(page);
   // The unified list holds every built-in plus the seeded import.
   await expect(library.locator('.personal-library-card')).toHaveCount(1);
@@ -266,7 +275,7 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   await eighths.locator('.library-favourite').click();
   await expect(eighths.locator('.library-favourite')).toHaveAttribute('aria-pressed', 'true');
   await expect(library).toBeVisible();
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle - startup');
 
   // The favourites-only toggle is the cross-catalogue view: starred built-ins
   // and starred imports listed together.
@@ -332,10 +341,11 @@ test('deleting a starred import removes its favourite reference', async ({ page 
 test('cancelling an import deletion keeps the favourite, saved bytes and selection', async ({ page }) => {
   await seedFavourites(page);
   await page.goto('/');
+  await selectStartupParadiddle(page);
   let library = await openLibrary(page);
   // The seeded import is a favourite and the startup exercise is selected.
   await expect(library.locator('.personal-library-card .library-favourite')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle - startup');
 
   await library.getByRole('button', { name: 'Delete Imported Favourite.mid' }).click();
   const deleteDialog = page.getByRole('alertdialog', { name: 'Delete MIDI file?' });
@@ -361,7 +371,7 @@ test('cancelling an import deletion keeps the favourite, saved bytes and selecti
   const fixtureBytes = Array.from(await readFile('web/public/exercises/quarter-note-reference.mid'));
   expect(savedBytes).toEqual(fixtureBytes);
   // The selected exercise is unchanged by the cancelled deletion.
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle - startup');
 });
 
 test('the library shows no horizontal overflow in iPad portrait and landscape', async ({ page }) => {
@@ -392,6 +402,7 @@ test('the library shows no horizontal overflow in iPad portrait and landscape', 
 
 test('filters start collapsed, expose an active count, persist and clear', async ({ page }) => {
   await page.goto('/');
+  await selectStartupParadiddle(page);
   const library = await openLibrary(page);
   const toggle = library.getByRole('button', { name: FILTERS_TOGGLE_NAME });
   const panel = library.locator('#library-filter-panel');
@@ -412,7 +423,7 @@ test('filters start collapsed, expose an active count, persist and clear', async
   await expect(panel).toBeVisible();
   await expect(library.getByLabel('Exercise type')).toBeVisible();
   await expect(library).toBeVisible();
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle - startup');
 
   // Two active filters combine; the toggle shows the count even once the
   // panel collapses again, and collapsing never resets the selections.

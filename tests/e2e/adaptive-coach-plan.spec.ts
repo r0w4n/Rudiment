@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, selectDisplayMode, setCountIn } from './fixtures';
+import { fixedExerciseTest as test, expect, selectDisplayMode, setCountIn } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 
 // Coach C03: while Coach is on and no session owns the run, a compact inline

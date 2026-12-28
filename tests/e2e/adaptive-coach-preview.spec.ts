@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, selectDisplayMode } from './fixtures';
+import { fixedExerciseTest as test, expect, selectDisplayMode } from './fixtures';
 
 async function setNotationTheme(page: Page, theme: 'dark' | 'light') {
   await page.getByRole('button', { name: 'Open settings' }).click();
