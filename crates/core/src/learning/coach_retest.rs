@@ -109,6 +109,13 @@ pub struct CoachRetestResult {
     pub target: RepeatedTimingTarget,
     pub baseline: Option<super::CanonicalAttemptResult>,
     pub verdict: CoachRetest,
+    /// Whether the focused passes added a straight-eighth click that was not
+    /// already part of the player's original click setup.
+    pub eighth_click_assisted: bool,
+    /// The player's own click setup that the focused passes were offered from
+    /// and that the unassisted full-selection check restored.
+    pub original_metronome: MetronomeSupport,
+    pub original_subdivision: u8,
 }
 
 fn note_position(note: &NoteTimingRecord) -> (usize, i64, crate::Instrument, usize) {

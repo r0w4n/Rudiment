@@ -1055,13 +1055,13 @@ test('separated stylesheets keep dialog, cue and reduced-motion presentation', a
   });
   // Desktop first, then the compact width already used above: the cue keeps
   // its non-interactive presentation and motion at both sizes.
-  expect(await readCue()).toEqual({ pointerEvents: 'none', transitionProperty: 'opacity, transform', transitionDuration: '0.18s, 0.18s' });
+  expect(await readCue()).toEqual({ pointerEvents: 'none', transitionProperty: 'opacity', transitionDuration: '0.18s' });
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await readDialogs()).toEqual({
     library: { width: '335px', height: '700px', display: 'flex', direction: 'column', overflow: 'auto', filterDisplay: 'flex' },
     pathways: { width: '335px', display: 'flex', direction: 'column', overviewDisplay: 'flex' },
   });
-  expect(await readCue()).toEqual({ pointerEvents: 'none', transitionProperty: 'opacity, transform', transitionDuration: '0.18s, 0.18s' });
+  expect(await readCue()).toEqual({ pointerEvents: 'none', transitionProperty: 'opacity', transitionDuration: '0.18s' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const reduced = await readCue();
   expect(reduced.pointerEvents).toBe('none');

@@ -85,3 +85,15 @@ test('accepting during infinite looping enters focused practice at a boundary', 
   await expect(focused).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
+
+test('Coach off shows no Coach cue, clue, plan or follow-up during ordinary looping', async ({ page }) => {
+  await prepareSingleBar(page, '4');
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(6_000);
+  await expect(page.locator('.coach-cue')).toHaveCount(0);
+  await expect(page.locator('.coach-clue')).toHaveCount(0);
+  await expect(page.locator('.coach-followup')).toHaveCount(0);
+  await expect(page.locator('.coach-plan')).toHaveCount(0);
+  await expect(page.locator('.adaptive-status')).toHaveCount(0);
+});

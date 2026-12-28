@@ -161,8 +161,14 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   await expect(page.locator('.coach-cue-label')).toHaveText('Match the pulse');
   await expect(page.locator('.coach-cue-label')).toHaveCSS('opacity', '1');
   expect(await page.locator('.coach-cue').evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none');
-  // No transport arrow survives: the cue is text only.
-  await expect(page.locator('.coach-cue svg')).toHaveCount(0);
+  // Recovery B: first feedback is a large icon overlay, not small top text.
+  const placementIcon = page.locator('.coach-cue-icon svg');
+  await expect(placementIcon).toBeVisible();
+  const placementIconBox = await placementIcon.boundingBox();
+  expect(placementIconBox?.width).toBeGreaterThanOrEqual(40);
+  expect(placementIconBox?.height).toBeGreaterThanOrEqual(40);
+  const placementCueBox = await page.locator('.coach-cue').boundingBox();
+  expect(placementCueBox?.height).toBeGreaterThanOrEqual(70);
   await expect(page.locator('#notation svg')).toBeVisible();
   await page.locator('#notation').focus();
   expect(await page.locator('#notation').evaluate((element) => document.activeElement === element)).toBe(true);
@@ -177,6 +183,10 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   });
   await expect(page.locator('.coach-cue-live')).toHaveText('Pick up. Dragging.');
   await expect(page.locator('.coach-cue-label')).toHaveText('Pick up · Dragging');
+  await expect(page.locator('.coach-cue-icon svg')).toBeVisible();
+  const draggingIconBox = await page.locator('.coach-cue-icon svg').boundingBox();
+  expect(draggingIconBox?.width).toBeGreaterThanOrEqual(40);
+  expect(draggingIconBox?.height).toBeGreaterThanOrEqual(40);
 
   // Early hits pull the signed bias back. Stop at the first neutral result so
   // the check proves the cue clears without depending on where a longer
@@ -199,6 +209,7 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   expect(Math.max(...recoveryBeats)).toBeLessThan(16 * 4 - 2);
   await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
   await expect(page.locator('.coach-cue-live')).toHaveText('');
+  await expect(page.locator('.coach-cue-icon svg')).toHaveCount(0);
 
   // Coach off removes the overlay entirely.
   await page.getByRole('button', { name: /Pause/ }).click();

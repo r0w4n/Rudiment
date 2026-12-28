@@ -24,21 +24,28 @@ impl Default for CoachSpeedControls {
     }
 }
 
+/// Why Coach is offering a different tempo. Only `BuildSpeed` starts a finite
+/// speed check; slower work and revisits are ordinary checks at that tempo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoachSpeedOfferKind {
+    BuildSpeed,
+    SlowDown,
+    Revisit,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CoachSpeedOffer {
     pub bpm: f64,
     /// A slower block offered early because the current lesson has ended.
     pub before_failure_threshold: bool,
     pub kind: CoachSpeedOfferKind,
+    /// Last tempo demonstrated before this offer (the prior context).
+    pub prior_bpm: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum CoachSpeedOfferKind {
-    BuildSpeed { prior_bpm: f64 },
-    SlowDown,
-    Revisit,
-}
-
+/// Finite C09 speed check accepted from a previous successful check: hold the
+/// new tempo after two consecutive clean full passes, end after three
+/// attempts, and never carry the previous check's streak into it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CoachSpeedCheck {
     pub target_bpm: f64,
@@ -72,7 +79,8 @@ impl CoachSpeedControls {
             CoachSpeedOffer {
                 bpm: next.bpm(),
                 before_failure_threshold: false,
-                kind: CoachSpeedOfferKind::BuildSpeed { prior_bpm: bpm },
+                kind: CoachSpeedOfferKind::BuildSpeed,
+                prior_bpm: bpm,
             },
         )
     }
@@ -84,10 +92,35 @@ impl CoachSpeedControls {
         difficulty_pct: f64,
         lesson_ended: bool,
     ) -> Option<CoachSpeedOffer> {
+        self.slower_offering(state, observation, difficulty_pct, lesson_ended, true)
+    }
+
+    /// Configured earlier slowdown that ends a C09 speed check. The speed check
+    /// counts comparable passes only, so a click-off player still gets the
+    /// configured slower offer and its own click setup is left unchanged.
+    pub(super) fn earlier_slowdown(
+        self,
+        state: &LearningState,
+        observation: &AttemptObservation,
+        difficulty_pct: f64,
+        lesson_ended: bool,
+    ) -> Option<CoachSpeedOffer> {
+        self.slower_offering(state, observation, difficulty_pct, lesson_ended, false)
+    }
+
+    fn slower_offering(
+        self,
+        state: &LearningState,
+        observation: &AttemptObservation,
+        difficulty_pct: f64,
+        lesson_ended: bool,
+        require_click: bool,
+    ) -> Option<CoachSpeedOffer> {
         let conditions = observation.conditions;
-        // Click support comes first. The bounded chosen-tempo check does not
-        // silently change a player's setup to make a speed offer possible.
-        if conditions.metronome == MetronomeSupport::Off
+        // Click support comes first for an ordinary slowdown. The bounded
+        // chosen-tempo check does not silently change a player's setup to make
+        // a speed offer possible.
+        if (require_click && conditions.metronome == MetronomeSupport::Off)
             || !(self.min_bpm..=self.max_bpm).contains(&conditions.bpm)
         {
             return None;
@@ -120,7 +153,19 @@ impl CoachSpeedControls {
             bpm: next,
             before_failure_threshold: !ready,
             kind: CoachSpeedOfferKind::SlowDown,
+            prior_bpm: conditions.bpm,
         })
+    }
+
+    /// Concrete option to return to the last demonstrated tempo after a speed
+    /// check ends without holding the new target.
+    pub fn revisit(prior_bpm: f64) -> CoachSpeedOffer {
+        CoachSpeedOffer {
+            bpm: prior_bpm,
+            before_failure_threshold: false,
+            kind: CoachSpeedOfferKind::Revisit,
+            prior_bpm,
+        }
     }
 }
 

@@ -296,6 +296,69 @@ impl<'a> DiagnosisBarMap<'a> {
     }
 }
 
+/// Signed mean timing error of the selected target note in the settled
+/// original-selection check. Whole-run movement is not evidence of the
+/// target's own direction, so only hits matched to that expected note count.
+pub(super) fn target_signed_error_ms(
+    exercise: &rudiment_core::Exercise,
+    performed_bars: &[usize],
+    summary: &SessionSummary,
+    target: rudiment_core::learning::RepeatedTimingTarget,
+) -> Option<f64> {
+    let bar_beats = rudiment_core::practice::beats_per_bar(exercise);
+    let bar_map = DiagnosisBarMap::new(bar_beats, performed_bars)?;
+    let source_order: BTreeMap<&str, usize> = exercise
+        .hits
+        .iter()
+        .enumerate()
+        .map(|(index, hit)| (hit.id.as_str(), index))
+        .collect();
+    let mut sum = 0.0;
+    let mut count = 0usize;
+    for result in &summary.results {
+        if !matches!(
+            result.judgement,
+            Judgement::Perfect
+                | Judgement::Good
+                | Judgement::OnTime
+                | Judgement::Early
+                | Judgement::Late
+        ) {
+            continue;
+        }
+        let Some(error) = result.error_ms.filter(|error| error.is_finite()) else {
+            continue;
+        };
+        let Some(beat) = result.expected_beat else {
+            continue;
+        };
+        let Some(bar) = bar_map.source_bar(beat) else {
+            continue;
+        };
+        if bar != target.bar || result.instrument != target.instrument {
+            continue;
+        }
+        let beat = beat.max(0.0);
+        let offset = beat - (beat / bar_beats).floor() * bar_beats;
+        if (offset * 1_000_000.0).round() as i64 != target.offset_micro_beats {
+            continue;
+        }
+        let Some(expected_id) = result
+            .expected_id
+            .as_deref()
+            .map(crate::live_feedback::display_expected_id)
+        else {
+            continue;
+        };
+        if source_order.get(expected_id.as_str()) != Some(&target.authored_order) {
+            continue;
+        }
+        sum += error;
+        count += 1;
+    }
+    (count > 0).then_some(sum / count as f64)
+}
+
 pub(super) fn empty_bar_observation(bar: usize) -> BarObservation {
     BarObservation {
         bar,
