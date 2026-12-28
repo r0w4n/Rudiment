@@ -179,7 +179,7 @@ fn expected_sixteenth() -> BTreeSet<OnsetKey> {
         .collect()
 }
 
-/// f15's kick and backbeat with dotted-eighth swung hats on the triplet grid.
+/// f15's kick and backbeat with long-short triplet hats at two-thirds of each beat.
 fn expected_shuffle() -> BTreeSet<OnsetKey> {
     (1..=8)
         .flat_map(|bar| {

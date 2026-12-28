@@ -191,6 +191,7 @@ pub(super) fn limb_independence_definition() -> LearningPathDefinition {
             // the teaching family in its authored A-then-B order.
             family_order: vec![&["l03_three_limb_system", "l03_three_limb_system_offbeat"]],
             curated_order: Vec::new(),
+            stage_programme: None,
         },
         stages: vec![
             LearningStageDefinition {

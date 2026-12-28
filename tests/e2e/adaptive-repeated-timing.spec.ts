@@ -687,7 +687,7 @@ test('ordinary Performance after assisted Coach and cancelled speed work matches
     await target.getByRole('button', { name: /MIDI library/ }).click();
     const library = target.getByRole('dialog', { name: 'MIDI library' });
     await library.locator('.bundled-entry .library-load')
-      .filter({ hasText: 'Singles - eighths' })
+      .filter({ has: target.locator('strong', { hasText: /^Singles - eighths$/ }) })
       .click();
     await expect(library).toHaveCount(0);
     await expect(target.locator('.exercise-heading strong')).toHaveText('Singles - eighths');

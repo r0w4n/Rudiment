@@ -87,6 +87,8 @@ mod presentation;
 mod progress;
 mod records;
 mod settings;
+#[allow(dead_code)]
+mod stage_programme;
 mod startup_session;
 mod tempo_controls;
 mod warm_up;
@@ -950,6 +952,10 @@ fn App() -> impl IntoView {
     let snare_muted = RwSignal::new(false);
     let snare_reference_mode = RwSignal::new("hits".to_string());
     let app_mode = RwSignal::new(AppMode::Practice);
+    // PAS04 (and future technique-drill guidance) can run an unscored drill:
+    // the transport and notation run normally, but strikes are not scored,
+    // no result is shown and no session history is saved.
+    let technique_drill = RwSignal::new(false);
     let highway = RwSignal::new(saved_highway_mode());
     let notation_dark = RwSignal::new(saved_notation_theme());
     let loops = RwSignal::new(1u8);
@@ -1278,6 +1284,12 @@ fn App() -> impl IntoView {
             cancel_exercise_load();
         }
     });
+    // Z03b: the stage of the last loaded stage-map step (for returning from
+    // results to the intended stage) and the stage to focus when the stage map
+    // reopens. Session-only UI state; the journey itself still resumes through
+    // the existing active_pathway setting.
+    let learning_stage_index: RwSignal<Option<u8>> = RwSignal::new(None);
+    let focused_stage: RwSignal<Option<u8>> = RwSignal::new(None);
     let pending_import_delete = RwSignal::new(None::<(String, String)>);
     let pending_clear_history = RwSignal::new(false);
     let history_import_status = RwSignal::new(None::<String>);
@@ -1303,6 +1315,7 @@ fn App() -> impl IntoView {
         learning_paths_open,
         learning_paths_detail,
         selected_learning_path,
+        focused_stage,
         history,
     );
     // Playhead-smoothness diagnostics: session-only switches seeded from the
@@ -1350,6 +1363,7 @@ fn App() -> impl IntoView {
         learning_paths_detail,
         pending_path_load,
         active_pathway,
+        learning_stage_index,
     });
     let auto_show_statistics = RwSignal::new(true);
     let auto_reset_on_miss = RwSignal::new(false);
@@ -1918,6 +1932,7 @@ fn App() -> impl IntoView {
     let run_metronome_for_finish = run_metronome.clone();
     let input_setup_evidence_for_finish = input_setup_evidence;
     let timing_trend_for_finish = timing_trend.clone();
+    let technique_drill_for_finish = technique_drill;
     let finish_run: Rc<dyn Fn()> = Rc::new(move || {
         // The attempt is over: clear the live drift cue and its trend before
         // any result is shown, so nothing presents a present-tense cue when
@@ -1926,6 +1941,16 @@ fn App() -> impl IntoView {
         adaptive_splash.set(None);
         set_practice_active(false);
         phase.set("finishing".into());
+        // Technique drills are deliberately unscored: discard any scorer
+        // state, show no result and save no history.
+        if technique_drill_for_finish.get_untracked() {
+            scoring_for_finish.borrow_mut().take();
+            result.set(None);
+            comparison.set(None);
+            clear_score_feedback();
+            phase.set("complete".into());
+            return;
+        }
         // Diagnostic runs (scoring/UI tick disabled at any point) are not
         // performances: skip the scorer — which may never have been created —
         // never save or compare, and return to idle without an error.
@@ -2542,6 +2567,7 @@ fn App() -> impl IntoView {
             let initial_visible_loop = sequence.repetition_at(offset);
             visible_loop_index.set(initial_visible_loop);
             let scoring_for_frame = scoring_for_launch.clone();
+            let technique_drill_for_frame = technique_drill;
             let frame_sequence = sequence.clone();
             let gap_for_frame = GapFeedbackContext {
                 cycle: gap,
@@ -2813,7 +2839,9 @@ fn App() -> impl IntoView {
                         session_start,
                         origin_rebased || origin_corrected || count_in_rebased,
                     );
-                    if scoring_for_frame.borrow().is_none() {
+                    if !technique_drill_for_frame.get_untracked()
+                        && scoring_for_frame.borrow().is_none()
+                    {
                         *scoring_for_frame.borrow_mut() = Some(IncrementalScorer::from_shared(
                             scoring_expected.clone(),
                             scoring_bpm,
@@ -2891,7 +2919,7 @@ fn App() -> impl IntoView {
                             clear_score_feedback_preserve_viewport();
                         }
                     }
-                    if beat >= offset - 0.000_001 {
+                    if beat >= offset - 0.000_001 && !technique_drill_for_frame.get_untracked() {
                         let watermark = (frame_origin
                             + elapsed_ms_at_beat(beat, scoring_bpm, &score_tempo_map))
                         .min(now)
@@ -2991,6 +3019,7 @@ fn App() -> impl IntoView {
                     // scoring tail has settled. Diagnosis reads the same
                     // authoritative ledger; it never re-scores or re-schedules.
                     if let Some(tracker) = &continuous_diagnosis_for_frame
+                        && !technique_drill_for_frame.get_untracked()
                         && !adaptive_session_for_launch.get_untracked()
                         && !trial_session_for_frame_diagnosis
                             .borrow()
@@ -3054,6 +3083,7 @@ fn App() -> impl IntoView {
             let diagnosis_attempt_for_done = diagnosis_attempt_for_launch.clone();
             let trial_begin_for_done = trial_begin_for_launch.clone();
             let pending_trial_for_done = pending_trial_for_launch.clone();
+            let technique_drill_for_done = technique_drill;
             let done = Closure::wrap(Box::new(move || {
                 // A replaced run's completion must not finish the successor.
                 if run_generation.get_untracked() != generation {
@@ -3066,6 +3096,16 @@ fn App() -> impl IntoView {
                 // the successor's cue.
                 timing_trend_for_done.reset_for(TimingTrendBoundary::AttemptComplete);
                 set_practice_active(false);
+                if technique_drill_for_done.get_untracked() {
+                    observed.set(vec![]);
+                    presenter_done.replace(vec![]);
+                    live_matched_expected.set(HashSet::new());
+                    scoring_for_done.borrow_mut().take();
+                    clear_score_feedback_preserve_viewport();
+                    done_finish();
+                    technique_drill_for_done.set(false);
+                    return;
+                }
                 if adaptive_session_active.get_untracked() {
                     let attempt_summary = {
                         let mut scoring = scoring_for_done.borrow_mut();
@@ -3787,6 +3827,7 @@ fn App() -> impl IntoView {
         let start_holder = start_holder.clone();
         let timing_trend_for_resume = timing_trend.clone();
         let carried_gap_bars_for_resume = carried_gap_bars;
+        let technique_drill_for_resume = technique_drill;
         Rc::new(move || {
             if phase.get_untracked() == "paused" {
                 timing_trend_for_resume.reset_for(if selection_changed.get_untracked() {
@@ -3796,7 +3837,10 @@ fn App() -> impl IntoView {
                 });
                 if selection_changed.get_untracked() {
                     // A changed selection relaunches a fresh scope: the gap
-                    // cycle restarts at the new selection's first bar.
+                    // cycle restarts at the new selection's first bar, and a
+                    // paused drill returns to scored practice like the other
+                    // manual starts.
+                    technique_drill_for_resume.set(false);
                     carried_gap_bars_for_resume.set(0);
                     if let Some(start) = start_holder.borrow().as_ref() {
                         start(ExecutionStart::resolve(
@@ -3980,6 +4024,7 @@ fn App() -> impl IntoView {
     let coach_followup_request_for_toggle = coach_followup_request;
     let coach_clue_entry_for_toggle = coach_clue_entry_active;
     let coach_clue_request_for_toggle = coach_clue_request.clone();
+    let technique_drill_for_toggle = technique_drill;
     let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
         let enable = !adaptive_mode.get_untracked();
         // Invalidate a pending lazy read before the transport or selection
@@ -4059,6 +4104,7 @@ fn App() -> impl IntoView {
         diagnosis_prompt.set(None);
         pending_trial_for_toggle.borrow_mut().take();
         if enable {
+            technique_drill_for_toggle.set(false);
             return;
         }
         adaptive_session_active.set(false);
@@ -4415,6 +4461,7 @@ fn App() -> impl IntoView {
         let trial_pending_for_start = trial_pending.clone();
         let timing_trend_for_start = timing_trend.clone();
         let cancel_startup_for_start = cancel_startup_session.clone();
+        let technique_drill_for_start = technique_drill;
         Rc::new(move |execution: ExecutionStart| {
             cancel_startup_for_start();
             // Every launch - manual, adaptive, trial, restart and selection
@@ -4469,7 +4516,7 @@ fn App() -> impl IntoView {
             // placeholder (issue 158).
             filler_slot_for_start.borrow_mut().take();
             filler_active_for_start.set(false);
-            if adaptive_mode.get_untracked() {
+            if adaptive_mode.get_untracked() && !technique_drill_for_start.get_untracked() {
                 // #362: an adaptive session owns execution and tolerance.
                 // Cancel any focused trial and restore its context first, so
                 // the two can never hold ownership at the same time.
@@ -4607,10 +4654,12 @@ fn App() -> impl IntoView {
         let set_tempo = change_tempo.clone();
         let pending_speed = pending_speed_check.clone();
         let speed_prior = speed_prior_context.clone();
+        let technique_drill_for_speed_block = technique_drill;
         StoredValue::new_local(move |offer: rudiment_core::learning::CoachSpeedOffer| {
             if phase.get_untracked() != "coach_finished" {
                 return;
             }
+            technique_drill_for_speed_block.set(false);
             match offer.kind {
                 CoachSpeedOfferKind::BuildSpeed => {
                     *pending_speed.borrow_mut() = Some(CoachSpeedCheck {
@@ -4716,8 +4765,10 @@ fn App() -> impl IntoView {
     // Selecting a different exercise still applies that exercise's own tempo.
     let reset_for_restart = reset_run.clone();
     let start_for_restart = start_new_run.clone();
+    let technique_drill_for_restart = technique_drill;
     let restart_run: Rc<dyn Fn()> = Rc::new(move || {
         reset_for_restart();
+        technique_drill_for_restart.set(false);
         input_mode.set(if selected_midi.get_untracked().is_some() {
             InputSource::Midi
         } else {
@@ -4915,6 +4966,7 @@ fn App() -> impl IntoView {
     let start_for_hit = start_new_run.clone();
     let resume_for_hit = resume_run.clone();
     let scoring_for_hit = scoring_engine.clone();
+    let technique_drill_for_hit = technique_drill;
     let drain_for_hit = drain_slot.clone();
     let pending_launch_for_hit = pending_launch.clone();
     let presenter_hit = presenter.clone();
@@ -5060,6 +5112,7 @@ fn App() -> impl IntoView {
             // existing resume-only behaviour.
             let ready_after_settings = phase_now == "paused" && selection_changed.get_untracked();
             if matches!(phase_now.as_str(), "idle" | "complete") || ready_after_settings {
+                technique_drill_for_hit.set(false);
                 input_mode.set(source);
                 if ready_after_settings {
                     resume_for_hit();
@@ -5148,6 +5201,9 @@ fn App() -> impl IntoView {
                     _ => None,
                 }
             };
+            if technique_drill_for_hit.get_untracked() {
+                return;
+            }
             let scoring_result = match drain_routed {
                 Some(pair) => pair,
                 None => {
@@ -5315,6 +5371,7 @@ fn App() -> impl IntoView {
     // learning-paths load action, so exactly the load it initiated carries the
     // originating path and any other load (library, import, restore) clears it.
     let path_origin_for_file = learning_path_origin;
+    let technique_drill_for_file = technique_drill;
     // Issue 181: any exercise load supersedes a pending automatic pathway
     // advancement, so a countdown can never fire into a replaced exercise.
     let cancel_for_file = cancel_path_advance.clone();
@@ -5325,6 +5382,7 @@ fn App() -> impl IntoView {
     let clear_announcement_after_for_file = clear_path_announcement_after.clone();
     let path_advance_load_flag_for_file = path_advance_load_flag.clone();
     let cancel_startup_for_file = cancel_startup_session.clone();
+    let learning_stage_index_for_file = learning_stage_index;
     let file_callback: Rc<MidiFileCallback> = Rc::new(Closure::wrap(Box::new(
         move |bytes: Uint8Array,
               name: String,
@@ -5364,7 +5422,11 @@ fn App() -> impl IntoView {
             warm_up_active.set(false);
             let initiated_path = pending_path_load.get_untracked();
             pending_path_load.set(None);
+            if initiated_path.is_none() {
+                learning_stage_index_for_file.set(None);
+            }
             path_origin_for_file.set(initiated_path.clone());
+            technique_drill_for_file.set(false);
             // Issue 284: an advancement's own load re-states the announcement
             // below; every other load clears it like the cancellation it is.
             let advancing_load = path_advance_load_flag_for_file.take();
@@ -6293,19 +6355,14 @@ fn App() -> impl IntoView {
                     adaptive_settings.set(v);
                 }
                 if has_explicit_learning_path
-                    && let Some(v) = saved
-                        .learning_path
-                        .filter(|v| learning_paths::path(v).is_some())
+                    && let Some(v) = learning_paths::restore_active_pathway(saved.learning_path)
                 {
                     selected_learning_path.set(v);
                     selected_learning_path_saved.set(true);
                 }
                 // Issue 180: the active pathway resumes with the retained
                 // settings; retired IDs fall back to no active pathway.
-                if let Some(v) = saved
-                    .active_pathway
-                    .filter(|v| learning_paths::path(v).is_some())
-                {
+                if let Some(v) = learning_paths::restore_active_pathway(saved.active_pathway) {
                     active_pathway.set(Some(v));
                 }
                 if let Some(mut bars) = saved.selected_bars {
@@ -6705,6 +6762,7 @@ fn App() -> impl IntoView {
                 event.prevent_default();
                 match phase.get_untracked().as_str() {
                     "idle" | "complete" => {
+                        technique_drill.set(false);
                         observed.set(vec![]);
                         presenter_for_keys.replace(vec![]);
                         result.set(None);
@@ -6863,6 +6921,7 @@ fn App() -> impl IntoView {
     // `Copy` stored handle fetched inside each event closure. The handles
     // serve the onboarding calibration surface (issue 286).
     let cal_start_view = StoredValue::new_local(cal_start);
+    let start_drill_view = StoredValue::new_local(start_new_run.clone());
     let cal_apply_view = StoredValue::new_local(cal_apply);
     let cal_retry_view = StoredValue::new_local(cal_retry);
     let cal_cancel_view = StoredValue::new_local(cal_cancel);
@@ -7010,6 +7069,35 @@ fn App() -> impl IntoView {
         }
       }>
         <p class="exercise-heading sr-only" role="status"><span class="eyebrow">"CURRENT EXERCISE"</span><strong>{move || exercise.get().title}</strong></p>
+        {move || {
+          let id = exercise.get().id;
+          builtin_catalogue().iter().find(|entry| entry.id == id).and_then(|entry| entry.practice_cue.as_ref().map(|cue| (entry.title.clone(), cue.clone(), entry.unscored_drill.clone()))).map(|(title, cue, drill)| {
+            let start = start_drill_view;
+            let drill_text = drill.clone();
+            view! {
+              <aside class="exercise-guidance" aria-label="Exercise guidance">
+                <div>
+                  <span class="eyebrow">"PRACTICE NOTE"</span>
+                  <strong>{title}</strong>
+                  <p>{cue}</p>
+                  {drill_text.map(|text| view!{<p class="technique-drill-note" role="status">{text}</p>})}
+                  <Show when=move || technique_drill.get()>
+                    <p class="technique-drill-active" role="status">"Technique drill active — hits are not scored and no result is saved."</p>
+                  </Show>
+                </div>
+                {drill.map(|_| view! {
+                  <button id="technique-drill-start" type="button" disabled=move || adaptive_mode.get() || !matches!(phase.get().as_str(), "idle" | "complete") on:click=move |_| {
+                    let start = start.get_value();
+                    technique_drill.set(true);
+                    observed.set(vec![]);
+                    result.set(None);
+                    start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()), false));
+                  }>"Start technique drill (unscored)"</button>
+                })}
+              </aside>
+            }
+          })
+        }}
 
           <section class=move || if highway.get() && !diagnostic_highway_disabled.get(){"workspace highway-workspace"}else{"workspace"}>
             <section id="score-card" class=move || if highway.get() && !diagnostic_highway_disabled.get(){"score-card highway-active"}else if notation_dark.get(){"score-card notation-dark"}else{"score-card"}>
@@ -7194,6 +7282,7 @@ fn App() -> impl IntoView {
                   displayed_result,
                   historical_result,
                   learning_path_origin,
+                  selected_learning_path,
                   history,
                   path_announcement,
                   path_advance_paused,
@@ -7206,16 +7295,18 @@ fn App() -> impl IntoView {
                   result_dismiss_after_ms,
                   learning_paths_open,
                   learning_paths_detail,
+                  focused_stage,
+                  learning_stage_index,
                 })}
                 </div>
-                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
+                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();technique_drill.set(false);result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
                 </section>
               </div>
             </section>
             <section class="practice-controls">
               <div class="transport">
                 <button id="restart-button" class=move || {let toggle=auto_reset_toggle_available(&phase.get(), adaptive_session_active.get());let idle_toggle=if toggle{" idle-reset-toggle"}else{""};let armed=if auto_reset_on_miss.get(){" auto-reset-armed"}else{""};format!("restart-button{idle_toggle}{armed}")} type="button" aria-label=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else if restart_shows_reset_action() {String::from("Restart practice. Double-tap to reset the exercise")} else {String::from("Restart practice")} aria-pressed=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {Some(auto_reset_on_miss.get().to_string())} else {None::<String>} aria-describedby="restart-defaults-hint" title=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else {String::from("Restart practice. Double-tap to reset the exercise, or press Shift+R to restore defaults")} on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap to reset the exercise"</small><small class="restart-auto-reset-visible" aria-hidden="true">"Reset toggles auto-reset"</small><span id="restart-defaults-hint" class="sr-only">{move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {"Reset toggles auto-reset"} else {"Double-tap to reset the exercise, or press Shift+R to restore defaults."}}</span></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),"coach_finished"=>adaptive_status.get().as_ref().map_or("Retry Coach check",AdaptiveStatus::retry_button_label).to_string(),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{coach_retry_with_eighth_click.set(adaptive_status.get_untracked().as_ref().is_some_and(AdaptiveStatus::retries_with_eighth_click));observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume","coach_finished"=>adaptive_status.get().as_ref().map_or("Retry Coach check",AdaptiveStatus::retry_button_label),_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),"coach_finished"=>adaptive_status.get().as_ref().map_or("Retry Coach check",AdaptiveStatus::retry_button_label).to_string(),_=>{if adaptive_mode.get(){String::from("Start practice Hit your drum to start")}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{coach_retry_with_eighth_click.set(adaptive_status.get_untracked().as_ref().is_some_and(AdaptiveStatus::retries_with_eighth_click));technique_drill.set(false);observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume","coach_finished"=>adaptive_status.get().as_ref().map_or("Retry Coach check",AdaptiveStatus::retry_button_label),_=>{if adaptive_mode.get(){"Start practice "}else{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 <button class="adaptive-button" type="button" aria-pressed=move || adaptive_mode.get().to_string() aria-label="Coach" title="Coach" on:click={let toggle=toggle_adaptive.clone();move |_|{toggle();}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true"><TrendingUp size=21/></span><span>"Coach"</span></span></button>
               {coach_ui::coach_status_view(coach_ui::CoachStatusInputs {
                  adaptive_session_active,
@@ -7322,6 +7413,8 @@ fn App() -> impl IntoView {
           active_pathway,
           learning_path_origin,
           pending_path_load,
+          focused_stage,
+          learning_stage_index,
         })}
 
         <aside id="settings-dialog" class=move || if settings_open.get(){"settings-drawer open"}else{"settings-drawer"} role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden=move || (!settings_open.get()).to_string() inert=move || !settings_open.get() on:keydown=move |event:web_sys::KeyboardEvent|{

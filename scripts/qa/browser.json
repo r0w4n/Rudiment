@@ -26,6 +26,7 @@
     "tests/e2e/adaptive-continuity.spec.ts",
     "tests/e2e/diagnosis-repetition.spec.ts",
     "tests/e2e/learning-paths.spec.ts",
+    "tests/e2e/stage-map.spec.ts",
     "tests/e2e/adaptive-handoff-dense.spec.ts",
     "tests/e2e/adaptive-count-in.spec.ts",
     "tests/e2e/adaptive-remediation-feedback-reset.spec.ts",
@@ -65,6 +66,7 @@
     "tests/e2e/adaptive-coach-preview.spec.ts",
     "tests/e2e/adaptive-coach-plan.spec.ts",
     "tests/e2e/modal-dismissal.spec.ts",
-    "tests/e2e/coach-history-storage.spec.ts"
+    "tests/e2e/coach-history-storage.spec.ts",
+    "tests/e2e/technique-drill.spec.ts"
   ]
 }

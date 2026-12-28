@@ -216,7 +216,10 @@ test('library controls remain reachable in a very short viewport', async ({ page
 test('practice workspace and score feedback pass automated WCAG checks', async ({ page }) => {
   await openApp(page);
   await page.getByRole('button', { name: /MIDI library/ }).click();
-  await page.locator('.bundled-entry .library-load').filter({ hasText: 'Singles - eighths' }).click();
+  await page
+    .locator('.bundled-entry .library-load')
+    .filter({ has: page.locator('strong', { hasText: /^Singles - eighths$/ }) })
+    .click();
   await expect(page.locator('.exercise-heading')).toContainText('Singles - eighths');
   await expect(page.locator('.score-note').first()).toBeVisible();
   await expectNoWcagViolations(page, 'Practice workspace');

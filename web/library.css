@@ -40,3 +40,4 @@
 .library-card .library-favourite.active svg{fill:currentColor}
 .library-card .library-delete{flex:0 0 auto;margin:10px 10px 10px 0;padding:0 10px;border:1px solid #593d39;border-radius:8px;background:#2a1d1b;color:#ee9d95;font-size:10px;font-weight:800}
 .personal-library-card .library-favourite{margin-right:3px}
+.library-card .library-load .library-guidance{color:#b8c8bf;font-size:10px;line-height:1.45;border-left:2px solid #3b6456;padding-left:7px}

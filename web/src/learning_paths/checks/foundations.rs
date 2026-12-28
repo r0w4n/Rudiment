@@ -19,7 +19,7 @@ fn foundations_view_preserves_the_legacy_stage_membership_and_order() {
     for step in &steps {
         match grouped.last_mut() {
             Some((stage_id, count)) if *stage_id == step.stage_id => *count += 1,
-            _ => grouped.push((step.stage_id, 1)),
+            _ => grouped.push((step.stage_id.as_str(), 1)),
         }
     }
     assert_eq!(grouped, LEGACY_FOUNDATIONS_STAGES);
