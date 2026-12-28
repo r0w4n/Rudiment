@@ -1000,7 +1000,6 @@ impl LearningPolicy for SteadyCoachPolicy {
         _: PrecisionAuthority,
     ) -> LearningDecision {
         const INITIAL_PASSES: usize = 2;
-        const FINAL_CHECK: usize = INITIAL_PASSES + 1;
         const MAX_BLOCK_PASSES: usize = 5;
         const MAX_FOCUSED_PASSES: usize = 2;
         let previous = state.last_decision();
@@ -1029,7 +1028,6 @@ impl LearningPolicy for SteadyCoachPolicy {
             });
         let latest = passes.next();
         let prior = passes.next();
-        let final_check = passes.next().is_some();
         let clean = |pass: &super::state::AttemptRecord| {
             pass.canonical.accuracy_pct() >= config.acceptance.min_accuracy_pct
                 && pass.canonical.is_clean()
@@ -1040,8 +1038,7 @@ impl LearningPolicy for SteadyCoachPolicy {
             && observation.canonical.matched() > 0
             && latest.is_some_and(|pass| pass.attempt == observation.attempt);
         let steady = usable && latest.is_some_and(clean) && prior.is_some_and(clean);
-        let passes_done =
-            usize::from(latest.is_some()) + usize::from(prior.is_some()) + usize::from(final_check);
+        let passes_done = usize::from(latest.is_some()) + usize::from(prior.is_some());
         let mut next = decision(
             state,
             observation,
@@ -1054,7 +1051,7 @@ impl LearningPolicy for SteadyCoachPolicy {
             ExplanationCode::PolicyHold,
             String::new(),
         );
-        let mut finished = usable && (steady || final_check);
+        let mut finished = usable && steady;
         let mut retry_with_eighth_click = false;
         let remaining = if previous.is_some_and(|step| step.intent == PracticeIntent::Consolidate) {
             let baseline = previous.and_then(|step| step.coach_retest);
@@ -1210,7 +1207,9 @@ impl LearningPolicy for SteadyCoachPolicy {
                     Some(super::guidance::TargetedClick::StraightEighthOffbeats);
             }
             next.guidance.action = GuidanceAction::HoldConditions;
-            next.explanation.summary = format!("Focused pass 1 of {focused_passes}. Play {bars}.");
+            next.explanation.summary = format!(
+                "Focused pass 1 of {focused_passes}. Play {bars}. This is offered; reset to leave."
+            );
             finished = false;
             focused_passes + 1
         } else if !usable {
@@ -1223,33 +1222,35 @@ impl LearningPolicy for SteadyCoachPolicy {
                     "This pass did not count toward the Coach check. Retry at the same tempo."
                         .into()
                 });
-            if prior.is_some() {
-                FINAL_CHECK.saturating_sub(passes_done)
-            } else {
-                INITIAL_PASSES - passes_done
-            }
+            INITIAL_PASSES.saturating_sub(passes_done)
         } else if steady {
             next.explanation.code = ExplanationCode::Complete;
             next.explanation.summary =
                 "Two steady passes at your chosen tempo. You can finish here.".into();
             0
-        } else if final_check {
-            next.explanation.summary =
-                "The final check is complete. Finish here or retry the same selection.".into();
-            0
         } else if prior.is_some() {
             next.explanation.summary =
-                "Pass 2 of 2: mixed results. One final full check at the same tempo.".into();
-            FINAL_CHECK - passes_done
+                "Two passes heard at your chosen tempo. Finish here or retry the same selection."
+                    .into();
+            finished = true;
+            0
         } else {
-            next.explanation.summary =
-                "Pass 1 of 2: play the same selection once more at the same tempo.".into();
+            next.explanation.summary = if latest.is_some_and(clean) {
+                "First pass clean. Play again to confirm when you want, or finish here.".into()
+            } else {
+                "First pass heard. Coach is listening from the first hit; play again to confirm."
+                    .into()
+            };
             INITIAL_PASSES - passes_done
         };
         next.guidance.next.scope = next.scope;
         next.guidance.success.remaining_attempts = remaining as u32;
         next.guidance.success.next_checkpoint_attempt =
             (remaining > 0).then_some(observation.attempt + remaining as u64);
+        next.guidance.success_note = (remaining > 0).then(|| {
+            "Coach listens from the first pass. Another pass only raises confidence; finish whenever you want."
+                .to_string()
+        });
         if finished {
             next.intent = PracticeIntent::Complete;
             next.guidance.action = if retry_with_eighth_click {
@@ -1373,7 +1374,7 @@ mod tests {
     }
 
     #[test]
-    fn steady_coach_stops_after_one_final_mixed_check_and_ignores_interruptions() {
+    fn steady_coach_finishes_mixed_after_two_passes_and_ignores_interruptions() {
         let mut session =
             crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config()).unwrap();
         let mut interrupted = observation(2, 80.0, MetronomeSupport::Off, 16, 16);
@@ -1388,14 +1389,42 @@ mod tests {
         let interruption = session.observe(&interrupted).unwrap();
         assert_eq!(interruption.intent, PracticeIntent::Repeat);
         assert_eq!(interruption.guidance.success.remaining_attempts, 1);
+        // Recovery A: two mixed passes finish with useful feedback. No forced
+        // third "final check" gates the player before they can act.
         let second = session.observe(&difficult).unwrap();
-        assert_eq!(second.intent, PracticeIntent::Repeat);
-        assert_eq!(second.guidance.success.remaining_attempts, 1);
+        assert_eq!(second.intent, PracticeIntent::Complete);
+        assert_eq!(second.guidance.success.remaining_attempts, 0);
+        assert_ne!(second.explanation.code, ExplanationCode::Complete);
+        assert!(!second.explanation.summary.contains("final check"));
         let third = observation(4, 80.0, MetronomeSupport::Off, 16, 16);
-        let final_check = session.observe(&third).unwrap();
-        assert_eq!(final_check.intent, PracticeIntent::Complete);
-        assert_ne!(final_check.explanation.code, ExplanationCode::Complete);
+        assert_eq!(
+            session.observe(&third).unwrap().intent,
+            PracticeIntent::Complete,
+            "a completed check is not relaunched automatically"
+        );
         assert!(session.state().mastery().is_empty());
+    }
+
+    #[test]
+    fn steady_coach_first_pass_speaks_immediately_without_gate_wording() {
+        let mut session =
+            crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config()).unwrap();
+        let first = session
+            .observe(&observation(1, 80.0, MetronomeSupport::Click, 14, 16))
+            .unwrap();
+        assert!(!first.explanation.summary.contains("Pass 1 of 2"));
+        assert!(!first.explanation.summary.contains("two-pass"));
+        assert!(first.explanation.summary.contains("listening"));
+        assert!(
+            first
+                .guidance
+                .success_text()
+                .contains("listens from the first pass"),
+            "confidence language replaces a comparable-pass gate: {}",
+            first.guidance.success_text()
+        );
+        assert_eq!(first.guidance.observation_text(), "14 of 16 on time.");
+        assert_eq!(first.guidance.action, GuidanceAction::RepeatSame);
     }
 
     #[test]
@@ -1407,15 +1436,23 @@ mod tests {
             .unwrap();
         let mut drift = observation(2, 90.0, MetronomeSupport::Click, 4, 4);
         drift.sustained_drift = true;
+        let mixed = session.observe(&drift).unwrap();
+        assert_eq!(mixed.intent, PracticeIntent::Repeat);
+        assert_eq!(mixed.guidance.success.remaining_attempts, 1);
+        assert!(
+            mixed.explanation.summary.contains("listening"),
+            "a new tempo restarts confidence but never silences first feedback: {}",
+            mixed.explanation.summary
+        );
         assert_eq!(
-            session.observe(&drift).unwrap().intent,
-            PracticeIntent::Repeat
+            mixed.guidance.observation_text(),
+            "4 of 4 on time. Conditions changed: tempo is now 90 BPM."
         );
         let next = session
             .observe(&observation(3, 90.0, MetronomeSupport::Click, 4, 4))
             .unwrap();
-        assert_eq!(next.intent, PracticeIntent::Repeat);
-        assert_eq!(next.guidance.success.remaining_attempts, 1);
+        assert_eq!(next.intent, PracticeIntent::Complete);
+        assert_eq!(next.guidance.success.remaining_attempts, 0);
     }
 
     #[test]
@@ -1505,7 +1542,7 @@ mod tests {
     }
 
     #[test]
-    fn steady_coach_only_schedules_one_focused_pass_after_a_third_full_pass() {
+    fn steady_coach_finishes_a_mixed_second_pass_without_a_third_check() {
         use crate::learning::{NoteTimingOutcome, NoteTimingRecord};
         let mut session =
             crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config()).unwrap();
@@ -1521,23 +1558,17 @@ mod tests {
         }];
         session.observe(&difficult).unwrap();
         let clean = observation(2, 80.0, MetronomeSupport::Click, 16, 16);
+        let mixed = session.observe(&clean).unwrap();
+        assert_eq!(mixed.intent, PracticeIntent::Complete);
+        assert_eq!(mixed.scope, PracticeScope::FullSelection);
+        assert_eq!(mixed.guidance.success.remaining_attempts, 0);
+        // The mixed second pass finishes instead of forcing a third full pass
+        // or an automatic focus loop.
         assert_eq!(
-            session.observe(&clean).unwrap().scope,
-            PracticeScope::FullSelection
-        );
-        difficult.attempt = 3;
-        let focused = session.observe(&difficult).unwrap();
-        assert_eq!(focused.scope, PracticeScope::Section(BarRange::new(2, 2)));
-        assert_eq!(focused.guidance.success.remaining_attempts, 2);
-
-        let mut focus = observation(4, 80.0, MetronomeSupport::Click, 4, 4);
-        focus.performed_bars = vec![2];
-        let restore = session.observe(&focus).unwrap();
-        assert_eq!(restore.intent, PracticeIntent::Consolidate);
-        assert_eq!(restore.scope, PracticeScope::FullSelection);
-        let check = observation(5, 80.0, MetronomeSupport::Click, 16, 16);
-        assert_eq!(
-            session.observe(&check).unwrap().intent,
+            session
+                .observe(&observation(3, 80.0, MetronomeSupport::Click, 16, 16))
+                .unwrap()
+                .intent,
             PracticeIntent::Complete
         );
     }

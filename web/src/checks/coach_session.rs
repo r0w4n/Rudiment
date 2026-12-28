@@ -106,8 +106,8 @@
         assert!(guidance.missing.is_none());
         assert_eq!(guidance.action, GuidanceAction::RepeatSame);
         assert!(
-            guidance.success_text().contains("Next checkpoint: attempt"),
-            "the first pass states when the next decision is due: {}",
+            guidance.success_text().contains("listens from the first pass"),
+            "the first pass speaks immediately and treats more passes as confidence only: {}",
             guidance.success_text()
         );
         assert!(

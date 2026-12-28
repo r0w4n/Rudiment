@@ -642,7 +642,7 @@ for (const scenario of [
       });
       await retry.click();
       await expect.poll(click).toEqual({ enabled: true, positions: positions(2) });
-      await expect(status).toContainText('Pass 1 of 2', { timeout: 30_000 });
+      await expect(status).toContainText('First pass clean', { timeout: 30_000 });
       await expect.poll(click).toEqual({ enabled: true, positions: positions(2) });
       expect(await retryPlayback).toEqual({ consumed: 16, delivered: 16 });
       await expectCoachFinished(page);
@@ -772,7 +772,7 @@ test('ordinary Performance after the assisted Coach retry matches a clean replay
     });
     await retry.click();
     await expect.poll(() => click(coachedPage)).toEqual({ enabled: true, halfBeat: true });
-    await expect(status).toContainText('Pass 1 of 2', { timeout: 30_000 });
+    await expect(status).toContainText('First pass clean', { timeout: 30_000 });
     await expect.poll(() => click(coachedPage)).toEqual({ enabled: true, halfBeat: true });
     expect(await retryPlayback).toEqual({ consumed: 64, delivered: 64 });
     await expectCoachFinished(coachedPage);
@@ -1552,7 +1552,7 @@ test('one comparable pass alone is a fact and names no recurrence', async ({ pag
   await pauseRun(page);
 });
 
-test('disjoint late positions earn one final check and no repeated marker', async ({ page }) => {
+test('disjoint late positions finish after two mixed passes with no repeated marker', async ({ page }) => {
   test.setTimeout(240_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');
@@ -1562,14 +1562,16 @@ test('disjoint late positions earn one final check and no repeated marker', asyn
   await startCoachedRun(page);
   const bpmBefore = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm);
 
+  // Recovery A: two mixed passes give feedback and finish the check; no
+  // third forced "final check" is launched.
   const { consumed } = await drivePasses(page, {
-    passes: 3,
-    plans: [{ lateBeats: [10], missedBeats: [14] }, { lateBeats: [1] }, { lateBeats: [5] }],
+    passes: 2,
+    plans: [{ lateBeats: [10], missedBeats: [14] }, { lateBeats: [1] }],
   });
-  expect(consumed).toBe(48);
+  expect(consumed).toBe(32);
   const guidance = page.locator('.coach-guidance');
   await expect(guidance).toContainText('One late in bar 2', { timeout: 15_000 });
-  await expect(page.locator('.adaptive-status')).toContainText('The final check is complete');
+  await expect(page.locator('.adaptive-status')).toContainText('Two passes heard');
   await expectCoachFinished(page);
 
   await expect(guidance).toHaveCount(1);

@@ -236,6 +236,9 @@ pub struct DecisionGuidance {
     pub targeted_click: Option<TargetedClick>,
     /// The settled result of returning to the original selection after focus.
     pub coach_retest_result: Option<super::CoachRetestResult>,
+    /// Coach-specific confidence line. Evidence raises confidence; it never
+    /// gates the first useful instruction.
+    pub success_note: Option<String>,
 }
 
 impl DecisionGuidance {
@@ -352,6 +355,7 @@ impl DecisionGuidance {
             speed_offer: None,
             targeted_click: None,
             coach_retest_result: None,
+            success_note: None,
         }
     }
 
@@ -546,6 +550,9 @@ impl DecisionGuidance {
             .is_some_and(MissingPrerequisite::blocks_progression)
         {
             return "No progress is recorded until this is resolved.".into();
+        }
+        if let Some(note) = &self.success_note {
+            return note.clone();
         }
         match self.outcome {
             GuidanceOutcome::Finish => "Lesson complete.".into(),

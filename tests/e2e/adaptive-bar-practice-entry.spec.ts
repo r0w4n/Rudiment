@@ -156,7 +156,7 @@ test('Coach announces the second check once and retains the selected tempo', asy
   expect(initialStart, 'the initial assessment begins with a count-in').toBeLessThan(START_THRESHOLD);
 
   const entryHeading = page.locator('.adaptive-splash-heading');
-  await expect(entryHeading).toContainText('Pass 1 of 2', { timeout: 20_000 });
+  await expect(entryHeading).toContainText('First pass heard', { timeout: 20_000 });
   await expect(page.locator('.adaptive-splash-detail')).toContainText('% accuracy at');
   expect(await nextRunStart(page, cursor)).toBeLessThan(START_THRESHOLD);
   await expect(page.locator('.adaptive-splash')).toHaveCount(0);
@@ -181,7 +181,7 @@ test('pausing during the second-check announcement cancels the pending practice'
   // Wait for the entry announcement and the announced count-in to begin,
   // then stop the transport while the pending practice has not started yet.
   await expect(page.locator('.adaptive-splash-heading')).toHaveText(
-    /Pass 1 of 2/,
+    /First pass heard/,
     { timeout: 20_000 },
   );
   await expect(page.locator('.adaptive-splash-detail')).toContainText('% accuracy at');

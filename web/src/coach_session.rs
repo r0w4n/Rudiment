@@ -305,7 +305,7 @@ impl AdaptiveSession {
             self.target_bpm,
             bars,
             format!(
-                "Coach ready at {} BPM: play the whole selection for a two-pass check.",
+                "Coach ready at {} BPM: listening from the first hit.",
                 splash_bpm(self.target_bpm)
             ),
             None,

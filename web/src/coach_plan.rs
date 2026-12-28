@@ -15,7 +15,7 @@ pub(super) struct CoachPlan {
     pub(super) bars: String,
     /// Whole-number tempo formatting shared with the Coach announcements.
     pub(super) bpm: String,
-    /// The material covered by the initial two-pass check.
+    /// The first listening objective, shown before a Coach session starts.
     pub(super) objective: &'static str,
 }
 
@@ -33,9 +33,9 @@ impl CoachPlan {
             && sorted.last() == Some(&(total_bars - 1));
         let bars = capitalize(&displayed_bar_list(&sorted));
         let objective = if all_bars {
-            "Play once to start. If a problem repeats, we'll focus on it, then check all bars."
+            "Coach listens from the first hit. Play more to confirm, or focus a bar when offered."
         } else {
-            "Play the selected bars once to start. If a problem repeats, we'll focus, then check the selection."
+            "Coach listens from the first hit. Play more to confirm, or focus a bar when offered."
         };
         Self {
             bars,

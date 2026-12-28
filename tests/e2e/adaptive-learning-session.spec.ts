@@ -189,7 +189,8 @@ test('Coach checks recurring difficulty on the original bar and keeps the chosen
       expect(status.startsWith(`${phase} · `), `phase name ${phase} in ${status}`).toBe(false);
     }
   }
-  expect(firstStatuses.join('\n')).toContain('Pass 1 of 2');
+  expect(firstStatuses.join('\n')).toContain('First pass heard');
+  expect(firstStatuses.join('\n')).not.toContain('Pass 1 of 2: mixed');
   expect(new Set(samples.map((sample) => sample.tempo))).toEqual(new Set(['120 BPM']));
   expect(firstStatuses.join('\n')).toContain('Focused pass 1 of 2. Play bar 1.');
   expect(firstStatuses.join('\n')).toContain('Play the original selection once');
@@ -343,7 +344,8 @@ test('one matched note asks for a note-count check without a trend', async ({ pa
     { timeout: 60_000 },
   );
   const snapshot = (await handle.jsonValue()) as CoachSnapshot;
-  expect(snapshot.status).toContain('Pass 1 of 2');
+  expect(snapshot.status).toContain('First pass heard');
+  expect(snapshot.status).not.toContain('Pass 1 of 2');
   expect(snapshot.tempo).toBe('120 BPM');
   expect(snapshot.guidance).toContain('1 of 4 matched; too few matched notes for a trend.');
   expect(snapshot.guidance).toContain('Check the note count for this bar, then retry.');
