@@ -3,10 +3,10 @@ use crate::coach_status::splash_bpm;
 use crate::coach_trend::CompletedTimingTrend;
 use crate::{AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings};
 use rudiment_core::learning::{
-    AttemptObservation, AttemptQuality, BarRange, ClickAudibility, CoachSpeedControls,
-    DecisionGuidance, LearningPolicyConfig, LearningSession, MetronomeRequest, MetronomeSupport,
-    PracticeConditions, PracticeIntent, PracticeScope, PrecisionCommand, PrecisionMechanism,
-    PrecisionRequest, SteadyCoachPolicy, TempoRequest,
+    AttemptObservation, AttemptQuality, BarRange, ClickAudibility, CoachSpeedCheck,
+    CoachSpeedControls, DecisionGuidance, LearningPolicyConfig, LearningSession, MetronomeRequest,
+    MetronomeSupport, PracticeConditions, PracticeIntent, PracticeScope, PrecisionCommand,
+    PrecisionMechanism, PrecisionRequest, SteadyCoachPolicy, TempoRequest,
 };
 use rudiment_core::{ExpectedHit, SessionSummary};
 use std::collections::BTreeMap;
@@ -158,8 +158,9 @@ impl AdaptiveSession {
         target_bpm: f64,
         original_bars: Vec<usize>,
         total_bars: usize,
-        _expected_per_bar: Vec<usize>,
+        speed_check: Option<CoachSpeedCheck>,
         bar_beats: f64,
+        assisted_retry: bool,
     ) -> Self {
         let settings = settings.normalized();
         let target_bpm = target_bpm.max(1.0);
@@ -185,6 +186,8 @@ impl AdaptiveSession {
                 slowdown_bpm: settings.slowdown_bpm,
                 failures_before_slowing: settings.failures_before_slowdown,
             },
+            speed_check,
+            assisted_retry,
         };
         let mut learning =
             LearningSession::new(policy, config).expect("the default Coach configuration is valid");
@@ -209,7 +212,7 @@ impl AdaptiveSession {
             source_note_order: None,
             patterns: Vec::new(),
             click_audibility: ClickAudibility::default(),
-            retry_with_eighth_click: false,
+            retry_with_eighth_click: assisted_retry,
             attempt: 0,
             phase: AdaptivePhase::Inactive,
             current_bpm: target_bpm,
@@ -245,12 +248,6 @@ impl AdaptiveSession {
 
     pub(super) fn set_click_audibility(&mut self, audibility: ClickAudibility) {
         self.click_audibility = audibility;
-    }
-
-    /// Scope the assisted eighth-note click retry to this lesson until it
-    /// completes or the session is cancelled.
-    pub(super) fn set_retry_with_eighth_click(&mut self, enabled: bool) {
-        self.retry_with_eighth_click = enabled;
     }
 
     /// Click conditions requested for the next attempt: the assisted retry

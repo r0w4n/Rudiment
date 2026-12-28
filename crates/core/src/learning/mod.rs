@@ -39,7 +39,7 @@ pub mod support;
 pub mod tempo;
 pub mod trial;
 
-pub use coach_speed::{CoachSpeedControls, CoachSpeedOffer};
+pub use coach_speed::{CoachSpeedCheck, CoachSpeedControls, CoachSpeedOffer, CoachSpeedOfferKind};
 pub use diagnosis::{
     DiagnosisChoice, DiagnosisConfigError, DiagnosisEvidence, DiagnosisOutcome, DiagnosisPolicy,
     DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation, DiagnosisSuppression,

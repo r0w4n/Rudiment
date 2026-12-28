@@ -29,7 +29,24 @@ pub struct CoachSpeedOffer {
     pub bpm: f64,
     /// A slower block offered early because the current lesson has ended.
     pub before_failure_threshold: bool,
+    pub kind: CoachSpeedOfferKind,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CoachSpeedOfferKind {
+    BuildSpeed { prior_bpm: f64 },
+    SlowDown,
+    Revisit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoachSpeedCheck {
+    pub target_bpm: f64,
+    pub prior_bpm: f64,
+}
+
+pub const SPEED_CHECK_CLEAN_PASSES: usize = 2;
+pub const SPEED_CHECK_MAX_ATTEMPTS: usize = 3;
 
 impl CoachSpeedControls {
     pub fn correction(self, bpm: f64) -> Option<String> {
@@ -50,11 +67,14 @@ impl CoachSpeedControls {
     }
 
     pub(super) fn faster(self, bpm: f64) -> Option<CoachSpeedOffer> {
-        let next = (bpm + self.increase_bpm).min(self.max_bpm);
-        ((self.min_bpm..=self.max_bpm).contains(&bpm) && next > bpm).then_some(CoachSpeedOffer {
-            bpm: next,
-            before_failure_threshold: false,
-        })
+        let next = crate::practice::Tempo::clamped((bpm + self.increase_bpm).min(self.max_bpm));
+        ((self.min_bpm..=self.max_bpm).contains(&bpm) && next.bpm() > bpm).then_some(
+            CoachSpeedOffer {
+                bpm: next.bpm(),
+                before_failure_threshold: false,
+                kind: CoachSpeedOfferKind::BuildSpeed { prior_bpm: bpm },
+            },
+        )
     }
 
     pub(super) fn slower(
@@ -72,7 +92,9 @@ impl CoachSpeedControls {
         {
             return None;
         }
-        let next = (conditions.bpm - self.slowdown_bpm).max(self.min_bpm);
+        let next =
+            crate::practice::Tempo::clamped((conditions.bpm - self.slowdown_bpm).max(self.min_bpm))
+                .bpm();
         if next >= conditions.bpm {
             return None;
         }
@@ -97,6 +119,7 @@ impl CoachSpeedControls {
         (failures > 0 && (ready || lesson_ended)).then_some(CoachSpeedOffer {
             bpm: next,
             before_failure_threshold: !ready,
+            kind: CoachSpeedOfferKind::SlowDown,
         })
     }
 }
