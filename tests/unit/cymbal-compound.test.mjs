@@ -23,11 +23,15 @@ test('notation pitches distinguish cymbal voices and cover live-kit fallbacks', 
   assert.equal(pitchForHit({ note: 49, instrument: 'crash' }), 'a/5/x');
   assert.equal(pitchForHit({ note: 42, instrument: 'closed_hat' }), 'g/5/x');
   assert.equal(pitchForHit({ note: 46, instrument: 'open_hat' }), 'g/5/x');
-  assert.equal(pitchForHit({ note: 44, instrument: 'pedal_hat' }), 'g/5/x');
+  assert.equal(pitchForHit({ note: 44, instrument: 'pedal_hat' }), 'd/4/x');
+  assert.notEqual(
+    pitchForHit({ note: 42, instrument: 'closed_hat' }),
+    pitchForHit({ note: 44, instrument: 'pedal_hat' }),
+  );
   // Live classified hits without a GM note use the instrument fallback.
   assert.equal(pitchForHit({ instrument: 'ride' }), 'f/5/x');
   assert.equal(pitchForHit({ instrument: 'crash' }), 'a/5/x');
-  assert.equal(pitchForHit({ instrument: 'pedal_hat' }), 'g/5/x');
+  assert.equal(pitchForHit({ instrument: 'pedal_hat' }), 'd/4/x');
   assert.equal(pitchForHit({ instrument: 'unknown' }), 'c/5/x');
   assert.equal(instrumentMarkerLabel('ride'), 'ride');
   assert.equal(instrumentMarkerLabel('pedal_hat'), 'pedal hi-hat');

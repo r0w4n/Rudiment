@@ -7345,6 +7345,294 @@
         "aggregate": 4.0
       },
       "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_changed_cycle_reading",
+      "difficulty": "Beginner",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.0,
+        "lh": 0.875,
+        "foot": 1.0,
+        "hands": 1.5,
+        "feet": 1.0,
+        "aggregate": 1.5
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 1.0,
+        "foot": 1.0,
+        "hands": 2.0,
+        "feet": 1.0,
+        "aggregate": 2.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_changed_cycle_reading",
+      "difficulty": "Beginner",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 1.333333,
+        "lh": 1.166667,
+        "foot": 1.333333,
+        "hands": 2.0,
+        "feet": 1.333333,
+        "aggregate": 2.0
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 2.0,
+        "foot": 2.0,
+        "hands": 3.0,
+        "feet": 2.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_changed_cycle_reading",
+      "difficulty": "Beginner",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 1.666667,
+        "lh": 1.458333,
+        "foot": 1.666667,
+        "hands": 2.5,
+        "feet": 1.666667,
+        "aggregate": 2.5
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 2.0,
+        "foot": 2.0,
+        "hands": 3.0,
+        "feet": 2.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_reading_foot_transfer",
+      "difficulty": "Beginner",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.0,
+        "lh": 0.5,
+        "foot": 0.875,
+        "hands": 1.0,
+        "feet": 0.875,
+        "aggregate": 1.0
+      },
+      "burst_per_s": {
+        "rh": 1.0,
+        "lh": 1.0,
+        "foot": 1.0,
+        "hands": 1.0,
+        "feet": 1.0,
+        "aggregate": 1.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_reading_foot_transfer",
+      "difficulty": "Beginner",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 1.333333,
+        "lh": 0.666667,
+        "foot": 1.166667,
+        "hands": 1.333333,
+        "feet": 1.166667,
+        "aggregate": 1.333333
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 1.0,
+        "foot": 2.0,
+        "hands": 2.0,
+        "feet": 2.0,
+        "aggregate": 2.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_reading_foot_transfer",
+      "difficulty": "Beginner",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 1.666667,
+        "lh": 0.833333,
+        "foot": 1.458333,
+        "hands": 1.666667,
+        "feet": 1.458333,
+        "aggregate": 1.666667
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 1.0,
+        "foot": 2.0,
+        "hands": 2.0,
+        "feet": 2.0,
+        "aggregate": 2.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_pedal_foot_independence",
+      "difficulty": "Beginner",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.0,
+        "lh": 0.5,
+        "foot": 1.125,
+        "hands": 1.0,
+        "feet": 1.125,
+        "aggregate": 1.25
+      },
+      "burst_per_s": {
+        "rh": 1.0,
+        "lh": 1.0,
+        "foot": 2.0,
+        "hands": 1.0,
+        "feet": 2.0,
+        "aggregate": 2.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_pedal_foot_independence",
+      "difficulty": "Beginner",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 1.333333,
+        "lh": 0.666667,
+        "foot": 1.5,
+        "hands": 1.333333,
+        "feet": 1.5,
+        "aggregate": 1.666667
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 1.0,
+        "foot": 3.0,
+        "hands": 2.0,
+        "feet": 3.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_pedal_foot_independence",
+      "difficulty": "Beginner",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 1.666667,
+        "lh": 0.833333,
+        "foot": 1.875,
+        "hands": 1.666667,
+        "feet": 1.875,
+        "aggregate": 2.083333
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 1.0,
+        "foot": 3.0,
+        "hands": 2.0,
+        "feet": 3.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_phrase_pedal_consolidation",
+      "difficulty": "Beginner",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.0,
+        "lh": 0.5,
+        "foot": 1.125,
+        "hands": 1.0,
+        "feet": 1.125,
+        "aggregate": 1.25
+      },
+      "burst_per_s": {
+        "rh": 1.0,
+        "lh": 1.0,
+        "foot": 2.0,
+        "hands": 1.0,
+        "feet": 2.0,
+        "aggregate": 2.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_phrase_pedal_consolidation",
+      "difficulty": "Beginner",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 1.333333,
+        "lh": 0.666667,
+        "foot": 1.5,
+        "hands": 1.333333,
+        "feet": 1.5,
+        "aggregate": 1.666667
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 1.0,
+        "foot": 3.0,
+        "hands": 2.0,
+        "feet": 3.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "l04_phrase_pedal_consolidation",
+      "difficulty": "Beginner",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 1.666667,
+        "lh": 0.833333,
+        "foot": 1.875,
+        "hands": 1.666667,
+        "feet": 1.875,
+        "aggregate": 2.083333
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 1.0,
+        "foot": 3.0,
+        "hands": 2.0,
+        "feet": 3.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
     }
   ]
 }

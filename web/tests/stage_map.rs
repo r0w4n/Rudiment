@@ -424,6 +424,7 @@ fn stage_map_markdown(map: &Value, manifest: &Value, profiles: &Value) -> String
          `UPDATE_STAGE_MAP=1 cargo test -p rudiment-web --locked --test stage_map`.\n\
          Do not edit the matrix by hand; edit the JSON mapping and rerun.\n\n",
     );
+    out.push_str("<!-- prettier-ignore-start -->\n\n");
     out.push_str("## Stage definitions (0–10)\n\n");
     out.push_str("| Stage | Key | Title | Observable outcomes | Focus skill tags | Evidence | First teaching | Consolidation / application | Unseen evidence | Missing outcomes |\n");
     out.push_str("| ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
@@ -648,6 +649,7 @@ fn stage_map_markdown(map: &Value, manifest: &Value, profiles: &Value) -> String
             cell(assignment["reason"].as_str().unwrap_or("")),
         ));
     }
+    out.push_str("<!-- prettier-ignore-end -->\n");
     out
 }
 
