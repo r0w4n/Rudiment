@@ -4,7 +4,7 @@
 // count-in stays the normal timing reference, and the independent option
 // hides the visual timing reference (lights, playhead, live feedback) in
 // quiet bars while essential static information stays visible.
-import { test, expect, setCountIn } from './fixtures';
+import { fixedExerciseTest as test, expect, setCountIn } from './fixtures';
 import { selectLoops } from './rudiment-helpers';
 
 async function openGapSection(page: any) {

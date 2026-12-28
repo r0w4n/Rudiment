@@ -321,6 +321,7 @@ pub(super) struct PathwayDialogInputs {
     pub(super) learning_paths_open: RwSignal<bool>,
     pub(super) learning_paths_detail: RwSignal<bool>,
     pub(super) selected_learning_path: RwSignal<String>,
+    pub(super) selected_learning_path_saved: RwSignal<bool>,
     pub(super) history: RwSignal<Vec<SessionRecord>>,
     pub(super) exercise: RwSignal<Exercise>,
     pub(super) active_pathway: RwSignal<Option<String>>,
@@ -335,6 +336,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
         learning_paths_open,
         learning_paths_detail,
         selected_learning_path,
+        selected_learning_path_saved,
         history,
         exercise,
         active_pathway,
@@ -472,7 +474,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                 {move || {let progress=learning_paths::path_progress(path_id,&history.get());view!{<span class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</span>}.into_any()}}
                                 {move || {let percent=learning_paths::path_progress(path_id,&history.get()).map(|progress|progress.percent).unwrap_or(0.0);view!{<span class="learning-path-bar" aria-hidden="true"><i style=move || format!("width:{:.0}%",percent)></i></span>}.into_any()}}
                               </div>
-                              <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{selected_learning_path.set(path_id.to_string());active_pathway.set(Some(path_id.to_string()));learning_paths_detail.set(true);}>"Continue"</button>
+                              <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{selected_learning_path.set(path_id.to_string());selected_learning_path_saved.set(true);active_pathway.set(Some(path_id.to_string()));learning_paths_detail.set(true);}>"Continue"</button>
                             </article>
                           }
                         }).collect_view()}

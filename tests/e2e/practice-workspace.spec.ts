@@ -1,6 +1,6 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
 import { readFileSync } from 'node:fs';
-import { test, expect, setCountIn } from './fixtures';
+import { fixedExerciseTest as test, expect, setCountIn } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 
 // The library badge counts the embedded built-in catalogue plus personal

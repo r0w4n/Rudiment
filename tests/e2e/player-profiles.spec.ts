@@ -1,4 +1,4 @@
-import { test, expect, onboardingTest } from './fixtures';
+import { fixedExerciseTest as test, expect, onboardingTest } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Issue 391: local multi-user profiles. Personal data lives in a per-player
