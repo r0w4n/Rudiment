@@ -70,6 +70,10 @@ export function createExerciseLoad({ withDataStore }) {
     return new Uint8Array(await response.arrayBuffer());
   }
 
+  function cancelExerciseLoad() {
+    generation++;
+  }
+
   function bindDrop(callback, maxFileBytes) {
     midiFileCallback = callback;
     dropController?.abort();
@@ -83,5 +87,13 @@ export function createExerciseLoad({ withDataStore }) {
     element.addEventListener('drop', event => { event.preventDefault(); element.classList.remove('dragging'); readFile(event.dataTransfer?.files?.[0], callback, maxFileBytes); }, options);
   }
 
-  return { loadSavedImport, chooseMidi, loadBundled, loadBundledFromLibrary, fetchBundledMidi, bindDrop };
+  return {
+    loadSavedImport,
+    chooseMidi,
+    loadBundled,
+    loadBundledFromLibrary,
+    fetchBundledMidi,
+    cancelExerciseLoad,
+    bindDrop,
+  };
 }

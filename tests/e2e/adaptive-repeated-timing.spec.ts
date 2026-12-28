@@ -1,5 +1,11 @@
 import type { Page } from '@playwright/test';
-import { test, expect, selectDisplayMode, setCountIn } from './fixtures';
+import {
+  fixedExerciseTest as test,
+  startupTest,
+  expect,
+  selectDisplayMode,
+  setCountIn,
+} from './fixtures';
 import { installMidiDrumInput } from './adaptive-input';
 
 // Issue #677 (Coach C05b1): after two comparable passes the boundary result
@@ -1842,7 +1848,7 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
   await pauseRun(page);
 });
 
-test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, and reports a failed save', async ({ page }) => {
+startupTest('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, and reports a failed save', async ({ page }) => {
   test.setTimeout(75_000);
   await installMidiDrumInput(page, '__repeatedTimingMidiInput');
   await page.goto('/');

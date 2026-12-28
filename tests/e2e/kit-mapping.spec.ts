@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { fixedExerciseTest as test, expect } from './fixtures';
 
 type Rudiment = {
   renderScore(exercise: unknown): void;

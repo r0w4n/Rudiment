@@ -2,6 +2,70 @@
 import { BUILTIN_EXERCISE_COUNT, expandLibraryFilters, test, expect } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 
+test('dropping a MIDI file supersedes a pending automatic path load', async ({ page }) => {
+  let releaseStartupFetch!: () => void;
+  let reportStartupFetch!: () => void;
+  const heldFetch = new Promise<void>((resolve) => {
+    releaseStartupFetch = resolve;
+  });
+  const startupFetch = new Promise<void>((resolve) => {
+    reportStartupFetch = resolve;
+  });
+  await page.goto('/');
+  await page.locator('#loop-control-trigger').click();
+  await page.getByRole('dialog', { name: 'Loop count' }).getByRole('button', { name: '4 LOOPS' }).click();
+  await page.locator('#learning-paths-trigger').click();
+  await page
+    .getByRole('dialog', { name: 'Learning paths' })
+    .getByRole('button', { name: 'Continue Foundations → Advanced' })
+    .click();
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const settings = await (window as any).rudiment.loadSettings();
+        return [settings.activePathway, settings.loops];
+      }),
+    )
+    .toEqual(['foundations', 4]);
+  await page.route('**/public/exercises/rudiments/f01_singles_quarters.mid', async (route) => {
+    reportStartupFetch();
+    await heldFetch;
+    await route.continue();
+  });
+  await page.reload();
+  await startupFetch;
+  await expect(page.locator('#loop-control-trigger')).toHaveAttribute(
+    'aria-label',
+    'Loops: 1/4 LOOPS',
+  );
+  const bytes = await page.evaluate(async () => {
+    const response = await fetch('public/exercises/quarter-note-reference.mid');
+    return Array.from(new Uint8Array(await response.arrayBuffer()));
+  });
+  await page.locator('#score-card').evaluate((element, fileBytes) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(
+      new File([new Uint8Array(fileBytes)], 'quarter-note-reference.mid', {
+        type: 'audio/midi',
+      }),
+    );
+    element.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
+    );
+  }, bytes);
+  await expect(page.locator('.score-note[data-written-duration="q"]')).toHaveCount(8);
+  await expect(page.locator('#loop-control-trigger')).toHaveAttribute(
+    'aria-label',
+    'Loops: 1/4 LOOPS',
+  );
+  releaseStartupFetch();
+  await expect(page.locator('.score-note[data-written-duration="q"]')).toHaveCount(8);
+  await expect(page.locator('#loop-control-trigger')).toHaveAttribute(
+    'aria-label',
+    'Loops: 1/4 LOOPS',
+  );
+});
+
 test('built-in and personal MIDI import paths remain distinct and broken files explain failure', async ({ page }) => {
   await page.goto('/');
   const libraryTrigger = page.locator('#midi-library-trigger');
@@ -233,6 +297,10 @@ test('MIDI file picker and drop preflight use the parser size boundary before re
     };
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /MIDI library/ }).click();
+  await page.locator('.bundled-entry .library-load')
+    .filter({ hasText: 'Single Paradiddle - startup' })
+    .click();
   await expect(page.locator('.score-note')).toHaveCount(32);
   const chooserPromise = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: /MIDI library/ }).click();

@@ -78,6 +78,9 @@ pub(super) struct Settings {
     pub(super) adaptive: Option<AdaptiveSettings>,
     pub(super) selected_track: Option<usize>,
     pub(super) learning_path: Option<String>,
+    /// Marks a path chosen explicitly; absent in legacy records that always
+    /// persisted the default Foundations tab.
+    pub(super) learning_path_explicit: Option<bool>,
     pub(super) active_pathway: Option<String>,
     /// Adaptive precision projection state (issue 209), schema-versioned in
     /// `rudiment_core::precision`. Absent/invalid/legacy data falls back to
@@ -89,6 +92,21 @@ pub(super) struct Settings {
     /// Persisted dismissal key for unchanged diagnosis evidence (#361), so a
     /// dismissed prompt does not return after a reload.
     pub(super) diagnosis_dismissed: Option<String>,
+}
+
+impl Settings {
+    pub(super) fn has_explicit_learning_path(&self) -> bool {
+        self.learning_path_explicit.unwrap_or_else(|| {
+            self.active_pathway
+                .as_deref()
+                .and_then(crate::learning_paths::path)
+                .is_some()
+                || self
+                    .learning_path
+                    .as_deref()
+                    .is_some_and(|path| path != "foundations")
+        })
+    }
 }
 
 /// A stored settings record read field by field. `rejected` names the fields
@@ -182,6 +200,7 @@ pub(super) fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSet
     field!("adaptive", adaptive, AdaptiveSettings);
     field!("selectedTrack", selected_track, usize);
     field!("learningPath", learning_path, String);
+    field!("learningPathExplicit", learning_path_explicit, bool);
     field!("activePathway", active_pathway, String);
     field!("precision", precision, PrecisionState);
     field!("diagnosisEnabled", diagnosis_enabled, bool);
@@ -208,6 +227,46 @@ pub(super) fn persist_settings(settings: Settings, error: RwSignal<Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_default_foundations_path_is_not_an_explicit_choice() {
+        let legacy_default = recover_settings(&serde_json::json!({
+            "learningPath": "foundations"
+        }))
+        .unwrap()
+        .settings;
+        assert!(!legacy_default.has_explicit_learning_path());
+
+        let legacy_active_path = recover_settings(&serde_json::json!({
+            "learningPath": "foundations",
+            "activePathway": "foundations"
+        }))
+        .unwrap()
+        .settings;
+        assert!(legacy_active_path.has_explicit_learning_path());
+
+        let legacy_nondefault_path = recover_settings(&serde_json::json!({
+            "learningPath": "pas-40"
+        }))
+        .unwrap()
+        .settings;
+        assert!(legacy_nondefault_path.has_explicit_learning_path());
+
+        let current_explicit_choice = recover_settings(&serde_json::json!({
+            "learningPath": "foundations",
+            "learningPathExplicit": true
+        }))
+        .unwrap()
+        .settings;
+        assert!(current_explicit_choice.has_explicit_learning_path());
+
+        let current_unselected_default = recover_settings(&serde_json::json!({
+            "learningPathExplicit": false
+        }))
+        .unwrap()
+        .settings;
+        assert!(!current_unselected_default.has_explicit_learning_path());
+    }
 
     #[test]
     fn legacy_gap_records_without_an_enabled_flag_infer_active() {
