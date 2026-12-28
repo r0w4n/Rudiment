@@ -60,11 +60,13 @@ Prettier initially covers the QA/configuration surface and new accessibility sui
 
 ## Hooks
 
-Install the tracked hooks once per checkout:
+Install the tracked hooks once per repository:
 
 ```bash
 npm run hooks:install
 ```
+
+Git shares `core.hooksPath` across all worktrees. The installer therefore always points it at the main worktree's `.githooks` directory, even when you run it from a linked worktree. The hooks keep working in every worktree after a temporary worktree is deleted. The installer reports the configured path, the path from `git rev-parse --git-path hooks`, and checks that `pre-commit` and `pre-push` are executable at the resolved location.
 
 Pre-commit scopes checks to staged file names: Prettier and ESLint run only on relevant staged additions and modifications, plus cargo fmt for staged Rust files. It includes JS, TS, TSX, JSX, CSS, HTML, JSON, Markdown, and YAML selections and never rewrites or stashes unstaged files. Selection is based on the working-tree index and includes deletion records only for scoping decisions; deleted files are not passed to tools.
 
