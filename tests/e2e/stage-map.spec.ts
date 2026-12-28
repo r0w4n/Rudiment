@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './fixtures';
 
-// Z03b (#719): the published stage map navigation for stages 0-3. Seeded
+// Published stage map navigation for the Zero to Hero stages. Seeded
 // history drives state; the UI reads saved history only and never runs inside
 // the playback clock.
 
@@ -87,12 +87,18 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
   await page.keyboard.press('Enter');
   await expect(page.locator('#stage-map-scroll')).toBeVisible();
 
-  // Available stages only: stages 0-3 are published; future stages and the
+  // Available stages only: stages 0-4 are published; future stages and the
   // held-out assessment/warm-ups are not exposed.
-  for (const title of ['Stage 0 · Pulse', 'Stage 1 · Subdivisions', 'Stage 2 · Rests and feet', 'Stage 3 · Backbeat']) {
+  for (const title of [
+    'Stage 0 · Pulse',
+    'Stage 1 · Subdivisions',
+    'Stage 2 · Rests and feet',
+    'Stage 3 · Backbeat',
+    'Stage 4 · Displacement and dynamics',
+  ]) {
     await expect(modal.getByRole('heading', { name: title })).toBeVisible();
   }
-  await expect(modal).not.toContainText('Stage 4 ·');
+  await expect(modal).not.toContainText('Stage 5 ·');
   await expect(modal).not.toContainText('Displacement assessment');
   await expect(modal).not.toContainText('Beginner warm-up');
 
@@ -178,8 +184,10 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect(trigger).toHaveAccessibleName('Learning Paths');
 
   const modal = await openStageMap(page);
-  await expect(modal).toContainText('0 of 38 completed · 0% complete');
-  await modal.getByRole('button', { name: 'Start anyway · Basic groove - quarters · advisory override', exact: true }).click();
+  await expect(modal).toContainText('0 of 84 completed · 0% complete');
+  await modal
+    .getByRole('button', { name: 'Start anyway · Basic groove - quarters · advisory override', exact: true })
+    .click();
   await expect(modal).toBeHidden();
   await expect(page.locator('.exercise-heading')).toContainText('Basic groove - quarters');
   await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
@@ -187,7 +195,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(0);
   await trigger.click();
   await expect(page.locator('#stage-map-scroll')).toBeVisible();
-  await expect(modal).toContainText('0 of 38 completed · 0% complete');
+  await expect(modal).toContainText('0 of 84 completed · 0% complete');
   await expect(page.locator('#stage-map-stage-3')).toContainText('Not started');
 
   // Closing and reloading resumes the active journey from the persisted
