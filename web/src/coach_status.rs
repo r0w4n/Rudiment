@@ -1,5 +1,5 @@
 use crate::{AdaptiveDecision, AdaptivePhase, AdaptiveSplash};
-use rudiment_core::learning::DecisionGuidance;
+use rudiment_core::learning::{DecisionGuidance, GuidanceAction};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct AdaptiveStatus {
@@ -73,6 +73,20 @@ impl AdaptiveStatus {
                 format!("{conditions} {success}")
             }
         })
+    }
+
+    pub(super) fn retries_with_eighth_click(&self) -> bool {
+        self.guidance
+            .as_ref()
+            .is_some_and(|guidance| guidance.action == GuidanceAction::RetryWithEighthClick)
+    }
+
+    pub(super) fn retry_button_label(&self) -> &'static str {
+        if self.retries_with_eighth_click() {
+            "Retry with eighth-note click"
+        } else {
+            "Retry Coach check"
+        }
     }
 }
 

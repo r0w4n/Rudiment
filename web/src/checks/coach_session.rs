@@ -117,6 +117,45 @@
     }
 
     #[test]
+    fn adaptive_session_exposes_the_decision_click_for_the_next_launch() {
+        // The Coach launches a run with the click its last decision requested
+        // without changing the player's saved click preferences. The launch
+        // path reads this value, so it must agree with the policy guidance.
+        let expected = two_note_bar();
+        let clean = score_session_with_tempo_map(
+            &expected,
+            &[observed_at(0.0), observed_at(1_000.0)],
+            60.0,
+            0.0,
+            0.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut session =
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0);
+        session.identify("exercise", "hash", 0);
+        session.start();
+        assert_eq!(session.requested_click(), None);
+
+        let step = session.observe(
+            &AdaptiveAttempt {
+                summary: clean,
+                performed_bars: vec![0],
+            },
+            adaptive_conditions(60.0, MetronomeSupport::Off),
+        );
+        let guidance = step.decision.guidance.expect("typed guidance");
+        assert_eq!(
+            session.requested_click(),
+            Some((guidance.next.metronome, guidance.next.click_subdivision))
+        );
+        assert_eq!(
+            session.requested_click(),
+            Some((MetronomeSupport::Off, 1))
+        );
+    }
+
+    #[test]
     fn adaptive_boundary_renders_the_captured_live_trend_guidance() {
         let expected = two_note_bar();
         let clean = score_session_with_tempo_map(

@@ -12,7 +12,9 @@
 
 use std::fmt;
 
-use super::coach_retest::{CoachRetest, CoachRetestBaseline, CoachRetestResult};
+use super::coach_retest::{
+    CoachRetest, CoachRetestBaseline, CoachRetestResult, straight_eighth_offbeat,
+};
 use super::coach_speed::CoachSpeedControls;
 use super::guidance::{
     DecisionGuidance, GuidanceAction, GuidanceOutcome, ObservedCounts, missing_prerequisite,
@@ -420,7 +422,8 @@ impl LearningDecision {
             changed.push(DifficultyDimension::Tempo);
         }
         if let MetronomeRequest::Set(metronome) = self.metronome
-            && metronome != current.metronome
+            && (metronome != current.metronome
+                || self.guidance.next.click_subdivision != current.click_subdivision)
         {
             changed.push(DifficultyDimension::Metronome);
         }
@@ -1052,6 +1055,7 @@ impl LearningPolicy for SteadyCoachPolicy {
             String::new(),
         );
         let mut finished = usable && (steady || final_check);
+        let mut retry_with_eighth_click = false;
         let remaining = if previous.is_some_and(|step| step.intent == PracticeIntent::Consolidate) {
             let baseline = previous.and_then(|step| step.coach_retest);
             let original = baseline.and_then(|baseline| {
@@ -1072,6 +1076,11 @@ impl LearningPolicy for SteadyCoachPolicy {
             });
             let takeaway = match verdict {
                 CoachRetest::Held => "Held. You can finish or play the full selection again.",
+                CoachRetest::TargetUnresolved
+                    if baseline.is_some_and(|baseline| baseline.assisted_target_on_time) =>
+                {
+                    "Still difficult. Retry the full selection with an eighth-note click and check whether the marked note stays on time."
+                }
                 CoachRetest::TargetUnresolved => {
                     "Still difficult. Retry the selection and place the marked note on its beat."
                 }
@@ -1097,15 +1106,35 @@ impl LearningPolicy for SteadyCoachPolicy {
             } else {
                 format!("Original-selection check complete. {takeaway}")
             };
+            if baseline.is_some_and(|baseline| baseline.assisted_target_on_time) {
+                next.explanation.summary.push_str(match verdict {
+                    CoachRetest::Held => " The marked note was also on time with the added click.",
+                    CoachRetest::TargetUnresolved => {
+                        " The marked note improved with the added click only (assisted)."
+                    }
+                    _ => " The marked note was on time with the added click (assisted).",
+                });
+                retry_with_eighth_click = verdict == CoachRetest::TargetUnresolved;
+            }
             finished = true;
             0
         } else if let Some(previous) = previous
             && let PracticeScope::Section(range) = previous.scope
         {
             next.coach_retest = previous.coach_retest;
+            if let Some(baseline) = &mut next.coach_retest
+                && baseline.eighth_click_assisted
+                && usable
+                && observation.conditions.metronome == MetronomeSupport::Subdivision
+                && observation.conditions.click_subdivision == 2
+                && baseline.target_on_time(observation) == Some(true)
+            {
+                baseline.assisted_target_on_time = true;
+            }
             if previous.guidance.success.remaining_attempts > 2 {
                 next.scope = PracticeScope::Section(range);
                 next.guidance.repeated_timing = previous.guidance.repeated_timing;
+                next.guidance.targeted_click = previous.guidance.targeted_click;
                 next.explanation.summary = if usable {
                     "Focused pass 2 of 2. Play the same bars once more.".into()
                 } else {
@@ -1119,9 +1148,28 @@ impl LearningPolicy for SteadyCoachPolicy {
                 next.guidance.repeated_timing = None;
                 next.guidance.action = GuidanceAction::HoldConditions;
                 next.guidance.outcome = GuidanceOutcome::Retest;
+                if let Some(baseline) = previous.coach_retest
+                    && baseline.eighth_click_assisted
+                {
+                    set_metronome_request(
+                        &mut next,
+                        baseline.original_metronome,
+                        baseline.original_subdivision,
+                    );
+                }
                 next.explanation.summary = if usable {
-                    "Focused block complete. Play the original selection once at the same tempo."
-                        .into()
+                    let mut summary =
+                        "Focused block complete. Play the original selection once at the same tempo."
+                            .to_string();
+                    if previous
+                        .coach_retest
+                        .is_some_and(|baseline| baseline.eighth_click_assisted)
+                    {
+                        summary.push_str(
+                            " Your original click is restored for this unassisted check.",
+                        );
+                    }
+                    summary
                 } else {
                     "The last focused pass did not count. Check the original selection once.".into()
                 };
@@ -1144,10 +1192,23 @@ impl LearningPolicy for SteadyCoachPolicy {
                 format!("bars {} into {}", range.start + 1, range.end + 1)
             };
             next.scope = PracticeScope::Section(range);
+            let eighth_click_assisted = !straight_eighth_click_active(observation.conditions)
+                && prior.is_some_and(|prior| {
+                    straight_eighth_offbeat(observation, &prior.note_timing, target, range)
+                });
             next.coach_retest = Some(CoachRetestBaseline {
                 attempt: observation.attempt,
                 target,
+                original_metronome: observation.conditions.metronome,
+                original_subdivision: observation.conditions.click_subdivision,
+                eighth_click_assisted,
+                assisted_target_on_time: false,
             });
+            if eighth_click_assisted {
+                set_metronome_request(&mut next, MetronomeSupport::Subdivision, 2);
+                next.guidance.targeted_click =
+                    Some(super::guidance::TargetedClick::StraightEighthOffbeats);
+            }
             next.guidance.action = GuidanceAction::HoldConditions;
             next.explanation.summary = format!("Focused pass 1 of {focused_passes}. Play {bars}.");
             finished = false;
@@ -1191,7 +1252,11 @@ impl LearningPolicy for SteadyCoachPolicy {
             (remaining > 0).then_some(observation.attempt + remaining as u64);
         if finished {
             next.intent = PracticeIntent::Complete;
-            next.guidance.action = GuidanceAction::Finish;
+            next.guidance.action = if retry_with_eighth_click {
+                GuidanceAction::RetryWithEighthClick
+            } else {
+                GuidanceAction::Finish
+            };
             next.guidance.outcome = GuidanceOutcome::Finish;
             if let Some(correction) = self.speed.correction(observation.conditions.bpm) {
                 next.explanation.summary.push(' ');
@@ -1224,6 +1289,39 @@ pub fn requested_tolerance(request: PrecisionRequest) -> Option<f64> {
     match request {
         PrecisionRequest::Hold => None,
         PrecisionRequest::SetToleranceMs(tolerance) => Some(tolerance),
+    }
+}
+
+/// Whether the active click grid already supplies the marked half-beat click.
+/// Triplet grids (`Subdivision/3`) sound at thirds of a beat, not at the
+/// straight eighth, so they do not count as already supporting it.
+fn straight_eighth_click_active(conditions: PracticeConditions) -> bool {
+    conditions.metronome == MetronomeSupport::Subdivision
+        && conditions.click_subdivision > 1
+        && conditions.click_subdivision.is_multiple_of(2)
+}
+
+fn set_metronome_request(
+    decision: &mut LearningDecision,
+    support: MetronomeSupport,
+    subdivision: u8,
+) {
+    let subdivision = subdivision.max(1);
+    let changed = decision.guidance.next.metronome != support
+        || decision.guidance.next.click_subdivision != subdivision;
+    decision.metronome = MetronomeRequest::Set(support);
+    decision.guidance.next.metronome = support;
+    decision.guidance.next.click_subdivision = subdivision;
+    if changed
+        && !decision
+            .guidance
+            .changed
+            .contains(&super::guidance::ConditionChange::Metronome)
+    {
+        decision
+            .guidance
+            .changed
+            .push(super::guidance::ConditionChange::Metronome);
     }
 }
 
@@ -1442,6 +1540,128 @@ mod tests {
             session.observe(&check).unwrap().intent,
             PracticeIntent::Complete
         );
+    }
+
+    #[test]
+    fn steady_coach_adds_eighth_click_only_when_needed_and_restores_exact_support() {
+        use crate::learning::{NoteTimingOutcome, NoteTimingRecord, PatternNote};
+        use crate::{Articulation, Hand, Instrument};
+
+        for (initial_support, initial_subdivision, should_add) in [
+            (MetronomeSupport::Off, 1, true),
+            (MetronomeSupport::Click, 1, true),
+            (MetronomeSupport::Subdivision, 2, false),
+            (MetronomeSupport::Subdivision, 3, true),
+            (MetronomeSupport::Subdivision, 4, false),
+        ] {
+            let mut session =
+                crate::learning::LearningSession::new(SteadyCoachPolicy::default(), config())
+                    .unwrap();
+            let make_pass = |attempt, support, subdivision| {
+                let mut pass = observation(attempt, 80.0, support, 14, 16);
+                pass.performed_bars = vec![0, 2];
+                pass.conditions.click_subdivision = subdivision;
+                pass.canonical.late = 2;
+                pass.note_timing = vec![
+                    NoteTimingRecord {
+                        bar: 2,
+                        offset_micro_beats: 0,
+                        instrument: Instrument::Snare,
+                        outcome: NoteTimingOutcome::OnTime,
+                        count: 1,
+                        authored_order: 0,
+                    },
+                    NoteTimingRecord {
+                        bar: 2,
+                        offset_micro_beats: 500_000,
+                        instrument: Instrument::Snare,
+                        outcome: NoteTimingOutcome::Late,
+                        count: 1,
+                        authored_order: 1,
+                    },
+                    NoteTimingRecord {
+                        bar: 2,
+                        offset_micro_beats: 1_000_000,
+                        instrument: Instrument::Snare,
+                        outcome: NoteTimingOutcome::OnTime,
+                        count: 1,
+                        authored_order: 2,
+                    },
+                ];
+                pass.patterns = vec![crate::learning::BarPattern {
+                    bar: 2,
+                    signature: crate::learning::PatternSignature::Musical(
+                        crate::learning::MusicalPattern {
+                            meter_numerator: 4,
+                            meter_denominator: 4,
+                            bar_micro_beats: 4_000_000,
+                            notes: (0..8)
+                                .map(|slot| PatternNote {
+                                    offset_micro_beats: slot * 500_000,
+                                    instrument: Instrument::Snare,
+                                    articulation: Articulation::Unspecified,
+                                    accent: false,
+                                    velocity: 96,
+                                    hand: Hand::Unknown,
+                                })
+                                .collect(),
+                        },
+                    ),
+                }];
+                pass
+            };
+
+            let first = make_pass(1, initial_support, initial_subdivision);
+            let second = make_pass(2, initial_support, initial_subdivision);
+            session.observe(&first).unwrap();
+            let focused = session.observe(&second).unwrap();
+            assert_eq!(focused.scope, PracticeScope::Section(BarRange::new(2, 2)));
+            assert_eq!(
+                focused.guidance.targeted_click,
+                should_add.then_some(super::super::guidance::TargetedClick::StraightEighthOffbeats)
+            );
+            assert_eq!(
+                focused.guidance.next.click_subdivision,
+                if should_add { 2 } else { initial_subdivision }
+            );
+            if should_add {
+                assert_eq!(
+                    focused.metronome,
+                    MetronomeRequest::Set(MetronomeSupport::Subdivision)
+                );
+                assert!(
+                    focused
+                        .guidance
+                        .next_text()
+                        .contains("Count 1 and 2 and. I’ll play the offbeats this time.")
+                );
+            } else {
+                assert_eq!(focused.metronome, MetronomeRequest::Hold);
+            }
+
+            let focused_support = if should_add {
+                MetronomeSupport::Subdivision
+            } else {
+                initial_support
+            };
+            let focused_subdivision = if should_add { 2 } else { initial_subdivision };
+            let mut focus = make_pass(3, focused_support, focused_subdivision);
+            focus.performed_bars = vec![2];
+            session.observe(&focus).unwrap();
+            focus.attempt = 4;
+            let retest = session.observe(&focus).unwrap();
+            assert_eq!(retest.intent, PracticeIntent::Consolidate);
+            assert_eq!(retest.guidance.next.metronome, initial_support);
+            assert_eq!(retest.guidance.next.click_subdivision, initial_subdivision);
+            assert_eq!(
+                retest.metronome,
+                if should_add {
+                    MetronomeRequest::Set(initial_support)
+                } else {
+                    MetronomeRequest::Hold
+                }
+            );
+        }
     }
 
     #[test]
