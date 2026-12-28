@@ -49,33 +49,17 @@ pub(super) fn parse_lesson(json: &str) -> Option<FollowupLesson> {
         .get("target")
         .and_then(|target| target.get("bar"))
         .and_then(|bar| bar.as_u64())
-        .or_else(|| {
-            value
-                .get("focus")
-                .and_then(|focus| focus.get("bar"))
-                .and_then(|bar| bar.as_u64())
-        })
-        .or_else(|| {
-            value
-                .get("focus")
-                .and_then(|focus| focus.get("bar"))
-                .and_then(|bar| bar.as_u64())
-        })
         .map(|bar| bar as usize);
     let retest = value.get("retest");
     let retest_status = retest
         .and_then(|retest| retest.get("status"))
         .and_then(|status| status.as_str())
         .map(str::to_owned);
+    // Only the settled retest carries the check outcome. The whole-run
+    // evidence offset is not evidence of the target's direction.
     let signed_movement_ms = retest
         .and_then(|retest| retest.get("signed_movement_ms"))
-        .and_then(|v| v.as_f64())
-        .or_else(|| {
-            value
-                .get("evidence")
-                .and_then(|evidence| evidence.get("signed_movement_ms"))
-                .and_then(|v| v.as_f64())
-        });
+        .and_then(|v| v.as_f64());
     let support = value.get("support");
     let metronome = support
         .and_then(|support| support.get("metronome"))
@@ -109,29 +93,39 @@ pub(super) fn followup_hint(lesson: &FollowupLesson, now_ms: f64) -> Option<Foll
         return None;
     }
     let status = lesson.retest_status.as_deref()?;
-    let eighth_click = lesson.metronome && lesson.subdivision >= 2;
+    let click_label = |subdivision: u8| -> &'static str {
+        match subdivision {
+            2 => "eighth-note click",
+            4 => "sixteenth-note click",
+            _ => "extra click",
+        }
+    };
+    let supported = lesson.metronome && lesson.subdivision >= 2;
     match status {
-        // Held only with the added eighth-note click: offer the original click.
-        "held" if eighth_click => Some(FollowupHint {
+        // Held only with added click support: offer the original click once.
+        "held" if supported => Some(FollowupHint {
             text: format!(
-                "Last time you needed the eighth-note click at {} BPM. Let\u{2019}s try the original click once.",
+                "Last time you needed the {} at {} BPM. Let\u{2019}s try the original click once.",
+                click_label(lesson.subdivision),
                 format_bpm(lesson.bpm)
             ),
             bpm: lesson.bpm,
             metronome: true,
             subdivision: 1,
         }),
-        "target_unresolved" | "still_difficult" | "other_errors" => {
+        // Only an unresolved target earns a reminder about the target. A held
+        // result or other-notes error is not a target failure claim.
+        "target_unresolved" => {
             let bar = lesson.bar? + 1;
             let direction = match lesson.signed_movement_ms {
                 Some(signed) if signed <= -DIRECTION_MIN_MS => "early",
                 Some(signed) if signed >= DIRECTION_MIN_MS => "late",
                 _ => "unresolved",
             };
-            let support = if eighth_click {
-                " with the eighth-note click"
+            let support = if supported {
+                format!(" with the {}", click_label(lesson.subdivision))
             } else {
-                ""
+                String::new()
             };
             if direction == "unresolved" {
                 Some(FollowupHint {
@@ -246,6 +240,35 @@ mod tests {
     }
 
     #[test]
+    fn other_errors_and_unconfirmed_direction_make_no_false_claim() {
+        let mut other = lesson();
+        other.retest_status = Some("other_errors".into());
+        assert!(
+            followup_hint(&other, 2_000_000.0).is_none(),
+            "other notes errors must not claim the target was early or late"
+        );
+
+        let mut no_direction = lesson();
+        no_direction.signed_movement_ms = None;
+        let hint = followup_hint(&no_direction, 2_000_000.0).unwrap();
+        assert_eq!(
+            hint.text,
+            "Last time bar 5 needed work. Let\u{2019}s check it in the full run."
+        );
+        assert!(!hint.text.contains("early"));
+        assert!(!hint.text.contains("late"));
+
+        let mut sixteenth = lesson();
+        sixteenth.retest_status = Some("held".into());
+        sixteenth.subdivision = 4;
+        let hint = followup_hint(&sixteenth, 2_000_000.0).unwrap();
+        assert_eq!(
+            hint.text,
+            "Last time you needed the sixteenth-note click at 70 BPM. Let\u{2019}s try the original click once."
+        );
+    }
+
+    #[test]
     fn parse_reads_compact_contract_and_rejects_malformed_json() {
         let json = serde_json::json!({
             "completed_at_ms": 1_000_000.0,
@@ -263,6 +286,17 @@ mod tests {
         assert!(
             hint.text
                 .contains("bar 5 was early with the eighth-note click")
+        );
+        let mut without_retest_direction = json.clone();
+        without_retest_direction["retest"]["signed_movement_ms"] = serde_json::Value::Null;
+        let parsed = parse_lesson(&without_retest_direction.to_string()).unwrap();
+        assert_eq!(parsed.signed_movement_ms, None);
+        assert!(
+            !followup_hint(&parsed, 2_000_000.0)
+                .unwrap()
+                .text
+                .contains("early"),
+            "whole-run evidence offset is not target direction evidence"
         );
         assert!(parse_lesson("not json").is_none());
         assert!(parse_lesson("{}").is_none());

@@ -2128,34 +2128,86 @@ test('the stored lesson becomes a fresh follow-up check, outranks the clue, and 
       schemaVersion: 1,
       mode: 'performance',
     });
+    // A second comparable clue at the fresh-start tempo proves the same slot
+    // remains available after Start fresh.
+    await (window as any).rudiment.saveSession({
+      id: 'c11b-clue-60',
+      endedAt: new Date(Date.now() - 30_000).toISOString(),
+      exerciseId: lesson.material.exercise_id,
+      exerciseTitle: 'Imported exercise',
+      exerciseHash: lesson.material.content_hash,
+      bpm: 60,
+      inputMode: 'midi',
+      scoringVersion: 'v4',
+      toleranceMs: 60,
+      latencyMs: 0,
+      summary: {
+        score: 90,
+        matched: 14,
+        expected: 16,
+        missed: 2,
+        extras: 0,
+        wrong_instrument: 0,
+        mean_abs_error_ms: 20,
+        signed_mean_error_ms: 8,
+        timing_consistency_ms: 10,
+        scoring_version: 'v4',
+        results: [],
+      },
+      observed,
+      schemaVersion: 1,
+      mode: 'performance',
+    });
   }, savedLesson);
   await page.reload();
   await expect.poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.())).toBe('adaptive-kit');
+  // Start from a clearly different context: displaying the hint must not
+  // change tempo or click before the player starts the check.
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
+  await page.locator('#metronome-popover .metronome-enabled input').uncheck();
+  await page.getByLabel('Close metronome settings').click();
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   const reloadedCoach = page.getByRole('button', { name: 'Coach', exact: true });
   if ((await reloadedCoach.getAttribute('aria-pressed')) !== 'true') await reloadedCoach.click();
   await expect(page.locator('.coach-followup')).toContainText(
     'Last time bar 3 was late. Let’s check it in the full run.',
     { timeout: 15_000 },
   );
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   // One ranked entry slot: the seeded Performance clue does not stack beside it.
   await expect(page.locator('.coach-clue')).toHaveCount(0);
 
-  // Start fresh ignores the hint for this entry without deleting history; the
-  // ordinary Performance clue remains available in the same slot.
+  // Coach off clears the reminder without leaving stored context applied.
+  await reloadedCoach.click();
+  await expect(page.locator('.coach-followup')).toHaveCount(0);
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
+  await reloadedCoach.click();
+  await expect(page.locator('.coach-followup')).toContainText('Last time bar 3 was late.', { timeout: 15_000 });
+
+  // Start fresh ignores the hint for this entry without deleting history or
+  // changing the player's tempo and click; the Performance clue remains in
+  // the same slot.
   await page.getByRole('button', { name: 'Start fresh' }).click();
   await expect(page.locator('.coach-followup')).toHaveCount(0);
+  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await expect(page.locator('.coach-clue')).toContainText('2 misses', { timeout: 15_000 });
+  await page.locator('#visual-metronome').click();
+  await expect(page.locator('#metronome-popover .metronome-enabled input')).not.toBeChecked();
+  await page.getByLabel('Close metronome settings').click();
   const historyStillStored = await page.evaluate(async (material) => {
     return Boolean(await (window as any).rudiment.loadLatestCoachLesson(material));
   }, savedLesson.material);
   expect(historyStillStored).toBe(true);
 
-  // Re-enter Coach, run a fresh clean full check, and the reminder retires.
+  // Re-enter Coach, accept the hint by starting, and run a fresh clean full
+  // check. The stored tempo and click are applied at Start, then retire it.
   await reloadedCoach.click();
   await reloadedCoach.click();
   await expect(page.locator('.coach-followup')).toContainText('Last time bar 3 was late.', { timeout: 15_000 });
   await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
   expect(
     await drivePasses(page, {
       passes: 2,

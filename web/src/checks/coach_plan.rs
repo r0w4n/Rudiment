@@ -8,7 +8,7 @@ fn coach_plan_names_the_exact_selection_tempo_and_first_objective() {
     assert_eq!(plan.headline(), "Bars 2, 5 \u{00b7} 70 BPM");
     assert_eq!(
         plan.detail(),
-        "Practice, no stars. Coach listens from the first hit. Play more to confirm, or focus a bar when offered."
+        "Practice, no stars. Coach listens from the first hit. Play more to confirm, or focus the selected bars when offered."
     );
     assert!(
         !plan.headline().contains("2\u{2013}5"),

@@ -35,7 +35,7 @@ impl CoachPlan {
         let objective = if all_bars {
             "Coach listens from the first hit. Play more to confirm, or focus a bar when offered."
         } else {
-            "Coach listens from the first hit. Play more to confirm, or focus a bar when offered."
+            "Coach listens from the first hit. Play more to confirm, or focus the selected bars when offered."
         };
         Self {
             bars,

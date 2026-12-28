@@ -1197,8 +1197,10 @@ fn App() -> impl IntoView {
     // C11b: one actionable follow-up check from the latest lesson, occupying
     // the single entry slot ahead of the C10 Performance clue.
     let coach_followup = RwSignal::new(None::<String>);
+    let coach_followup_context = RwSignal::new(None::<crate::coach_followup::FollowupHint>);
+    let coach_followup_setup_change = RwSignal::new(false);
     let coach_followup_dismissed = RwSignal::new(false);
-    let coach_followup_request: Rc<Cell<u64>> = Rc::new(Cell::new(0));
+    let coach_followup_request = RwSignal::new(0u64);
     let coach_lesson_save = RwSignal::new(None::<coach_lesson::CoachLessonSave>);
     let coach_recap_request = RwSignal::new(0u64);
     let coach_history_forgetting = RwSignal::new(false);
@@ -1962,8 +1964,7 @@ fn App() -> impl IntoView {
         // A focused trial also observes its reassessment attempt when the
         // restored full selection makes the run a performance; the diagnosis
         // prompt itself stays practice-only.
-        if adaptive_mode.get_untracked()
-            && (app_mode.get_untracked() == AppMode::Practice || trial_active)
+        if (app_mode.get_untracked() == AppMode::Practice || trial_active)
             && !adaptive_session_active.get_untracked()
             && (diagnosis_enabled || trial_active)
         {
@@ -2413,8 +2414,7 @@ fn App() -> impl IntoView {
             // scorer; it adds no scheduler and no second ledger.
             let expected_per_repetition =
                 expanded_sequence_scoring_hits(&current_exercise, &sequence, 1).len();
-            let continuous_diagnosis = if adaptive_mode.get_untracked()
-                && !repeat_enabled
+            let continuous_diagnosis = if !repeat_enabled
                 && repetition == Repetition::Continuous
                 && app_mode.get_untracked() == AppMode::Practice
                 && !adaptive_session_for_launch.get_untracked()
@@ -3923,7 +3923,11 @@ fn App() -> impl IntoView {
         if let Some(previous) = previous
             && previous != comparison
         {
-            end_coach_for_setup_change();
+            if coach_followup_setup_change.get_untracked() {
+                coach_followup_setup_change.set(false);
+            } else {
+                end_coach_for_setup_change();
+            }
         }
         comparison
     });
@@ -3946,8 +3950,9 @@ fn App() -> impl IntoView {
     let stop_for_toggle = stop_for_navigation.clone();
     let coach_clue_for_toggle = coach_clue;
     let coach_followup_for_toggle = coach_followup;
+    let coach_followup_context_for_toggle = coach_followup_context;
     let coach_followup_dismissed_for_toggle = coach_followup_dismissed;
-    let coach_followup_request_for_toggle = coach_followup_request.clone();
+    let coach_followup_request_for_toggle = coach_followup_request;
     let coach_clue_entry_for_toggle = coach_clue_entry_active;
     let coach_clue_request_for_toggle = coach_clue_request.clone();
     let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
@@ -3957,9 +3962,13 @@ fn App() -> impl IntoView {
         // startup history replay.
         coach_clue_request_for_toggle.set(coach_clue_request_for_toggle.get().wrapping_add(1));
         coach_clue_entry_for_toggle.set(enable);
-        coach_followup_request_for_toggle
-            .set(coach_followup_request_for_toggle.get().wrapping_add(1));
+        coach_followup_request_for_toggle.set(
+            coach_followup_request_for_toggle
+                .get_untracked()
+                .wrapping_add(1),
+        );
         coach_followup_for_toggle.set(None);
+        coach_followup_context_for_toggle.set(None);
         coach_followup_dismissed_for_toggle.set(false);
         if !enable {
             coach_recap_request.update(|request| *request = request.wrapping_add(1));
@@ -4174,7 +4183,8 @@ fn App() -> impl IntoView {
     // Performance clue and applies the stored check context to the next Start.
     // "Start fresh" ignores the hint for this entry without deleting history.
     let coach_followup_effect = coach_followup;
-    let coach_followup_request_for_effect = coach_followup_request.clone();
+    let coach_followup_context_for_effect = coach_followup_context;
+    let coach_followup_request_for_effect = coach_followup_request;
     Effect::new(move |_| {
         let dismissed = coach_followup_dismissed.get();
         let profile = profile_registry.get();
@@ -4212,30 +4222,33 @@ fn App() -> impl IntoView {
             coach_followup_effect.set(None);
             return;
         }
-        let token = coach_followup_request_for_effect.get().wrapping_add(1);
+        let token = coach_followup_request_for_effect
+            .get_untracked()
+            .wrapping_add(1);
         coach_followup_request_for_effect.set(token);
         let bars = current_sequence.bars().to_vec();
         let exercise_for_effect = current_exercise.clone();
-        let request_for_read = coach_followup_request_for_effect.clone();
+        let request_for_read = coach_followup_request_for_effect;
         spawn_local(async move {
             let hint = coach_lesson::latest_lesson_followup(&exercise_for_effect, &bars).await;
-            if request_for_read.get() != token {
+            if request_for_read.get_untracked() != token {
                 return;
             }
             if let Some(hint) = hint {
+                // Show the reminder only. The stored tempo/click context is
+                // applied when the player starts the check, never on display.
+                coach_followup_context_for_effect.set(Some(hint.clone()));
                 coach_followup_effect.set(Some(hint.text));
-                bpm.set(hint.bpm);
-                if adaptive_mode.get_untracked() {
-                    adaptive_original_bpm.set(hint.bpm);
-                }
-                metronome.set(hint.metronome);
-                subdivision.set(hint.subdivision.max(1));
             } else {
+                coach_followup_context_for_effect.set(None);
                 coach_followup_effect.set(None);
             }
         });
     });
+    let start_fresh_request = coach_followup_request;
     let start_fresh_from_followup = move |_| {
+        start_fresh_request.set(start_fresh_request.get_untracked().wrapping_add(1));
+        coach_followup_context.set(None);
         coach_followup.set(None);
         coach_followup_dismissed.set(true);
     };
@@ -4359,6 +4372,10 @@ fn App() -> impl IntoView {
     let adaptive_controller_for_start = adaptive_controller.clone();
     let pending_speed_for_start = pending_speed_check.clone();
     let speed_prior_for_start = speed_prior_context.clone();
+    let coach_followup_for_start = coach_followup;
+    let coach_followup_context_for_start = coach_followup_context;
+    let coach_followup_setup_change_for_start = coach_followup_setup_change;
+    let coach_followup_request_for_start = coach_followup_request;
     let start_new_run: StartRun = {
         let launch = launch_run.clone();
         let carried_gap_bars_for_start = carried_gap_bars;
@@ -4382,7 +4399,30 @@ fn App() -> impl IntoView {
             // A new run starts with a fresh dismissal scope; the previous run's
             // suppressed section must not silence this one.
             diagnosis_run_dismissed.set(None);
-            coach_followup.set(None);
+            let followup = coach_followup_context_for_start.get_untracked();
+            coach_followup_for_start.set(None);
+            coach_followup_context_for_start.set(None);
+            coach_followup_request_for_start.set(
+                coach_followup_request_for_start
+                    .get_untracked()
+                    .wrapping_add(1),
+            );
+            if adaptive_mode.get_untracked()
+                && let Some(hint) = followup
+            {
+                let hint_subdivision = hint.subdivision.max(1);
+                // Applying the stored click support is part of accepting the
+                // hint, not a player setup edit that should end the new run.
+                if metronome.get_untracked() != hint.metronome
+                    || subdivision.get_untracked().max(1) != hint_subdivision
+                {
+                    coach_followup_setup_change_for_start.set(true);
+                }
+                bpm.set(hint.bpm);
+                adaptive_original_bpm.set(hint.bpm);
+                metronome.set(hint.metronome);
+                subdivision.set(hint_subdivision);
+            }
             // A fresh start begins the gap cycle at its first bar; retry and
             // chunk history belongs to the previous activity (D5).
             carried_gap_bars_for_start.set(0);
@@ -6885,7 +6925,6 @@ fn App() -> impl IntoView {
               // precision, never offers an automated cycle (that is part 2),
               // and routes practice through the existing manual bar selection.
               {coach_prompts::diagnosis_view(coach_prompts::DiagnosisInputs {
-                adaptive_mode,
                 diagnosis_prompt,
                 trial_begin_view,
                 pending_trial_view,
@@ -6896,7 +6935,6 @@ fn App() -> impl IntoView {
                 diagnosis_run_dismissed,
               })}
               {coach_prompts::trial_view(coach_prompts::TrialInputs {
-                adaptive_mode,
                 trial_prompt,
                 trial_session_view,
                 save_diagnosis_view,

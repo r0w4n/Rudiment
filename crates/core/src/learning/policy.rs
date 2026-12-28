@@ -1068,13 +1068,20 @@ impl LearningPolicy for SteadyCoachPolicy {
                 attempts.insert(pass.attempt);
             }
             let attempts = attempts.len();
-            let clean_streak = usize::from(usable && latest.is_some_and(clean))
-                + usize::from(
-                    usable
-                        && prior.is_some()
-                        && latest.is_some_and(clean)
-                        && prior.is_some_and(clean),
-                );
+            // Consecutive clean full passes, latest first. Every comparable
+            // attempt counts in the streak, including an inconclusive or
+            // zero-match pass: those break the streak instead of being skipped.
+            let mut streak_seen = std::collections::BTreeSet::new();
+            let clean_streak = state
+                .attempts()
+                .iter()
+                .rev()
+                .filter(|pass| pass.matches_comparison(observation))
+                .filter(|pass| streak_seen.insert(pass.attempt))
+                .take_while(|pass| {
+                    pass.outcome.is_settled() && pass.canonical.matched() > 0 && clean(pass)
+                })
+                .count();
             let early_slowdown = self
                 .speed
                 .slower(state, observation, config.difficulty_accuracy_pct, false)
@@ -1344,12 +1351,10 @@ impl LearningPolicy for SteadyCoachPolicy {
             // evidence before it is claimed as repeated.
             let observed = next.guidance.observation_text();
             next.explanation.summary = if latest.is_some_and(clean) {
-                format!(
-                    "First pass clean: {observed} Play again to confirm when you want, or finish here."
-                )
+                format!("First pass clean: {observed} Play again to finish the check.")
             } else {
                 format!(
-                    "First pass heard; Coach is listening: {observed} Play again to confirm when you want, or finish here."
+                    "First pass heard; Coach is listening: {observed} Play again to finish the check."
                 )
             };
             INITIAL_PASSES - passes_done
@@ -1359,8 +1364,7 @@ impl LearningPolicy for SteadyCoachPolicy {
         next.guidance.success.next_checkpoint_attempt =
             (remaining > 0).then_some(observation.attempt + remaining as u64);
         next.guidance.success_note = (remaining > 0).then(|| {
-            "Coach listens from the first pass. Another pass only raises confidence; finish whenever you want."
-                .to_string()
+            "Coach listens from the first pass. A second pass finishes the check.".to_string()
         });
         if finished {
             next.intent = PracticeIntent::Complete;
@@ -1554,6 +1558,22 @@ mod tests {
         );
         assert_eq!(first.guidance.observation_text(), "14 of 16 on time.");
         assert_eq!(first.guidance.action, GuidanceAction::RepeatSame);
+        // Recovery A copy: the first pass cannot finish without a Finish
+        // control, so it must not promise finishing here.
+        assert!(
+            !first.explanation.summary.contains("finish here"),
+            "first pass must not promise an unavailable finish: {}",
+            first.explanation.summary
+        );
+        assert!(
+            first
+                .guidance
+                .success_text()
+                .contains("A second pass finishes the check."),
+            "first pass states what the next pass does: {}",
+            first.guidance.success_text()
+        );
+        assert!(!first.guidance.success_text().contains("whenever you want"));
     }
 
     #[test]
@@ -1692,6 +1712,61 @@ mod tests {
         assert_eq!(miss.intent, PracticeIntent::Repeat);
         assert_eq!(miss.scope, PracticeScope::FullSelection);
         assert!(!miss.explanation.summary.contains("held twice"));
+    }
+
+    #[test]
+    fn steady_coach_speed_check_breaks_the_clean_streak_on_an_uncounted_attempt() {
+        let policy = SteadyCoachPolicy {
+            speed: CoachSpeedControls {
+                failures_before_slowing: 3,
+                slowdown_bpm: 10.0,
+                ..Default::default()
+            },
+            speed_check: Some(CoachSpeedCheck {
+                target_bpm: 75.0,
+                prior_bpm: 70.0,
+            }),
+        };
+        let mut session = crate::learning::LearningSession::new(policy, config()).unwrap();
+        let clean = session
+            .observe(&observation(1, 75.0, MetronomeSupport::Click, 16, 16))
+            .unwrap();
+        assert_eq!(clean.intent, PracticeIntent::Repeat);
+        // A zero-match pass between two clean passes must not be skipped. It
+        // breaks the streak, so the third attempt cannot claim "held twice".
+        let zero = session
+            .observe(&observation(2, 75.0, MetronomeSupport::Click, 0, 16))
+            .unwrap();
+        assert_eq!(zero.intent, PracticeIntent::Repeat);
+        let third = session
+            .observe(&observation(3, 75.0, MetronomeSupport::Click, 16, 16))
+            .unwrap();
+        assert_eq!(third.intent, PracticeIntent::Complete);
+        assert!(!third.explanation.summary.contains("held twice"));
+        assert!(
+            third
+                .explanation
+                .summary
+                .contains("Last demonstrated tempo: 70 BPM")
+        );
+        assert_eq!(
+            third.guidance.speed_offer.map(|offer| offer.kind),
+            Some(CoachSpeedOfferKind::Revisit)
+        );
+
+        // An incomplete/aborted attempt also breaks a clean streak.
+        let mut aborted_session = crate::learning::LearningSession::new(policy, config()).unwrap();
+        aborted_session
+            .observe(&observation(1, 75.0, MetronomeSupport::Click, 16, 16))
+            .unwrap();
+        let mut aborted = observation(2, 75.0, MetronomeSupport::Click, 16, 16);
+        aborted.outcome = AttemptOutcome::Aborted;
+        aborted_session.observe(&aborted).unwrap();
+        let third = aborted_session
+            .observe(&observation(3, 75.0, MetronomeSupport::Click, 16, 16))
+            .unwrap();
+        assert_eq!(third.intent, PracticeIntent::Complete);
+        assert!(!third.explanation.summary.contains("held twice"));
     }
 
     #[test]
