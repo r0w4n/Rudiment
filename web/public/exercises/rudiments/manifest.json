@@ -2859,7 +2859,7 @@
     {
       "id": "pas04_multiple_bounce_roll",
       "title": "Multiple Bounce Roll",
-      "description": "PAS 4: Multiple Bounce Roll. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 4: Multiple Bounce Roll — scored hand-pulse timing. Each written R/L pulse is one stick landing with rebounds. Unlike F02 Singles - eighths, which scores every single stroke, this exercise scores only the landing of each hand pulse; rebound count and quality are not measured.",
       "difficulty": "Beginner",
       "exercise_type": "Rudiment",
       "technique_tags": [
@@ -2911,7 +2911,7 @@
         }
       ],
       "grace_note_count": 0,
-      "limitations": "Buzz-roll activation proxy: one note per stick activation. Sustain/rebound count and sound are not encoded or assessable.",
+      "limitations": "Scored hand-pulse timing proxy: one note per stick activation and landing. Rebound count, sustain and sound are not encoded or measured.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas04_multiple_bounce_roll",
@@ -2987,7 +2987,9 @@
           "tempo-benchmarks",
           "equipment"
         ]
-      }
+      },
+      "practice_cue": "On each hand pulse (every written R and L), play one relaxed multiple-bounce stroke and let the stick rebound. Timing proxy: each written pulse is scored on its stroke landing only, before play and regardless of how many rebounds follow. Rebound count and quality are not measured. Extra rebound hits count as extras and lower the score; use the unscored technique drill to work rebounds freely.",
+      "unscored_drill": "Technique drill (unscored): play the same hand pulses with free rebounds. Hits are not scored and no result is saved."
     },
     {
       "id": "pas05_triple_stroke_roll",
@@ -5482,7 +5484,7 @@
       "gm_notes": [
         38
       ],
-      "sha256": "23c9ebf55ea04744324f497ae7f03e96f61264cb335885e46c9996775a89d385",
+      "sha256": "e31c5b2860da802fcb783cbaba6967add8c97d7326f997035a88e68922941cb7",
       "note_count": 48,
       "pas_number": 19,
       "pas_family": "diddle",
@@ -5529,7 +5531,7 @@
         },
         {
           "tick": 720,
-          "hand": "R",
+          "hand": "L",
           "velocity": 110,
           "ornament": null
         },
@@ -5559,7 +5561,7 @@
         },
         {
           "tick": 1320,
-          "hand": "L",
+          "hand": "R",
           "velocity": 80,
           "ornament": null
         }
@@ -5609,8 +5611,8 @@
             "limb_count": 2,
             "simultaneous_hit_share": 0.0,
             "independent_patterns": 2,
-            "sticking_alternation": 0.595745,
-            "longest_same_hand_run": 2,
+            "sticking_alternation": 0.574468,
+            "longest_same_hand_run": 3,
             "flam_density": 0.0,
             "drag_density": 0.0,
             "velocity_spread": 0.23622,

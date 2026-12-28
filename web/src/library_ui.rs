@@ -400,7 +400,7 @@ pub(super) fn library_dialog(
                               library_open.set(false);
                               restore_library_focus();
                               load_bundled_from_library(&midi_url,&load_name,&load_id);
-                            }><strong>{item.title.clone()}</strong><small>{format!("{} · {} · {}",item.difficulty.label(),builtin_type(item),builtin_instruments(item))}</small><small>{item.description.clone()}</small></button>
+                            }><strong>{item.title.clone()}</strong><small>{format!("{} · {} · {}",item.difficulty.label(),builtin_type(item),builtin_instruments(item))}</small><small>{item.description.clone()}</small>{item.practice_cue.as_ref().map(|cue|view!{<small class="library-guidance">{cue.clone()}</small>})}</button>
                             <button class=move || if favourites.get().builtin.contains(&item.id){"library-favourite active"}else{"library-favourite"} aria-pressed=move || favourites.get().builtin.contains(&item.id).to_string() aria-label=move || if favourites.get().builtin.contains(&item.id){format!("Remove {} from favourites",item.title)}else{format!("Add {} to favourites",item.title)} on:click=move |event:web_sys::MouseEvent|{
                               event.stop_propagation();
                               favourites.update(|value|value.toggle_builtin(&item.id));
