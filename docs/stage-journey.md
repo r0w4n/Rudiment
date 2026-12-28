@@ -1,4 +1,4 @@
-# Zero to Hero published stages 0–3 (Z03a, #718)
+# Zero to Hero published stages (Z03a, #718; stages 4+ published incrementally)
 
 The existing Learning Paths overview now shows a **Zero to Hero** card after
 the five focused paths. Its Continue button opens the published route through
@@ -8,21 +8,22 @@ paths in `learning_paths()` are unchanged.
 
 ## Published route
 
-Stages 0–3 resolve from Z01 through Z02:
+Stages 0–4 resolve from Z01 through Z02:
 
-| Stage | Title | Primary occurrences | Named outcomes |
-| ---: | --- | ---: | --- |
-| 0 | Pulse | 1 | even quarter-note pulse (F01) |
-| 1 | Subdivisions | 13 | eighths, triplets, sixteenths, doubles, transitions |
-| 2 | Rests and feet | 14 | counting rests/offbeats, quarter-kick anchor, limb reading |
-| 3 | Backbeat | 9 | quarter/eighth backbeat, kick variation, ghost dynamics |
+| Stage | Title                     | Primary occurrences | Named outcomes                                                                               |
+| ----: | ------------------------- | ------------------: | -------------------------------------------------------------------------------------------- |
+|     0 | Pulse                     |                   1 | even quarter-note pulse (F01)                                                                |
+|     1 | Subdivisions              |                  13 | eighths, triplets, sixteenths, doubles, transitions                                          |
+|     2 | Rests and feet            |                  14 | counting rests/offbeats, quarter-kick anchor, limb reading                                   |
+|     3 | Backbeat                  |                   9 | quarter/eighth backbeat, kick variation, ghost dynamics                                      |
+|     4 | Displacement and dynamics |                  46 | accent displacement, isolated soft-stroke bridge, kit ghost transfer, rudiment consolidation |
 
-The route has 38 occurrence steps: 37 distinct primary IDs plus one explicit
+The route has 84 occurrence steps (stages 0–4; Z04a adds the stage 4 soft-stroke bridge): 37 distinct primary IDs plus one explicit
 return, `stage-3-f07-foot-anchor-return` (F07 revisited in stage 3 with the
 documented changed demand of holding the foot anchor while counting the
 backbeat). It uses three prepared stage-1 PAS entries (PAS01, PAS04, PAS06),
 not a PAS sweep. No held-out assessment (`s04_eighth_displacement_assessment`),
-optional warm-up, unseen form or future stage 4–10 occurrence enters the
+optional warm-up, unseen form or future stage 5–10 occurrence enters the
 published route.
 
 ## Evidence and flow coverage
@@ -44,12 +45,16 @@ Focused Rust tests cover:
 cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
 ```
 
-Expected: 11 passed (Z02 tests plus the two Z03a golden/flow tests).
+Expected: 15 passed (Z02 tests plus the two Z03a golden/flow tests).
+
+Stage 4 soft-stroke studies author ghost (45) and tap (80) velocity layers. When live
+velocity evidence or pad calibration is unavailable, dynamics assessment reports
+`Unavailable` and is never penalised; the studies remain timing-only practice.
 
 ## Z03b stage map, per-skill evidence and accessible override (#719)
 
 Opening Zero to Hero now shows the stage map from
-`stage_programme::stage_map_view`: only published stages (0–3 now; later
+`stage_programme::stage_map_view`: only published stages (0–4 now; later
 publication grows the same view without UI changes), the current
 recommendation and its reasons, missing outcome evidence, per-stage named
 outcomes and skill focus, and a separate pool-wide weighted skill-mastery
