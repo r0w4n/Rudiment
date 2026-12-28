@@ -379,13 +379,13 @@
         }
       ],
       "focus_skill_tags": ["groove", "reading"],
-      "first_teaching_ids": [],
-      "consolidation_application_ids": [],
-      "evidence": ["The catalogue remains 4/4 only; triplet shuffle intro in stage 7 is not a compound-meter study."],
-      "unseen_evidence": true,
-      "missing_outcomes": [
-        "No catalogue exercise in compound meter (6/8, 12/8 or other non-4/4 meter) supplies this stage."
+      "first_teaching_ids": ["c01_six_eight_pulse_grouping"],
+      "consolidation_application_ids": ["c02_six_eight_rest_reading", "c03_six_eight_kit_backing"],
+      "evidence": [
+        "Original 6/8 studies c01-c03 now supply compound-meter pulse grouping, rest reading and prepared kit backing evidence. The stage 7 G05 shuffle revisit is not 6/8 and does not supply a swing-repertoire study."
       ],
+      "unseen_evidence": true,
+      "missing_outcomes": ["No swing-repertoire study yet; the G05 shuffle revisit is not a swing repertoire study."],
       "minimum_budget": {
         "first_teaching": 1,
         "consolidation_application": 0,
@@ -1444,6 +1444,33 @@
       "outcome_key": "feel-triplet-shuffle",
       "family": "contrasting-feel-groove",
       "reason": "Primary consolidation application for stage 7 outcome feel-triplet-shuffle."
+    },
+    {
+      "id": "c01_six_eight_pulse_grouping",
+      "disposition": "primary",
+      "stage": 8,
+      "role": "first_teaching",
+      "outcome_key": "compound-meter",
+      "family": "compound-pulse-and-phrase",
+      "reason": "First 6/8 study: two dotted-quarter pulses with six eighth positions and the bridge from F03 triplet groups."
+    },
+    {
+      "id": "c02_six_eight_rest_reading",
+      "disposition": "primary",
+      "stage": 8,
+      "role": "consolidation_application",
+      "outcome_key": "compound-meter",
+      "family": "compound-pulse-and-phrase",
+      "reason": "Consolidates the 6/8 pulse with explicit reading rests against the dotted-pulse hat anchor."
+    },
+    {
+      "id": "c03_six_eight_kit_backing",
+      "disposition": "primary",
+      "stage": 8,
+      "role": "consolidation_application",
+      "outcome_key": "compound-meter",
+      "family": "compound-pulse-and-phrase",
+      "reason": "Applies 6/8 pulse and rest reading to a prepared kit backing with a displaced snare consolidation."
     }
   ],
   "revisits": [
@@ -1542,12 +1569,7 @@
     }
   ],
   "dependencies": [
-    "Stage 1 assumes the stage 0 quarter pulse; stage 2 adds rests and feet after pulse and subdivision readiness.",
-    "Stage 3 backbeat assumes the stage 1 eighth subdivision and stage 2 foot anchor (F07 or equivalent).",
-    "Stage 4 displacement and dynamics assumes stage 1 subdivisions and stage 2 counting through rests.",
-    "Stage 5 phrases and fills assumes stage 3 backbeat and G03 ghost dynamics before G04 fill recovery.",
-    "Stage 6 independent systems uses L01/L02 reading systems and L03 nested cycles before the W06-W08 pyramids.",
-    "Stages 8-10 depend on compound-meter, comping and ensemble material that is not present in the catalogue."
+    "Stage 8 has original 6/8 compound-meter studies but lacks the swing-repertoire family; stages 9-10 depend on comping and ensemble material that is not present in the catalogue."
   ],
   "scope_limits": [
     "Z01 is an editorial mapping and audit only: it adds no playable path, no catalogue MIDI, no scoring change and no Coach file change.",

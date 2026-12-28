@@ -2211,8 +2211,9 @@ mod tests {
         // the four G04/G05 fill, phrase and contrasting-feel grooves (#480)
         // the three Z04a soft-stroke/kit-transfer studies (#720), the four
         // Z04b fill-recovery studies (#721), the four Z04d independent-foot
-        // studies (#723) and the four Z04e feel/orchestration studies (#724).
-        assert_eq!(entries.len(), 70);
+        // studies (#723), the four Z04e feel/orchestration studies (#724)
+        // and the three Z05a compound-meter studies (#725).
+        assert_eq!(entries.len(), 73);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
