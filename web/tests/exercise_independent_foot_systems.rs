@@ -7,8 +7,8 @@
 //! guidance, and that mutations collapsing the new foot limb are rejected.
 
 use rudiment_core::authoring::{
-    AuthoringCatalogue, ExerciseAuthoringProfile, Limb, LineRole, Meter, validate_catalogue,
-    validate_profile,
+    AuthoringCatalogue, ExerciseAuthoringProfile, LearningRole, Limb, LineRole, Meter,
+    validate_catalogue, validate_profile,
 };
 use rudiment_core::authoring_validation::{
     MusicalEvidence, OnsetKey, QuarterPosition, reconcile_with_midi,
@@ -184,7 +184,7 @@ fn stage6_independent_foot_studies_match_brief_and_reject_collapsed_limb_mutatio
         catalogue
             .profiles
             .iter()
-            .filter(|p| p.exercise_id.starts_with("l04_"))
+            .filter(|p| p.exercise_id.starts_with("l04_") && p.role != LearningRole::Assessment)
             .count(),
         4
     );

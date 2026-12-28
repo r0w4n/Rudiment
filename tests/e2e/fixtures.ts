@@ -18,11 +18,24 @@ export interface ManifestExercise {
 // The built-in catalogue is data, not a test constant: read the same embedded
 // manifest the app serves so adding an exercise cannot leave stale counts
 // behind across the browser specs.
-export const BUILTIN_MANIFEST = JSON.parse(
-  readFileSync('web/public/exercises/rudiments/manifest.json', 'utf8'),
-) as { schema_version: number; exercises: ManifestExercise[] };
+export const BUILTIN_MANIFEST = JSON.parse(readFileSync('web/public/exercises/rudiments/manifest.json', 'utf8')) as {
+  schema_version: number;
+  exercises: ManifestExercise[];
+};
 
-export const BUILTIN_EXERCISES = BUILTIN_MANIFEST.exercises;
+const AUTHORING_PROFILES = JSON.parse(
+  readFileSync('web/public/exercises/rudiments/authoring-profiles.json', 'utf8'),
+) as { profiles: Array<{ exercise_id: string; role: string }> };
+
+// Assessment-only probes stay in the versioned manifest for placement/Coach
+// evidence but are excluded from normal library browsing (issue #729).
+export const ASSESSMENT_EXERCISE_IDS = new Set(
+  AUTHORING_PROFILES.profiles.filter((profile) => profile.role === 'assessment').map((profile) => profile.exercise_id),
+);
+
+export const BUILTIN_MANIFEST_EXERCISE_COUNT = BUILTIN_MANIFEST.exercises.length;
+
+export const BUILTIN_EXERCISES = BUILTIN_MANIFEST.exercises.filter((entry) => !ASSESSMENT_EXERCISE_IDS.has(entry.id));
 
 export const BUILTIN_EXERCISE_COUNT = BUILTIN_EXERCISES.length;
 
