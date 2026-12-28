@@ -3,10 +3,18 @@ import { link, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
+function gitEnvironment(extra = {}) {
+  return {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+    ...extra,
+  };
+}
+
 export function absoluteGitDir(root = process.cwd()) {
   return execFileSync('git', ['rev-parse', '--absolute-git-dir'], {
     cwd: root,
     encoding: 'utf8',
+    env: gitEnvironment(),
   }).trim();
 }
 
@@ -63,6 +71,7 @@ export function headTree(root = process.cwd()) {
   return execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {
     cwd: root,
     encoding: 'utf8',
+    env: gitEnvironment(),
   }).trim();
 }
 
@@ -70,14 +79,17 @@ export function worktreeIsClean(root = process.cwd()) {
   const unstaged = spawnSync('git', ['diff', '--quiet', '--'], {
     cwd: root,
     stdio: ['ignore', 'ignore', 'ignore'],
+    env: gitEnvironment(),
   });
   const staged = spawnSync('git', ['diff', '--cached', '--quiet', '--'], {
     cwd: root,
     stdio: ['ignore', 'ignore', 'ignore'],
+    env: gitEnvironment(),
   });
   const untracked = spawnSync('git', ['ls-files', '--others', '--exclude-standard', '--exclude=quality-results/**'], {
     cwd: root,
     encoding: 'utf8',
+    env: gitEnvironment(),
   });
   return unstaged.status === 0 && staged.status === 0 && untracked.status === 0 && untracked.stdout.trim().length === 0;
 }

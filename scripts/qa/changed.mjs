@@ -3,10 +3,18 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+function gitEnvironment(extra = {}) {
+  return {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+    ...extra,
+  };
+}
+
 export function stagedFiles(root = process.cwd()) {
   const staged = spawnSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACMRD', '-z'], {
     cwd: root,
     encoding: 'utf8',
+    env: gitEnvironment(),
   });
   if (staged.status !== 0) {
     throw new Error(staged.stderr.trim() || `git diff exited with status ${staged.status ?? 'unknown'}.`);

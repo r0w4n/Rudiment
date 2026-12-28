@@ -9,8 +9,13 @@ import { acquireQaLock, headTree, recordGateCache, releaseQaLock } from '../../s
 
 const runner = fileURLToPath(new URL('../../scripts/qa/run.mjs', import.meta.url));
 
+const cleanEnv = (extra = {}) => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+  ...extra,
+});
+
 function git(root, args) {
-  execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+  execFileSync('git', args, { cwd: root, stdio: 'ignore', env: cleanEnv() });
 }
 
 function fixture(exitStatus = 0) {
@@ -35,7 +40,7 @@ function run(root, bin, args) {
   return spawnSync(process.execPath, [runner, ...args], {
     cwd: root,
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FORCE_COLOR: '0' },
+    env: cleanEnv({ PATH: `${bin}:${process.env.PATH}`, FORCE_COLOR: '0' }),
   });
 }
 

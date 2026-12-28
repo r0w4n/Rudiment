@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { selectStagedChecks, stagedFiles } from '../../scripts/qa/changed.mjs';
 
 function git(root, args) {
-  execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  execFileSync('git', args, { cwd: root, stdio: 'ignore', env });
 }
 
 test('staged-file selection covers TSX, JSX, CSS, HTML and deletions', () => {
