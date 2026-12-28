@@ -3,10 +3,10 @@ use crate::coach_status::splash_bpm;
 use crate::coach_trend::CompletedTimingTrend;
 use crate::{AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings};
 use rudiment_core::learning::{
-    AttemptObservation, AttemptQuality, BarRange, ClickAudibility, CoachSpeedControls,
-    DecisionGuidance, LearningPolicyConfig, LearningSession, MetronomeRequest, MetronomeSupport,
-    PracticeConditions, PracticeIntent, PracticeScope, PrecisionCommand, PrecisionMechanism,
-    PrecisionRequest, SteadyCoachPolicy, TempoRequest,
+    AttemptObservation, AttemptQuality, BarRange, ClickAudibility, CoachSpeedCheck,
+    CoachSpeedControls, DecisionGuidance, LearningPolicyConfig, LearningSession, MetronomeRequest,
+    MetronomeSupport, PracticeConditions, PracticeIntent, PracticeScope, PrecisionCommand,
+    PrecisionMechanism, PrecisionRequest, SteadyCoachPolicy, TempoRequest,
 };
 use rudiment_core::{ExpectedHit, SessionSummary};
 use std::collections::BTreeMap;
@@ -153,13 +153,35 @@ pub(super) struct AdaptiveSession {
 }
 
 impl AdaptiveSession {
+    #[cfg(test)]
     pub(super) fn new(
+        settings: AdaptiveSettings,
+        target_bpm: f64,
+        original_bars: Vec<usize>,
+        total_bars: usize,
+        expected_per_bar: Vec<usize>,
+        bar_beats: f64,
+    ) -> Self {
+        Self::new_with_speed_check(
+            settings,
+            target_bpm,
+            original_bars,
+            total_bars,
+            expected_per_bar,
+            bar_beats,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new_with_speed_check(
         settings: AdaptiveSettings,
         target_bpm: f64,
         original_bars: Vec<usize>,
         total_bars: usize,
         _expected_per_bar: Vec<usize>,
         bar_beats: f64,
+        speed_check: Option<CoachSpeedCheck>,
     ) -> Self {
         let settings = settings.normalized();
         let target_bpm = target_bpm.max(1.0);
@@ -185,6 +207,7 @@ impl AdaptiveSession {
                 slowdown_bpm: settings.slowdown_bpm,
                 failures_before_slowing: settings.failures_before_slowdown,
             },
+            speed_check,
         };
         let mut learning =
             LearningSession::new(policy, config).expect("the default Coach configuration is valid");

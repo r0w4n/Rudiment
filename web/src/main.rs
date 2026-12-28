@@ -10,11 +10,11 @@ use rudiment_core::learning::{
     TrialRestoration, baseline_accuracy_pct,
 };
 use rudiment_core::learning::{
-    CanonicalWindows, ClickAudibility, DecisionGuidance, DiagnosisChoice, DiagnosisOutcome,
-    DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation,
-    ExplanationCode, LearningState, MetronomeSupport, NoteTimingOutcome, PracticeConditions,
-    PracticeMode, RepeatedTimingTarget, TrialSession, TrialStage, bar_patterns, instrument_label,
-    placement_word, times_word,
+    CanonicalWindows, ClickAudibility, CoachSpeedCheck, CoachSpeedOfferKind, DecisionGuidance,
+    DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference,
+    DiagnosisRecommendation, ExplanationCode, LearningState, MetronomeSupport, NoteTimingOutcome,
+    PracticeConditions, PracticeMode, RepeatedTimingTarget, TrialSession, TrialStage, bar_patterns,
+    instrument_label, placement_word, times_word,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
@@ -526,6 +526,18 @@ extern "C" {
 /// Every field defaults when older persisted settings lack it, so saved
 /// configurations from the previous algorithm keep loading. Values are
 /// clamped by [`AdaptiveSettings::normalized`] before a session uses them.
+/// Prior player context saved when accepting C09 Build speed, restored when
+/// the speed check is cancelled.
+#[derive(Clone, Debug, PartialEq)]
+struct SpeedPriorContext {
+    bpm: f64,
+    selected_bars: Vec<usize>,
+    loops: u8,
+    tolerance: f64,
+    metronome: bool,
+    subdivision: u8,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct AdaptiveSettings {
@@ -979,6 +991,10 @@ fn App() -> impl IntoView {
     }
     let adaptive_original_bpm = RwSignal::new(60.0);
     let adaptive_original_loops = RwSignal::new(1u8);
+    // C09 finite speed check accepted from Build speed, and the prior player
+    // context restored when that speed check is cancelled.
+    let pending_speed_check: Rc<RefCell<Option<CoachSpeedCheck>>> = Rc::new(RefCell::new(None));
+    let speed_prior_context: Rc<RefCell<Option<SpeedPriorContext>>> = Rc::new(RefCell::new(None));
     let adaptive_controller = Rc::new(RefCell::new(None::<AdaptiveSession>));
     // Adaptive precision projection (issue 209): persistent, robust timing
     // capability estimate and practice-only Good tolerance. Canonical scoring
@@ -3919,6 +3935,8 @@ fn App() -> impl IntoView {
     let trial_session_for_toggle = trial_session.clone();
     let timing_trend_for_toggle = timing_trend.clone();
     let pending_trial_for_toggle = pending_trial_recommendation.clone();
+    let pending_speed_for_toggle = pending_speed_check.clone();
+    let speed_prior_for_toggle = speed_prior_context.clone();
     let stop_for_toggle = stop_for_navigation.clone();
     let coach_clue_for_toggle = coach_clue;
     let coach_clue_entry_for_toggle = coach_clue_entry_active;
@@ -3941,12 +3959,33 @@ fn App() -> impl IntoView {
         // adaptive session's original tempo; keep the effective tempo across
         // it so a toggle never silently undoes an adaptation.
         let tempo_before_toggle = bpm.get_untracked();
+        pending_speed_for_toggle.borrow_mut().take();
+        // C09 cancellation: an active speed check restores the prior context
+        // (tempo, selection, loops, tolerance and click). A finished speed
+        // check keeps the shown tempo on Coach-off and just drops the snapshot.
+        let active_attempt = matches!(
+            phase.get_untracked().as_str(),
+            "running" | "count_in" | "starting" | "paused"
+        );
+        let speed_cancel_prior = speed_prior_for_toggle.borrow_mut().take();
+        let speed_cancel_prior = (!enable && active_attempt)
+            .then_some(speed_cancel_prior)
+            .flatten();
         // Reuse the established stop/reset lifecycle for the transport,
         // scoring ledger, playhead, scheduled callbacks and metronome. It also
         // ends an adaptive session and restores its original tempo and loop
         // scope, so the interrupted attempt cannot be recorded or awarded.
         stop_for_toggle();
-        bpm.set(tempo_before_toggle);
+        if let Some(prior) = speed_cancel_prior {
+            selected_bars.set(prior.selected_bars);
+            loops.set(prior.loops);
+            precision_tolerance.set(prior.tolerance);
+            metronome.set(prior.metronome);
+            subdivision.set(prior.subdivision);
+            bpm.set(prior.bpm);
+        } else {
+            bpm.set(tempo_before_toggle);
+        }
         adaptive_mode.set(enable);
         // Coach cues are mode-scoped: switching either way starts clean, and
         // the overlay is absent entirely while Coach is off.
@@ -4234,6 +4273,8 @@ fn App() -> impl IntoView {
     });
 
     let adaptive_controller_for_start = adaptive_controller.clone();
+    let pending_speed_for_start = pending_speed_check.clone();
+    let speed_prior_for_start = speed_prior_context.clone();
     let start_new_run: StartRun = {
         let launch = launch_run.clone();
         let carried_gap_bars_for_start = carried_gap_bars;
@@ -4311,13 +4352,18 @@ fn App() -> impl IntoView {
                     let bars = sequence.bars().to_vec();
                     let total_bars = sequence.total_bars();
                     let counts = expected_notes_per_bar(&current_exercise);
-                    let mut controller = AdaptiveSession::new(
+                    let speed_check = pending_speed_for_start.borrow_mut().take();
+                    if speed_check.is_none() {
+                        speed_prior_for_start.borrow_mut().take();
+                    }
+                    let mut controller = AdaptiveSession::new_with_speed_check(
                         adaptive_settings.get_untracked(),
                         target_bpm,
                         bars.clone(),
                         total_bars,
                         counts,
                         sequence.bar_beats(),
+                        speed_check,
                     );
                     controller.identify(
                         &current_exercise.id,
@@ -4408,11 +4454,44 @@ fn App() -> impl IntoView {
     let start_coach_speed_block = {
         let start = start_new_run.clone();
         let set_tempo = change_tempo.clone();
-        StoredValue::new_local(move |bpm| {
+        let pending_speed = pending_speed_check.clone();
+        let speed_prior = speed_prior_context.clone();
+        StoredValue::new_local(move |offer: rudiment_core::learning::CoachSpeedOffer| {
             if phase.get_untracked() != "coach_finished" {
                 return;
             }
-            set_tempo(bpm);
+            match offer.kind {
+                CoachSpeedOfferKind::BuildSpeed => {
+                    *pending_speed.borrow_mut() = Some(CoachSpeedCheck {
+                        target_bpm: offer.bpm,
+                        prior_bpm: offer.prior_bpm,
+                    });
+                    *speed_prior.borrow_mut() = Some(SpeedPriorContext {
+                        bpm: offer.prior_bpm,
+                        selected_bars: selected_bars.get_untracked(),
+                        loops: loops.get_untracked(),
+                        tolerance: precision_tolerance.get_untracked(),
+                        metronome: metronome.get_untracked(),
+                        subdivision: subdivision.get_untracked(),
+                    });
+                }
+                CoachSpeedOfferKind::Revisit => {
+                    pending_speed.borrow_mut().take();
+                    if let Some(prior) = speed_prior.borrow_mut().take() {
+                        selected_bars.set(prior.selected_bars);
+                        loops.set(prior.loops);
+                        precision_tolerance.set(prior.tolerance);
+                        metronome.set(prior.metronome);
+                        subdivision.set(prior.subdivision);
+                        bpm.set(prior.bpm);
+                    }
+                }
+                CoachSpeedOfferKind::SlowDown => {
+                    pending_speed.borrow_mut().take();
+                    speed_prior.borrow_mut().take();
+                }
+            }
+            set_tempo(offer.bpm);
             input_mode.set(if selected_midi.get_untracked().is_some() {
                 InputSource::Midi
             } else {
@@ -6871,8 +6950,12 @@ fn App() -> impl IntoView {
                   .filter(|_| phase.get()=="coach_finished")
                   .and_then(|status| status.guidance.and_then(|guidance| guidance.speed_offer))
                   .map(|offer| view! {
-                    <button class="coach-finish" type="button" on:click=move |_| start_coach_speed_block.with_value(|start|start(offer.bpm))>
-                      {format!("New check at {} BPM", coach_status::splash_bpm(offer.bpm))}
+                    <button class="coach-finish" type="button" on:click=move |_| start_coach_speed_block.with_value(|start|start(offer))>
+                      {match offer.kind {
+                        CoachSpeedOfferKind::BuildSpeed => format!("Build speed to {} BPM", coach_status::splash_bpm(offer.bpm)),
+                        CoachSpeedOfferKind::SlowDown => format!("Try slower at {} BPM", coach_status::splash_bpm(offer.bpm)),
+                        CoachSpeedOfferKind::Revisit => format!("Back to {} BPM", coach_status::splash_bpm(offer.bpm)),
+                      }}
                     </button>
                   })}
               </div>
@@ -6989,7 +7072,7 @@ fn App() -> impl IntoView {
             <section><h3>"Session statistics"</h3><label class="toggle-row"><span>"Automatically show session statistics"<small>"Results are always saved after a performance."</small></span><input type="checkbox" prop:checked=move || auto_show_statistics.get() on:change=move |event|{auto_show_statistics.set(event_target_checked(&event));save_auto_statistics();}/></label></section>
             <section><h3>"Reference drums"</h3><label class="toggle-row"><span>"Play app drums"<small>"Mute this if your drum module is audible."</small></span><input type="checkbox" prop:checked=move || !snare_muted.get() on:change=move |event|{snare_muted.set(!event_target_checked(&event));set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},click_volume.get_untracked());save_snare_mute();}/></label><label>"Play drums"<select aria-label="Reference drum timing" prop:value=move || snare_reference_mode.get() on:change=move |event|{let value=event_target_value(&event);snare_reference_mode.set(if value=="notes"{"notes".into()}else{"hits".into()});save_snare_reference_mode();}><option value="hits">"With your hits"</option><option value="notes">"On written notes"</option></select><small class="help">{move || if snare_reference_mode.get()=="notes"{"Plays each written drum note as a reference; your strikes are still scored silently."}else{"Plays immediately when Rudiment receives your keyboard or MIDI strike."}}</small></label><label>"Drum volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || snare_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);snare_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{value},click_volume.get_untracked());save_snare_volume();}/></label><div class="button-row"><button aria-label="Open MIDI connection setup" on:click=move |_|{onboarding_from_settings.set(true);settings_open.set(false);onboarding_open.set(true);focus_onboarding_heading();}>"MIDI connection setup…"</button></div></section>
             <section><h3>"Coach"</h3>
-              <p class="help">"Coach checks the selected bars at your chosen tempo with your current click settings. Two steady passes finish the check. If the same note needs work, Coach marks it, plays up to two focused passes, then checks the original selection once. Other mixed results get one final pass. Switching Coach during a pass stops the current check."</p>
+              <p class="help">"Coach checks the selected bars at your chosen tempo with your current click settings. Coach listens from the first pass and two passes finish the check. If the same note needs work, Coach marks it, plays up to two focused passes, then checks the original selection once. A clean check can offer Build speed as a separate finite check. Switching Coach during a pass stops the current check."</p>
               <label>{move || format!("Minimum BPM · {}", adaptive_settings.get().min_bpm)}<input type="range" min="20" max="100" step="1" prop:value=move || adaptive_settings.get().min_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(30.0); adaptive_settings.update(|s| s.min_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Maximum BPM · {}", adaptive_settings.get().max_bpm)}<input type="range" min="100" max="250" step="1" prop:value=move || adaptive_settings.get().max_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(250.0); adaptive_settings.update(|s| s.max_bpm=v); save_adaptive_settings();}/></label>
               <label>{move || format!("Tempo increase after a clean check · {} BPM", adaptive_settings.get().tempo_increase_bpm)}<input type="range" min="1" max="20" step="1" prop:value=move || adaptive_settings.get().tempo_increase_bpm on:input=move |event|{let v=event_target_value(&event).parse().unwrap_or(10.0); adaptive_settings.update(|s| s.tempo_increase_bpm=v); save_adaptive_settings();}/></label>

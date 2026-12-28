@@ -24,12 +24,36 @@ impl Default for CoachSpeedControls {
     }
 }
 
+/// Why Coach is offering a different tempo. Only `BuildSpeed` starts a finite
+/// speed check; slower work and revisits are ordinary checks at that tempo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoachSpeedOfferKind {
+    BuildSpeed,
+    SlowDown,
+    Revisit,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CoachSpeedOffer {
     pub bpm: f64,
     /// A slower block offered early because the current lesson has ended.
     pub before_failure_threshold: bool,
+    pub kind: CoachSpeedOfferKind,
+    /// Last tempo demonstrated before this offer (the prior context).
+    pub prior_bpm: f64,
 }
+
+/// Finite C09 speed check accepted from a previous successful check: hold the
+/// new tempo after two consecutive clean full passes, end after three
+/// attempts, and never carry the previous check's streak into it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoachSpeedCheck {
+    pub target_bpm: f64,
+    pub prior_bpm: f64,
+}
+
+pub const SPEED_CHECK_CLEAN_PASSES: usize = 2;
+pub const SPEED_CHECK_MAX_ATTEMPTS: usize = 3;
 
 impl CoachSpeedControls {
     pub fn correction(self, bpm: f64) -> Option<String> {
@@ -54,6 +78,8 @@ impl CoachSpeedControls {
         ((self.min_bpm..=self.max_bpm).contains(&bpm) && next > bpm).then_some(CoachSpeedOffer {
             bpm: next,
             before_failure_threshold: false,
+            kind: CoachSpeedOfferKind::BuildSpeed,
+            prior_bpm: bpm,
         })
     }
 
@@ -97,7 +123,20 @@ impl CoachSpeedControls {
         (failures > 0 && (ready || lesson_ended)).then_some(CoachSpeedOffer {
             bpm: next,
             before_failure_threshold: !ready,
+            kind: CoachSpeedOfferKind::SlowDown,
+            prior_bpm: conditions.bpm,
         })
+    }
+
+    /// Concrete option to return to the last demonstrated tempo after a speed
+    /// check ends without holding the new target.
+    pub fn revisit(prior_bpm: f64) -> CoachSpeedOffer {
+        CoachSpeedOffer {
+            bpm: prior_bpm,
+            before_failure_threshold: false,
+            kind: CoachSpeedOfferKind::Revisit,
+            prior_bpm,
+        }
     }
 }
 
