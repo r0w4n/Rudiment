@@ -146,7 +146,7 @@ pub struct RecommendedStep {
     pub advisory_reasons: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutcomeEvidenceStatus {
     Gap,
     NotStarted,
@@ -946,7 +946,7 @@ fn prerequisites_completed(occurrence: &OccurrenceDefinition, history: &[Session
         .all(|prerequisite| best_stars_for(prerequisite, history) >= 3)
 }
 
-fn equipment_label(equipment: Equipment) -> &'static str {
+pub(crate) fn equipment_label(equipment: Equipment) -> &'static str {
     match equipment {
         Equipment::PracticePad => "practice pad",
         Equipment::SnareDrum => "snare drum",
@@ -1509,6 +1509,301 @@ pub fn direct_launch_stage_occurrence(
                 occurrence_key.to_string(),
             )]
         })
+}
+
+/// One documented equipment alternative for a stage-map step. It is shown as
+/// optional information only and never creates kit evidence or a separate
+/// completion path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StageEquipmentAlternative {
+    pub equipment: Vec<Equipment>,
+    pub note: String,
+    pub available: bool,
+}
+
+/// One rendered-ready step of the published stage map. It carries the canonical
+/// step, the learner's best-ever evidence and the advisory equipment state;
+/// nothing here writes history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StageMapStep {
+    pub step: PathStep,
+    pub title: String,
+    pub stars: u8,
+    pub attempted: bool,
+    pub completed: bool,
+    pub outcome_key: Option<String>,
+    pub outcome_statement: Option<String>,
+    pub role_label: &'static str,
+    pub revisit_objective: Option<String>,
+    pub changed_demand: Option<String>,
+    pub equipment_required: Vec<Equipment>,
+    pub equipment_missing: Vec<Equipment>,
+    pub equipment_available: bool,
+    pub fallback_in_use: bool,
+    pub optional_alternative: Option<StageEquipmentAlternative>,
+    /// Optional alternatives never award kit evidence; this is the explicit
+    /// advisory text shown beside a fallback.
+    pub alternative_note: Option<String>,
+    pub advisory_reasons: Vec<String>,
+    pub override_required: bool,
+}
+
+/// Per-intended-skill progress inside one stage's primary evidence. Revisits
+/// are excluded so one exercise cannot count twice.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StageSkillProgress {
+    pub skill: SkillTag,
+    pub total_primary_ids: usize,
+    pub completed_primary_ids: usize,
+    pub percent: f64,
+}
+
+/// One published stage with its named outcomes, per-skill progress and steps.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StageMapStage {
+    pub stage: u8,
+    pub key: String,
+    pub title: String,
+    pub total_primary_ids: usize,
+    pub completed_primary_ids: usize,
+    pub complete: bool,
+    pub outcomes: Vec<OutcomeEvidence>,
+    pub skills: Vec<StageSkillProgress>,
+    pub steps: Vec<StageMapStep>,
+}
+
+/// Complete published navigation view. `pool_skill_mastery` is the pool-wide
+/// weighted skill percentage kept separate from the stage outcomes above.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StageMapView {
+    pub programme_key: &'static str,
+    pub programme_version: u16,
+    pub published_prefix: u8,
+    pub recommendation: StageRecommendation,
+    pub stages: Vec<StageMapStage>,
+    pub pool_skill_mastery: Vec<learning_paths::SkillMastery>,
+}
+
+fn role_label(role: StageOccurrenceRole) -> &'static str {
+    match role {
+        StageOccurrenceRole::FirstTeaching => "First teaching",
+        StageOccurrenceRole::ConsolidationApplication => "Consolidation",
+        StageOccurrenceRole::Revisit => "Revisit",
+    }
+}
+
+fn stage_map_step_for(
+    definition: &StageProgrammeDefinition,
+    occurrence: &OccurrenceDefinition,
+    step: &PathStep,
+    history: &[SessionRecord],
+    eligible: &[&SessionRecord],
+    available: &[Equipment],
+    recommendation: &StageRecommendation,
+) -> Option<StageMapStep> {
+    let entry = catalogue_entry(&occurrence.exercise_id)?;
+    let stars = best_stars_for(&occurrence.exercise_id, history);
+    let attempted = has_eligible_attempt(&occurrence.exercise_id, eligible);
+    let completed = stars >= 3;
+    let equipment_missing = missing_equipment(entry, available);
+    let equipment_available =
+        learning_paths::equipment_satisfied(&entry.metadata.equipment, available);
+    let fallback_in_use =
+        learning_paths::equipment_fallback(&entry.metadata.equipment, available).is_some();
+    let optional_alternative =
+        entry
+            .metadata
+            .equipment
+            .fallback
+            .as_ref()
+            .map(|fallback| StageEquipmentAlternative {
+                available: fallback
+                    .equipment
+                    .iter()
+                    .all(|item| available.contains(item)),
+                equipment: fallback.equipment.clone(),
+                note: fallback.note.clone(),
+            });
+    let alternative_note = optional_alternative.as_ref().map(|alternative| {
+        let mut text = if alternative.available {
+            format!("Optional alternative: {}.", alternative.note)
+        } else {
+            let missing: Vec<&str> = alternative
+                .equipment
+                .iter()
+                .copied()
+                .filter(|item| !available.contains(item))
+                .map(equipment_label)
+                .collect();
+            format!(
+                "Optional alternative needs {}: {}.",
+                missing.join(", "),
+                alternative.note
+            )
+        };
+        text.push_str(" Optional alternatives do not award kit evidence.");
+        text
+    });
+    let prereqs_ok = prerequisites_completed(occurrence, history);
+    let recommended_key = recommendation
+        .recommendation
+        .as_ref()
+        .and_then(|recommended| recommended.step.occurrence_key.as_deref());
+    let mut advisory_reasons = Vec::new();
+    if !equipment_available {
+        advisory_reasons.extend(equipment_advice_for(entry, available));
+    }
+    if !prereqs_ok {
+        advisory_reasons.push(format!(
+            "Advisory prerequisite gate: complete {} first, or use this direct launch as an override.",
+            occurrence.prerequisites.join(", ")
+        ));
+    }
+    let override_required =
+        !equipment_available || !prereqs_ok || recommended_key != Some(occurrence.key.as_str());
+    let outcome_statement = occurrence.outcome_key.as_deref().and_then(|key| {
+        stage_by_number(definition, occurrence.stage)
+            .and_then(|stage| {
+                stage
+                    .observable_outcomes
+                    .iter()
+                    .find(|outcome| outcome.key == key)
+            })
+            .map(|outcome| outcome.statement.clone())
+    });
+    Some(StageMapStep {
+        step: step.clone(),
+        title: entry.title.clone(),
+        stars,
+        attempted,
+        completed,
+        outcome_key: occurrence.outcome_key.clone(),
+        outcome_statement,
+        role_label: role_label(occurrence.role),
+        revisit_objective: occurrence.revisit_objective.clone(),
+        changed_demand: occurrence.changed_demand.clone(),
+        equipment_required: entry.metadata.equipment.required.clone(),
+        equipment_missing,
+        equipment_available,
+        fallback_in_use,
+        optional_alternative,
+        alternative_note,
+        advisory_reasons,
+        override_required,
+    })
+}
+
+/// Build the published stage-map view from the same canonical catalogue,
+/// history and progression selectors used by the rest of the app. Only stages
+/// up to the published prefix and their resolved occurrences are exposed;
+/// held-out probes and future stages remain hidden. Later publication just
+/// grows the definition/prefix and this view follows without UI changes.
+pub fn stage_map_view(
+    definition: &StageProgrammeDefinition,
+    history: &[SessionRecord],
+    available: &[Equipment],
+) -> StageMapView {
+    let recommendation = recommend_stage_with_placement(definition, history, available, None);
+    let eligible = eligible_records(history);
+    let steps = resolve_stage_programme(definition, builtin_catalogue()).unwrap_or_default();
+    let mut stages = Vec::new();
+    for number in 0..=definition.published_prefix {
+        let Some(stage_definition) = stage_by_number(definition, number) else {
+            continue;
+        };
+        let Some(coverage) = recommendation
+            .stages
+            .iter()
+            .find(|coverage| coverage.stage == number)
+        else {
+            continue;
+        };
+        let mut stage_steps = Vec::new();
+        for step in steps
+            .iter()
+            .filter(|step| step.stage_index == stage_definition.stage as usize)
+        {
+            let Some(occurrence) = step.occurrence_key.as_deref().and_then(|key| {
+                definition
+                    .occurrences
+                    .iter()
+                    .find(|occurrence| occurrence.key == key)
+            }) else {
+                continue;
+            };
+            if let Some(view_step) = stage_map_step_for(
+                definition,
+                occurrence,
+                step,
+                history,
+                &eligible,
+                available,
+                &recommendation,
+            ) {
+                stage_steps.push(view_step);
+            }
+        }
+        // Per-skill progress over distinct primary occurrences of this stage.
+        let mut skill_order = Vec::new();
+        let mut skill_totals: BTreeMap<SkillTag, (usize, usize)> = BTreeMap::new();
+        let mut seen_primary = BTreeSet::new();
+        for occurrence in stage_primary_occurrences(definition, stage_definition) {
+            if !seen_primary.insert(occurrence.exercise_id.clone()) {
+                continue;
+            }
+            let skill = occurrence.intended_skill;
+            if !skill_totals.contains_key(&skill) {
+                skill_order.push(skill);
+            }
+            let entry = skill_totals.entry(skill).or_insert((0, 0));
+            entry.0 += 1;
+            if best_stars_for(&occurrence.exercise_id, history) >= 3 {
+                entry.1 += 1;
+            }
+        }
+        let skills = skill_order
+            .into_iter()
+            .map(|skill| {
+                let (total, completed) = skill_totals[&skill];
+                StageSkillProgress {
+                    skill,
+                    total_primary_ids: total,
+                    completed_primary_ids: completed,
+                    percent: if total == 0 {
+                        0.0
+                    } else {
+                        100.0 * completed as f64 / total as f64
+                    },
+                }
+            })
+            .collect();
+        stages.push(StageMapStage {
+            stage: stage_definition.stage,
+            key: stage_definition.key.clone(),
+            title: stage_definition.title.clone(),
+            total_primary_ids: coverage.total_primary_ids,
+            completed_primary_ids: coverage.completed_primary_ids,
+            complete: coverage.complete,
+            outcomes: coverage.outcomes.clone(),
+            skills,
+            steps: stage_steps,
+        });
+    }
+    StageMapView {
+        programme_key: definition_key(definition),
+        programme_version: definition.version,
+        published_prefix: definition.published_prefix,
+        recommendation,
+        stages,
+        pool_skill_mastery: learning_paths::skill_mastery(history),
+    }
+}
+
+fn definition_key(definition: &StageProgrammeDefinition) -> &'static str {
+    // The committed definition is keyed by the canonical programme key; a
+    // fixture definition still presents the same stable key.
+    let _ = definition;
+    STAGE_PROGRAMME_KEY
 }
 
 #[cfg(test)]
@@ -2930,8 +3225,8 @@ mod tests {
         // Reload: the active journey context round-trips through the existing
         // settings store and the path handle resolves after restore.
         let saved = crate::settings::Settings {
-            active_pathway: Some(STAGE_JOURNEY_ID.into()),
-            learning_path: Some(STAGE_JOURNEY_ID.into()),
+            active_pathway: Some(crate::learning_paths::STAGE_JOURNEY_ID.into()),
+            learning_path: Some(crate::learning_paths::STAGE_JOURNEY_ID.into()),
             ..crate::settings::Settings::default()
         };
         let stored = serde_json::to_value(&saved).unwrap();
@@ -2975,5 +3270,345 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn stage_map_separates_outcomes_from_pool_skills_and_counts_shared_revisits_once() {
+        let definition = stage_programme();
+        let fresh = stage_map_view(definition, &[], &ALL_EQUIPMENT);
+        assert_eq!(fresh.published_prefix, 3);
+        assert_eq!(
+            fresh
+                .stages
+                .iter()
+                .map(|stage| stage.stage)
+                .collect::<Vec<_>>(),
+            vec![0, 1, 2, 3]
+        );
+        assert_eq!(fresh.stages[0].total_primary_ids, 1);
+        assert_eq!(fresh.stages[0].completed_primary_ids, 0);
+        // Named stage outcomes stay separate from the pool-wide weighted
+        // skill percentages.
+        let pulse = fresh.stages[0]
+            .outcomes
+            .iter()
+            .find(|outcome| outcome.outcome_key == "pulse-even-quarters")
+            .unwrap();
+        assert_eq!(pulse.eligible_ids, vec!["f01_singles_quarters"]);
+        assert_eq!(pulse.status, OutcomeEvidenceStatus::NotStarted);
+        assert_eq!(fresh.pool_skill_mastery.len(), SkillTag::ALL.len());
+        assert!(
+            fresh
+                .pool_skill_mastery
+                .iter()
+                .all(|mastery| mastery.percent == 0.0)
+        );
+        // Only published stages/occurrences are exposed; no held-out title or
+        // future stage launch leaks into the view.
+        for stage in &fresh.stages {
+            for step in &stage.steps {
+                assert!(step.step.stage_index <= 3);
+                assert!(!step.title.contains("Displacement assessment"));
+                assert_ne!(step.step.exercise_id, "w10_beginner_warmup");
+            }
+        }
+        // Optional alternatives are shown explicitly without awarding kit
+        // evidence.
+        let f14 = fresh.stages[3]
+            .steps
+            .iter()
+            .find(|step| step.step.exercise_id == "f14_basic_groove_quarters")
+            .unwrap();
+        assert!(f14.optional_alternative.is_some());
+        assert!(
+            f14.alternative_note
+                .as_deref()
+                .unwrap()
+                .contains("do not award kit evidence")
+        );
+
+        // A shared exercise completes its primary exactly once; the reasoned
+        // revisit in stage 3 shows completed but adds no duplicate credit.
+        let shared = complete_ids(&["f01_singles_quarters", "f07_singles_kick_quarters"]);
+        let view = stage_map_view(definition, &shared, &ALL_EQUIPMENT);
+        assert_eq!(view.stages[0].completed_primary_ids, 1);
+        assert!(view.stages[0].complete);
+        assert_eq!(view.stages[2].completed_primary_ids, 1);
+        assert!(!view.stages[2].complete);
+        let feet = view.stages[2]
+            .outcomes
+            .iter()
+            .find(|outcome| outcome.outcome_key == "feet-kick-quarter")
+            .unwrap();
+        assert_eq!(feet.completed_ids, vec!["f07_singles_kick_quarters"]);
+        assert_eq!(feet.status, OutcomeEvidenceStatus::Met);
+        let backbeat = &view.stages[3];
+        assert_eq!(backbeat.completed_primary_ids, 0);
+        assert_eq!(backbeat.total_primary_ids, 9);
+        assert_eq!(backbeat.steps.len(), 10);
+        let revisit = backbeat
+            .steps
+            .iter()
+            .find(|step| {
+                step.step.occurrence_key.as_deref() == Some("stage-3-f07-foot-anchor-return")
+            })
+            .unwrap();
+        assert!(revisit.completed);
+        assert_eq!(revisit.role_label, "Revisit");
+        assert!(revisit.revisit_objective.is_some());
+        assert!(revisit.changed_demand.is_some());
+        let total_primary: usize = view
+            .stages
+            .iter()
+            .map(|stage| stage.total_primary_ids)
+            .sum();
+        let total_steps: usize = view.stages.iter().map(|stage| stage.steps.len()).sum();
+        assert_eq!(total_primary, 37);
+        assert_eq!(total_steps, 38);
+
+        // A weaker later score cannot erase an earlier three-gold completion.
+        let mut weaker = complete_ids(&["f01_singles_quarters"]);
+        weaker.push(record("weaker-later", "f01_singles_quarters", 70.0, 60.0));
+        let weaker_view = stage_map_view(definition, &weaker, &ALL_EQUIPMENT);
+        assert!(weaker_view.stages[0].complete);
+        let f01 = weaker_view.stages[0]
+            .steps
+            .iter()
+            .find(|step| step.step.exercise_id == "f01_singles_quarters")
+            .unwrap();
+        assert_eq!(f01.stars, 3);
+        assert!(f01.completed);
+    }
+
+    #[test]
+    fn stage_map_shows_unavailable_equipment_alternatives_and_override_without_completion() {
+        let definition = stage_programme();
+        let no_gear = [Equipment::Metronome];
+        let fresh = stage_map_view(definition, &[], &no_gear);
+        let f14 = fresh.stages[3]
+            .steps
+            .iter()
+            .find(|step| step.step.exercise_id == "f14_basic_groove_quarters")
+            .unwrap();
+        assert!(!f14.equipment_available);
+        assert!(f14.equipment_missing.contains(&Equipment::BassDrum));
+        assert!(f14.override_required);
+        assert!(
+            f14.alternative_note
+                .as_deref()
+                .unwrap()
+                .contains("Optional alternative needs practice pad")
+        );
+        assert!(
+            f14.advisory_reasons
+                .iter()
+                .any(|reason| reason.contains("Required equipment"))
+        );
+
+        let pad_only = [Equipment::PracticePad];
+        let pad_view = stage_map_view(definition, &[], &pad_only);
+        let pad_f14 = pad_view.stages[3]
+            .steps
+            .iter()
+            .find(|step| step.step.exercise_id == "f14_basic_groove_quarters")
+            .unwrap();
+        assert!(pad_f14.equipment_available);
+        assert!(pad_f14.fallback_in_use);
+        assert!(pad_f14.equipment_missing.contains(&Equipment::BassDrum));
+        assert!(pad_f14.optional_alternative.as_ref().unwrap().available);
+        assert!(
+            pad_f14
+                .alternative_note
+                .as_deref()
+                .unwrap()
+                .contains("do not award kit evidence")
+        );
+
+        // Direct launch/override never fabricates an attempt or completion.
+        let history: Vec<SessionRecord> = vec![];
+        let launch = direct_launch_stage_occurrence(
+            definition,
+            "stage-3-f14_basic_groove_quarters",
+            &history,
+            &pad_only,
+        )
+        .unwrap();
+        assert!(!launch.records_attempt);
+        assert!(launch.override_required);
+        let after = stage_map_view(definition, &history, &pad_only);
+        assert_eq!(after.stages[3].completed_primary_ids, 0);
+        assert!(history.is_empty());
+
+        // Unpublished and held-out launches are rejected.
+        let future_key = definition
+            .occurrences
+            .iter()
+            .find(|occurrence| {
+                occurrence.stage == 4 && occurrence.role != StageOccurrenceRole::Revisit
+            })
+            .unwrap()
+            .key
+            .clone();
+        assert!(matches!(
+            direct_launch_stage_occurrence(definition, &future_key, &history, &ALL_EQUIPMENT),
+            Err(errors) if errors.contains(&StageProgrammeError::UnknownPublishedOccurrence(future_key))
+        ));
+        assert!(
+            direct_launch_stage_occurrence(
+                definition,
+                "stage-0-s04_eighth_displacement_assessment",
+                &history,
+                &ALL_EQUIPMENT
+            )
+            .is_err()
+        );
+
+        // Resume keeps the journey; stale/retired saved positions recover safely.
+        assert_eq!(
+            learning_paths::restore_active_pathway(Some("retired-stage-path".into())),
+            None
+        );
+        assert_eq!(learning_paths::restore_active_pathway(None), None);
+        assert_eq!(
+            learning_paths::restore_active_pathway(Some(
+                crate::learning_paths::STAGE_JOURNEY_ID.into()
+            )),
+            Some(crate::learning_paths::STAGE_JOURNEY_ID.into())
+        );
+        let resumed = learning_paths::restore_active_pathway(Some(
+            crate::learning_paths::STAGE_JOURNEY_ID.into(),
+        ))
+        .unwrap();
+        assert_eq!(path_steps(&resumed).unwrap().len(), 38);
+    }
+
+    fn growing_stage_fixture(stage_count: u8, published_prefix: u8) -> StageProgrammeDefinition {
+        let base = stage_programme();
+        let primaries: Vec<&OccurrenceDefinition> =
+            preferred_occurrences(base, base.published_prefix)
+                .into_iter()
+                .filter(|occurrence| {
+                    occurrence.role != StageOccurrenceRole::Revisit
+                        && occurrence.primary_stage == Some(occurrence.stage)
+                })
+                .collect();
+        let mut stages = Vec::new();
+        let mut occurrences = Vec::new();
+        for stage_number in 0..stage_count {
+            let stage = base
+                .stages
+                .iter()
+                .find(|stage| stage.stage == stage_number % 4)
+                .cloned()
+                .unwrap();
+            let ids: Vec<&OccurrenceDefinition> = primaries
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| {
+                    ((index * usize::from(stage_count)) / primaries.len()) as u8 == stage_number
+                })
+                .map(|(_, occurrence)| *occurrence)
+                .collect();
+            assert!(
+                !ids.is_empty(),
+                "fixture stage {stage_number} needs a primary"
+            );
+            let outcome_key = format!("fixture-outcome-{stage_number}");
+            let first_teaching_ids: Vec<String> = ids
+                .iter()
+                .map(|occurrence| occurrence.exercise_id.clone())
+                .collect();
+            stages.push(StageDefinition {
+                stage: stage_number,
+                key: format!("fixture-stage-{stage_number}"),
+                title: format!("Fixture stage {stage_number}"),
+                observable_outcomes: vec![StageOutcomeDefinition {
+                    key: outcome_key.clone(),
+                    statement: format!("Demonstrate fixture stage {stage_number} outcomes."),
+                }],
+                focus_skill_tags: stage.focus_skill_tags.clone(),
+                first_teaching_ids,
+                consolidation_application_ids: Vec::new(),
+                evidence: vec![format!("Fixture evidence for stage {stage_number}.")],
+                unseen_evidence: false,
+                missing_outcomes: Vec::new(),
+            });
+            for occurrence in ids {
+                occurrences.push(OccurrenceDefinition {
+                    key: format!("fixture-stage-{stage_number}-{}", occurrence.exercise_id),
+                    stage: stage_number,
+                    exercise_id: occurrence.exercise_id.clone(),
+                    role: StageOccurrenceRole::FirstTeaching,
+                    outcome_key: Some(outcome_key.clone()),
+                    intended_skill: occurrence.intended_skill,
+                    prerequisites: occurrence.prerequisites.clone(),
+                    revisit_objective: None,
+                    changed_demand: None,
+                    primary_stage: Some(stage_number),
+                });
+            }
+        }
+        StageProgrammeDefinition {
+            version: base.version,
+            mapping_schema_version: base.mapping_schema_version,
+            stages,
+            occurrences,
+            held_out_ids: base.held_out_ids.clone(),
+            published_prefix,
+        }
+    }
+
+    #[test]
+    fn stage_map_grows_from_four_to_eleven_stage_fixture_without_ui_changes() {
+        let four = growing_stage_fixture(11, 3);
+        let four_errors = validate_stage_programme(&four, builtin_catalogue());
+        assert!(
+            four_errors.is_empty(),
+            "four-stage fixture invalid: {four_errors:?}"
+        );
+        let four_steps = resolve_stage_programme(&four, builtin_catalogue()).unwrap();
+        let four_view = stage_map_view(&four, &[], &ALL_EQUIPMENT);
+        assert_eq!(four_view.stages.len(), 4);
+        assert_eq!(
+            four_view
+                .stages
+                .iter()
+                .map(|stage| stage.stage)
+                .collect::<Vec<_>>(),
+            vec![0, 1, 2, 3]
+        );
+
+        let full = growing_stage_fixture(11, 10);
+        let errors = validate_stage_programme(&full, builtin_catalogue());
+        assert!(
+            errors.is_empty(),
+            "eleven-stage fixture invalid: {errors:?}"
+        );
+        let steps = resolve_stage_programme(&full, builtin_catalogue()).unwrap();
+        let view = stage_map_view(&full, &[], &ALL_EQUIPMENT);
+        assert_eq!(view.published_prefix, 10);
+        assert_eq!(view.stages.len(), 11);
+        assert_eq!(
+            view.stages
+                .iter()
+                .map(|stage| stage.stage)
+                .collect::<Vec<_>>(),
+            (0..=10).collect::<Vec<_>>()
+        );
+        assert!(steps.len() > four_steps.len());
+        assert_eq!(
+            steps.len(),
+            view.stages
+                .iter()
+                .map(|stage| stage.steps.len())
+                .sum::<usize>()
+        );
+        assert!(view.stages.iter().any(|stage| stage.stage > 3));
+        assert_eq!(view.recommendation.stages.len(), 11);
+        for stage in &view.stages {
+            for step in &stage.steps {
+                assert!(!full.held_out_ids.contains(step.step.exercise_id));
+            }
+        }
     }
 }

@@ -45,3 +45,43 @@ cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
 ```
 
 Expected: 11 passed (Z02 tests plus the two Z03a golden/flow tests).
+
+## Z03b stage map, per-skill evidence and accessible override (#719)
+
+Opening Zero to Hero now shows the stage map from
+`stage_programme::stage_map_view`: only published stages (0–3 now; later
+publication grows the same view without UI changes), the current
+recommendation and its reasons, missing outcome evidence, per-stage named
+outcomes and skill focus, and a separate pool-wide weighted skill-mastery
+section. Each step shows role, named outcome, equipment requirement,
+optional alternatives (explicitly "do not award kit evidence"), unavailable
+equipment when applicable, non-colour status text, and a **Start anyway**
+direct launch button with advisory override text. Held-out probes, optional
+warm-ups and future-stage occurrences are neither titled nor launchable.
+Results from a journey performance include **Back to stage map · Stage N**,
+which returns to the stage map focused on that stage.
+
+Focused domain and browser checks:
+
+```sh
+cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
+cargo test -p rudiment-web --locked --test stage_map
+cargo test -p rudiment-core --locked --lib
+npm run build
+npx playwright test tests/e2e/stage-map.spec.ts --project=desktop-chrome
+node --test tests/unit/test-coverage-policy.test.mjs
+```
+
+Expected results in this checkout:
+
+- `stage_programme`: 14 passed (including shared exercise/revisit counting,
+  weaker later score, unavailable equipment and optional alternatives,
+  direct override with no completion, resume/stale saved pathway recovery,
+  and the growing 4-to-11-stage fixture).
+- `stage_map`: 4 passed.
+- `rudiment-core --lib`: 495 passed.
+- `stage-map.spec.ts`: 3 passed (keyboard/focus, accessible names,
+  non-colour status, narrow phone and tablet layouts with no clipping,
+  direct start without completion, stale saved position recovery, and return
+  from results to the intended stage).
+- Coverage policy test: 4 passed.

@@ -524,6 +524,14 @@ pub const ALL_EQUIPMENT: [Equipment; 11] = [
     Equipment::Metronome,
 ];
 
+/// Restore a saved pathway identifier only when it still names a current
+/// committed path (including the Zero to Hero stage journey). Retired or
+/// unknown saved identifiers recover safely as `None` instead of breaking
+/// startup or leaving a stale active highlight.
+pub fn restore_active_pathway(saved: Option<String>) -> Option<String> {
+    saved.filter(|id| path(id).is_some())
+}
+
 /// Every committed learning path, in stable definition order.
 pub fn learning_paths() -> &'static [LearningPathDefinition] {
     static PATHS: std::sync::OnceLock<Vec<LearningPathDefinition>> = std::sync::OnceLock::new();
