@@ -2124,7 +2124,9 @@ startupTest('the stored lesson becomes a fresh follow-up check, outranks the clu
       toleranceMs: 60,
       latencyMs: 0,
       summary: {
-        score: 90,
+        // Keep this clue below the two-star warm-up threshold so the restored
+        // import still owns startup after the reload.
+        score: 60,
         matched: 14,
         expected: 16,
         missed: 2,
@@ -2154,7 +2156,7 @@ startupTest('the stored lesson becomes a fresh follow-up check, outranks the clu
       toleranceMs: 60,
       latencyMs: 0,
       summary: {
-        score: 90,
+        score: 60,
         matched: 14,
         expected: 16,
         missed: 2,
