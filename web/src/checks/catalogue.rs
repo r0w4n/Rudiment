@@ -311,7 +311,6 @@
                 }
             }
         }
-    
     }
 
     fn pas19_cell_is_paradiddle_diddle(hands: &[char]) -> bool {

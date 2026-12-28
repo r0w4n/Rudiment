@@ -270,7 +270,9 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
 
   // Toggling a new favourite updates state without closing the library or
   // starting playback.
-  const eighths = library.locator('.bundled-entry').filter({ hasText: 'Singles - eighths' });
+  const eighths = library
+    .locator('.bundled-entry')
+    .filter({ has: page.locator('strong', { hasText: /^Singles - eighths$/ }) });
   await expect(eighths.locator('.library-favourite')).toHaveAttribute('aria-pressed', 'false');
   await eighths.locator('.library-favourite').click();
   await expect(eighths.locator('.library-favourite')).toHaveAttribute('aria-pressed', 'true');
@@ -311,7 +313,11 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   await expect(reloaded.getByRole('button', { name: FILTERS_TOGGLE_NAME })).toHaveText('Filters (1)');
   await expect(reloaded.locator('#library-filter-panel')).toBeHidden();
   await expect(reloaded.locator('.bundled-entry')).toHaveCount(2);
-  await expect(reloaded.locator('.bundled-entry').filter({ hasText: 'Singles - eighths' })).toHaveCount(1);
+  await expect(
+    reloaded
+      .locator('.bundled-entry')
+      .filter({ has: page.locator('strong', { hasText: /^Singles - eighths$/ }) }),
+  ).toHaveCount(1);
   await expect(reloaded.locator('.personal-library-card')).toHaveCount(1);
 });
 

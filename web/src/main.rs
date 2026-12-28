@@ -86,6 +86,7 @@ mod presentation;
 mod progress;
 mod records;
 mod settings;
+#[allow(dead_code)]
 mod stage_programme;
 mod startup_session;
 mod tempo_controls;
@@ -3080,6 +3081,7 @@ fn App() -> impl IntoView {
                     scoring_for_done.borrow_mut().take();
                     clear_score_feedback_preserve_viewport();
                     done_finish();
+                    technique_drill_for_done.set(false);
                     return;
                 }
                 if adaptive_session_active.get_untracked() {
@@ -3989,6 +3991,7 @@ fn App() -> impl IntoView {
     let coach_clue_for_toggle = coach_clue;
     let coach_clue_entry_for_toggle = coach_clue_entry_active;
     let coach_clue_request_for_toggle = coach_clue_request.clone();
+    let technique_drill_for_toggle = technique_drill;
     let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
         let enable = !adaptive_mode.get_untracked();
         // Invalidate a pending lazy read before the transport or selection
@@ -4021,6 +4024,7 @@ fn App() -> impl IntoView {
         // the overlay is absent entirely while Coach is off.
         timing_trend_for_toggle.reset_cue();
         if enable {
+            technique_drill_for_toggle.set(false);
             // #362: only one controller may own execution or tolerance for a
             // session. Starting an adaptive session cancels the focused trial
             // and restores its original selection, loops and tolerance.
@@ -4314,6 +4318,7 @@ fn App() -> impl IntoView {
         let trial_pending_for_start = trial_pending.clone();
         let timing_trend_for_start = timing_trend.clone();
         let cancel_startup_for_start = cancel_startup_session.clone();
+        let technique_drill_for_start = technique_drill;
         Rc::new(move |execution: ExecutionStart| {
             cancel_startup_for_start();
             // Every launch - manual, adaptive, trial, restart and selection
@@ -4344,7 +4349,7 @@ fn App() -> impl IntoView {
             // placeholder (issue 158).
             filler_slot_for_start.borrow_mut().take();
             filler_active_for_start.set(false);
-            if adaptive_mode.get_untracked() {
+            if adaptive_mode.get_untracked() && !technique_drill_for_start.get_untracked() {
                 // #362: an adaptive session owns execution and tolerance.
                 // Cancel any focused trial and restore its context first, so
                 // the two can never hold ownership at the same time.
@@ -4485,10 +4490,12 @@ fn App() -> impl IntoView {
     let start_coach_speed_block = {
         let start = start_new_run.clone();
         let set_tempo = change_tempo.clone();
+        let technique_drill_for_speed_block = technique_drill;
         StoredValue::new_local(move |offer: CoachSpeedOffer| {
             if phase.get_untracked() != "coach_finished" {
                 return;
             }
+            technique_drill_for_speed_block.set(false);
             if let CoachSpeedOfferKind::BuildSpeed { prior_bpm } = offer.kind {
                 pending_speed_check.set(Some(CoachSpeedCheck {
                     target_bpm: offer.bpm,
@@ -4572,8 +4579,10 @@ fn App() -> impl IntoView {
     // Selecting a different exercise still applies that exercise's own tempo.
     let reset_for_restart = reset_run.clone();
     let start_for_restart = start_new_run.clone();
+    let technique_drill_for_restart = technique_drill;
     let restart_run: Rc<dyn Fn()> = Rc::new(move || {
         reset_for_restart();
+        technique_drill_for_restart.set(false);
         input_mode.set(if selected_midi.get_untracked().is_some() {
             InputSource::Midi
         } else {
@@ -4918,6 +4927,7 @@ fn App() -> impl IntoView {
             // existing resume-only behaviour.
             let ready_after_settings = phase_now == "paused" && selection_changed.get_untracked();
             if matches!(phase_now.as_str(), "idle" | "complete") || ready_after_settings {
+                technique_drill_for_hit.set(false);
                 input_mode.set(source);
                 if ready_after_settings {
                     resume_for_hit();
@@ -6574,6 +6584,7 @@ fn App() -> impl IntoView {
                 event.prevent_default();
                 match phase.get_untracked().as_str() {
                     "idle" | "complete" => {
+                        technique_drill.set(false);
                         observed.set(vec![]);
                         presenter_for_keys.replace(vec![]);
                         result.set(None);
@@ -6897,7 +6908,7 @@ fn App() -> impl IntoView {
                   </Show>
                 </div>
                 {drill.map(|_| view! {
-                  <button id="technique-drill-start" type="button" on:click=move |_| {
+                  <button id="technique-drill-start" type="button" disabled=move || adaptive_mode.get() || !matches!(phase.get().as_str(), "idle" | "complete") on:click=move |_| {
                     let start = start.get_value();
                     technique_drill.set(true);
                     observed.set(vec![]);
@@ -7110,7 +7121,7 @@ fn App() -> impl IntoView {
                   learning_stage_index,
                 })}
                 </div>
-                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
+                <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();technique_drill.set(false);result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
                 </section>
               </div>
             </section>

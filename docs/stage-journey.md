@@ -74,10 +74,10 @@ node --test tests/unit/test-coverage-policy.test.mjs
 
 Expected results in this checkout:
 
-- `stage_programme`: 14 passed (including shared exercise/revisit counting,
+- `stage_programme`: 15 passed (including shared exercise/revisit counting,
   weaker later score, unavailable equipment and optional alternatives,
   direct override with no completion, resume/stale saved pathway recovery,
-  and the growing 4-to-11-stage fixture).
+  malformed mapping rows, and the growing 4-to-11-stage fixture).
 - `stage_map`: 4 passed.
 - `rudiment-core --lib`: 495 passed.
 - `stage-map.spec.ts`: 3 passed (keyboard/focus, accessible names,

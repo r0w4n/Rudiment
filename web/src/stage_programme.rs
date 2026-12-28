@@ -372,30 +372,32 @@ fn build_definition(raw: RawStageMap) -> StageProgrammeDefinition {
 
     let mut held_out_ids = BTreeSet::new();
     let mut occurrences = Vec::new();
-    let mut primary_seen = BTreeSet::new();
     for assignment in raw.assignments {
         match assignment.disposition.as_str() {
             "primary" => {
-                let Some(stage) = assignment.stage else {
-                    continue;
-                };
-                let Some(entry) = catalogue_entry(&assignment.id) else {
-                    continue;
-                };
+                // Keep missing stages and unknown IDs as occurrences so
+                // validation reports them instead of silently dropping rows.
+                let stage = assignment.stage.unwrap_or(u8::MAX);
+                let stage_key = assignment
+                    .stage
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "unknown".to_string());
+                let intended_skill = catalogue_entry(&assignment.id)
+                    .map(intended_skill_for)
+                    .unwrap_or(SkillTag::Rudiments);
                 let role = match assignment.role.as_deref() {
                     Some("consolidation_application") => {
                         StageOccurrenceRole::ConsolidationApplication
                     }
                     _ => StageOccurrenceRole::FirstTeaching,
                 };
-                primary_seen.insert(assignment.id.clone());
                 occurrences.push(OccurrenceDefinition {
-                    key: format!("stage-{stage}-{}", assignment.id),
+                    key: format!("stage-{stage_key}-{}", assignment.id),
                     stage,
                     exercise_id: assignment.id.clone(),
                     role,
                     outcome_key: assignment.outcome_key,
-                    intended_skill: intended_skill_for(entry),
+                    intended_skill,
                     prerequisites: ordered_prerequisites(&assignment.id),
                     revisit_objective: None,
                     changed_demand: None,
@@ -409,26 +411,24 @@ fn build_definition(raw: RawStageMap) -> StageProgrammeDefinition {
         }
     }
     for revisit in raw.revisits {
-        let Some(entry) = catalogue_entry(&revisit.id) else {
-            continue;
-        };
+        let intended_skill = catalogue_entry(&revisit.id)
+            .map(intended_skill_for)
+            .unwrap_or(SkillTag::Rudiments);
         occurrences.push(OccurrenceDefinition {
             key: revisit.occurrence_key,
             stage: revisit.stage,
             exercise_id: revisit.id.clone(),
             role: StageOccurrenceRole::Revisit,
             outcome_key: None,
-            intended_skill: intended_skill_for(entry),
+            intended_skill,
             prerequisites: ordered_prerequisites(&revisit.id),
             revisit_objective: Some(revisit.objective),
             changed_demand: Some(revisit.changed_demand),
             primary_stage: Some(revisit.primary_stage),
         });
     }
-    // Keep held-out assessments out of the teaching occurrences even if a
-    // future mapping accidentally lists one as primary; validation rejects it,
-    // and the resolver never publishes it.
-    occurrences.retain(|occurrence| !held_out_ids.contains(&occurrence.exercise_id));
+    // Held-out assessments stay in the mapping-derived occurrences so
+    // validation reports assessment leakage instead of silently dropping them.
 
     StageProgrammeDefinition {
         version: STAGE_PROGRAMME_VERSION,
@@ -3610,5 +3610,38 @@ mod tests {
                 assert!(!full.held_out_ids.contains(step.step.exercise_id));
             }
         }
+    }
+
+    #[test]
+    fn build_definition_keeps_malformed_primary_rows_for_validation() {
+        let mut raw: serde_json::Value =
+            serde_json::from_str(include_str!("../public/exercises/rudiments/stage-map.json"))
+                .unwrap();
+        let assignments = raw["assignments"].as_array_mut().unwrap();
+        let template = assignments
+            .iter()
+            .find(|assignment| assignment["disposition"] == "primary")
+            .unwrap()
+            .clone();
+        let mut unknown = template.clone();
+        unknown["id"] = serde_json::json!("not_a_canonical_id");
+        assignments.push(unknown);
+        let mut missing_stage = template;
+        missing_stage["id"] = serde_json::json!("f02_singles_eighths");
+        missing_stage.as_object_mut().unwrap().remove("stage");
+        assignments.push(missing_stage);
+
+        let definition = build_definition(serde_json::from_value(raw).unwrap());
+        let errors = validate_stage_programme(&definition, builtin_catalogue());
+        assert!(errors.iter().any(|error| matches!(
+            error,
+            StageProgrammeError::UnknownExerciseId { exercise_id, .. }
+                if exercise_id == "not_a_canonical_id"
+        )));
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error, StageProgrammeError::UnknownStage { .. }))
+        );
     }
 }

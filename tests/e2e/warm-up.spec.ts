@@ -219,7 +219,10 @@ test('a current exercise choice supersedes a delayed restored import', async ({ 
   await page.waitForFunction(() => (window as any).__savedImportReadHold?.requested);
 
   await page.locator('#midi-library-trigger').click();
-  await page.locator('.bundled-entry .library-load').filter({ hasText: 'Singles - eighths' }).click();
+  await page
+    .locator('.bundled-entry .library-load')
+    .filter({ has: page.locator('strong', { hasText: /^Singles - eighths$/ }) })
+    .click();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - eighths');
 
   await page.evaluate(() => (window as any).__savedImportReadHold.release());

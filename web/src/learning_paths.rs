@@ -555,18 +555,7 @@ pub fn stage_journey_definition() -> &'static LearningPathDefinition {
         id: STAGE_JOURNEY_ID,
         title: "Zero to Hero",
         description: "Start from a quarter-note pulse and play through stages 0–3: subdivisions, rests and feet, then a steady backbeat.",
-        view: PoolView {
-            selection: SelectionRule::all(),
-            ordering: OrderingRule::Curated,
-            pins: Vec::new(),
-            excludes: Vec::new(),
-            family_order: Vec::new(),
-            curated_order: Vec::new(),
-            stage_programme: Some(StageProgrammeBinding {
-                key: "zero-to-hero-stages",
-                version: 1,
-            }),
-        },
+        view: crate::stage_programme::stage_programme_pool_view(),
         stages: vec![
             LearningStageDefinition {
                 id: "pulse",

@@ -178,10 +178,12 @@ pub(super) fn install_roadmap_effects(
             }
         }
     });
-    // Closing the modal always returns to the path overview.
+    // Closing the modal always returns to the path overview and drops any
+    // one-open return focus so the next open follows the current recommendation.
     Effect::new(move |_| {
         if !learning_paths_open.get() {
             learning_paths_detail.set(false);
+            focused_stage.set(None);
         }
     });
 }

@@ -50,6 +50,7 @@ reaches them.
 cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
 ```
 
-Expected: 9 passed. Five focused-path golden fingerprints and history
+Expected: 15 passed. Five focused-path golden fingerprints and history
 compatibility, all seven skill tags, equipment filtering, validation failures,
-placement fallback and direct-launch override are covered.
+malformed mapping rows, placement fallback and direct-launch override are
+covered.

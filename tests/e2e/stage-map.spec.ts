@@ -246,4 +246,12 @@ test('a journey result returns to the intended stage map stage', async ({ page }
   const stageZero = page.locator('#stage-map-stage-0');
   await expect(stageZero).toHaveClass(/focused/);
   await expect(stageZero).toHaveAttribute('aria-current', 'true');
+
+  // Closing drops the one-open return focus: reopening via the highlighted
+  // trigger follows the current recommendation, not the old focused stage.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
+  await page.locator('#learning-paths-trigger').click();
+  await expect(page.locator('#stage-map-scroll')).toBeVisible();
+  await expect(page.locator('#learning-paths-dialog .stage-map-stage.focused')).toHaveCount(0);
 });
