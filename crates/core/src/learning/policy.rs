@@ -15,7 +15,10 @@ use std::fmt;
 use super::coach_retest::{
     CoachRetest, CoachRetestBaseline, CoachRetestResult, straight_eighth_offbeat,
 };
-use super::coach_speed::{CoachSpeedCheck, CoachSpeedControls, CoachSpeedOfferKind};
+use super::coach_speed::{
+    CoachSpeedCheck, CoachSpeedControls, CoachSpeedOfferKind, SPEED_CHECK_CLEAN_PASSES,
+    SPEED_CHECK_MAX_ATTEMPTS,
+};
 use super::guidance::{
     DecisionGuidance, GuidanceAction, GuidanceOutcome, ObservedCounts, missing_prerequisite,
 };
@@ -987,6 +990,8 @@ pub struct SteadyCoachPolicy {
     pub speed: CoachSpeedControls,
     /// C09 finite speed check accepted from a successful check, if any.
     pub speed_check: Option<CoachSpeedCheck>,
+    /// True while the current lesson is an assisted eighth-click retry.
+    pub assisted_retry: bool,
 }
 
 impl LearningPolicy for SteadyCoachPolicy {
@@ -1036,6 +1041,11 @@ impl LearningPolicy for SteadyCoachPolicy {
                 && pass.canonical.missed == 0
                 && !pass.sustained_drift
         };
+        let all_on_time = |pass: &super::state::AttemptRecord| {
+            clean(pass)
+                && pass.canonical.expected > 0
+                && pass.canonical.perfect + pass.canonical.good == pass.canonical.expected
+        };
         let usable = observation.outcome.is_settled()
             && observation.canonical.matched() > 0
             && latest.is_some_and(|pass| pass.attempt == observation.attempt);
@@ -1061,6 +1071,9 @@ impl LearningPolicy for SteadyCoachPolicy {
         if let Some(check) = self.speed_check
             && (observation.conditions.bpm - check.target_bpm).abs() <= BPM_EPSILON
         {
+            next.guidance.repeated_timing = None;
+            next.guidance.success.min_accuracy_pct = 100.0;
+            next.guidance.success.min_consistent_attempts = SPEED_CHECK_CLEAN_PASSES as u32;
             let target_l = format!("{}", check.target_bpm.round() as i64);
             let prior_l = format!("{}", check.prior_bpm.round() as i64);
             let mut attempts = std::collections::BTreeSet::new();
@@ -1079,7 +1092,7 @@ impl LearningPolicy for SteadyCoachPolicy {
                 .filter(|pass| pass.matches_comparison(observation))
                 .filter(|pass| streak_seen.insert(pass.attempt))
                 .take_while(|pass| {
-                    pass.outcome.is_settled() && pass.canonical.matched() > 0 && clean(pass)
+                    pass.outcome.is_settled() && pass.canonical.matched() > 0 && all_on_time(pass)
                 })
                 .count();
             // C09 ends a speed check on a configured earlier slowdown even
@@ -1088,8 +1101,8 @@ impl LearningPolicy for SteadyCoachPolicy {
             let early_slowdown = self
                 .speed
                 .earlier_slowdown(state, observation, config.difficulty_accuracy_pct, false)
-                .filter(|_| attempts < super::coach_speed::SPEED_CHECK_MAX_ATTEMPTS);
-            if usable && clean_streak >= super::coach_speed::SPEED_CHECK_CLEAN_PASSES {
+                .filter(|_| attempts < SPEED_CHECK_MAX_ATTEMPTS);
+            if usable && clean_streak >= SPEED_CHECK_CLEAN_PASSES {
                 next.explanation.code = ExplanationCode::Complete;
                 next.explanation.summary = format!(
                     "{target_l} held twice: two consecutive clean full passes with the same selection, click and tolerance. You can finish here."
@@ -1103,7 +1116,7 @@ impl LearningPolicy for SteadyCoachPolicy {
                 next.guidance.next.scope = PracticeScope::FullSelection;
                 return next;
             }
-            let failed_or_inconclusive = !(usable && latest.is_some_and(clean));
+            let failed_or_inconclusive = !(usable && latest.is_some_and(all_on_time));
             if failed_or_inconclusive && let Some(offer) = early_slowdown {
                 next.explanation.code = ExplanationCode::PolicyHold;
                 next.explanation.summary = format!(
@@ -1119,7 +1132,7 @@ impl LearningPolicy for SteadyCoachPolicy {
                 next.guidance.next.scope = PracticeScope::FullSelection;
                 return next;
             }
-            if attempts >= super::coach_speed::SPEED_CHECK_MAX_ATTEMPTS {
+            if attempts >= SPEED_CHECK_MAX_ATTEMPTS {
                 next.explanation.code = ExplanationCode::PolicyHold;
                 next.explanation.summary = format!(
                     "Speed check ended at {target_l} BPM after {attempts} attempts. Last demonstrated tempo: {prior_l} BPM. Go back to {prior_l} BPM when you are ready."
@@ -1152,12 +1165,9 @@ impl LearningPolicy for SteadyCoachPolicy {
                 )
             };
             next.guidance.next.scope = PracticeScope::FullSelection;
-            next.guidance.success.remaining_attempts =
-                (super::coach_speed::SPEED_CHECK_MAX_ATTEMPTS - attempts) as u32;
-            next.guidance.success.next_checkpoint_attempt = Some(
-                observation.attempt
-                    + (super::coach_speed::SPEED_CHECK_MAX_ATTEMPTS - attempts) as u64,
-            );
+            next.guidance.success.remaining_attempts = (SPEED_CHECK_MAX_ATTEMPTS - attempts) as u32;
+            next.guidance.success.next_checkpoint_attempt =
+                Some(observation.attempt + (SPEED_CHECK_MAX_ATTEMPTS - attempts) as u64);
             next.guidance.success_note = Some(
                 "A speed check counts only clean full passes with the same selection, click and tolerance."
                     .into(),
@@ -1385,13 +1395,16 @@ impl LearningPolicy for SteadyCoachPolicy {
                 next.explanation.summary.push_str(&correction);
             } else {
                 let bpm = observation.conditions.bpm;
-                next.guidance.speed_offer =
-                    if steady && next.explanation.code == ExplanationCode::Complete {
-                        self.speed.faster(bpm)
-                    } else {
-                        self.speed
-                            .slower(state, observation, config.difficulty_accuracy_pct, true)
-                    };
+                let speed_clean =
+                    steady && latest.is_some_and(all_on_time) && prior.is_some_and(all_on_time);
+                next.guidance.speed_offer = if next.explanation.code == ExplanationCode::Complete {
+                    (speed_clean && !self.assisted_retry)
+                        .then(|| self.speed.faster(bpm))
+                        .flatten()
+                } else {
+                    self.speed
+                        .slower(state, observation, config.difficulty_accuracy_pct, true)
+                };
                 if let Some(offer) = next.guidance.speed_offer {
                     match offer.kind {
                         CoachSpeedOfferKind::BuildSpeed => {
@@ -1619,6 +1632,7 @@ mod tests {
                 ..Default::default()
             },
             speed_check: None,
+            ..Default::default()
         };
         let mut session = crate::learning::LearningSession::new(policy, config()).unwrap();
         session
@@ -1663,6 +1677,7 @@ mod tests {
                 ..Default::default()
             },
             speed_check: None,
+            ..Default::default()
         };
         let mut top = crate::learning::LearningSession::new(ceiling, config()).unwrap();
         top.observe(&observation(1, 70.0, MetronomeSupport::Click, 16, 16))
@@ -1676,6 +1691,43 @@ mod tests {
     }
 
     #[test]
+    fn build_speed_requires_unassisted_on_time_canonical_evidence_and_clamps_the_offer() {
+        let policy = SteadyCoachPolicy {
+            speed: CoachSpeedControls {
+                min_bpm: 60.0,
+                max_bpm: 80.0,
+                ..CoachSpeedControls::default()
+            },
+            ..SteadyCoachPolicy::default()
+        };
+        for (bpm, click, assisted_retry, late, offered) in [
+            (75.0, MetronomeSupport::Off, false, false, Some(80.0)),
+            (80.0, MetronomeSupport::Click, false, false, None),
+            (75.0, MetronomeSupport::Subdivision, true, false, None),
+            (75.0, MetronomeSupport::Click, false, true, None),
+        ] {
+            let mut session = crate::learning::LearningSession::new(
+                SteadyCoachPolicy {
+                    assisted_retry,
+                    ..policy
+                },
+                config(),
+            )
+            .unwrap();
+            let mut pass = observation(1, bpm, click, 100 - usize::from(late), 100);
+            pass.canonical.missed = 0;
+            pass.canonical.late = usize::from(late);
+            pass.conditions.practice_tolerance_ms = 95.0;
+            session.observe(&pass).unwrap();
+            pass.attempt = 2;
+            let end = session.observe(&pass).unwrap();
+            assert_eq!(end.intent, PracticeIntent::Complete);
+            assert_eq!(end.guidance.speed_offer.map(|offer| offer.bpm), offered);
+            assert_eq!(end.guidance.next.metronome, click);
+        }
+    }
+
+    #[test]
     fn steady_coach_speed_check_holds_after_two_clean_passes_and_never_offers_again() {
         let policy = SteadyCoachPolicy {
             speed: CoachSpeedControls {
@@ -1686,6 +1738,7 @@ mod tests {
                 target_bpm: 75.0,
                 prior_bpm: 70.0,
             }),
+            ..Default::default()
         };
         let mut session = crate::learning::LearningSession::new(policy, config()).unwrap();
         let first = session
@@ -1732,6 +1785,7 @@ mod tests {
                 target_bpm: 75.0,
                 prior_bpm: 70.0,
             }),
+            ..Default::default()
         };
         let mut session = crate::learning::LearningSession::new(policy, config()).unwrap();
         let clean = session
@@ -1787,6 +1841,7 @@ mod tests {
                 target_bpm: 75.0,
                 prior_bpm: 70.0,
             }),
+            ..Default::default()
         };
         let mut session = crate::learning::LearningSession::new(policy, config()).unwrap();
         for attempt in 1..=2 {
@@ -1826,6 +1881,7 @@ mod tests {
                     target_bpm: 75.0,
                     prior_bpm: 70.0,
                 }),
+                ..Default::default()
             };
             let mut session = crate::learning::LearningSession::new(policy, config()).unwrap();
             let ended = session

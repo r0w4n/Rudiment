@@ -74,13 +74,15 @@ impl CoachSpeedControls {
     }
 
     pub(super) fn faster(self, bpm: f64) -> Option<CoachSpeedOffer> {
-        let next = (bpm + self.increase_bpm).min(self.max_bpm);
-        ((self.min_bpm..=self.max_bpm).contains(&bpm) && next > bpm).then_some(CoachSpeedOffer {
-            bpm: next,
-            before_failure_threshold: false,
-            kind: CoachSpeedOfferKind::BuildSpeed,
-            prior_bpm: bpm,
-        })
+        let next = crate::practice::Tempo::clamped((bpm + self.increase_bpm).min(self.max_bpm));
+        ((self.min_bpm..=self.max_bpm).contains(&bpm) && next.bpm() > bpm).then_some(
+            CoachSpeedOffer {
+                bpm: next.bpm(),
+                before_failure_threshold: false,
+                kind: CoachSpeedOfferKind::BuildSpeed,
+                prior_bpm: bpm,
+            },
+        )
     }
 
     pub(super) fn slower(
@@ -123,7 +125,9 @@ impl CoachSpeedControls {
         {
             return None;
         }
-        let next = (conditions.bpm - self.slowdown_bpm).max(self.min_bpm);
+        let next =
+            crate::practice::Tempo::clamped((conditions.bpm - self.slowdown_bpm).max(self.min_bpm))
+                .bpm();
         if next >= conditions.bpm {
             return None;
         }

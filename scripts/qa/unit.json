@@ -18,6 +18,8 @@
     "tests/unit/passkey-identity.test.mjs",
     "tests/unit/nostr-transport.test.mjs",
     "tests/unit/pre-push-hook.test.mjs",
+    "tests/unit/qa-runner.test.mjs",
+    "tests/unit/changed-qa.test.mjs",
     "tests/unit/coach-history.test.mjs"
   ]
 }

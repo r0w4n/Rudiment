@@ -658,7 +658,7 @@ for (const scenario of [
   });
 }
 
-test('ordinary Performance after the assisted Coach retry matches a clean replay', async ({ page, browser }) => {
+test('ordinary Performance after assisted Coach and cancelled speed work matches a clean replay', async ({ page, browser }) => {
   test.setTimeout(180_000);
   const fullLate = { noteCount: 32, lateBeats: [2.5, 3.5] };
   const focusedLate = { noteCount: 8, lateBeats: [2.5] };
@@ -783,9 +783,22 @@ test('ordinary Performance after the assisted Coach retry matches a clean replay
     expect(await retryPlayback).toEqual({ consumed: 64, delivered: 64 });
     await expectCoachFinished(coachedPage);
     await expect(status).toContainText('Two steady passes');
+    await expect(coachedPage.getByRole('button', { name: /Build speed/ })).toHaveCount(0);
 
-    // Leave Coach after the retry override was active and replay the exact same
-    // ordinary Performance fixture and timestamped hit plan.
+    // An unassisted check with the player's click off can earn a speed step.
+    const unassistedPlayback = drivePasses(coachedPage, {
+      passes: 2,
+      beatsPerPass: 32,
+      plans: [fullClean, fullClean],
+    });
+    await coachedPage.getByRole('button', { name: 'Retry Coach check' }).click();
+    await expect.poll(() => click(coachedPage)).toEqual({ enabled: false, halfBeat: false });
+    expect(await unassistedPlayback).toEqual({ consumed: 64, delivered: 64 });
+    await expectCoachFinished(coachedPage);
+    await coachedPage.getByRole('button', { name: 'Build speed to 130 BPM' }).click();
+    await expect(coachedPage.locator('.visual-metronome-label')).toHaveText('130 BPM');
+
+    // Cancel speed work and replay the exact ordinary Performance fixture.
     await coachedPage.getByRole('button', { name: 'Coach', exact: true }).click();
     await expect(coachedPage.getByRole('button', { name: 'Coach', exact: true }))
       .toHaveAttribute('aria-pressed', 'false');
@@ -793,6 +806,7 @@ test('ordinary Performance after the assisted Coach retry matches a clean replay
       'aria-label',
       /^Start performance/,
     );
+    await expect(coachedPage.locator('.visual-metronome-label')).toHaveText('120 BPM');
     await coachedPage.locator('.start-button').click();
     await expect.poll(() => click(coachedPage)).toEqual({ enabled: false, halfBeat: false });
     expect(await drivePasses(coachedPage, {
@@ -1069,17 +1083,22 @@ for (const scenario of [
   { start: 60, next: 55, floor: 30, ceiling: 250, difficult: true, earlyOffer: true },
   { start: 70, next: 65, floor: 30, ceiling: 250, difficult: true },
   { start: 62, next: 60, floor: 60, ceiling: 250, difficult: true },
-  { start: 70, next: 80, floor: 30, ceiling: 250, difficult: false },
-  { start: 96, next: 100, floor: 30, ceiling: 100, difficult: false },
+  { start: 70, next: 80, floor: 30, ceiling: 250, difficult: false, speed: 'held' },
+  { start: 96, next: 100, floor: 30, ceiling: 100, difficult: false, speed: 'held' },
+  { start: 80, next: 90, floor: 30, ceiling: 250, difficult: false, speed: 'cancel' },
+  { start: 90, next: 100, floor: 30, ceiling: 250, difficult: false, speed: 'revisit' },
+  { start: 100, next: null, floor: 30, ceiling: 100, difficult: false },
 ]) {
   test(`a new Coach check visibly schedules ${scenario.start} to ${scenario.next} BPM`, async ({ page }) => {
+    test.setTimeout(75_000);
     await installMidiDrumInput(page, '__repeatedTimingMidiInput');
     await page.goto('/');
     await importExercise(page);
     await page.getByLabel('Select bars').click();
     await page.getByLabel('Bar 1', { exact: true }).check();
     await page.getByLabel('Close bar selection').click();
-    await setMetronome(page, true);
+    const clickEnabled = scenario.start !== 80;
+    await setMetronome(page, clickEnabled);
     await page.locator('#visual-metronome').click();
     await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill(String(scenario.start));
     await page.getByLabel('Close metronome settings').click();
@@ -1104,6 +1123,14 @@ for (const scenario of [
       .toEqual({ consumed: plans.length * 4, delivered: scenario.difficult ? 6 + Number(earlyOffer) : 8 });
     await expectCoachFinished(page);
     await expect(page.locator('.visual-metronome-label')).toHaveText(`${scenario.start} BPM`);
+    const speedOffer = page.getByRole('button', { name: /Build speed/ });
+    if (scenario.next === null) {
+      await expect(speedOffer).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Finish', exact: true })).toBeVisible();
+      await page.locator('#visual-metronome').click();
+      await expect(page.locator('#metronome-popover .metronome-enabled input')).toBeChecked();
+      return;
+    }
     if (earlyOffer) {
       await expect(page.locator('.adaptive-status')).toContainText('before the slowdown threshold');
     }
@@ -1129,8 +1156,50 @@ for (const scenario of [
       return !audio.activeRun || notes.length < 2 ? null : {
         bpm: Math.round(audio.transportBpm),
         spacing: Math.round(notes[1].performanceTime - notes[0].performanceTime),
+        click: audio.runMetronome,
       };
-    })).toEqual({ bpm: scenario.next, spacing: Math.round(60_000 / scenario.next) });
+    })).toEqual({ bpm: scenario.next, spacing: Math.round(60_000 / scenario.next), click: clickEnabled });
+    if (!('speed' in scenario)) return;
+    if (scenario.speed === 'cancel') {
+      await page.getByRole('button', { name: 'Coach', exact: true }).click();
+      await expect(page.locator('.adaptive-status')).toHaveCount(0);
+    } else if (scenario.speed === 'held') {
+      expect(await drivePasses(page, {
+        passes: 2,
+        beatsPerPass: 4,
+        plans: [{ lateBeats: [] }, { lateBeats: [] }],
+      })).toEqual({ consumed: 8, delivered: 8 });
+      await expectCoachFinished(page);
+      await expect(page.locator('.adaptive-status')).toContainText(`${scenario.next} held twice`);
+      await expect(speedOffer).toHaveCount(0);
+      if (scenario.start === 70) {
+        await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.');
+      }
+      await page.getByRole('button', { name: 'Finish', exact: true }).click();
+      if (scenario.start === 70) {
+        await page.clock.setFixedTime(new Date(Date.now() + 86_400_000));
+        const coach = page.getByRole('button', { name: 'Coach', exact: true });
+        await coach.click();
+        await coach.click();
+        await expect(page.locator('.coach-lesson-recap')).toContainText('Last lesson');
+        await expect(page.locator('.coach-lesson-recap')).not.toContainText(/held twice|retained/i);
+        await expect(speedOffer).toHaveCount(0);
+      }
+    } else {
+      const miss = { lateBeats: [], missedBeats: [0] };
+      expect(await drivePasses(page, {
+        passes: 3,
+        beatsPerPass: 4,
+        plans: [miss, miss, miss],
+      })).toEqual({ consumed: 12, delivered: 9 });
+      await expectCoachFinished(page);
+      await expect(page.locator('.adaptive-status')).toContainText(`Last demonstrated tempo: ${scenario.start} BPM`);
+      await page.getByRole('button', { name: `Back to ${scenario.start} BPM` }).click();
+      await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    }
+    await expect(page.getByRole('button', {
+      name: new RegExp(`Metronome settings, ${scenario.start} BPM`),
+    })).toBeVisible();
   });
 }
 

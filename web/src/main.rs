@@ -20,9 +20,9 @@ use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
     ExecutionStart, GapCycle, Repetition, ScoringHit, Subdivision, Tempo, beats_per_bar,
     carry_after_retry, chunk_completed_bars, exercise_beats, expanded_sequence_hits,
-    expanded_sequence_scoring_hits, expanded_sequence_tempo_map, expected_notes_per_bar,
-    legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_sequence_tempo_map,
-    scaled_tempo_map, scoring_hits_in_bar, total_bars,
+    expanded_sequence_scoring_hits, expanded_sequence_tempo_map, legacy_selected_bars,
+    repeat_bar_segment, retime_tempo_map, scaled_sequence_tempo_map, scaled_tempo_map,
+    scoring_hits_in_bar, total_bars,
 };
 #[cfg(test)]
 use rudiment_core::practice::{
@@ -4503,19 +4503,19 @@ fn App() -> impl IntoView {
                     let target_bpm = bpm.get_untracked();
                     let bars = sequence.bars().to_vec();
                     let total_bars = sequence.total_bars();
-                    let counts = expected_notes_per_bar(&current_exercise);
                     let speed_check = pending_speed_for_start.borrow_mut().take();
                     if speed_check.is_none() {
                         speed_prior_for_start.borrow_mut().take();
                     }
-                    let mut controller = AdaptiveSession::new_with_speed_check(
+                    let assisted_retry = coach_retry_with_eighth_click.get_untracked();
+                    let mut controller = AdaptiveSession::new(
                         adaptive_settings.get_untracked(),
                         target_bpm,
                         bars.clone(),
                         total_bars,
-                        counts,
-                        sequence.bar_beats(),
                         speed_check,
+                        sequence.bar_beats(),
+                        assisted_retry,
                     );
                     controller.identify(
                         &current_exercise.id,
@@ -4524,11 +4524,10 @@ fn App() -> impl IntoView {
                     );
                     controller.set_source_note_order(&current_exercise.hits);
                     controller.set_patterns(&current_exercise);
-                    controller
-                        .set_retry_with_eighth_click(coach_retry_with_eighth_click.get_untracked());
                     coach_retry_with_eighth_click.set(false);
                     let decision = controller.start();
-                    adaptive_original_bpm.set(target_bpm);
+                    adaptive_original_bpm
+                        .set(speed_check.map_or(target_bpm, |check| check.prior_bpm));
                     if !adaptive_session_active.get_untracked() {
                         adaptive_original_loops.set(loops.get_untracked());
                     }

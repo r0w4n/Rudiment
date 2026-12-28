@@ -153,35 +153,14 @@ pub(super) struct AdaptiveSession {
 }
 
 impl AdaptiveSession {
-    #[cfg(test)]
     pub(super) fn new(
         settings: AdaptiveSettings,
         target_bpm: f64,
         original_bars: Vec<usize>,
         total_bars: usize,
-        expected_per_bar: Vec<usize>,
-        bar_beats: f64,
-    ) -> Self {
-        Self::new_with_speed_check(
-            settings,
-            target_bpm,
-            original_bars,
-            total_bars,
-            expected_per_bar,
-            bar_beats,
-            None,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn new_with_speed_check(
-        settings: AdaptiveSettings,
-        target_bpm: f64,
-        original_bars: Vec<usize>,
-        total_bars: usize,
-        _expected_per_bar: Vec<usize>,
-        bar_beats: f64,
         speed_check: Option<CoachSpeedCheck>,
+        bar_beats: f64,
+        assisted_retry: bool,
     ) -> Self {
         let settings = settings.normalized();
         let target_bpm = target_bpm.max(1.0);
@@ -208,6 +187,7 @@ impl AdaptiveSession {
                 failures_before_slowing: settings.failures_before_slowdown,
             },
             speed_check,
+            assisted_retry,
         };
         let mut learning =
             LearningSession::new(policy, config).expect("the default Coach configuration is valid");
@@ -232,7 +212,7 @@ impl AdaptiveSession {
             source_note_order: None,
             patterns: Vec::new(),
             click_audibility: ClickAudibility::default(),
-            retry_with_eighth_click: false,
+            retry_with_eighth_click: assisted_retry,
             attempt: 0,
             phase: AdaptivePhase::Inactive,
             current_bpm: target_bpm,
@@ -268,12 +248,6 @@ impl AdaptiveSession {
 
     pub(super) fn set_click_audibility(&mut self, audibility: ClickAudibility) {
         self.click_audibility = audibility;
-    }
-
-    /// Scope the assisted eighth-note click retry to this lesson until it
-    /// completes or the session is cancelled.
-    pub(super) fn set_retry_with_eighth_click(&mut self, enabled: bool) {
-        self.retry_with_eighth_click = enabled;
     }
 
     /// Click conditions requested for the next attempt: the assisted retry
