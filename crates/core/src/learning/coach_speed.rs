@@ -49,12 +49,15 @@ impl CoachSpeedControls {
         None
     }
 
-    pub(super) fn faster(self, bpm: f64) -> Option<CoachSpeedOffer> {
+    pub(super) fn faster(self, bpm: f64, metronome: MetronomeSupport) -> Option<CoachSpeedOffer> {
         let next = (bpm + self.increase_bpm).min(self.max_bpm);
-        ((self.min_bpm..=self.max_bpm).contains(&bpm) && next > bpm).then_some(CoachSpeedOffer {
-            bpm: next,
-            before_failure_threshold: false,
-        })
+        ((self.min_bpm..=self.max_bpm).contains(&bpm)
+            && next > bpm
+            && metronome != MetronomeSupport::Off)
+            .then_some(CoachSpeedOffer {
+                bpm: next,
+                before_failure_threshold: false,
+            })
     }
 
     pub(super) fn slower(
@@ -130,10 +133,17 @@ mod tests {
             failures_before_slowing: 1,
             ..Default::default()
         };
-        assert_eq!(controls.faster(70.0).unwrap().bpm, 80.0);
-        assert_eq!(controls.faster(96.0).unwrap().bpm, 100.0);
-        assert!(controls.faster(100.0).is_none());
-        assert!(controls.faster(101.0).is_none());
+        assert_eq!(
+            controls.faster(70.0, MetronomeSupport::Click).unwrap().bpm,
+            80.0
+        );
+        assert_eq!(
+            controls.faster(96.0, MetronomeSupport::Click).unwrap().bpm,
+            100.0
+        );
+        assert!(controls.faster(100.0, MetronomeSupport::Click).is_none());
+        assert!(controls.faster(101.0, MetronomeSupport::Click).is_none());
+        assert!(controls.faster(70.0, MetronomeSupport::Off).is_none());
         assert!(controls.correction(59.0).unwrap().contains("Choose 60 BPM"));
         for (start, floor, want) in [(70.0, 60.0, 65.0), (62.0, 60.0, 60.0), (60.0, 30.0, 55.0)] {
             let controls = CoachSpeedControls {

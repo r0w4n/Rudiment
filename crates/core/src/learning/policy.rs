@@ -1265,7 +1265,7 @@ impl LearningPolicy for SteadyCoachPolicy {
                 let bpm = observation.conditions.bpm;
                 next.guidance.speed_offer =
                     if steady && next.explanation.code == ExplanationCode::Complete {
-                        self.speed.faster(bpm)
+                        self.speed.faster(bpm, observation.conditions.metronome)
                     } else {
                         self.speed
                             .slower(state, observation, config.difficulty_accuracy_pct, true)
