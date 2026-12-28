@@ -3805,6 +3805,7 @@ fn App() -> impl IntoView {
         let start_holder = start_holder.clone();
         let timing_trend_for_resume = timing_trend.clone();
         let carried_gap_bars_for_resume = carried_gap_bars;
+        let technique_drill_for_resume = technique_drill;
         Rc::new(move || {
             if phase.get_untracked() == "paused" {
                 timing_trend_for_resume.reset_for(if selection_changed.get_untracked() {
@@ -3814,7 +3815,10 @@ fn App() -> impl IntoView {
                 });
                 if selection_changed.get_untracked() {
                     // A changed selection relaunches a fresh scope: the gap
-                    // cycle restarts at the new selection's first bar.
+                    // cycle restarts at the new selection's first bar, and a
+                    // paused drill returns to scored practice like the other
+                    // manual starts.
+                    technique_drill_for_resume.set(false);
                     carried_gap_bars_for_resume.set(0);
                     if let Some(start) = start_holder.borrow().as_ref() {
                         start(ExecutionStart::resolve(

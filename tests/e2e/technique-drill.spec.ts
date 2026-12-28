@@ -76,7 +76,7 @@ test('exercise guidance fits the fixed workspace at desktop and narrow sizes', a
 test('technique drill is gated by Coach, ends cleanly and manual starts return to scored practice', async ({
   page,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   await loadPas04(page);
   await setCountIn(page, '0');
   await setTempo(page, '240');
@@ -117,6 +117,29 @@ test('technique drill is gated by Coach, ends cleanly and manual starts return t
   await expect(resultDialog).toBeHidden();
   await expect(startButton).toContainText(/Start (practice|performance)/);
 
+  // Changing the bar selection while a drill is paused turns the Start button
+  // into a fresh manual start, which must also return to scored practice.
+  await drill.click();
+  await expect(drillIndicator).toBeVisible();
+  await expect(startButton).toContainText('Pause');
+  await startButton.click();
+  await expect(startButton).toContainText('Resume');
+  const barOne = page.locator('.score-note[data-score-bar="1"]').first();
+  await barOne.click();
+  await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(1);
+  await barOne.click();
+  await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(0);
+  await expect(startButton).toContainText('Start selected bars');
+  await startButton.click();
+  await expect(startButton).toContainText('Pause');
+  await expect(drillIndicator).toBeHidden();
+  await expect(resultDialog).toBeVisible({ timeout: 30_000 });
+  await expect
+    .poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length)
+    .toBe(2);
+  await resultDialog.getByRole('button', { name: 'Back to score' }).click();
+  await expect(resultDialog).toBeHidden();
+
   // A drum hit after a completed drill also starts scored practice.
   await drill.click();
   await expect(drillIndicator).toBeVisible();
@@ -128,5 +151,5 @@ test('technique drill is gated by Coach, ends cleanly and manual starts return t
   await expect(resultDialog).toBeVisible({ timeout: 20_000 });
   await expect
     .poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length)
-    .toBe(2);
+    .toBe(3);
 });
