@@ -160,6 +160,7 @@ impl AdaptiveSession {
         total_bars: usize,
         _expected_per_bar: Vec<usize>,
         bar_beats: f64,
+        speed_work: bool,
     ) -> Self {
         let settings = settings.normalized();
         let target_bpm = target_bpm.max(1.0);
@@ -185,6 +186,7 @@ impl AdaptiveSession {
                 slowdown_bpm: settings.slowdown_bpm,
                 failures_before_slowing: settings.failures_before_slowdown,
             },
+            speed_work,
         };
         let mut learning =
             LearningSession::new(policy, config).expect("the default Coach configuration is valid");

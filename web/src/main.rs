@@ -950,6 +950,7 @@ fn App() -> impl IntoView {
     let adaptive_mode = RwSignal::new(false);
     let adaptive_settings = RwSignal::new(AdaptiveSettings::default());
     let adaptive_session_active = RwSignal::new(false);
+    let coach_speed_work_pending = RwSignal::new(false);
     let adaptive_bars = RwSignal::new(None::<Vec<usize>>);
     let adaptive_status = RwSignal::new(None::<AdaptiveStatus>);
     let coach_retry_with_eighth_click = RwSignal::new(false);
@@ -4329,6 +4330,8 @@ fn App() -> impl IntoView {
                     let current_exercise = exercise.get_untracked();
                     let sequence = bar_sequence.get_untracked();
                     let target_bpm = bpm.get_untracked();
+                    let speed_work = coach_speed_work_pending.get_untracked();
+                    coach_speed_work_pending.set(false);
                     let bars = sequence.bars().to_vec();
                     let total_bars = sequence.total_bars();
                     let counts = expected_notes_per_bar(&current_exercise);
@@ -4339,6 +4342,7 @@ fn App() -> impl IntoView {
                         total_bars,
                         counts,
                         sequence.bar_beats(),
+                        speed_work,
                     );
                     controller.identify(
                         &current_exercise.id,
@@ -4351,7 +4355,9 @@ fn App() -> impl IntoView {
                         .set_retry_with_eighth_click(coach_retry_with_eighth_click.get_untracked());
                     coach_retry_with_eighth_click.set(false);
                     let decision = controller.start();
-                    adaptive_original_bpm.set(target_bpm);
+                    if !speed_work {
+                        adaptive_original_bpm.set(target_bpm);
+                    }
                     if !adaptive_session_active.get_untracked() {
                         adaptive_original_loops.set(loops.get_untracked());
                     }
@@ -4429,11 +4435,15 @@ fn App() -> impl IntoView {
     let start_coach_speed_block = {
         let start = start_new_run.clone();
         let set_tempo = change_tempo.clone();
+        let speed_work_pending = coach_speed_work_pending;
         StoredValue::new_local(move |bpm| {
             if phase.get_untracked() != "coach_finished" {
                 return;
             }
+            let original_bpm = adaptive_original_bpm.get_untracked();
+            speed_work_pending.set(true);
             set_tempo(bpm);
+            adaptive_original_bpm.set(original_bpm);
             input_mode.set(if selected_midi.get_untracked().is_some() {
                 InputSource::Midi
             } else {
@@ -7025,8 +7035,8 @@ fn App() -> impl IntoView {
                   .filter(|_| phase.get()=="coach_finished")
                   .and_then(|status| status.guidance.and_then(|guidance| guidance.speed_offer))
                   .map(|offer| view! {
-                    <button class="coach-finish" type="button" on:click=move |_| start_coach_speed_block.with_value(|start|start(offer.bpm))>
-                      {format!("New check at {} BPM", coach_status::splash_bpm(offer.bpm))}
+                     <button class="coach-finish" type="button" on:click=move |_| start_coach_speed_block.with_value(|start|start(offer.bpm))>
+                       {format!("Build speed · {} BPM · 2 clean full passes", coach_status::splash_bpm(offer.bpm))}
                     </button>
                   })}
               </div>

@@ -985,6 +985,9 @@ fn decision(
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SteadyCoachPolicy {
     pub speed: CoachSpeedControls,
+    /// A speed step only advances on a clean result; failures stay at the
+    /// last demonstrated tempo unless the configured slowdown threshold fires.
+    pub speed_work: bool,
 }
 
 impl LearningPolicy for SteadyCoachPolicy {
@@ -1267,8 +1270,12 @@ impl LearningPolicy for SteadyCoachPolicy {
                     if steady && next.explanation.code == ExplanationCode::Complete {
                         self.speed.faster(bpm, observation.conditions.metronome)
                     } else {
-                        self.speed
-                            .slower(state, observation, config.difficulty_accuracy_pct, true)
+                        self.speed.slower(
+                            state,
+                            observation,
+                            config.difficulty_accuracy_pct,
+                            !self.speed_work,
+                        )
                     };
                 if let Some(offer) = next.guidance.speed_offer
                     && offer.before_failure_threshold
@@ -1370,6 +1377,59 @@ mod tests {
         assert_eq!(second.guidance.next.metronome, MetronomeSupport::Click);
         assert_eq!(second.tempo, TempoRequest::Hold);
         assert_eq!(second.precision, PrecisionRequest::Hold);
+    }
+
+    #[test]
+    fn speed_work_offers_fresh_steps_to_the_ceiling_and_stops_on_mixed_evidence() {
+        let policy = SteadyCoachPolicy {
+            speed: CoachSpeedControls {
+                min_bpm: 60.0,
+                max_bpm: 80.0,
+                increase_bpm: 5.0,
+                failures_before_slowing: 4,
+                ..CoachSpeedControls::default()
+            },
+            speed_work: true,
+        };
+        let mut session = crate::learning::LearningSession::new(policy, config()).unwrap();
+        session
+            .observe(&observation(1, 70.0, MetronomeSupport::Click, 4, 4))
+            .unwrap();
+        let first_target = session
+            .observe(&observation(2, 70.0, MetronomeSupport::Click, 4, 4))
+            .unwrap();
+        assert_eq!(first_target.guidance.speed_offer.unwrap().bpm, 75.0);
+
+        let mut next_step = crate::learning::LearningSession::new(policy, config()).unwrap();
+        next_step
+            .observe(&observation(1, 75.0, MetronomeSupport::Click, 4, 4))
+            .unwrap();
+        let next_target = next_step
+            .observe(&observation(2, 75.0, MetronomeSupport::Click, 4, 4))
+            .unwrap();
+        assert_eq!(next_target.guidance.speed_offer.unwrap().bpm, 80.0);
+
+        let mut at_ceiling = crate::learning::LearningSession::new(policy, config()).unwrap();
+        at_ceiling
+            .observe(&observation(1, 80.0, MetronomeSupport::Click, 4, 4))
+            .unwrap();
+        let ceiling = at_ceiling
+            .observe(&observation(2, 80.0, MetronomeSupport::Click, 4, 4))
+            .unwrap();
+        assert!(ceiling.guidance.speed_offer.is_none());
+        assert_eq!(ceiling.guidance.next.metronome, MetronomeSupport::Click);
+
+        let mut mixed = crate::learning::LearningSession::new(policy, config()).unwrap();
+        mixed
+            .observe(&observation(1, 75.0, MetronomeSupport::Click, 3, 4))
+            .unwrap();
+        mixed
+            .observe(&observation(2, 75.0, MetronomeSupport::Click, 2, 4))
+            .unwrap();
+        let failed = mixed
+            .observe(&observation(3, 75.0, MetronomeSupport::Click, 3, 4))
+            .unwrap();
+        assert!(failed.guidance.speed_offer.is_none());
     }
 
     #[test]

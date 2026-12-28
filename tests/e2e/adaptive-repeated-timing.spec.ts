@@ -1073,6 +1073,7 @@ for (const scenario of [
   { start: 96, next: 100, floor: 30, ceiling: 100, difficult: false },
 ]) {
   test(`a new Coach check visibly schedules ${scenario.start} to ${scenario.next} BPM`, async ({ page }) => {
+    test.setTimeout(75_000);
     await installMidiDrumInput(page, '__repeatedTimingMidiInput');
     await page.goto('/');
     await importExercise(page);
@@ -1104,7 +1105,9 @@ for (const scenario of [
     if (earlyOffer) {
       await expect(page.locator('.adaptive-status')).toContainText('before the slowdown threshold');
     }
-    await page.getByRole('button', { name: `New check at ${scenario.next} BPM` }).click();
+    await page.getByRole('button', {
+      name: `Build speed · ${scenario.next} BPM · 2 clean full passes`,
+    }).click();
     await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
     await expect(page.locator('.visual-metronome-label')).toHaveText(`${scenario.next} BPM`);
     await expect.poll(() => page.evaluate(() => {
@@ -1117,6 +1120,21 @@ for (const scenario of [
         spacing: Math.round(notes[1].performanceTime - notes[0].performanceTime),
       };
     })).toEqual({ bpm: scenario.next, spacing: Math.round(60_000 / scenario.next) });
+    if (scenario.start === 70 && scenario.next === 80) {
+      expect(await drivePasses(page, {
+        passes: 2,
+        beatsPerPass: 4,
+        plans: [{ lateBeats: [] }, { lateBeats: [] }],
+      })).toEqual({ consumed: 8, delivered: 8 });
+      await expectCoachFinished(page);
+      await expect(page.getByRole('button', {
+        name: 'Build speed · 90 BPM · 2 clean full passes',
+      })).toBeVisible();
+      await page.getByRole('button', { name: 'Finish', exact: true }).click();
+      await expect(page.getByRole('button', {
+        name: new RegExp(`Metronome settings, ${scenario.start} BPM`),
+      })).toBeVisible();
+    }
   });
 }
 

@@ -42,7 +42,7 @@ fn coach_plan_formats_the_shared_tempo_precision() {
 fn coach_plan_announces_the_selection_the_adaptive_session_launches() {
     let plan = CoachPlan::for_selection(&[1, 4], 8, 70.0);
     let mut session =
-        AdaptiveSession::new(AdaptiveSettings::default(), 70.0, vec![1, 4], 8, vec![], 4.0);
+        AdaptiveSession::new(AdaptiveSettings::default(), 70.0, vec![1, 4], 8, vec![], 4.0, false);
     let start = session.start();
     assert_eq!(start.bars, vec![1, 4]);
     assert!(
