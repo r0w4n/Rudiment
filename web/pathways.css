@@ -22,7 +22,9 @@
 .learning-path-exit:focus-visible{outline:2px solid #65b49e;outline-offset:1px}
 .learning-path-detail h3{margin:2px 0 4px;font:700 18px Manrope;color:#e5ece8}
 .learning-path-complete{margin:0;padding:10px 12px;border:1px solid #33513f;border-radius:10px;background:#152519;color:#8fd3ae;font-size:11px;line-height:1.45}
-.learning-path-steps{display:flex;flex-direction:column;gap:8px;margin-top:12px;max-height:min(420px,48vh);overflow:auto;padding-right:4px}
+/* Issue 166 (issue 761): the roadmap list is no longer a capped inner scroll
+   region — the modal is the single scroll container for every pathway view. */
+.learning-path-steps{display:flex;flex-direction:column;gap:8px;margin-top:12px}
 .learning-path-stage h4{margin:14px 0 6px;font-size:11px;letter-spacing:.12em;color:#8c9992;font-weight:800;text-transform:uppercase}
 .learning-path-stage:first-child h4{margin-top:0}
 .learning-path-step{width:100%;min-height:52px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:3px 10px;align-items:center;padding:9px 12px;border:1px solid #303b36;border-radius:11px;background:#1a211e;color:#dbe4df;text-align:left}
@@ -70,7 +72,10 @@
 
 /* Z03b: published stage map (stages 0-3 now; later publication grows the same
    view). Text wraps freely so long exercise names never clip; non-colour
-   status text and focus outlines complement every state colour. */
+   status text and focus outlines complement every state colour.
+   Issue 761: one scroll region — the modal. No inner list is capped or
+   scrollable, and outcome/evidence/skill detail renders on demand behind the
+   native <details> disclosures below. */
 .stage-map-modal{width:min(760px,calc(100vw - 32px))}
 .stage-map-recommendation,.stage-map-pool-skills{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:12px;border:1px solid #303b36;border-radius:12px;background:#1a211e;min-width:0}
 .stage-map-recommendation-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
@@ -90,7 +95,7 @@
 .stage-map-override .learning-path-continue{align-self:flex-start;height:auto;min-height:36px;padding:8px 12px;white-space:normal;text-align:left}
 .stage-map-why ul,.stage-map-missing-block ul,.stage-map-pool-skills ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;color:#aab8b0;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
 .stage-map-missing-block p,.stage-map-skills p{margin:0;color:#aab8b0;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
-.stage-map-scroll{display:flex;flex-direction:column;gap:12px;margin-top:12px;max-height:min(520px,52vh);overflow:auto;padding-right:4px}
+.stage-map-stage-list{display:flex;flex-direction:column;gap:12px;margin-top:12px}
 .stage-map-stage{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid #303b36;border-radius:12px;background:#1a211e;min-width:0}
 .stage-map-stage.focused{border-color:#65b49e;box-shadow:0 0 0 1px #65b49e}
 .stage-map-stage.current{border-color:#5b6f66}
@@ -98,6 +103,15 @@
 .stage-map-stage-head h4{flex:1 1 220px}
 .stage-map-stage-progress{margin:0;color:#aab8b0;font-size:11px;font-weight:700}
 .stage-map-outcomes,.stage-map-skills,.stage-map-steps{display:flex;flex-direction:column;gap:6px;min-width:0}
+/* Issue 761: on-demand detail disclosures. The section-level summaries keep
+   their established h5 headings (visible while collapsed); the per-step
+   summary uses the next-label micro style. The global summary focus outline
+   in styles.css covers keyboard focus. */
+.stage-map-why>summary,.stage-map-missing-block>summary,.stage-map-outcomes>summary,.stage-map-skills>summary,.stage-map-pool-skills>summary{cursor:pointer}
+.stage-map-why>summary h5,.stage-map-missing-block>summary h5,.stage-map-outcomes>summary h5,.stage-map-skills>summary h5,.stage-map-pool-skills>summary h5{display:inline-block}
+.stage-map-why[open]>summary h5,.stage-map-missing-block[open]>summary h5,.stage-map-outcomes[open]>summary h5,.stage-map-skills[open]>summary h5,.stage-map-pool-skills[open]>summary h5{margin-bottom:4px}
+.stage-map-step-details>summary{cursor:pointer;color:#65b49e;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.stage-map-step-details[open]{display:flex;flex-direction:column;gap:4px}
 .stage-map-outcome{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:start;padding:8px;border:1px solid #2a3731;border-radius:9px;background:#151d19;min-width:0}
 .stage-map-outcome-main{display:flex;flex-direction:column;gap:2px;min-width:0}
 .stage-map-outcome-main strong{font-size:12px;line-height:1.35;color:#dbe4df;overflow-wrap:anywhere}
@@ -121,6 +135,6 @@
 .stage-map-pool-skills li strong{color:#8e9b94;font-size:10px;font-weight:600;overflow-wrap:anywhere}
 .learning-path-result .learning-path-stage-return{width:100%;border-color:#31423a;background:#17221e;color:#8fd3ae;white-space:normal;text-align:left;height:auto;min-height:36px;padding:8px 12px}
 .learning-path-result .learning-path-stage-return:hover{border-color:#4c5b54;background:#1d2a25}
-@media(max-width:900px){.stage-map-modal{width:min(720px,calc(100vw - 24px))}.stage-map-scroll{max-height:min(500px,50vh)}}
-@media(max-width:700px){.stage-map-modal{width:100%}.stage-map-detail .learning-path-detail-head{gap:6px}.stage-map-recommendation,.stage-map-pool-skills,.stage-map-stage{padding:10px}.stage-map-step{grid-template-columns:1fr}.stage-map-start,.stage-map-next .learning-path-continue,.stage-map-override .learning-path-continue{width:100%;align-self:stretch}.stage-map-outcome{grid-template-columns:1fr}.stage-map-outcome>.stage-map-status{justify-self:start}.stage-map-scroll{max-height:48vh}}
+@media(max-width:900px){.stage-map-modal{width:min(720px,calc(100vw - 24px))}}
+@media(max-width:700px){.stage-map-modal{width:100%}.stage-map-detail .learning-path-detail-head{gap:6px}.stage-map-recommendation,.stage-map-pool-skills,.stage-map-stage{padding:10px}.stage-map-step{grid-template-columns:1fr}.stage-map-start,.stage-map-next .learning-path-continue,.stage-map-override .learning-path-continue{width:100%;align-self:stretch}.stage-map-outcome{grid-template-columns:1fr}.stage-map-outcome>.stage-map-status{justify-self:start}}
 @media(max-width:420px){.learning-paths-modal{padding:14px}.stage-map-status{white-space:normal}.stage-map-recommendation-head{align-items:flex-start}}

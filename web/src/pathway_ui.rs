@@ -74,34 +74,37 @@ pub(super) fn load_bundled_path_step(
     load_bundled_from_library(&url, &display_name, exercise_id);
 }
 
-/// Brings one roadmap step into view inside the learning-paths modal after the
-/// modal has rendered, without scrolling the page behind the modal: only the
-/// modal's own scroll container is moved, mirroring `scrollIntoView(nearest)`.
-fn scroll_learning_path_step_into_view(position: usize) {
+/// Brings one roadmap element (a step or a stage section) into view inside
+/// the learning-paths modal after the modal has rendered, without scrolling
+/// the page behind the modal. The modal itself is the single scroll region
+/// (issue 761): no inner list scrolls separately, so only the modal's own
+/// scroll position moves, mirroring `scrollIntoView(nearest)`.
+fn scroll_modal_element_into_view(element_id: &str) {
+    let element_id = element_id.to_string();
     let callback = Closure::once_into_js(move || {
         let Some(document) = web_sys::window().and_then(|window| window.document()) else {
             return;
         };
-        let Some(list) = document
-            .get_element_by_id("learning-path-step-list")
+        let Some(modal) = document
+            .get_element_by_id("learning-paths-dialog")
             .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
         else {
             return;
         };
-        let Some(step) = document
-            .get_element_by_id(&format!("learning-path-step-{position}"))
+        let Some(element) = document
+            .get_element_by_id(&element_id)
             .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
         else {
             return;
         };
-        let list_rect = list.get_bounding_client_rect();
-        let step_rect = step.get_bounding_client_rect();
-        let top = step_rect.top() - list_rect.top() + list.scroll_top() as f64;
-        let bottom = top + step_rect.height();
-        if top < list.scroll_top() as f64 {
-            list.set_scroll_top(top.round() as i32);
-        } else if bottom > list.scroll_top() as f64 + list.client_height() as f64 {
-            list.set_scroll_top((bottom - list.client_height() as f64).round() as i32);
+        let modal_rect = modal.get_bounding_client_rect();
+        let element_rect = element.get_bounding_client_rect();
+        let top = element_rect.top() - modal_rect.top() + modal.scroll_top() as f64;
+        let bottom = top + element_rect.height();
+        if top < modal.scroll_top() as f64 {
+            modal.set_scroll_top((top - 8.0).max(0.0).round() as i32);
+        } else if bottom > modal.scroll_top() as f64 + modal.client_height() as f64 {
+            modal.set_scroll_top((bottom - modal.client_height() as f64).round() as i32);
         }
     });
     if let Some(window) = web_sys::window() {
@@ -109,38 +112,15 @@ fn scroll_learning_path_step_into_view(position: usize) {
     }
 }
 
-/// Brings a focused stage section into view inside the stage map's own scroll
-/// container after the modal has rendered, without scrolling the page behind.
+/// Brings the next recommended roadmap step into view inside the modal.
+fn scroll_learning_path_step_into_view(position: usize) {
+    scroll_modal_element_into_view(&format!("learning-path-step-{position}"));
+}
+
+/// Brings a focused stage section into view inside the modal after it has
+/// rendered, without scrolling the page behind.
 fn scroll_stage_map_stage_into_view(stage: u8) {
-    let callback = Closure::once_into_js(move || {
-        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-            return;
-        };
-        let Some(list) = document
-            .get_element_by_id("stage-map-scroll")
-            .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
-        else {
-            return;
-        };
-        let Some(section) = document
-            .get_element_by_id(&format!("stage-map-stage-{stage}"))
-            .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
-        else {
-            return;
-        };
-        let list_rect = list.get_bounding_client_rect();
-        let section_rect = section.get_bounding_client_rect();
-        let top = section_rect.top() - list_rect.top() + list.scroll_top() as f64;
-        let bottom = top + section_rect.height();
-        if top < list.scroll_top() as f64
-            || bottom > list.scroll_top() as f64 + list.client_height() as f64
-        {
-            list.set_scroll_top((top - 8.0).max(0.0).round() as i32);
-        }
-    });
-    if let Some(window) = web_sys::window() {
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    }
+    scroll_modal_element_into_view(&format!("stage-map-stage-{stage}"));
 }
 
 /// Installs the roadmap's two watchers: bring the next recommended step (or
@@ -468,6 +448,10 @@ fn outcome_status_slug(status: OutcomeEvidenceStatus) -> &'static str {
 /// pool-wide weighted skill percentages, and offers an explicit direct start
 /// (with advisory override text) for every step. Rendering reads saved history
 /// only; it never runs inside the playback clock and never writes attempts.
+/// Issue 761: the modal is the single scroll region and each stage reads like
+/// the other pathways' sections — header, progress, steps — with outcome,
+/// skill, equipment and advisory detail behind explicit `<details>`
+/// disclosures instead of everything rendered up front.
 #[allow(clippy::too_many_arguments)]
 fn stage_map_detail(
     definition: &'static learning_paths::LearningPathDefinition,
@@ -776,13 +760,19 @@ fn stage_map_detail(
                             <span class=format!("stage-map-status {}", status_slug)>{status_label}</span>
                           </div>
                           <small>{format!("{} \u{b7} {override_label}", role)}</small>
-                          {outcome_text.map(|text| view! { <p class="stage-map-step-outcome">{text}</p> })}
-                          {objective.map(|text| view! { <p class="stage-map-step-note">{text}</p> })}
-                          {changed.map(|text| view! { <p class="stage-map-step-note">{text}</p> })}
-                          <p class="stage-map-step-equipment">{required_text}</p>
-                          {missing_text.map(|text| view! { <p class="stage-map-unavailable">{text}</p> })}
-                          {alt.map(|text| view! { <p class="stage-map-alternative">{text}</p> })}
-                          {advisory.map(|text| view! { <p class="stage-map-advisory">{text}</p> })}
+                          // Issue 761: the step card stays scannable (title,
+                          // status, role, launch); the supporting detail is
+                          // an explicit on-demand disclosure.
+                          <details class="stage-map-step-details">
+                            <summary>"Details"</summary>
+                            {outcome_text.map(|text| view! { <p class="stage-map-step-outcome">{text}</p> })}
+                            {objective.map(|text| view! { <p class="stage-map-step-note">{text}</p> })}
+                            {changed.map(|text| view! { <p class="stage-map-step-note">{text}</p> })}
+                            <p class="stage-map-step-equipment">{required_text}</p>
+                            {missing_text.map(|text| view! { <p class="stage-map-unavailable">{text}</p> })}
+                            {alt.map(|text| view! { <p class="stage-map-alternative">{text}</p> })}
+                            {advisory.map(|text| view! { <p class="stage-map-advisory">{text}</p> })}
+                          </details>
                         </div>
                         <button class="learning-path-continue stage-map-start" type="button" aria-label=aria_label on:click=move |_|load_bundled_path_step(load_path,load_exercise,stage_index,learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_stage_index)>{button_text}</button>
                       </article>
@@ -797,18 +787,21 @@ fn stage_map_detail(
                   <span class=format!("stage-map-status {}", stage_slug)>{stage_status}</span>
                 </header>
                 <p class="stage-map-stage-progress">{primary_progress}</p>
-                <div class="stage-map-outcomes" aria-label=format!("Stage {stage_number} outcomes")>
-                  <h5>"Stage outcomes"</h5>
-                  {outcomes_view}
-                </div>
-                <div class="stage-map-skills">
-                  <h5>"Stage skill focus"</h5>
-                  <p>{skills_text}</p>
-                </div>
+                // Issue 761: a stage reads like the other pathways' sections
+                // — header, progress, steps. Outcomes and per-skill focus
+                // stay available as on-demand disclosures.
                 <div class="stage-map-steps" aria-label=format!("Stage {stage_number} steps")>
                   <h5>"Steps"</h5>
                   {steps_view}
                 </div>
+                <details class="stage-map-outcomes">
+                  <summary><h5>"Stage outcomes"</h5></summary>
+                  {outcomes_view}
+                </details>
+                <details class="stage-map-skills">
+                  <summary><h5>"Stage skill focus"</h5></summary>
+                  <p>{skills_text}</p>
+                </details>
               </section>
             }
         })
@@ -850,26 +843,29 @@ fn stage_map_detail(
           </div>
           {recommended_view}
           {override_view}
-          <div class="stage-map-why">
-            <h5>"Why"</h5>
+          // Issue 761: the recommendation keeps the next step and its
+          // override in plain sight; the reasoning and the missing-evidence
+          // register are explicit on-demand disclosures.
+          <details class="stage-map-why">
+            <summary><h5>"Why"</h5></summary>
             <ul>{reasons.into_iter().map(|reason| view! { <li>{reason}</li> }).collect_view()}</ul>
-          </div>
-          <div class="stage-map-missing-block">
-            <h5>"Missing evidence"</h5>
+          </details>
+          <details class="stage-map-missing-block">
+            <summary><h5>"Missing evidence"</h5></summary>
             {if missing_evidence.is_empty() {
               view! { <p>"No missing outcome evidence for the current stage."</p> }.into_any()
             } else {
               view! { <ul>{missing_evidence.into_iter().map(|item| view! { <li>{item}</li> }).collect_view()}</ul> }.into_any()
             }}
-          </div>
+          </details>
         </section>
-        <div id="stage-map-scroll" class="stage-map-scroll">
+        <div id="stage-map-stage-list" class="stage-map-stage-list">
           {stages_view}
         </div>
-        <section class="stage-map-pool-skills" aria-labelledby="stage-map-pool-skills-title">
-          <h5 id="stage-map-pool-skills-title">"Pool-wide skill mastery (weighted \u{2014} not stage completion)"</h5>
+        <details class="stage-map-pool-skills">
+          <summary><h5 id="stage-map-pool-skills-title">"Pool-wide skill mastery (weighted \u{2014} not stage completion)"</h5></summary>
           <ul>{pool_skills_view}</ul>
-        </section>
+        </details>
       </div>
     }
 }
@@ -1033,7 +1029,9 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                   }else{
                     view!{
                       <div class="learning-path-overview">
-                        {learning_paths::learning_paths().iter().chain(std::iter::once(learning_paths::stage_journey_definition())).map(|definition|{
+                        // Issue 761: Zero to Hero leads the learning-path
+                        // list, ahead of the five focused paths.
+                        {std::iter::once(learning_paths::stage_journey_definition()).chain(learning_paths::learning_paths().iter()).map(|definition|{
                           let path_id=definition.id;
                           view!{
                             <article class=if path_id==learning_paths::STAGE_JOURNEY_ID{"learning-path-card stage-journey-card"}else{"learning-path-card"}>

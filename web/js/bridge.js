@@ -1615,7 +1615,10 @@ const {MIDI_INPUT_ID_KEY,MIDI_INPUT_IDENTITY_KEY,initiallyConfiguredMidiInputId,
 function trapDialogTab(event,selector){
   if(event.key!=='Tab')return;
   const root=document.querySelector(selector);if(!root)return;
-  const focusable=[...root.querySelectorAll('button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(element=>element.getClientRects().length>0);
+  // `summary` joins the natively focusable controls: disclosure toggles are
+  // part of the tab order (the stage map's on-demand detail blocks, issue
+  // 761), so the trap must count them or Tab could escape past the last one.
+  const focusable=[...root.querySelectorAll('button:not([disabled]),summary,[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(element=>element.getClientRects().length>0);
   if(!focusable.length){event.preventDefault();return;}
   const first=focusable[0],last=focusable.at(-1),active=document.activeElement;
   if(event.shiftKey&&(active===first||!root.contains(active))){event.preventDefault();last.focus();}

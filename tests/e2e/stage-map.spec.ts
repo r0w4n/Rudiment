@@ -3,7 +3,9 @@ import { test, expect } from './fixtures';
 
 // Z03b (#719): the published stage map navigation for stages 0-3. Seeded
 // history drives state; the UI reads saved history only and never runs inside
-// the playback clock.
+// the playback clock. Issue 761: Zero to Hero leads the path list, the modal
+// is the single scroll region, and outcome/evidence/skill detail renders on
+// demand behind explicit disclosures.
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -33,19 +35,37 @@ async function openStageMap(page: import('@playwright/test').Page) {
   await trigger.click();
   const modal = page.getByRole('dialog', { name: 'Learning paths' });
   await expect(modal).toBeVisible();
-  const scroll = page.locator('#stage-map-scroll');
-  if (!(await scroll.isVisible())) {
+  const stages = page.locator('#stage-map-stage-list');
+  if (!(await stages.isVisible())) {
     await modal.getByRole('button', { name: 'Continue Zero to Hero' }).click();
   }
-  await expect(scroll).toBeVisible();
+  await expect(stages).toBeVisible();
   return modal;
+}
+
+// Issue 761: the modal is the one scroll region. Nothing inside the dialog
+// may carry its own scrollable overflow — no capped inner lists.
+async function expectSingleScrollRegion(page: import('@playwright/test').Page) {
+  const nested = await page.evaluate(() => {
+    const dialog = document.getElementById('learning-paths-dialog');
+    if (!dialog) return null;
+    return Array.from(dialog.querySelectorAll<HTMLElement>('*'))
+      .filter((element) => {
+        const style = getComputedStyle(element);
+        return (['overflowX', 'overflowY'] as const).some(
+          (axis) => style[axis] === 'auto' || style[axis] === 'scroll',
+        );
+      })
+      .map((element) => element.id || element.className || element.tagName);
+  });
+  expect(nested).toEqual([]);
 }
 
 async function expectNoStageMapClipping(page: import('@playwright/test').Page) {
   const metrics = await page.evaluate(() => {
     const modal = document.getElementById('learning-paths-dialog');
-    const scroll = document.getElementById('stage-map-scroll');
-    if (!modal || !scroll) return null;
+    const stages = document.getElementById('stage-map-stage-list');
+    if (!modal || !stages) return null;
     const modalRect = modal.getBoundingClientRect();
     const clipped = Array.from(
       document.querySelectorAll(
@@ -58,7 +78,7 @@ async function expectNoStageMapClipping(page: import('@playwright/test').Page) {
     }).length;
     return {
       pageOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-      scrollOverflow: scroll.scrollWidth > scroll.clientWidth + 1,
+      stagesOverflow: stages.scrollWidth > stages.clientWidth + 1,
       clipped,
       modalRight: modalRect.right,
       viewport: window.innerWidth,
@@ -66,7 +86,7 @@ async function expectNoStageMapClipping(page: import('@playwright/test').Page) {
   });
   expect(metrics).not.toBeNull();
   expect(metrics?.pageOverflow).toBe(false);
-  expect(metrics?.scrollOverflow).toBe(false);
+  expect(metrics?.stagesOverflow).toBe(false);
   expect(metrics?.clipped).toBe(0);
   expect((metrics?.modalRight ?? 0) <= (metrics?.viewport ?? 0) + 1).toBe(true);
 }
@@ -82,10 +102,21 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
   const modal = page.getByRole('dialog', { name: 'Learning paths' });
   await expect(modal).toBeVisible();
   // Opening from the overview card enters the journey and shows the stage map.
+  // Issue 761: Zero to Hero is the first learning path listed.
+  const cardTitles = await modal.locator('.learning-path-card h3').allTextContents();
+  expect(cardTitles[0]).toBe('Zero to Hero');
+  expect(cardTitles.indexOf('Foundations → Advanced')).toBeGreaterThan(0);
   const card = modal.getByRole('button', { name: 'Continue Zero to Hero' });
   await card.focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('#stage-map-scroll')).toBeVisible();
+  await expect(page.locator('#stage-map-stage-list')).toBeVisible();
+
+  // Issue 761: one scroll region — the modal itself. Nothing inside the
+  // dialog scrolls separately, and the recommended next step is on screen
+  // without scrolling, so a first-time learner sees what to play next.
+  await expectSingleScrollRegion(page);
+  await expect(modal.locator('.stage-map-next')).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   // Available stages only: stages 0-3 are published; future stages and the
   // held-out assessment/warm-ups are not exposed.
@@ -96,21 +127,46 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
   await expect(modal).not.toContainText('Displacement assessment');
   await expect(modal).not.toContainText('Beginner warm-up');
 
-  // Recommendation, why, missing evidence and a direct start action.
+  // Recommendation, override and direct starts stay in plain sight (issue
+  // 761); the why list, the missing-evidence register and the per-step
+  // detail render on demand behind explicit disclosures.
   await expect(modal.getByRole('heading', { name: 'Current recommendation' })).toBeVisible();
   await expect(modal.locator('.stage-map-recommendation')).toContainText('Start at the beginning');
-  await expect(modal.locator('.stage-map-why')).toContainText('No saved performance history yet.');
-  await expect(modal.locator('.stage-map-missing-block')).toContainText('Missing evidence');
-  await expect(modal.locator('.stage-map-missing-block')).toContainText('Singles - quarters (not attempted)');
   await expect(modal.getByRole('button', { name: 'Start Singles - quarters', exact: true })).toBeVisible();
   await expect(modal.getByRole('button', { name: 'Start anyway · Singles - quarters', exact: true })).toBeVisible();
   await expect(
     modal.getByRole('button', { name: 'Start anyway · Basic groove - quarters · advisory override', exact: true }),
   ).toBeVisible();
 
+  const why = modal.locator('.stage-map-why');
+  await expect(why).not.toHaveAttribute('open');
+  await expect(why.locator('ul')).toBeHidden();
+  await why.locator('summary').click();
+  await expect(why).toHaveAttribute('open');
+  await expect(why.locator('ul')).toBeVisible();
+  await expect(why).toContainText('No saved performance history yet.');
+
+  const missing = modal.locator('.stage-map-missing-block');
+  await expect(missing).not.toHaveAttribute('open');
+  await expect(missing).toContainText('Missing evidence');
+  await missing.locator('summary').click();
+  await expect(missing).toHaveAttribute('open');
+  await expect(missing).toContainText('Singles - quarters (not attempted)');
+
+  const stepDetails = modal.locator('.stage-map-step-details').first();
+  await expect(stepDetails).not.toHaveAttribute('open');
+  await expect(stepDetails.locator('.stage-map-step-equipment')).toBeHidden();
+  await stepDetails.locator('summary').click();
+  await expect(stepDetails).toHaveAttribute('open');
+  await expect(stepDetails.locator('.stage-map-step-equipment')).toBeVisible();
+  await expect(stepDetails.locator('.stage-map-step-equipment')).toContainText('Required equipment:');
+
   // Named stage outcomes stay separate from pool-wide weighted percentages;
-  // non-colour status text accompanies every state.
-  await expect(modal.locator('.stage-map-outcomes').first()).toContainText('Stage outcomes');
+  // non-colour status text accompanies every state. Both open on demand.
+  const outcomes = modal.locator('.stage-map-outcomes').first();
+  await expect(outcomes).toContainText('Stage outcomes');
+  await outcomes.locator('summary').click();
+  await expect(modal.locator('.stage-map-outcome').first()).toBeVisible();
   await expect(modal.locator('.stage-map-outcome').first()).toContainText('Not started');
   await expect(modal.locator('.stage-map-outcome').first()).toContainText('0 of 1 eligible exercises complete');
   await expect(
@@ -160,6 +216,7 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
     await page.setViewportSize(viewport);
     await openStageMap(page);
     await expectNoStageMapClipping(page);
+    await expectSingleScrollRegion(page);
     await expect(modal.getByRole('button', { name: 'Start Singles - quarters', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(modal).toBeHidden();
@@ -186,7 +243,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   // Direct launch creates no attempt, stars or stage completion before play.
   await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(0);
   await trigger.click();
-  await expect(page.locator('#stage-map-scroll')).toBeVisible();
+  await expect(page.locator('#stage-map-stage-list')).toBeVisible();
   await expect(modal).toContainText('0 of 38 completed · 0% complete');
   await expect(page.locator('#stage-map-stage-3')).toContainText('Not started');
 
@@ -203,7 +260,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect(trigger).toHaveAccessibleName('Learning paths · following Zero to Hero');
   await trigger.click();
   await expect(modal).toBeVisible();
-  await expect(page.locator('#stage-map-scroll')).toBeVisible();
+  await expect(page.locator('#stage-map-stage-list')).toBeVisible();
 });
 
 test('a journey result returns to the intended stage map stage', async ({ page }) => {
@@ -242,7 +299,7 @@ test('a journey result returns to the intended stage map stage', async ({ page }
   await back.click();
   await expect(resultDialog).toBeHidden();
   await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeVisible();
-  await expect(page.locator('#stage-map-scroll')).toBeVisible();
+  await expect(page.locator('#stage-map-stage-list')).toBeVisible();
   const stageZero = page.locator('#stage-map-stage-0');
   await expect(stageZero).toHaveClass(/focused/);
   await expect(stageZero).toHaveAttribute('aria-current', 'true');
@@ -252,6 +309,6 @@ test('a journey result returns to the intended stage map stage', async ({ page }
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
   await page.locator('#learning-paths-trigger').click();
-  await expect(page.locator('#stage-map-scroll')).toBeVisible();
+  await expect(page.locator('#stage-map-stage-list')).toBeVisible();
   await expect(page.locator('#learning-paths-dialog .stage-map-stage.focused')).toHaveCount(0);
 });

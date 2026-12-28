@@ -154,19 +154,41 @@ async function openFoundationsRoadmap(page: import('@playwright/test').Page) {
 }
 
 async function scrollState(page: import('@playwright/test').Page) {
+  // Issue 761: the modal is the single scroll region, so the recommended
+  // step must be inside the modal's own viewport and the page behind it must
+  // never move.
   return page.evaluate(() => {
+    const modal = document.getElementById('learning-paths-dialog');
     const list = document.getElementById('learning-path-step-list');
-    if (!list) return null;
+    if (!modal || !list) return null;
     const step = list.querySelector<HTMLElement>('.learning-path-step.recommended');
     if (!step) return null;
-    const listRect = list.getBoundingClientRect();
+    const modalRect = modal.getBoundingClientRect();
     const stepRect = step.getBoundingClientRect();
     return {
-      scrollTop: list.scrollTop,
-      visible: stepRect.top >= listRect.top && stepRect.bottom <= listRect.bottom,
+      scrollTop: modal.scrollTop,
+      visible: stepRect.top >= modalRect.top && stepRect.bottom <= modalRect.bottom,
       pageScrollY: window.scrollY,
     };
   });
+}
+
+// Issue 761: nothing inside the learning-paths dialog may scroll separately;
+// the modal itself is the only scroll region.
+async function expectSingleScrollRegion(page: import('@playwright/test').Page) {
+  const nested = await page.evaluate(() => {
+    const dialog = document.getElementById('learning-paths-dialog');
+    if (!dialog) return null;
+    return Array.from(dialog.querySelectorAll<HTMLElement>('*'))
+      .filter((element) => {
+        const style = getComputedStyle(element);
+        return (['overflowX', 'overflowY'] as const).some(
+          (axis) => style[axis] === 'auto' || style[axis] === 'scroll',
+        );
+      })
+      .map((element) => element.id || element.className || element.tagName);
+  });
+  expect(nested).toEqual([]);
 }
 
 test('the learning paths button opens a responsive dialog with path overview and progress', async ({ page }) => {
@@ -187,6 +209,12 @@ test('the learning paths button opens a responsive dialog with path overview and
   expect(toolbar).toEqual({ sameGroup: true, beforeLibrary: true });
 
   const modal = await openLearningPaths(page);
+  // Issue 761: Zero to Hero is the first learning path listed, ahead of the
+  // five focused paths, and appears exactly once.
+  const cardTitles = await modal.locator('.learning-path-card h3').allTextContents();
+  expect(cardTitles[0]).toBe('Zero to Hero');
+  expect(cardTitles).toHaveLength(6);
+  expect(cardTitles.filter((title) => title === 'Zero to Hero')).toHaveLength(1);
   await expect(modal.getByText('Foundations → Advanced')).toBeVisible();
   await expect(modal.getByText('PAS 40')).toBeVisible();
   await expect(modal.getByText('0 of 30 completed · 0% complete')).toBeVisible();
@@ -225,10 +253,12 @@ test('opening a path selects, highlights and scrolls the first sub-three-star st
   await expect(recommended).toHaveAttribute('aria-current', 'true');
   await expect(recommended).toContainText('Basic groove - quarters');
   await expect(recommended).toContainText('Up next');
-  // The recommended step is scrolled into view inside the modal's own list
-  // container; the page behind the modal never scrolls.
+  // Issue 761: the modal is the single scroll region — no inner step-list
+  // scroller — and the recommended step is brought into the modal's own
+  // viewport; the page behind the modal never scrolls.
+  await expectSingleScrollRegion(page);
   await expect
-    .poll(() => scrollState(page), { timeout: 5_000, message: 'recommended step must be inside the modal list viewport' })
+    .poll(() => scrollState(page), { timeout: 5_000, message: 'recommended step must be inside the modal viewport' })
     .toEqual(expect.objectContaining({ visible: true, pageScrollY: 0 }));
   const scrolled = (await scrollState(page))?.scrollTop ?? 0;
   expect(scrolled).toBeGreaterThan(0);
