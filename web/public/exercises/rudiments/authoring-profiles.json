@@ -61315,6 +61315,3892 @@
           "reason": "Not assessment material"
         }
       ]
+    },
+    {
+      "schema_version": 1,
+      "exercise_id": "s08_swing_ride_skip_notes",
+      "family_id": "swing-ride-time",
+      "pedagogical_method": "groove",
+      "learning_objective": "Introduce a triplet swing ride time pattern whose selective skip notes omit chosen swung offbeats instead of repeating an unbroken shuffle pair",
+      "role": "teaching",
+      "progression_parent": "g05_shuffle_groove_jazz",
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "subdivision",
+      "fixed_dimensions": {
+        "duration": "4 bars",
+        "dynamics": "uniform ride taps at 80 and pedal at 80",
+        "orchestration": "ride cymbal timekeeping",
+        "tempo": "60 BPM",
+        "limb-count": "one hand",
+        "sticking": "RH ride only, no snare or kick",
+        "offbeat": "swing offbeats at 2/3 of the quarter beat; selected skip notes omitted"
+      },
+      "reading_line_id": "ride-swing-skip-notes",
+      "system_id": null,
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 3
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        }
+      ],
+      "expected_silences": [],
+      "reading_event_selector": {
+        "description": "All RH ride attacks at selected swing triplet positions across four bars",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          }
+        ]
+      },
+      "system_cycle": null,
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        }
+      ],
+      "fixed_limbs": [],
+      "reading_limb": null,
+      "declared_patterns": [],
+      "notation_intent": {
+        "rest_or_tie": "Rest where the reading line is silent; tie only across a barline",
+        "sticking": "Show each limb assignment above its stroke; feet use F",
+        "articulation": "Accent only where the authored velocity says so",
+        "rendering_verification": "Compare the engraved events with the declared attacks and silences"
+      },
+      "expected_parent_edit": {
+        "summary": "From the G05 unbroken shuffle closed-hat pairs, move timekeeping to the ride and omit selected swung skip notes: bar 1 keeps both skip notes (positions 2a and 4a), bar 2 omits the 2a skip, bar 3 omits the 4a skip, and bar 4 omits both skip notes while keeping the four quarter pulses.",
+        "invariants": [
+          "Every bar stays 4/4 on the triplet grid with RH ride timekeeping.",
+          "Quarter ride pulses stay on beats 1-4; only swung skip notes at 2/3 of a beat are omitted selectively.",
+          "No unbroken G05 shuffle pair is used in every bar.",
+          "Tempo, uniform dynamics and one-hand sticking stay fixed."
+        ]
+      },
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Zero to Hero programme, original practice arrangement",
+        "originality": "Original"
+      },
+      "inapplicable_fields": [
+        {
+          "field": "learner-prerequisite",
+          "reason": "The progression parent already records the learner prerequisite"
+        },
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        },
+        {
+          "field": "system-id",
+          "reason": "No repeating system"
+        },
+        {
+          "field": "system-cycle",
+          "reason": "No declared repeating system cycle"
+        },
+        {
+          "field": "fixed-limbs",
+          "reason": "The reading line transfers between limbs, so no single fixed-limb Chester system is declared"
+        },
+        {
+          "field": "reading-limb",
+          "reason": "No single designated reading limb"
+        },
+        {
+          "field": "declared-patterns",
+          "reason": "No fixed-limb repeating cycle is declared"
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "exercise_id": "s08_swing_changed_phrase",
+      "family_id": "swing-ride-time",
+      "pedagogical_method": "groove",
+      "learning_objective": "Consolidate the swing ride skip-note pattern across a changed four-bar phrase with skip notes displaced to the first and third beats of bars 3-4",
+      "role": "teaching",
+      "progression_parent": "s08_swing_ride_skip_notes",
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "displacement",
+      "fixed_dimensions": {
+        "duration": "4 bars",
+        "subdivision": "triplet swing eighths on a 3-subdivision grid",
+        "dynamics": "uniform ride taps at 80 and pedal at 80",
+        "orchestration": "ride cymbal timekeeping",
+        "tempo": "60 BPM",
+        "limb-count": "one hand",
+        "sticking": "RH ride only, no snare or kick",
+        "density": "six ride attacks per bar"
+      },
+      "reading_line_id": "ride-changed-phrase",
+      "system_id": null,
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 3
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        }
+      ],
+      "expected_silences": [],
+      "reading_event_selector": {
+        "description": "All RH ride attacks: standard skip positions in bars 1-2, displaced skip positions in bars 3-4",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          }
+        ]
+      },
+      "system_cycle": null,
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        }
+      ],
+      "fixed_limbs": [],
+      "reading_limb": null,
+      "declared_patterns": [],
+      "notation_intent": {
+        "rest_or_tie": "Rest where the reading line is silent; tie only across a barline",
+        "sticking": "Show each limb assignment above its stroke; feet use F",
+        "articulation": "Accent only where the authored velocity says so",
+        "rendering_verification": "Compare the engraved events with the declared attacks and silences"
+      },
+      "expected_parent_edit": {
+        "summary": "From the selective-skip study, restore the full six-attack swing ride in bars 1-2 and change the phrase in bars 3-4 by moving the swing skip notes from the 2a/4a positions to the 1a/3a positions (triplet positions 2 and 8), keeping the same six attacks per bar.",
+        "invariants": [
+          "Every bar stays 4/4 on the triplet grid with six RH ride attacks.",
+          "Bars 1-2 keep the standard skip positions on beats 2 and 4; bars 3-4 consolidate a displaced phrase with skips on beats 1 and 3.",
+          "The barline returns to beat 1 in every bar.",
+          "Tempo, uniform dynamics and one-hand sticking stay fixed."
+        ]
+      },
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Zero to Hero programme, original practice arrangement",
+        "originality": "Original"
+      },
+      "inapplicable_fields": [
+        {
+          "field": "learner-prerequisite",
+          "reason": "The progression parent already records the learner prerequisite"
+        },
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        },
+        {
+          "field": "system-id",
+          "reason": "No repeating system"
+        },
+        {
+          "field": "system-cycle",
+          "reason": "No declared repeating system cycle"
+        },
+        {
+          "field": "fixed-limbs",
+          "reason": "The reading line transfers between limbs, so no single fixed-limb Chester system is declared"
+        },
+        {
+          "field": "reading-limb",
+          "reason": "No single designated reading limb"
+        },
+        {
+          "field": "declared-patterns",
+          "reason": "No fixed-limb repeating cycle is declared"
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "exercise_id": "s08_swing_pedal_backbeat",
+      "family_id": "swing-ride-time",
+      "pedagogical_method": "groove",
+      "learning_objective": "Add independent LF pedal hi-hat on beats 2 and 4 while the RH swing ride skip-note phrase continues",
+      "role": "teaching",
+      "progression_parent": "s08_swing_changed_phrase",
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "limb-relationship",
+      "fixed_dimensions": {
+        "duration": "4 bars",
+        "subdivision": "triplet swing eighths on a 3-subdivision grid",
+        "dynamics": "uniform ride taps at 80 and pedal at 80",
+        "orchestration": "ride cymbal timekeeping",
+        "tempo": "60 BPM",
+        "sticking": "RH ride phrase unchanged; LF pedal added on beats 2 and 4"
+      },
+      "reading_line_id": "ride-changed-phrase",
+      "system_id": "swing-pedal-time",
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 3
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "reading"
+        }
+      ],
+      "expected_silences": [],
+      "reading_event_selector": {
+        "description": "All RH ride attacks; the LF pedal is the fixed system on beats 2 and 4",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          }
+        ]
+      },
+      "system_cycle": {
+        "length_bars": 2,
+        "repeats": 2,
+        "description": "The two-bar ride phrase (standard bars 1-2, displaced bars 3-4) continues while LF pedal hi-hat repeats on beats 2 and 4 in every bar."
+      },
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        }
+      ],
+      "fixed_limbs": ["LF"],
+      "reading_limb": "RH",
+      "declared_patterns": [
+        {
+          "id": "pedal-2-4",
+          "limb": "LF",
+          "bars": 1,
+          "repeats": 4,
+          "description": "LF pedal hi-hat on quarter beats 2 and 4 in every 4/4 bar."
+        }
+      ],
+      "notation_intent": {
+        "rest_or_tie": "Rest where the reading line is silent; tie only across a barline",
+        "sticking": "Show each limb assignment above its stroke; feet use F",
+        "articulation": "Accent only where the authored velocity says so",
+        "rendering_verification": "Compare the engraved events with the declared attacks and silences"
+      },
+      "expected_parent_edit": {
+        "summary": "From the changed-phrase ride study, keep the RH ride phrase identical and add LF pedal hi-hat on quarter beats 2 and 4 in every bar.",
+        "invariants": [
+          "All RH ride attacks, bars and triplet positions stay identical to the parent.",
+          "LF pedal occurs only on quarter beats 2 and 4 (beat offsets 1 and 3).",
+          "The barline returns to beat 1 in every bar.",
+          "Tempo and dynamics stay fixed; only the independent pedal is added."
+        ]
+      },
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Zero to Hero programme, original practice arrangement",
+        "originality": "Original"
+      },
+      "inapplicable_fields": [
+        {
+          "field": "learner-prerequisite",
+          "reason": "The progression parent already records the learner prerequisite"
+        },
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "exercise_id": "s08_swing_sparse_snare_transfer",
+      "family_id": "swing-ride-time",
+      "pedagogical_method": "groove",
+      "learning_objective": "Transfer a prepared sparse LH snare reading line with explicit rests over continuing RH ride swing time and LF pedal on beats 2 and 4",
+      "role": "teaching",
+      "progression_parent": "s08_swing_pedal_backbeat",
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "reading-limb-demand",
+      "fixed_dimensions": {
+        "duration": "4 bars",
+        "subdivision": "triplet swing eighths on a 3-subdivision grid",
+        "dynamics": "uniform ride taps at 80 and pedal at 80",
+        "orchestration": "RH ride and LF pedal time with LH snare reading",
+        "tempo": "60 BPM",
+        "limb-count": "three limbs: RH ride, LH snare, LF pedal",
+        "sticking": "RH ride phrase and LF pedal on 2/4 continue unchanged; LH plays the sparse snare reading",
+        "silence": "LH snare reading rests are explicit while ride and pedal time continue"
+      },
+      "reading_line_id": "sparse-snare-reading",
+      "system_id": "swing-time-backing",
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 3
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 7,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "line": "system"
+        }
+      ],
+      "expected_silences": [
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 0,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 1 of bar 1 while ride and pedal time continue."
+        },
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 2,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 3 of bar 1 while ride and pedal time continue."
+        },
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 3,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 4 of bar 1 while ride and pedal time continue."
+        },
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 4,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 5 of bar 1 while ride and pedal time continue."
+        },
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 5,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 6 of bar 1 while ride and pedal time continue."
+        },
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 7,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 8 of bar 1 while ride and pedal time continue."
+        },
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 8,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 9 of bar 1 while ride and pedal time continue."
+        },
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 9,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 10 of bar 1 while ride and pedal time continue."
+        },
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 10,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 11 of bar 1 while ride and pedal time continue."
+        },
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 11,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 12 of bar 1 while ride and pedal time continue."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 0,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 1 of bar 2 while ride and pedal time continue."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 1,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 2 of bar 2 while ride and pedal time continue."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 2,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 3 of bar 2 while ride and pedal time continue."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 3,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 4 of bar 2 while ride and pedal time continue."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 5,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 6 of bar 2 while ride and pedal time continue."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 6,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 7 of bar 2 while ride and pedal time continue."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 7,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 8 of bar 2 while ride and pedal time continue."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 9,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 10 of bar 2 while ride and pedal time continue."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 10,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 11 of bar 2 while ride and pedal time continue."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 11,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 12 of bar 2 while ride and pedal time continue."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 1,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 2 of bar 3 while ride and pedal time continue."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 2,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 3 of bar 3 while ride and pedal time continue."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 3,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 4 of bar 3 while ride and pedal time continue."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 4,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 5 of bar 3 while ride and pedal time continue."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 6,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 7 of bar 3 while ride and pedal time continue."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 7,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 8 of bar 3 while ride and pedal time continue."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 8,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 9 of bar 3 while ride and pedal time continue."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 9,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 10 of bar 3 while ride and pedal time continue."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 10,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 11 of bar 3 while ride and pedal time continue."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 11,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 12 of bar 3 while ride and pedal time continue."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 0,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 1 of bar 4 while ride and pedal time continue."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 1,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 2 of bar 4 while ride and pedal time continue."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 3,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 4 of bar 4 while ride and pedal time continue."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 4,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 5 of bar 4 while ride and pedal time continue."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 5,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 6 of bar 4 while ride and pedal time continue."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 6,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 7 of bar 4 while ride and pedal time continue."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 8,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 9 of bar 4 while ride and pedal time continue."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 9,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 10 of bar 4 while ride and pedal time continue."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 10,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 11 of bar 4 while ride and pedal time continue."
+        },
+        {
+          "bar": 4,
+          "offset": {
+            "numerator": 11,
+            "denominator": 3
+          },
+          "line": "reading",
+          "reason": "Sparse LH snare reading rest on triplet position 12 of bar 4 while ride and pedal time continue."
+        }
+      ],
+      "reading_event_selector": {
+        "description": "All LH sparse snare reading attacks; every other triplet grid position in each bar is a declared reading silence",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 7,
+              "denominator": 3
+            },
+            "note": 38
+          }
+        ]
+      },
+      "system_cycle": {
+        "length_bars": 4,
+        "repeats": 1,
+        "description": "The four-bar ride phrase (standard bars 1-2, displaced bars 3-4) and LF pedal on beats 2 and 4 continue while the LH sparse snare reading changes."
+      },
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 11,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 7,
+              "denominator": 3
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 8,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 44
+          },
+          "limb": "LF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 9,
+              "denominator": 3
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        }
+      ],
+      "fixed_limbs": ["LF"],
+      "reading_limb": "LH",
+      "declared_patterns": [
+        {
+          "id": "pedal-2-4",
+          "limb": "LF",
+          "bars": 1,
+          "repeats": 4,
+          "description": "LF pedal hi-hat on quarter beats 2 and 4 in every 4/4 bar."
+        }
+      ],
+      "notation_intent": {
+        "rest_or_tie": "Rest where the reading line is silent; tie only across a barline",
+        "sticking": "Show each limb assignment above its stroke; feet use F",
+        "articulation": "Accent only where the authored velocity says so",
+        "rendering_verification": "Compare the engraved events with the declared attacks and silences"
+      },
+      "expected_parent_edit": {
+        "summary": "From the pedal study, keep the RH ride and LF pedal time unchanged and add a sparse LH snare reading line of two attacks per bar (bar 1 positions 2 and 7, bar 2 positions 5 and 9, bar 3 positions 1 and 6, bar 4 positions 3 and 8 on the 1-12 triplet grid), with explicit reading rests everywhere else.",
+        "invariants": [
+          "The RH ride phrase and LF pedal on beats 2 and 4 stay identical to the parent.",
+          "LH snare attacks are sparse (two per bar) and every other triplet position is a declared LH reading silence.",
+          "The snare line does not replace time by an unbroken G05 shuffle or double the backbeat on beats 2 and 4.",
+          "The barline returns to beat 1 in every bar; tempo and uniform dynamics stay fixed."
+        ]
+      },
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Zero to Hero programme, original practice arrangement",
+        "originality": "Original"
+      },
+      "inapplicable_fields": [
+        {
+          "field": "learner-prerequisite",
+          "reason": "The progression parent already records the learner prerequisite"
+        },
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        }
+      ]
     }
   ]
 }

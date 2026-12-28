@@ -8,22 +8,23 @@ paths in `learning_paths()` are unchanged.
 
 ## Published route
 
-Stages 0–7 resolve from Z01 through Z02:
+Stages 0–8 resolve from Z01 through Z02:
 
-| Stage | Title                               | Primary occurrences | Named outcomes                                                                                                      |
-| ----: | ----------------------------------- | ------------------: | ------------------------------------------------------------------------------------------------------------------- |
-|     0 | Pulse                               |                   1 | even quarter-note pulse (F01)                                                                                       |
-|     1 | Subdivisions                        |                  13 | eighths, triplets, sixteenths, doubles, transitions                                                                 |
-|     2 | Rests and feet                      |                  14 | counting rests/offbeats, quarter-kick anchor, limb reading                                                          |
-|     3 | Backbeat                            |                   9 | quarter/eighth backbeat, kick variation, ghost dynamics                                                             |
-|     4 | Displacement and dynamics           |                  46 | accent displacement, isolated soft-stroke bridge, kit ghost transfer, rudiment consolidation                        |
-|     5 | Phrases and fills                   |                   7 | phrase groove/fill recovery, two-bar resolution, single paradiddle pickup inside an eight-bar phrase                |
-|     6 | Independent systems                 |                   9 | changed-cycle L03 reading, foot transfer, pedal-only/simultaneous foot decisions, eight-bar phrase consolidation    |
-|     7 | Contrasting feels and orchestration |                   6 | straight sixteenth/shuffle contrasts, open-hat closure, displaced opening, ride pulse transfer, crash fill recovery |
+| Stage | Title                               | Primary occurrences | Named outcomes                                                                                                               |
+| ----: | ----------------------------------- | ------------------: | ---------------------------------------------------------------------------------------------------------------------------- |
+|     0 | Pulse                               |                   1 | even quarter-note pulse (F01)                                                                                                |
+|     1 | Subdivisions                        |                  13 | eighths, triplets, sixteenths, doubles, transitions                                                                          |
+|     2 | Rests and feet                      |                  14 | counting rests/offbeats, quarter-kick anchor, limb reading                                                                   |
+|     3 | Backbeat                            |                   9 | quarter/eighth backbeat, kick variation, ghost dynamics                                                                      |
+|     4 | Displacement and dynamics           |                  46 | accent displacement, isolated soft-stroke bridge, kit ghost transfer, rudiment consolidation                                 |
+|     5 | Phrases and fills                   |                   7 | phrase groove/fill recovery, two-bar resolution, single paradiddle pickup inside an eight-bar phrase                         |
+|     6 | Independent systems                 |                   9 | changed-cycle L03 reading, foot transfer, pedal-only/simultaneous foot decisions, eight-bar phrase consolidation             |
+|     7 | Contrasting feels and orchestration |                   6 | straight sixteenth/shuffle contrasts, open-hat closure, displaced opening, ride pulse transfer, crash fill recovery          |
+|     8 | Compound time and swing             |                   7 | 6/8 pulse grouping, rest reading and kit backing; swing ride skip notes, changed phrase, pedal 2/4 and sparse snare transfer |
 
-Stage 8 is still unpublished: Z05a adds the three 6/8 compound-meter studies to the catalogue and stage map, but the swing-repertoire outcome is missing, so no stage 8 step enters the route. The route has 111 occurrence steps (stages 0–7; Z04a adds the stage 4 soft-stroke bridge, Z04b adds the stage 5 fill-recovery studies, Z04d adds the stage 6 independent-foot studies and Z04e adds the stage 7 feel/orchestration studies): 105 distinct primary IDs plus six explicit returns, `stage-3-f07-foot-anchor-return` (F07 revisited in stage 3), the two G02 phrase revisits and the W09 hand-change phrase revisit in stage 5, `stage-6-g04-groove-recovery` (the one-bar fill revisited after stage 5), and `stage-7-l03-nested-cycles` (L03’s nested-cycle return in stage 7), each with a documented changed demand. It uses three prepared stage-1 PAS entries (PAS01, PAS04, PAS06),
+The route has 119 occurrence steps (stages 0–8; Z04a adds the stage 4 soft-stroke bridge, Z04b adds the stage 5 fill-recovery studies, Z04d adds the stage 6 independent-foot studies, Z04e adds the stage 7 feel/orchestration studies, Z05a adds the stage 8 6/8 compound studies and Z05b adds the stage 8 swing ride studies and publishes stage 8): 112 distinct primary IDs plus seven explicit returns, `stage-3-f07-foot-anchor-return` (F07 revisited in stage 3), the two G02 phrase revisits and the W09 hand-change phrase revisit in stage 5, `stage-6-g04-groove-recovery` (the one-bar fill revisited after stage 5), `stage-7-l03-nested-cycles` (L03’s nested-cycle return in stage 7), and `stage-8-g05-swing-transfer` (the G05 shuffle revisited in stage 8 to contrast its unbroken pair with the ride skip-note family), each with a documented changed demand. It uses three prepared stage-1 PAS entries (PAS01, PAS04, PAS06),
 not a PAS sweep. No held-out assessment (`s04_eighth_displacement_assessment`),
-optional warm-up, unseen form or future stage 8–10 occurrence enters the
+optional warm-up, unseen form or future stage 9–10 occurrence enters the
 published route.
 
 ## Evidence and flow coverage
@@ -38,14 +39,14 @@ Focused Rust tests cover:
   (shared three-gold completion and next step), first launch, direct-launch
   skip without a fake attempt, pad-only and full-kit histories (documented
   fallback vs full kit), reload through the persisted active-pathway setting,
-  and the end of the available prefix (no next step, stage 7 out of
-  navigation).
+  and the end of the available prefix (no next step, stage 8 complete only
+  when both 6/8 and swing outcomes are met, stage 9 out of navigation).
 
 ```sh
 cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
 ```
 
-Expected: 15 passed (Z02 tests plus the Z03a/Z04a/Z04b/Z04d/Z04e golden/flow tests).
+Expected: 16 passed (Z02 tests plus the Z03a/Z04a/Z04b/Z04d/Z04e golden/flow tests).
 
 Stage 4 soft-stroke studies author ghost (45) and tap (80) velocity layers. When live
 velocity evidence or pad calibration is unavailable, dynamics assessment reports
@@ -54,7 +55,7 @@ velocity evidence or pad calibration is unavailable, dynamics assessment reports
 ## Z03b stage map, per-skill evidence and accessible override (#719)
 
 Opening Zero to Hero now shows the stage map from
-`stage_programme::stage_map_view`: only published stages (0–7 now; later
+`stage_programme::stage_map_view`: only published stages (0–8 now; later
 publication grows the same view without UI changes), the current
 recommendation and its reasons, missing outcome evidence, per-stage named
 outcomes and skill focus, and a separate pool-wide weighted skill-mastery
@@ -79,7 +80,7 @@ node --test tests/unit/test-coverage-policy.test.mjs
 
 Expected results in this checkout:
 
-- `stage_programme`: 15 passed (including shared exercise/revisit counting,
+- `stage_programme`: 16 passed (including shared exercise/revisit counting,
   weaker later score, unavailable equipment and optional alternatives,
   direct override with no completion, resume/stale saved pathway recovery,
   malformed mapping rows, and the growing 4-to-11-stage fixture).

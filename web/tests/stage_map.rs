@@ -813,27 +813,14 @@ fn gap_register_quantifies_missing_stages_and_other_stages_meet_budget() {
         .iter()
         .filter_map(|gap| gap["stage"].as_u64())
         .collect();
-    assert_eq!(gap_stages, vec![8, 9, 10]);
+    assert_eq!(gap_stages, vec![9, 10]);
     for gap in &gaps {
         assert_eq!(gap["unseen_evidence"], true);
         assert!(!gap["missing_outcomes"].as_str().unwrap().is_empty());
-    }
-    // Stage 8 has compound-meter primary studies that meet its numeric
-    // budget, but it stays gapped and unpublished until swing repertoire
-    // exists. Stages 9-10 have no primary assignment.
-    assert_eq!(gaps[0]["stage"], 8);
-    assert_eq!(gaps[0]["missing_primary_ids"], 0);
-    assert!(
-        gaps[0]["missing_outcomes"]
-            .as_str()
-            .unwrap()
-            .contains("swing")
-    );
-    for gap in &gaps[1..] {
         assert!(gap["missing_primary_ids"].as_u64().unwrap() > 0);
     }
     assert!(
-        gaps[2]["missing_outcomes"]
+        gaps[1]["missing_outcomes"]
             .as_str()
             .unwrap()
             .contains("advanced ensemble")

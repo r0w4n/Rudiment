@@ -29,9 +29,9 @@ use std::sync::OnceLock;
 pub const STAGE_PROGRAMME_KEY: &str = "zero-to-hero-stages";
 /// Version of the stage programme definition.
 pub const STAGE_PROGRAMME_VERSION: u16 = 1;
-/// Contiguous published prefix: stages 0 through 7 are playable now; stages
-/// 8 through 10 remain fixture-only in this release slice.
-pub const STAGE_PROGRAMME_PUBLISHED_PREFIX: u8 = 7;
+/// Contiguous published prefix: stages 0 through 8 are playable now; stages
+/// 9 through 10 remain fixture-only in this release slice.
+pub const STAGE_PROGRAMME_PUBLISHED_PREFIX: u8 = 8;
 /// Stable synthetic path ID for resolved programme steps.
 pub const STAGE_PROGRAMME_PATH_ID: &str = "zero-to-hero-stages";
 
@@ -1918,7 +1918,7 @@ mod tests {
         let definition = stage_programme();
         assert_eq!(definition.version, STAGE_PROGRAMME_VERSION);
         assert_eq!(definition.mapping_schema_version, 1);
-        assert_eq!(definition.published_prefix, 7);
+        assert_eq!(definition.published_prefix, 8);
         let errors = validate_stage_programme(definition, builtin_catalogue());
         assert!(errors.is_empty(), "definition errors: {errors:#?}");
         let view = stage_programme_pool_view();
@@ -2039,8 +2039,8 @@ mod tests {
                 .windows(2)
                 .all(|pair| pair[0].stage_index <= pair[1].stage_index)
         );
-        assert!(first.iter().all(|step| step.stage_index <= 7));
-        assert!(!first.iter().any(|step| step.stage_index > 7));
+        assert!(first.iter().all(|step| step.stage_index <= 8));
+        assert!(!first.iter().any(|step| step.stage_index > 8));
         assert_eq!(first[0].exercise_id, "f01_singles_quarters");
         assert_eq!(
             first[0].occurrence_key.as_deref(),
@@ -2057,11 +2057,10 @@ mod tests {
                 .iter()
                 .any(|step| step.occurrence_key.as_deref() == Some("stage-5-g04-groove-recovery"))
         );
-        assert!(
-            !first
-                .iter()
-                .any(|step| step.occurrence_key.as_deref() == Some("stage-8-g05-swing-transfer"))
-        );
+        assert!(first.iter().any(|step| step.occurrence_key.as_deref()
+            == Some("stage-8-g05-swing-transfer")
+            && step.role == Some(StageOccurrenceRole::Revisit)
+            && step.revisit_objective.is_some()));
         assert!(
             !first
                 .iter()
@@ -2072,18 +2071,14 @@ mod tests {
             assert!(step.stage_key.is_some());
             assert_eq!(step.intended_skill, Some(intended_skill_for(entry)));
         }
-        // Future stages 8..10 are present in the definition but not published.
+        // Future stages 9..10 stay out of the definition and navigation.
         let future: Vec<&OccurrenceDefinition> = definition
             .occurrences
             .iter()
             .filter(|occurrence| occurrence.stage > definition.published_prefix)
             .collect();
-        assert!(!future.is_empty());
-        assert!(future.iter().all(|occurrence| {
-            !first
-                .iter()
-                .any(|step| step.occurrence_key.as_deref() == Some(occurrence.key.as_str()))
-        }));
+        assert!(future.is_empty());
+        assert!(first.iter().all(|step| step.stage_index <= 8));
     }
 
     #[test]
@@ -2279,7 +2274,7 @@ mod tests {
             resolve_stage_programme(&fixture, catalogue)
                 .expect("future fixture stays out of navigation")
                 .iter()
-                .all(|step| step.stage_index <= 7)
+                .all(|step| step.stage_index <= 8)
         );
     }
 
@@ -2644,16 +2639,22 @@ mod tests {
         let after = recommend_stage_with_placement(definition, &history, &no_gear, None);
         assert_eq!(before, after);
 
-        // Unreleased stages and held-out assessment cannot be launched.
-        assert!(
-            direct_launch_stage_occurrence(
-                definition,
-                "stage-8-g05_shuffle_groove_jazz",
-                &history,
-                &ALL_EQUIPMENT,
-            )
-            .is_err()
+        // Published stage 8 launches with the same advisory override: no
+        // fabricated attempt and no equipment gate.
+        let stage8_launch = direct_launch_stage_occurrence(
+            definition,
+            "stage-8-c01_six_eight_pulse_grouping",
+            &history,
+            &no_gear,
+        )
+        .expect("published stage 8 occurrence launches with override");
+        assert!(stage8_launch.override_required);
+        assert!(!stage8_launch.records_attempt);
+        assert_eq!(
+            stage8_launch.step.exercise_id,
+            "c01_six_eight_pulse_grouping"
         );
+        // Held-out assessment cannot be launched.
         assert!(
             direct_launch_stage_occurrence(
                 definition,
@@ -2677,7 +2678,7 @@ mod tests {
             .iter()
             .map(|stage| stage.stage)
             .collect::<Vec<_>>();
-        assert_eq!(stages, vec![0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(stages, vec![0, 1, 2, 3, 4, 5, 6, 7, 8]);
         assert!(
             remount
                 .stages
@@ -2749,7 +2750,8 @@ mod tests {
                 "displacement-and-dynamics",
                 "phrases-and-fills",
                 "independent-systems",
-                "contrasting-feels"
+                "contrasting-feels",
+                "compound-time-and-swing"
             ]
         );
         let steps = path_steps(STAGE_JOURNEY_ID).expect("journey resolves");
@@ -2865,6 +2867,14 @@ mod tests {
             "stage-7-g07_fill_crash_recovery",
             "stage-7-g05_shuffle_groove_jazz",
             "stage-7-l03-nested-cycles",
+            "stage-8-c01_six_eight_pulse_grouping",
+            "stage-8-s08_swing_ride_skip_notes",
+            "stage-8-c02_six_eight_rest_reading",
+            "stage-8-c03_six_eight_kit_backing",
+            "stage-8-s08_swing_changed_phrase",
+            "stage-8-s08_swing_pedal_backbeat",
+            "stage-8-s08_swing_sparse_snare_transfer",
+            "stage-8-g05-swing-transfer",
         ];
         assert_eq!(
             steps
@@ -2873,8 +2883,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             expected_keys.to_vec()
         );
-        assert_eq!(steps.len(), 111);
-        assert!(steps.iter().all(|step| step.stage_index <= 7));
+        assert_eq!(steps.len(), 119);
+        assert!(steps.iter().all(|step| step.stage_index <= 8));
         assert!(steps.iter().all(|step| {
             step.stage_key.is_some()
                 && step.occurrence_key.is_some()
@@ -2912,7 +2922,7 @@ mod tests {
             .collect();
         // Objectives and evidence are committed for every published stage and
         // every primary occurrence names an outcome with a statement.
-        for number in 0..=7 {
+        for number in 0..=8 {
             let stage = stage_by_number(definition, number).unwrap();
             assert!(!stage.evidence.is_empty());
             assert!(!stage.observable_outcomes.is_empty());
@@ -3067,7 +3077,7 @@ mod tests {
             .collect();
         assert_eq!(primary_set.len(), published_primary.len());
         let recommendation = recommend_stage(&[], &ALL_EQUIPMENT);
-        assert_eq!(recommendation.stages.len(), 8);
+        assert_eq!(recommendation.stages.len(), 9);
         for stage in &recommendation.stages {
             assert!(!stage.outcomes.is_empty());
             assert!(
@@ -3098,7 +3108,7 @@ mod tests {
                     && occurrence.role == StageOccurrenceRole::Revisit
             })
             .collect();
-        assert_eq!(published_revisits.len(), 6);
+        assert_eq!(published_revisits.len(), 7);
         for revisit in &published_revisits {
             assert!(revisit.outcome_key.is_none());
             assert!(
@@ -3144,12 +3154,13 @@ mod tests {
                 .count()
                 == 37
         );
-        // Future stages stay out of navigation.
-        assert!(!steps.iter().any(|step| step.stage_index >= 8));
+        // Stage 8 is published and future stages 9-10 stay out of navigation.
+        assert!(steps.iter().any(|step| step.stage_index == 8));
+        assert!(!steps.iter().any(|step| step.stage_index >= 9));
         assert!(!steps.iter().any(|step| {
             step.occurrence_key
                 .as_deref()
-                .is_some_and(|key| key.starts_with("stage-8-"))
+                .is_some_and(|key| key.starts_with("stage-9-"))
         }));
     }
 
@@ -3348,22 +3359,22 @@ mod tests {
             "f03_singles_triplets"
         );
 
-        // End of the available prefix: all stages 0-7 complete, no next step,
-        // and future stage 8 stays out of navigation.
+        // End of the available prefix: all stages 0-8 complete, no next step,
+        // and future stages 9-10 stay out of navigation.
         let end = recommend_stage(&all_history, &ALL_EQUIPMENT);
         assert_eq!(end.status, RecommendationStatus::Complete);
         assert!(end.recommendation.is_none());
         assert!(end.stages.iter().all(|stage| stage.complete));
         let end_progress = path_progress(STAGE_JOURNEY_ID, &all_history).unwrap();
         assert_eq!(end_progress.completed_steps, end_progress.total_steps);
-        assert_eq!(end_progress.total_steps, 111);
+        assert_eq!(end_progress.total_steps, 119);
         assert!(path_complete(STAGE_JOURNEY_ID, &all_history));
         assert!(next_recommended_step(STAGE_JOURNEY_ID, &all_history).is_none());
         assert_eq!(
             path_steps(STAGE_JOURNEY_ID)
                 .unwrap()
                 .iter()
-                .filter(|step| step.stage_index > 7)
+                .filter(|step| step.stage_index > 8)
                 .count(),
             0
         );
@@ -3373,14 +3384,14 @@ mod tests {
     fn stage_map_separates_outcomes_from_pool_skills_and_counts_shared_revisits_once() {
         let definition = stage_programme();
         let fresh = stage_map_view(definition, &[], &ALL_EQUIPMENT);
-        assert_eq!(fresh.published_prefix, 7);
+        assert_eq!(fresh.published_prefix, 8);
         assert_eq!(
             fresh
                 .stages
                 .iter()
                 .map(|stage| stage.stage)
                 .collect::<Vec<_>>(),
-            vec![0, 1, 2, 3, 4, 5, 6, 7]
+            vec![0, 1, 2, 3, 4, 5, 6, 7, 8]
         );
         assert_eq!(fresh.stages[0].total_primary_ids, 1);
         assert_eq!(fresh.stages[0].completed_primary_ids, 0);
@@ -3404,7 +3415,7 @@ mod tests {
         // future stage launch leaks into the view.
         for stage in &fresh.stages {
             for step in &stage.steps {
-                assert!(step.step.stage_index <= 7);
+                assert!(step.step.stage_index <= 8);
                 assert!(!step.title.contains("Displacement assessment"));
                 assert_ne!(step.step.exercise_id, "w10_beginner_warmup");
             }
@@ -3460,8 +3471,8 @@ mod tests {
             .map(|stage| stage.total_primary_ids)
             .sum();
         let total_steps: usize = view.stages.iter().map(|stage| stage.steps.len()).sum();
-        assert_eq!(total_primary, 105);
-        assert_eq!(total_steps, 111);
+        assert_eq!(total_primary, 112);
+        assert_eq!(total_steps, 119);
 
         // A weaker later score cannot erase an earlier three-gold completion.
         let mut weaker = complete_ids(&["f01_singles_quarters"]);
@@ -3537,13 +3548,7 @@ mod tests {
         assert!(history.is_empty());
 
         // Unpublished and held-out launches are rejected.
-        let future_key = definition
-            .occurrences
-            .iter()
-            .find(|occurrence| occurrence.stage == 8)
-            .unwrap()
-            .key
-            .clone();
+        let future_key = "stage-9-future".to_string();
         assert!(matches!(
             direct_launch_stage_occurrence(definition, &future_key, &history, &ALL_EQUIPMENT),
             Err(errors) if errors.contains(&StageProgrammeError::UnknownPublishedOccurrence(future_key))
@@ -3574,7 +3579,7 @@ mod tests {
             crate::learning_paths::STAGE_JOURNEY_ID.into(),
         ))
         .unwrap();
-        assert_eq!(path_steps(&resumed).unwrap().len(), 111);
+        assert_eq!(path_steps(&resumed).unwrap().len(), 119);
     }
 
     fn growing_stage_fixture(stage_count: u8, published_prefix: u8) -> StageProgrammeDefinition {
@@ -3738,5 +3743,132 @@ mod tests {
                 .iter()
                 .any(|error| matches!(error, StageProgrammeError::UnknownStage { .. }))
         );
+    }
+
+    #[test]
+    fn stage8_requires_both_metre_and_swing_outcomes_before_routine_advance_with_override() {
+        let definition = stage_programme();
+        let before_stage8: Vec<String> = (0..=7).flat_map(all_primary_ids_for_stage).collect();
+        let stage8 = all_primary_ids_for_stage(8);
+        let compound: Vec<&str> = stage8
+            .iter()
+            .filter(|id| id.starts_with("c0"))
+            .map(String::as_str)
+            .collect();
+        let swing: Vec<&str> = stage8
+            .iter()
+            .filter(|id| id.starts_with("s08_"))
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            compound,
+            vec![
+                "c01_six_eight_pulse_grouping",
+                "c02_six_eight_rest_reading",
+                "c03_six_eight_kit_backing"
+            ]
+        );
+        assert_eq!(
+            swing,
+            vec![
+                "s08_swing_ride_skip_notes",
+                "s08_swing_changed_phrase",
+                "s08_swing_pedal_backbeat",
+                "s08_swing_sparse_snare_transfer"
+            ]
+        );
+
+        let stage8_view = |extra: &[&str]| {
+            let mut ids: Vec<&str> = before_stage8.iter().map(String::as_str).collect();
+            ids.extend_from_slice(extra);
+            let view = stage_map_view(definition, &complete_ids(&ids), &ALL_EQUIPMENT);
+            view.stages[8].clone()
+        };
+        let compound_only = stage8_view(&compound);
+        assert!(!compound_only.complete);
+        let compound_outcome = compound_only
+            .outcomes
+            .iter()
+            .find(|outcome| outcome.outcome_key == "compound-meter")
+            .unwrap();
+        let swing_outcome = compound_only
+            .outcomes
+            .iter()
+            .find(|outcome| outcome.outcome_key == "swing-repertoire")
+            .unwrap();
+        assert_eq!(compound_outcome.status, OutcomeEvidenceStatus::Met);
+        assert_eq!(swing_outcome.status, OutcomeEvidenceStatus::NotStarted);
+        // Routine navigation does not advance on one outcome alone.
+        let compound_history = {
+            let mut ids: Vec<&str> = before_stage8.iter().map(String::as_str).collect();
+            ids.extend_from_slice(&compound);
+            complete_ids(&ids)
+        };
+        let compound_rec = recommend_stage(&compound_history, &ALL_EQUIPMENT);
+        assert_ne!(compound_rec.status, RecommendationStatus::Complete);
+        let compound_next = compound_rec.recommendation.as_ref().unwrap();
+        assert_eq!(compound_next.step.stage_index, 8);
+        assert_eq!(compound_next.step.exercise_id, "s08_swing_ride_skip_notes");
+
+        let swing_only = stage8_view(&swing);
+        assert!(!swing_only.complete);
+        assert_eq!(
+            swing_only
+                .outcomes
+                .iter()
+                .find(|outcome| outcome.outcome_key == "compound-meter")
+                .unwrap()
+                .status,
+            OutcomeEvidenceStatus::NotStarted
+        );
+        assert_eq!(
+            swing_only
+                .outcomes
+                .iter()
+                .find(|outcome| outcome.outcome_key == "swing-repertoire")
+                .unwrap()
+                .status,
+            OutcomeEvidenceStatus::Met
+        );
+        let swing_history = {
+            let mut ids: Vec<&str> = before_stage8.iter().map(String::as_str).collect();
+            ids.extend_from_slice(&swing);
+            complete_ids(&ids)
+        };
+        let swing_rec = recommend_stage(&swing_history, &ALL_EQUIPMENT);
+        assert_ne!(swing_rec.status, RecommendationStatus::Complete);
+        assert_eq!(
+            swing_rec.recommendation.as_ref().unwrap().step.exercise_id,
+            "c01_six_eight_pulse_grouping"
+        );
+
+        // Both named outcomes met: stage 8 and the published prefix complete.
+        let all_stage8 = stage8_view(&stage8.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(all_stage8.complete);
+        assert!(
+            all_stage8
+                .outcomes
+                .iter()
+                .all(|outcome| outcome.status == OutcomeEvidenceStatus::Met)
+        );
+        let mut all_ids: Vec<&str> = before_stage8.iter().map(String::as_str).collect();
+        all_ids.extend(stage8.iter().map(String::as_str));
+        let both_history = complete_ids(&all_ids);
+        let both_rec = recommend_stage(&both_history, &ALL_EQUIPMENT);
+        assert_eq!(both_rec.status, RecommendationStatus::Complete);
+        assert!(both_rec.recommendation.is_none());
+
+        // Accessible override remains available without evidence or equipment.
+        let no_gear = [Equipment::PracticePad];
+        let launch = direct_launch_stage_occurrence(
+            definition,
+            "stage-8-s08_swing_sparse_snare_transfer",
+            &[],
+            &no_gear,
+        )
+        .expect("stage 8 swing study launches with override");
+        assert!(launch.override_required);
+        assert!(!launch.records_attempt);
+        assert_eq!(launch.step.exercise_id, "s08_swing_sparse_snare_transfer");
     }
 }

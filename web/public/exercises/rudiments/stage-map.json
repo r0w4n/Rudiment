@@ -379,18 +379,26 @@
         }
       ],
       "focus_skill_tags": ["groove", "reading"],
-      "first_teaching_ids": ["c01_six_eight_pulse_grouping"],
-      "consolidation_application_ids": ["c02_six_eight_rest_reading", "c03_six_eight_kit_backing"],
-      "evidence": [
-        "Original 6/8 studies c01-c03 now supply compound-meter pulse grouping, rest reading and prepared kit backing evidence. The stage 7 G05 shuffle revisit is not 6/8 and does not supply a swing-repertoire study."
+      "first_teaching_ids": ["c01_six_eight_pulse_grouping", "s08_swing_ride_skip_notes"],
+      "consolidation_application_ids": [
+        "c02_six_eight_rest_reading",
+        "c03_six_eight_kit_backing",
+        "s08_swing_changed_phrase",
+        "s08_swing_pedal_backbeat",
+        "s08_swing_sparse_snare_transfer"
       ],
-      "unseen_evidence": true,
-      "missing_outcomes": ["No swing-repertoire study yet; the G05 shuffle revisit is not a swing repertoire study."],
+      "evidence": [
+        "Original 6/8 studies c01-c03 supply compound-meter pulse grouping, rest reading and prepared kit backing evidence.",
+        "Original swing ride studies s08_swing_ride_skip_notes to s08_swing_sparse_snare_transfer supply swing-repertoire evidence with selective ride skip notes, a changed phrase, LF pedal on beats 2 and 4 and a sparse LH snare reading over continuing time.",
+        "Explicit contrast: 6/8 groups six eighths into two dotted-quarter pulses with a compound barline, while the 4/4 swing family keeps quarter ride pulses and displaces or omits triplet swing skip notes. The G05 shuffle revisit contrasts an unbroken long-short pair with the selective ride skip-note family and does not replace either outcome."
+      ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
       "minimum_budget": {
-        "first_teaching": 1,
-        "consolidation_application": 0,
-        "primary_ids": 1,
-        "families": 1
+        "first_teaching": 2,
+        "consolidation_application": 5,
+        "primary_ids": 7,
+        "families": 2
       }
     },
     {
@@ -1471,6 +1479,42 @@
       "outcome_key": "compound-meter",
       "family": "compound-pulse-and-phrase",
       "reason": "Applies 6/8 pulse and rest reading to a prepared kit backing with a displaced snare consolidation."
+    },
+    {
+      "id": "s08_swing_ride_skip_notes",
+      "disposition": "primary",
+      "stage": 8,
+      "role": "first_teaching",
+      "outcome_key": "swing-repertoire",
+      "family": "swing-ride-time",
+      "reason": "First swing-repertoire study: ride swing time with selective skip notes, contrasting the G05 unbroken shuffle pair."
+    },
+    {
+      "id": "s08_swing_changed_phrase",
+      "disposition": "primary",
+      "stage": 8,
+      "role": "consolidation_application",
+      "outcome_key": "swing-repertoire",
+      "family": "swing-ride-time",
+      "reason": "Consolidates the swing ride in a changed bars 3-4 phrase with displaced skip notes."
+    },
+    {
+      "id": "s08_swing_pedal_backbeat",
+      "disposition": "primary",
+      "stage": 8,
+      "role": "consolidation_application",
+      "outcome_key": "swing-repertoire",
+      "family": "swing-ride-time",
+      "reason": "Adds independent LF pedal hi-hat on beats 2 and 4 under the continuing ride phrase."
+    },
+    {
+      "id": "s08_swing_sparse_snare_transfer",
+      "disposition": "primary",
+      "stage": 8,
+      "role": "consolidation_application",
+      "outcome_key": "swing-repertoire",
+      "family": "swing-ride-time",
+      "reason": "Transfers a sparse LH snare reading with explicit rests over continuing ride and pedal time."
     }
   ],
   "revisits": [
@@ -1527,8 +1571,8 @@
       "stage": 8,
       "occurrence_key": "stage-8-g05-swing-transfer",
       "primary_stage": 7,
-      "objective": "Transfer the long-short swing offbeat into swing repertoire.",
-      "changed_demand": "Swing feel transfer; this revisit does not supply compound-meter evidence for the missing stage 8 outcome."
+      "objective": "Return to the G05 shuffle with swing repertoire phrasing and compare its unbroken long-short triplet pair with the stage 8 ride skip-note family.",
+      "changed_demand": "Swing repertoire transfer: contrast the unbroken G05 shuffle with selective ride skip notes and pedal time. This revisit does not replace the new compound-meter or swing-repertoire primary studies."
     }
   ],
   "special_cases": [

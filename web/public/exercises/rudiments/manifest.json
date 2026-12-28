@@ -11709,6 +11709,354 @@
           }
         }
       }
+    },
+    {
+      "id": "s08_swing_ride_skip_notes",
+      "title": "Swing ride skip notes",
+      "description": "Swing ride time pattern on a triplet grid with selective skip notes omitted from the long-short pairs",
+      "difficulty": "Intermediate",
+      "exercise_type": "Groove",
+      "technique_tags": ["grooves", "subdivisions", "coordination"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s08_swing_ride_skip_notes.mid",
+      "provenance": "Issue #726, original practice arrangement",
+      "instruments": ["ride"],
+      "gm_notes": [51],
+      "sha256": "709af5bb843ad403ec2849bd38c0e0263f4b2cc559267ba597a7c231b40d54e1",
+      "note_count": 20,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s08_swing_ride_skip_notes",
+        "skill_tags": [
+          {
+            "tag": "groove",
+            "weight": 18
+          },
+          {
+            "tag": "reading",
+            "weight": 15
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 10
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 12
+          }
+        ],
+        "style_tags": ["jazz"],
+        "technique_tags": ["grooves", "subdivisions", "coordination"],
+        "prerequisites": ["g05_shuffle_groove_jazz"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["ride-cymbal"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Tap the ride skip-note pattern on a practice pad; pad taps cannot evidence ride-cymbal sound or a full kit."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #726, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 2.5,
+            "peak_density": 4.0,
+            "subdivision_depth": 3,
+            "odd_groupings": 1,
+            "offbeat_onset_share": 0.2,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 1,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 1,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 20,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.0,
+            "repetition_share": 0.0,
+            "phrase_length": 4,
+            "ostinato_load": 0.0,
+            "reading_line_load": 1.0
+          }
+        }
+      }
+    },
+    {
+      "id": "s08_swing_changed_phrase",
+      "title": "Swing changed phrase",
+      "description": "Two-bar swing ride phrase consolidated across a changed two-bar phrase with displaced skip notes",
+      "difficulty": "Intermediate",
+      "exercise_type": "Groove",
+      "technique_tags": ["grooves", "subdivisions", "coordination"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s08_swing_changed_phrase.mid",
+      "provenance": "Issue #726, original practice arrangement",
+      "instruments": ["ride"],
+      "gm_notes": [51],
+      "sha256": "55d0e07a16cea5977ddbaaf377163d4ed3899ea4e35d225348490583891d9dd8",
+      "note_count": 24,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s08_swing_changed_phrase",
+        "skill_tags": [
+          {
+            "tag": "groove",
+            "weight": 18
+          },
+          {
+            "tag": "reading",
+            "weight": 15
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 10
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 12
+          }
+        ],
+        "style_tags": ["jazz"],
+        "technique_tags": ["grooves", "subdivisions", "coordination"],
+        "prerequisites": ["s08_swing_ride_skip_notes"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["ride-cymbal"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Tap the changed ride phrase on a practice pad; pad taps cannot evidence ride-cymbal sound or a full kit."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #726, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 3.0,
+            "peak_density": 4.0,
+            "subdivision_depth": 3,
+            "odd_groupings": 1,
+            "offbeat_onset_share": 0.333333,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 1,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 1,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 24,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.0,
+            "repetition_share": 0.5,
+            "phrase_length": 4,
+            "ostinato_load": 0.5,
+            "reading_line_load": 0.5
+          }
+        }
+      }
+    },
+    {
+      "id": "s08_swing_pedal_backbeat",
+      "title": "Swing pedal backbeat",
+      "description": "Swing ride changed phrase with LF pedal hi-hat on quarter beats 2 and 4",
+      "difficulty": "Intermediate",
+      "exercise_type": "Groove",
+      "technique_tags": ["grooves", "coordination"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s08_swing_pedal_backbeat.mid",
+      "provenance": "Issue #726, original practice arrangement",
+      "instruments": ["pedal hi-hat", "ride"],
+      "gm_notes": [44, 51],
+      "sha256": "276211e4893fd002b0ae8be6ee1ae74ca4d97ac4852c5aad3a25e320f6eea142",
+      "note_count": 32,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s08_swing_pedal_backbeat",
+        "skill_tags": [
+          {
+            "tag": "groove",
+            "weight": 18
+          },
+          {
+            "tag": "reading",
+            "weight": 15
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 10
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 12
+          }
+        ],
+        "style_tags": ["jazz"],
+        "technique_tags": ["grooves", "coordination"],
+        "prerequisites": ["s08_swing_changed_phrase"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["hi-hat", "hi-hat-pedal", "ride-cymbal"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Tap the ride phrase on a practice pad and tap the two pedal pulses with the foot; a practice pad cannot evidence the hi-hat pedal or its 2/4 placement."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #726, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.0,
+            "peak_density": 5.0,
+            "subdivision_depth": 3,
+            "odd_groupings": 1,
+            "offbeat_onset_share": 0.25,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.5,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.0,
+            "longest_same_hand_run": 24,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.0,
+            "repetition_share": 0.5,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.5
+          }
+        }
+      }
+    },
+    {
+      "id": "s08_swing_sparse_snare_transfer",
+      "title": "Swing sparse snare transfer",
+      "description": "Sparse LH snare reading with explicit rests transferred over continuing RH ride swing time and LF pedal on 2/4",
+      "difficulty": "Intermediate",
+      "exercise_type": "Groove",
+      "technique_tags": ["grooves", "reading", "coordination"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s08_swing_sparse_snare_transfer.mid",
+      "provenance": "Issue #726, original practice arrangement",
+      "instruments": ["snare", "pedal hi-hat", "ride"],
+      "gm_notes": [38, 44, 51],
+      "sha256": "e7c50d3622088d59ac8bff338b126b956281effd044939367214f9256e4f3211",
+      "note_count": 40,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s08_swing_sparse_snare_transfer",
+        "skill_tags": [
+          {
+            "tag": "groove",
+            "weight": 18
+          },
+          {
+            "tag": "reading",
+            "weight": 15
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 10
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 12
+          }
+        ],
+        "style_tags": ["jazz"],
+        "technique_tags": ["grooves", "reading", "coordination"],
+        "prerequisites": ["s08_swing_pedal_backbeat"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["hi-hat", "hi-hat-pedal", "snare-drum", "ride-cymbal"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Play the sparse snare line on a practice pad while tapping ride and pedal time with hands and feet; a practice pad cannot evidence ride-cymbal sound, the hi-hat pedal or the full kit timekeeping."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #726, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.0,
+            "peak_density": 7.0,
+            "subdivision_depth": 3,
+            "odd_groupings": 1,
+            "offbeat_onset_share": 0.35,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.55,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.516129,
+            "longest_same_hand_run": 5,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.11811,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.0,
+            "repetition_share": 0.0,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 1.0
+          }
+        }
+      }
     }
   ]
 }

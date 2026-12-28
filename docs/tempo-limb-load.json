@@ -8137,6 +8137,294 @@
         "aggregate": 4.0
       },
       "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_ride_skip_notes",
+      "difficulty": "Intermediate",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.25,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 1.25,
+        "feet": 0.0,
+        "aggregate": 1.25
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 2.0,
+        "feet": 0.0,
+        "aggregate": 2.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_ride_skip_notes",
+      "difficulty": "Intermediate",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 1.666667,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 1.666667,
+        "feet": 0.0,
+        "aggregate": 1.666667
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 3.0,
+        "feet": 0.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_ride_skip_notes",
+      "difficulty": "Intermediate",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 2.083333,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 2.083333,
+        "feet": 0.0,
+        "aggregate": 2.083333
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 3.0,
+        "feet": 0.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_changed_phrase",
+      "difficulty": "Intermediate",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.5,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 1.5,
+        "feet": 0.0,
+        "aggregate": 1.5
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 3.0,
+        "feet": 0.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_changed_phrase",
+      "difficulty": "Intermediate",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 2.0,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 2.0,
+        "feet": 0.0,
+        "aggregate": 2.0
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 3.0,
+        "feet": 0.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_changed_phrase",
+      "difficulty": "Intermediate",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 2.5,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 2.5,
+        "feet": 0.0,
+        "aggregate": 2.5
+      },
+      "burst_per_s": {
+        "rh": 4.0,
+        "lh": 0.0,
+        "foot": 0.0,
+        "hands": 4.0,
+        "feet": 0.0,
+        "aggregate": 4.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_pedal_backbeat",
+      "difficulty": "Intermediate",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.5,
+        "lh": 0.0,
+        "foot": 0.5,
+        "hands": 1.5,
+        "feet": 0.5,
+        "aggregate": 1.5
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 0.0,
+        "foot": 1.0,
+        "hands": 3.0,
+        "feet": 1.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_pedal_backbeat",
+      "difficulty": "Intermediate",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 2.0,
+        "lh": 0.0,
+        "foot": 0.666667,
+        "hands": 2.0,
+        "feet": 0.666667,
+        "aggregate": 2.0
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 0.0,
+        "foot": 1.0,
+        "hands": 3.0,
+        "feet": 1.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_pedal_backbeat",
+      "difficulty": "Intermediate",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 2.5,
+        "lh": 0.0,
+        "foot": 0.833333,
+        "hands": 2.5,
+        "feet": 0.833333,
+        "aggregate": 2.5
+      },
+      "burst_per_s": {
+        "rh": 4.0,
+        "lh": 0.0,
+        "foot": 1.0,
+        "hands": 4.0,
+        "feet": 1.0,
+        "aggregate": 4.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_sparse_snare_transfer",
+      "difficulty": "Intermediate",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.5,
+        "lh": 0.5,
+        "foot": 0.5,
+        "hands": 1.8125,
+        "feet": 0.5,
+        "aggregate": 1.8125
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 1.0,
+        "foot": 1.0,
+        "hands": 3.0,
+        "feet": 1.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_sparse_snare_transfer",
+      "difficulty": "Intermediate",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 2.0,
+        "lh": 0.666667,
+        "foot": 0.666667,
+        "hands": 2.416667,
+        "feet": 0.666667,
+        "aggregate": 2.416667
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 1.0,
+        "foot": 1.0,
+        "hands": 4.0,
+        "feet": 1.0,
+        "aggregate": 4.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s08_swing_sparse_snare_transfer",
+      "difficulty": "Intermediate",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 2.5,
+        "lh": 0.833333,
+        "foot": 0.833333,
+        "hands": 3.020833,
+        "feet": 0.833333,
+        "aggregate": 3.020833
+      },
+      "burst_per_s": {
+        "rh": 4.0,
+        "lh": 2.0,
+        "foot": 1.0,
+        "hands": 4.0,
+        "feet": 1.0,
+        "aggregate": 4.0
+      },
+      "shortest_grace_interval_ms": null
     }
   ]
 }
