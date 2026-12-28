@@ -2,8 +2,8 @@
 
 Stage 8 is published with both named outcomes: `compound-meter` (Z05a 6/8
 studies) and `swing-repertoire` (these four original 4/4 swing ride studies).
-The published prefix is 8 and the Zero to Hero route has 119 steps (112
-primary IDs and seven explicit revisits).
+The published prefix is 9 and the Zero to Hero route has 125 steps (116
+primary IDs and nine explicit revisits).
 
 | ID                                | Role                      | Primary demand      | Swing ride work                                                                         |
 | --------------------------------- | ------------------------- | ------------------- | --------------------------------------------------------------------------------------- |

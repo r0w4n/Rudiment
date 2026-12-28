@@ -416,15 +416,22 @@
         }
       ],
       "focus_skill_tags": ["groove", "fills", "limb-independence"],
-      "first_teaching_ids": [],
-      "consolidation_application_ids": [],
-      "evidence": ["No chart-comping or song-form material; this remains an explicit gap."],
-      "unseen_evidence": true,
-      "missing_outcomes": ["No comping chart or song-form accompaniment exercise exists in the catalogue."],
+      "first_teaching_ids": ["s09_snare_displaced_responses"],
+      "consolidation_application_ids": [
+        "s09_snare_long_silence_consolidation",
+        "s09_kick_response_transfer",
+        "s09_complementary_snare_kick_comping"
+      ],
+      "evidence": [
+        "Original comping studies over the separately prepared stage 8 RH ride phrase and LF pedal time supply comping-chart and coordination-song-form evidence.",
+        "s09_snare_displaced_responses introduces displaced LH snare responses with explicit rests; s09_snare_long_silence_consolidation adds longer silences and a full silent snare bar; s09_kick_response_transfer moves the known response to RF kick with distinct kick and pedal positions; s09_complementary_snare_kick_comping integrates four limbs (RH ride, LH snare, RF kick, LF pedal) with complementary snare and kick phrases over fixed time."
+      ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
       "minimum_budget": {
         "first_teaching": 1,
-        "consolidation_application": 0,
-        "primary_ids": 1,
+        "consolidation_application": 3,
+        "primary_ids": 4,
         "families": 1
       }
     },
@@ -1515,6 +1522,42 @@
       "outcome_key": "swing-repertoire",
       "family": "swing-ride-time",
       "reason": "Transfers a sparse LH snare reading with explicit rests over continuing ride and pedal time."
+    },
+    {
+      "id": "s09_snare_displaced_responses",
+      "disposition": "primary",
+      "stage": 9,
+      "role": "first_teaching",
+      "outcome_key": "comping-chart",
+      "family": "comping-over-time",
+      "reason": "Introduces displaced LH snare responses over the prepared stage 8 ride and pedal time with explicit rests."
+    },
+    {
+      "id": "s09_snare_long_silence_consolidation",
+      "disposition": "primary",
+      "stage": 9,
+      "role": "consolidation_application",
+      "outcome_key": "comping-chart",
+      "family": "comping-over-time",
+      "reason": "Consolidates displaced responses with longer silences and a full silent snare bar while fixed time continues."
+    },
+    {
+      "id": "s09_kick_response_transfer",
+      "disposition": "primary",
+      "stage": 9,
+      "role": "consolidation_application",
+      "outcome_key": "comping-chart",
+      "family": "comping-over-time",
+      "reason": "Transfers the known displaced response from LH snare to RF kick with kick positions distinct from pedal positions."
+    },
+    {
+      "id": "s09_complementary_snare_kick_comping",
+      "disposition": "primary",
+      "stage": 9,
+      "role": "consolidation_application",
+      "outcome_key": "coordination-song-form",
+      "family": "comping-over-time",
+      "reason": "Integrated four-limb application: complementary LH snare and RF kick phrases over fixed RH ride and LF pedal time."
     }
   ],
   "revisits": [
@@ -1573,6 +1616,22 @@
       "primary_stage": 7,
       "objective": "Return to the G05 shuffle with swing repertoire phrasing and compare its unbroken long-short triplet pair with the stage 8 ride skip-note family.",
       "changed_demand": "Swing repertoire transfer: contrast the unbroken G05 shuffle with selective ride skip notes and pedal time. This revisit does not replace the new compound-meter or swing-repertoire primary studies."
+    },
+    {
+      "id": "l04_reading_foot_transfer",
+      "stage": 9,
+      "occurrence_key": "stage-9-l04-reading-foot-return",
+      "primary_stage": 6,
+      "objective": "Return to the stage 6 foot-reading transfer with comping time to check the reading foot against fixed ride and pedal time.",
+      "changed_demand": "Reading return in comping context: fixed RH ride and LF pedal time hold across the phrase while the reading task returns. This revisit does not replace the new stage 9 comping studies."
+    },
+    {
+      "id": "l04_pedal_foot_independence",
+      "stage": 9,
+      "occurrence_key": "stage-9-l04-pedal-control-return",
+      "primary_stage": 6,
+      "objective": "Return to the stage 6 pedal control task to check independent pedal decisions while comping responses change over fixed time.",
+      "changed_demand": "Control return: pedal timing stays fixed while snare or kick responses change. This revisit does not replace the new stage 9 comping studies."
     }
   ],
   "special_cases": [
@@ -1613,7 +1672,7 @@
     }
   ],
   "dependencies": [
-    "Stage 8 has original 6/8 compound-meter studies but lacks the swing-repertoire family; stages 9-10 depend on comping and ensemble material that is not present in the catalogue."
+    "Stage 8 is published with compound-meter and swing-repertoire evidence. Stage 9 comping studies use the separately prepared stage 8 ride and pedal time. Stage 10 depends on advanced ensemble and full-piece material that is not present in the catalogue."
   ],
   "scope_limits": [
     "Z01 is an editorial mapping and audit only: it adds no playable path, no catalogue MIDI, no scoring change and no Coach file change.",
@@ -1678,8 +1737,8 @@
     },
     "9": {
       "first_teaching": 1,
-      "consolidation_application": 0,
-      "primary_ids": 1,
+      "consolidation_application": 3,
+      "primary_ids": 4,
       "families": 1
     },
     "10": {

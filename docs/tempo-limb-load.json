@@ -8425,6 +8425,294 @@
         "aggregate": 4.0
       },
       "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_snare_displaced_responses",
+      "difficulty": "Intermediate",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.5,
+        "lh": 0.75,
+        "foot": 0.5,
+        "hands": 1.875,
+        "feet": 0.5,
+        "aggregate": 1.875
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 2.0,
+        "foot": 1.0,
+        "hands": 3.0,
+        "feet": 1.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_snare_displaced_responses",
+      "difficulty": "Intermediate",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 2.0,
+        "lh": 1.0,
+        "foot": 0.666667,
+        "hands": 2.5,
+        "feet": 0.666667,
+        "aggregate": 2.5
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 2.0,
+        "foot": 1.0,
+        "hands": 3.0,
+        "feet": 1.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_snare_displaced_responses",
+      "difficulty": "Intermediate",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 2.5,
+        "lh": 1.25,
+        "foot": 0.833333,
+        "hands": 3.125,
+        "feet": 0.833333,
+        "aggregate": 3.125
+      },
+      "burst_per_s": {
+        "rh": 4.0,
+        "lh": 2.0,
+        "foot": 1.0,
+        "hands": 4.0,
+        "feet": 1.0,
+        "aggregate": 4.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_snare_long_silence_consolidation",
+      "difficulty": "Intermediate",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.5,
+        "lh": 0.25,
+        "foot": 0.5,
+        "hands": 1.625,
+        "feet": 0.5,
+        "aggregate": 1.625
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 1.0,
+        "foot": 1.0,
+        "hands": 3.0,
+        "feet": 1.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_snare_long_silence_consolidation",
+      "difficulty": "Intermediate",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 2.0,
+        "lh": 0.333333,
+        "foot": 0.666667,
+        "hands": 2.166667,
+        "feet": 0.666667,
+        "aggregate": 2.166667
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 1.0,
+        "foot": 1.0,
+        "hands": 3.0,
+        "feet": 1.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_snare_long_silence_consolidation",
+      "difficulty": "Intermediate",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 2.5,
+        "lh": 0.416667,
+        "foot": 0.833333,
+        "hands": 2.708333,
+        "feet": 0.833333,
+        "aggregate": 2.708333
+      },
+      "burst_per_s": {
+        "rh": 4.0,
+        "lh": 1.0,
+        "foot": 1.0,
+        "hands": 4.0,
+        "feet": 1.0,
+        "aggregate": 4.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_kick_response_transfer",
+      "difficulty": "Intermediate",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.5,
+        "lh": 0.0,
+        "foot": 1.25,
+        "hands": 1.5,
+        "feet": 1.25,
+        "aggregate": 1.875
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 0.0,
+        "foot": 2.0,
+        "hands": 3.0,
+        "feet": 2.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_kick_response_transfer",
+      "difficulty": "Intermediate",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 2.0,
+        "lh": 0.0,
+        "foot": 1.666667,
+        "hands": 2.0,
+        "feet": 1.666667,
+        "aggregate": 2.5
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 0.0,
+        "foot": 3.0,
+        "hands": 3.0,
+        "feet": 3.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_kick_response_transfer",
+      "difficulty": "Intermediate",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 2.5,
+        "lh": 0.0,
+        "foot": 2.083333,
+        "hands": 2.5,
+        "feet": 2.083333,
+        "aggregate": 3.125
+      },
+      "burst_per_s": {
+        "rh": 4.0,
+        "lh": 0.0,
+        "foot": 3.0,
+        "hands": 4.0,
+        "feet": 3.0,
+        "aggregate": 4.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_complementary_snare_kick_comping",
+      "difficulty": "Intermediate",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.5,
+        "lh": 0.5,
+        "foot": 0.75,
+        "hands": 1.75,
+        "feet": 0.75,
+        "aggregate": 1.875
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 2.0,
+        "foot": 2.0,
+        "hands": 3.0,
+        "feet": 2.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_complementary_snare_kick_comping",
+      "difficulty": "Intermediate",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 2.0,
+        "lh": 0.666667,
+        "foot": 1.0,
+        "hands": 2.333333,
+        "feet": 1.0,
+        "aggregate": 2.5
+      },
+      "burst_per_s": {
+        "rh": 3.0,
+        "lh": 2.0,
+        "foot": 2.0,
+        "hands": 3.0,
+        "feet": 2.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s09_complementary_snare_kick_comping",
+      "difficulty": "Intermediate",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 2.5,
+        "lh": 0.833333,
+        "foot": 1.25,
+        "hands": 2.916667,
+        "feet": 1.25,
+        "aggregate": 3.125
+      },
+      "burst_per_s": {
+        "rh": 4.0,
+        "lh": 2.0,
+        "foot": 2.0,
+        "hands": 4.0,
+        "feet": 2.0,
+        "aggregate": 4.0
+      },
+      "shortest_grace_interval_ms": null
     }
   ]
 }

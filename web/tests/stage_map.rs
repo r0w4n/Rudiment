@@ -813,21 +813,21 @@ fn gap_register_quantifies_missing_stages_and_other_stages_meet_budget() {
         .iter()
         .filter_map(|gap| gap["stage"].as_u64())
         .collect();
-    assert_eq!(gap_stages, vec![9, 10]);
+    assert_eq!(gap_stages, vec![10]);
     for gap in &gaps {
         assert_eq!(gap["unseen_evidence"], true);
         assert!(!gap["missing_outcomes"].as_str().unwrap().is_empty());
         assert!(gap["missing_primary_ids"].as_u64().unwrap() > 0);
     }
     assert!(
-        gaps[1]["missing_outcomes"]
+        gaps[0]["missing_outcomes"]
             .as_str()
             .unwrap()
             .contains("advanced ensemble")
     );
     // Repeats, benchmark changes and tag-only reappearances cannot create
-    // primary coverage: stages 9-10 have no primary assignment at all.
-    for stage in 9..=10 {
+    // primary coverage: stage 10 has no primary assignment at all.
+    for stage in 10..=10 {
         assert!(
             !map["assignments"]
                 .as_array()

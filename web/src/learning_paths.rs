@@ -546,7 +546,7 @@ pub fn learning_paths() -> &'static [LearningPathDefinition] {
     })
 }
 
-/// The published Zero to Hero stage journey view (stages 0–8). This is a
+/// The published Zero to Hero stage journey view (stages 0–9). This is a
 /// path-like handle over the canonical catalogue for the existing library,
 /// launch, results and Continue flow; it is not one of the five focused paths.
 pub fn stage_journey_definition() -> &'static LearningPathDefinition {
@@ -554,7 +554,7 @@ pub fn stage_journey_definition() -> &'static LearningPathDefinition {
     JOURNEY.get_or_init(|| LearningPathDefinition {
         id: STAGE_JOURNEY_ID,
         title: "Zero to Hero",
-        description: "Start from a quarter-note pulse and play through the Zero to Hero stages: subdivisions, rests and feet, backbeat, displacement and dynamics, then phrases and fills, independent systems, contrasting feels and orchestration, and compound time and swing.",
+        description: "Start from a quarter-note pulse and play through the Zero to Hero stages: subdivisions, rests and feet, backbeat, displacement and dynamics, then phrases and fills, independent systems, contrasting feels and orchestration, compound time and swing, and comping and coordination.",
         view: crate::stage_programme::stage_programme_pool_view(),
         stages: vec![
             LearningStageDefinition {
@@ -616,6 +616,13 @@ pub fn stage_journey_definition() -> &'static LearningPathDefinition {
             LearningStageDefinition {
                 id: "compound-time-and-swing",
                 title: "Compound time and swing",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Groove),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "comping-and-coordination",
+                title: "Comping and coordination",
                 selector: StageSelector::Take(None),
                 focus_skill: Some(SkillTag::Groove),
                 focus_exception: None,
@@ -2219,9 +2226,9 @@ mod tests {
         // the three Z04a soft-stroke/kit-transfer studies (#720), the four
         // Z04b fill-recovery studies (#721), the four Z04d independent-foot
         // studies (#723), the four Z04e feel/orchestration studies (#724)
-        // the three Z05a compound-meter studies (#725) and the four Z05b
-        // swing ride studies (#726).
-        assert_eq!(entries.len(), 77);
+        // the three Z05a compound-meter studies (#725), the four Z05b swing
+        // ride studies (#726) and the four Z05c comping studies (#727).
+        assert_eq!(entries.len(), 81);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
