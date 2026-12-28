@@ -150,7 +150,7 @@ When modifying the controller/host or adding a renderer:
 
 - During an AI development run, use the smallest tests covering changed behavior. Run focused tests after meaningful changes, limit an unchanged failure to one rerun after a specific fix, and reserve time to report (local development also reserves time to commit). Do not use `git stash` as a baseline comparison without rebuilding the clean checkout. The PR quality workflows run the comprehensive browser, accessibility, performance, and unit gates.
 
-- `npm run hooks:install` enables tracked hooks; pre-push includes security/browser/a11y, with performance opt-in via `RUDIMENT_PRE_PUSH_PERF=1`.
+- `npm run hooks:install` enables tracked hooks; pre-push is a fast fail-fast pre-filter for eslint, formatting, rust-fmt, rust-check, rust-clippy, unit, js-unit, and build. Browser/a11y/audits/performance remain CI-only gates.
 
 ## Quality-assurance workflow
 
@@ -232,7 +232,7 @@ general restrictions in this file:
   peer-review-then-merge route.
 
 This exception does not relax hooks, tests, architecture, QA or security
-requirements. Never bypass the pre-push gate or weaken assertions.
+requirements. Never bypass CI or required checks or weaken assertions. Local hooks are a fast pre-filter: if a hook fails for environmental reasons (missing tool or an under-load flake), report it and let the exact-head CI checks arbitrate.
 
 ## Owner-authorised Coach PR merge authority (standing)
 

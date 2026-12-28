@@ -66,7 +66,9 @@ Install the tracked hooks once per checkout:
 npm run hooks:install
 ```
 
-Pre-commit selects shared formatting/static checks from staged file types. It never rewrites staged files. Pre-push runs the broader shared gate: quick checks, unit tests, build, dependency audits, browser tests, and accessibility tests. Set `RUDIMENT_PRE_PUSH_PERF=1` to add the fast performance suite; performance remains opt-in locally because real-browser measurements are slower and environment-sensitive. Hooks are advisory and can be bypassed, so CI repeats mandatory checks independently.
+Pre-commit scopes checks to staged file names: Prettier and ESLint run only on relevant staged additions and modifications, plus cargo fmt for staged Rust files. It includes JS, TS, TSX, JSX, CSS, HTML, JSON, Markdown, and YAML selections and never rewrites or stashes unstaged files. Selection is based on the working-tree index and includes deletion records only for scoping decisions; deleted files are not passed to tools.
+
+Pre-push is a fast local pre-filter that runs ESLint, repository formatting, Rust formatting, Rust workspace checks, Rust Clippy, Rust unit/integration tests, JavaScript unit tests, and the production build. It uses fail-fast mode, writes a structured report, caches a successful clean `HEAD^{tree}` plus profile, and holds a per-worktree lock so concurrent QA runs cannot race. Browser tests, accessibility tests, npm audit, cargo audit, and performance checks are CI-only. GitHub Actions on the exact head is the merge gate and repeats the complete required checks independently of the local pre-filter.
 
 ## Security model
 
