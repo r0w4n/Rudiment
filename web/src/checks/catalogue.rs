@@ -198,7 +198,7 @@
         // Issue 497: one canonical metadata record per exercise, keyed by the
         // existing stable ID so learner progress identity is unchanged.
         let catalogue = builtin_catalogue();
-        assert_eq!(catalogue.len(), 121);
+        assert_eq!(catalogue.len(), 124);
         let mut ids = HashSet::new();
         for item in catalogue {
             assert!(ids.insert(item.id.as_str()), "duplicate id {}", item.id);
@@ -230,8 +230,8 @@
         // Catalogue counts from the versioned issue 116 manifest.
         assert_eq!(builtin_count(Some(Difficulty::Beginner)), 62);
         assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 34);
-        assert_eq!(builtin_count(Some(Difficulty::Advanced)), 25);
-        assert_eq!(builtin_count(None), 121);
+        assert_eq!(builtin_count(Some(Difficulty::Advanced)), 28);
+        assert_eq!(builtin_count(None), 124);
         for item in builtin_catalogue() {
             // The manifest's asset path must resolve inside the deployed
             // rudiments directory with a matching stable id.

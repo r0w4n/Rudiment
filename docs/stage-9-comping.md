@@ -2,8 +2,9 @@
 
 Stage 9 is published after the separately prepared stage 8 RH ride phrase and
 LF pedal on beats 2 and 4. The published prefix is 9 and the Zero to Hero route
-has 125 steps (116 primary IDs and nine explicit revisits, including two stage 9
-returns to reading and control tasks).
+had 125 steps at Z05c (116 primary IDs and nine explicit revisits, including
+two stage 9 returns to reading and control tasks); Z05d later grows the route
+to 128 steps with three stage 10 primary IDs.
 
 | ID                                     | Role                      | Primary demand    | Changing reader and fixed voices                                                                   |
 | -------------------------------------- | ------------------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
@@ -63,8 +64,8 @@ Triplet positions are `q = 0..11` (`q = 3 * beat + t`). Each study adds:
 - Skill tags: groove 18, limb-independence 18, reading 15, foot-technique 14,
   fills 12; no syncopation tag and all weights below the focused thresholds
   (20), so focused-path fingerprints stay unchanged.
-- Stage 10 remains the only gap and stays out of navigation. No assessment
-  probe was added.
+- Stage 10 was published later by Z05d (#728). No assessment probe was
+  added.
 
 ## Focused check
 
@@ -76,5 +77,6 @@ cargo test -p rudiment-web --locked --bin rudiment-web
 
 Expected: `exercise_comping` 1 passed (including missing/doubled backing-line
 mutations, wrong-voice scoring fixture, fixed-time and limb-feasibility checks);
-`stage_map` 4 passed; binary tests 290 passed, 1 ignored (including the stage 9
-equipment alternative, missing-outcome reason, bypass and shared-history test).
+`stage_map` 4 passed; binary tests 290 passed, 1 ignored at Z05c (291 passed,
+1 ignored after Z05d), including the stage 9 equipment alternative,
+missing-outcome reason, bypass and shared-history test.
