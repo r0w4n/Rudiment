@@ -486,3 +486,38 @@ and a next action that loads the recommended exercise without autoplay and
 preserves the saved run, historical results show no context, and the
 recommendation advances only after a three-star best (a 2-star best keeps the
 current step).
+
+## Tempo, limb load and prerequisite review (issue #715)
+
+The reproducible per-ID tempo/limb-load table lives in
+[`tempo-limb-load.json`](tempo-limb-load.json) with a readable matrix in
+[`tempo-limb-load.md`](tempo-limb-load.md). It measures each exercise at its
+foundation, gig-ready and stretch benchmarks with simultaneous hits collapsed
+for onset rate, burst rates in the busiest one-second window, hand/foot split,
+and shortest grace interval reported separately in milliseconds. Tempo
+benchmarks remain within the supported 30-250 BPM transport range and stay
+strictly ordered `foundation < gig_ready < stretch`.
+
+- **W09 vs F06.** `f06_doubles_sixteenths` is Intermediate at 60/100/130 BPM
+  and teaches RRLL doubles at sixteenth density; `w09_singles_to_doubles` is
+  Beginner at 60/80/100 BPM and sits after F06 as a hand-pattern transition
+  (its `phrase_length` stays 1 despite the hand changes). The grades are
+  retained: F06's faster stretch and sticking demand differ from W09's
+  slower transition tempo.
+- **F17 vs G04.** `f17_groove_and_fill` is Intermediate at 60/100/130 BPM and
+  introduces toms inside Foundations; `g04_fill_transition_1bar` and its
+  two-bar extension are Beginner at 60/80/100 BPM and add the ghost-note
+  velocity layer and fill-resolution focus in Groove. Grades are retained
+  with the role and tempo difference recorded rather than rebanded.
+- **F15 to G05 shuffle.** `g05_shuffle_groove_jazz` keeps F15's 60/80/100 BPM
+  benchmarks and has `f15_basic_groove_eighths` as its prerequisite, but moves
+  every closed-hat offbeat to two-thirds of the beat on the triplet grid.
+  There is no dedicated triplet closed-hat preparatory exercise between them;
+  the practice cue names `f03_singles_triplets` as the bridge and records that
+  missing preparation.
+
+Beginner roll entry is explicit in the catalogue cues for
+`pas01_single_stroke_roll` and `pas06_double_stroke_open_roll`: enter at
+60 BPM (8 aggregate strokes/s), prepare with F04/F06 at 60-100 BPM (4-6.7
+strokes/s), and use 45 BPM (6 strokes/s) as a slower preparatory step if
+needed. The 100 BPM stretch remains a later goal, not the entry target.

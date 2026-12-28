@@ -2416,6 +2416,7 @@
       "id": "pas01_single_stroke_roll",
       "title": "Single Stroke Roll",
       "description": "PAS 1: Single Stroke Roll. Four-bar fixed-tempo practice arrangement.",
+      "practice_cue": "Beginner roll entry target: 60 BPM (8 strokes per second aggregate across both hands). Prepare with F04 Singles - sixteenths at 60-100 BPM (4 to 6.7 strokes/s) and F06 Doubles - sixteenths at 60-100 BPM (same onset rate, harder sticking). If the 60 BPM roll is uneven, slow the roll to 45 BPM (6 strokes/s) as a preparatory step before returning to 60 BPM. The 100 BPM stretch is a later goal, not the beginner entry target.",
       "difficulty": "Beginner",
       "exercise_type": "Rudiment",
       "technique_tags": [
@@ -3139,6 +3140,7 @@
       "id": "pas06_double_stroke_open_roll",
       "title": "Double Stroke Open Roll",
       "description": "PAS 6: Double Stroke Open Roll. Four-bar fixed-tempo practice arrangement.",
+      "practice_cue": "Beginner roll entry target: 60 BPM (8 strokes per second aggregate across both hands). Prepare with F04 Singles - sixteenths at 60-100 BPM (4 to 6.7 strokes/s) and F06 Doubles - sixteenths at 60-100 BPM (same onset rate, harder sticking). If the 60 BPM roll is uneven, slow the roll to 45 BPM (6 strokes/s) as a preparatory step before returning to 60 BPM. The 100 BPM stretch is a later goal, not the beginner entry target.",
       "difficulty": "Beginner",
       "exercise_type": "Rudiment",
       "technique_tags": [
@@ -12464,6 +12466,7 @@
       "id": "g05_shuffle_groove_jazz",
       "title": "Triplet shuffle groove",
       "description": "The steady backbeat with closed hats in a long-short triplet shuffle: each beat has a hat on the beat and a swung offbeat at two-thirds of the beat, not a dotted-eighth spacing. The styles:jazz tag scopes this to an introductory shuffle subdivision, not a full jazz vocabulary.",
+      "practice_cue": "Preparation: F15 Basic groove - eighths first, then F03 Singles - triplets at 60 BPM to feel the long-short triplet placement before adding the kit. There is no separate triplet closed-hat preparatory exercise in the catalogue yet; use F03 as the bridge and keep the kick and backbeat on the pulse.",
       "difficulty": "Beginner",
       "exercise_type": "Groove",
       "technique_tags": [
