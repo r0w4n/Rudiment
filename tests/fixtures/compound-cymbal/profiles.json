@@ -1,0 +1,849 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "schema_version": 1,
+      "exercise_id": "fixture_cymbals_4_4",
+      "family_id": "cymbal-compound-fixture",
+      "pedagogical_method": "reed-like",
+      "learning_objective": "Identify ride, crash, closed, open and pedal hi-hat voices over the kick pulse",
+      "role": "teaching",
+      "progression_parent": null,
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "orchestration",
+      "fixed_dimensions": {
+        "subdivision": "quarter notes",
+        "limb-count": "three limbs: hands and feet",
+        "dynamics": "crash accent on bar 2 beat 1, uniform taps elsewhere",
+        "tempo": "60 BPM quarter note"
+      },
+      "reading_line_id": "cymbal-kick-line",
+      "system_id": null,
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 1
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 49
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 46
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 44
+          },
+          "line": "reading"
+        }
+      ],
+      "expected_silences": [],
+      "reading_event_selector": {
+        "description": "The reading line",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 49
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 46
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 44
+          }
+        ]
+      },
+      "system_cycle": null,
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 49
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 46
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 44
+          },
+          "limb": "RF"
+        }
+      ],
+      "fixed_limbs": [],
+      "reading_limb": null,
+      "declared_patterns": [],
+      "notation_intent": {
+        "rest_or_tie": "Rest where the reading line is silent; tie only across a barline",
+        "sticking": "Show each limb assignment above its stroke; feet use F",
+        "articulation": "Accent only where the authored velocity says so",
+        "rendering_verification": "Compare the engraved events with the declared attacks and silences"
+      },
+      "expected_parent_edit": null,
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Zero to Hero programme, original practice arrangement",
+        "originality": "Original"
+      },
+      "inapplicable_fields": [
+        {
+          "field": "progression-parent",
+          "reason": "Non-catalogue verification fixture"
+        },
+        {
+          "field": "learner-prerequisite",
+          "reason": "Non-catalogue verification fixture"
+        },
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        },
+        {
+          "field": "system-id",
+          "reason": "No repeating Chester system"
+        },
+        {
+          "field": "system-cycle",
+          "reason": "No declared repeating system cycle"
+        },
+        {
+          "field": "fixed-limbs",
+          "reason": "No fixed-limb system declared"
+        },
+        {
+          "field": "reading-limb",
+          "reason": "No single reading limb declared"
+        },
+        {
+          "field": "declared-patterns",
+          "reason": "No declared repeating pattern"
+        },
+        {
+          "field": "expected-parent-edit",
+          "reason": "No progression parent"
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "exercise_id": "fixture_compound_6_8",
+      "family_id": "cymbal-compound-fixture",
+      "pedagogical_method": "reed-like",
+      "learning_objective": "Keep six eighths per bar and accent the two dotted-quarter pulses in 6/8",
+      "role": "teaching",
+      "progression_parent": null,
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "subdivision",
+      "fixed_dimensions": {
+        "limb-count": "one hand",
+        "dynamics": "accent on eighths 1 and 4, taps elsewhere",
+        "tempo": "60 BPM quarter note",
+        "orchestration": "ride cymbal"
+      },
+      "reading_line_id": "ride-six-eight-line",
+      "system_id": null,
+      "meter": {
+        "numerator": 6,
+        "denominator": 8
+      },
+      "grid": {
+        "subdivisions_per_beat": 1
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "line": "reading"
+        }
+      ],
+      "expected_silences": [],
+      "reading_event_selector": {
+        "description": "The reading line",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 1
+            },
+            "note": 51
+          }
+        ]
+      },
+      "system_cycle": null,
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 5,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 5,
+              "denominator": 1
+            },
+            "note": 51
+          },
+          "limb": "RH"
+        }
+      ],
+      "fixed_limbs": [],
+      "reading_limb": null,
+      "declared_patterns": [],
+      "notation_intent": {
+        "rest_or_tie": "Rest where the reading line is silent; tie only across a barline",
+        "sticking": "Show each limb assignment above its stroke; feet use F",
+        "articulation": "Accent only where the authored velocity says so",
+        "rendering_verification": "Compare the engraved events with the declared attacks and silences"
+      },
+      "expected_parent_edit": null,
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Zero to Hero programme, original practice arrangement",
+        "originality": "Original"
+      },
+      "inapplicable_fields": [
+        {
+          "field": "progression-parent",
+          "reason": "Non-catalogue verification fixture"
+        },
+        {
+          "field": "learner-prerequisite",
+          "reason": "Non-catalogue verification fixture"
+        },
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        },
+        {
+          "field": "system-id",
+          "reason": "No repeating Chester system"
+        },
+        {
+          "field": "system-cycle",
+          "reason": "No declared repeating system cycle"
+        },
+        {
+          "field": "fixed-limbs",
+          "reason": "No fixed-limb system declared"
+        },
+        {
+          "field": "reading-limb",
+          "reason": "No single reading limb declared"
+        },
+        {
+          "field": "declared-patterns",
+          "reason": "No declared repeating pattern"
+        },
+        {
+          "field": "expected-parent-edit",
+          "reason": "No progression parent"
+        }
+      ]
+    }
+  ]
+}
