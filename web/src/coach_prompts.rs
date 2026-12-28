@@ -22,6 +22,8 @@ use crate::{
 
 /// Free captures of the settled-attempt diagnosis prompt.
 pub(super) struct DiagnosisInputs {
+    /// Recovery B: prompts are Coach-only. Coach off is silent practice.
+    pub(super) adaptive_mode: RwSignal<bool>,
     pub(super) diagnosis_prompt: RwSignal<Option<DiagnosisRecommendation>>,
     pub(super) trial_begin_view: StoredValue<CallbackSlot<TrialBegin>, LocalStorage>,
     pub(super) pending_trial_view:
@@ -39,6 +41,7 @@ pub(super) struct DiagnosisInputs {
 /// selection.
 pub(super) fn diagnosis_view(inputs: DiagnosisInputs) -> impl IntoView {
     let DiagnosisInputs {
+        adaptive_mode,
         diagnosis_prompt,
         trial_begin_view,
         pending_trial_view,
@@ -49,7 +52,7 @@ pub(super) fn diagnosis_view(inputs: DiagnosisInputs) -> impl IntoView {
         diagnosis_run_dismissed,
     } = inputs;
     view! {
-      {move || diagnosis_prompt.get().map(|recommendation| {
+      {move || adaptive_mode.get().then(|| diagnosis_prompt.get().map(|recommendation| {
         let range = recommendation.range;
         let explanation = recommendation.explanation.clone();
         let start_trial = {
@@ -109,12 +112,14 @@ pub(super) fn diagnosis_view(inputs: DiagnosisInputs) -> impl IntoView {
             </div>
           </aside>
         }
-      })}
+      })).flatten()}
     }
 }
 
 /// Free captures of the focused repetition trial prompt.
 pub(super) struct TrialInputs {
+    /// Recovery B: prompts are Coach-only. Coach off is silent practice.
+    pub(super) adaptive_mode: RwSignal<bool>,
     pub(super) trial_prompt: RwSignal<Option<TrialPrompt>>,
     pub(super) trial_session_view: StoredValue<Rc<RefCell<Option<TrialSession>>>, LocalStorage>,
     pub(super) save_diagnosis_view: StoredValue<Rc<dyn Fn()>, LocalStorage>,
@@ -136,6 +141,7 @@ pub(super) struct TrialInputs {
 /// decides whether to retry or exit, so the cycle never loops automatically.
 pub(super) fn trial_view(inputs: TrialInputs) -> impl IntoView {
     let TrialInputs {
+        adaptive_mode,
         trial_prompt,
         trial_session_view,
         save_diagnosis_view,
@@ -152,7 +158,7 @@ pub(super) fn trial_view(inputs: TrialInputs) -> impl IntoView {
         subdivision,
     } = inputs;
     view! {
-      {move || trial_prompt.get().map(|prompt| {
+      {move || adaptive_mode.get().then(|| trial_prompt.get().map(|prompt| {
         let range = prompt.range();
         let (heading, note) = match &prompt {
           TrialPrompt::Practising { note, .. } => ("Focused practice", note.clone()),
@@ -245,6 +251,6 @@ pub(super) fn trial_view(inputs: TrialInputs) -> impl IntoView {
             </div>
           </aside>
         }
-      })}
+      })).flatten()}
     }
 }

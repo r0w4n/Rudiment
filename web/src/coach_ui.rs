@@ -15,12 +15,12 @@ pub(super) struct CoachCueInputs {
     pub(super) coach_cue: RwSignal<TimingCue>,
 }
 
-/// Coach timing cue (issues 533 and 638): the visual is pre-rendered while
-/// Coach is on and only its `data-cue` attribute and short label change on a
-/// transition. Action-first text replaces transport arrows, and a stable offset
-/// asks for placement instead of a speed correction. It never takes pointer
-/// events and the polite live region carries the equivalent instruction
-/// without announcing per hit.
+/// Coach timing cue (issues 533, 638 and recovery B): a large action-first
+/// speed-up or slow-down icon overlay with a short visible label. The icon and
+/// label are pre-rendered while Coach is on and only its `data-cue` attribute
+/// and label text change on a transition. A stable offset asks for placement
+/// instead of a speed correction. It never takes pointer events and the polite
+/// live region carries the equivalent instruction without announcing per hit.
 pub(super) fn coach_cue_view(inputs: CoachCueInputs) -> impl IntoView {
     let CoachCueInputs {
         adaptive_mode,
@@ -29,6 +29,14 @@ pub(super) fn coach_cue_view(inputs: CoachCueInputs) -> impl IntoView {
     view! {
       {move || adaptive_mode.get().then(|| view!{
         <div class="coach-cue" data-cue=move || coach_cue.get().as_str() aria-hidden="true">
+          <span class="coach-cue-icon" aria-hidden="true">
+            {move || match coach_cue.get() {
+              TimingCue::Rushing => view!{<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true"><path d="M10 12 L24 26 L38 12 M10 24 L24 38 L38 24" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>}.into_any(),
+              TimingCue::Dragging => view!{<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true"><path d="M10 36 L24 22 L38 36 M10 24 L24 10 L38 24" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>}.into_any(),
+              TimingCue::Placement => view!{<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="24" cy="24" r="5" fill="currentColor"/></svg>}.into_any(),
+              TimingCue::Neutral => ().into_any(),
+            }}
+          </span>
           <span class="coach-cue-label">{move || coach_cue.get().label()}</span>
         </div>
       })}

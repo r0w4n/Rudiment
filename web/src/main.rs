@@ -1940,7 +1940,8 @@ fn App() -> impl IntoView {
         // A focused trial also observes its reassessment attempt when the
         // restored full selection makes the run a performance; the diagnosis
         // prompt itself stays practice-only.
-        if (app_mode.get_untracked() == AppMode::Practice || trial_active)
+        if adaptive_mode.get_untracked()
+            && (app_mode.get_untracked() == AppMode::Practice || trial_active)
             && !adaptive_session_active.get_untracked()
             && (diagnosis_enabled || trial_active)
         {
@@ -2390,7 +2391,8 @@ fn App() -> impl IntoView {
             // scorer; it adds no scheduler and no second ledger.
             let expected_per_repetition =
                 expanded_sequence_scoring_hits(&current_exercise, &sequence, 1).len();
-            let continuous_diagnosis = if !repeat_enabled
+            let continuous_diagnosis = if adaptive_mode.get_untracked()
+                && !repeat_enabled
                 && repetition == Repetition::Continuous
                 && app_mode.get_untracked() == AppMode::Practice
                 && !adaptive_session_for_launch.get_untracked()
@@ -3916,6 +3918,7 @@ fn App() -> impl IntoView {
     let pending_launch_for_toggle = pending_launch.clone();
     let trial_session_for_toggle = trial_session.clone();
     let timing_trend_for_toggle = timing_trend.clone();
+    let pending_trial_for_toggle = pending_trial_recommendation.clone();
     let stop_for_toggle = stop_for_navigation.clone();
     let coach_clue_for_toggle = coach_clue;
     let coach_clue_entry_for_toggle = coach_clue_entry_active;
@@ -3948,25 +3951,28 @@ fn App() -> impl IntoView {
         // Coach cues are mode-scoped: switching either way starts clean, and
         // the overlay is absent entirely while Coach is off.
         timing_trend_for_toggle.reset_cue();
+        // #362: only one controller may own execution or tolerance for a
+        // session. Toggling Coach either way cancels the focused trial and
+        // restores its original selection, loops and tolerance, so Coach off
+        // always returns to silent, ordinary practice.
+        if let Some(mut session) = trial_session_for_toggle.borrow_mut().take() {
+            let restored = session.cancel();
+            restore_trial_settings(
+                restored,
+                selected_bars,
+                loops,
+                repeat_bar_until_good,
+                precision_tolerance,
+                bpm,
+                metronome,
+                subdivision,
+            );
+        }
+        trial_precision_hold.set(None);
+        trial_prompt.set(None);
+        diagnosis_prompt.set(None);
+        pending_trial_for_toggle.borrow_mut().take();
         if enable {
-            // #362: only one controller may own execution or tolerance for a
-            // session. Starting an adaptive session cancels the focused trial
-            // and restores its original selection, loops and tolerance.
-            if let Some(mut session) = trial_session_for_toggle.borrow_mut().take() {
-                let restored = session.cancel();
-                restore_trial_settings(
-                    restored,
-                    selected_bars,
-                    loops,
-                    repeat_bar_until_good,
-                    precision_tolerance,
-                    bpm,
-                    metronome,
-                    subdivision,
-                );
-            }
-            trial_precision_hold.set(None);
-            trial_prompt.set(None);
             return;
         }
         adaptive_session_active.set(false);
@@ -6715,6 +6721,7 @@ fn App() -> impl IntoView {
               // precision, never offers an automated cycle (that is part 2),
               // and routes practice through the existing manual bar selection.
               {coach_prompts::diagnosis_view(coach_prompts::DiagnosisInputs {
+                adaptive_mode,
                 diagnosis_prompt,
                 trial_begin_view,
                 pending_trial_view,
@@ -6725,6 +6732,7 @@ fn App() -> impl IntoView {
                 diagnosis_run_dismissed,
               })}
               {coach_prompts::trial_view(coach_prompts::TrialInputs {
+                adaptive_mode,
                 trial_prompt,
                 trial_session_view,
                 save_diagnosis_view,

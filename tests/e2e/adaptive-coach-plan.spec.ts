@@ -277,7 +277,7 @@ test('C10 cancels a delayed detail result when a Coach run takes precedence', as
   await expect(page.locator('.coach-clue')).toHaveCount(0);
 });
 
-test('C10 keeps a later Coach lesson ahead of a delayed Performance detail', async ({ page }) => {
+test('C10 keeps Coach-off practice silent and drops a delayed Performance clue', async ({ page }) => {
   await countC10DetailReads(page);
   await page.goto('/');
   await page.evaluate(async (record) => {
@@ -300,9 +300,9 @@ test('C10 keeps a later Coach lesson ahead of a delayed Performance detail', asy
     .poll(() => page.evaluate(() => (window as any).__c10PendingDetailId))
     .toBe('c10-delayed-lesson');
 
-  // Coach entry leaves the detail promise held. Switch to ordinary practice
-  // to produce a real settled-attempt diagnosis; the stale detail result must
-  // not replace or accompany that higher-priority lesson when released.
+  // Coach entry leaves the detail promise held. Coach off is silent practice:
+  // four isolated bar loops must not surface a diagnosis prompt, and releasing
+  // the stale Performance detail must not show a Coach clue either.
   await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('#visual-metronome').click();
   await setCountIn(page, '0');
@@ -312,11 +312,12 @@ test('C10 keeps a later Coach lesson ahead of a delayed Performance detail', asy
   await page.locator('#loop-control-trigger').click();
   await page.getByRole('button', { name: '4 LOOPS', exact: true }).click();
   await page.locator('.start-button').click();
-  const lesson = page.getByRole('region', { name: 'Practice suggestion' });
-  await expect(lesson).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(6_000);
+  await expect(page.locator('.diagnosis-prompt')).toHaveCount(0);
   await page.evaluate(async () => (window as any).__releaseC10Detail());
 
-  await expect(lesson).toBeVisible();
+  await expect(page.locator('.diagnosis-prompt')).toHaveCount(0);
   await expect(page.locator('.coach-clue')).toHaveCount(0);
 });
 
