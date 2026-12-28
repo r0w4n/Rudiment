@@ -36,11 +36,16 @@ struct OutcomeCounts {
     matched_count: Option<usize>,
     missed_count: Option<usize>,
     signed_movement_ms: Option<f64>,
+    target_signed_error_ms: Option<f64>,
     spread_ms: Option<f64>,
 }
 
 impl OutcomeCounts {
-    fn retest(summary: &rudiment_core::SessionSummary, verdict: CoachRetest) -> Self {
+    fn retest(
+        summary: &rudiment_core::SessionSummary,
+        verdict: CoachRetest,
+        target_signed_error_ms: Option<f64>,
+    ) -> Self {
         Self {
             status: match verdict {
                 CoachRetest::Held => "held",
@@ -52,6 +57,7 @@ impl OutcomeCounts {
             matched_count: Some(summary.matched),
             missed_count: Some(summary.missed),
             signed_movement_ms: summary.signed_mean_error_ms,
+            target_signed_error_ms,
             spread_ms: summary.timing_consistency_ms,
         }
     }
@@ -63,6 +69,7 @@ impl OutcomeCounts {
             matched_count: Some(counts.matched()),
             missed_count: Some(counts.missed),
             signed_movement_ms: None,
+            target_signed_error_ms: None,
             spread_ms: None,
         }
     }
@@ -113,6 +120,10 @@ struct Support {
     subdivision: Option<u8>,
     support_state: Option<&'static str>,
     cue_state: Option<&'static str>,
+    /// Whether the focused passes added a straight-eighth click that the
+    /// player's original setup did not already provide. `None` when no focused
+    /// retest was recorded.
+    focused_eighth_click: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -188,6 +199,27 @@ impl CoachLesson {
             beat: Some(target.offset_micro_beats as f64 / 1_000_000.0 + 1.0),
             voice: Some(rudiment_core::learning::instrument_label(target.instrument)),
         };
+        // The focused retest records the player's own click setup separately
+        // from any eighth click temporarily added for focus. Legacy records
+        // without focused assistance evidence fall back to the settled check
+        // conditions and make no added-support claim.
+        let (metronome, subdivision) = check
+            .map(|check| {
+                (
+                    check.original_metronome != rudiment_core::learning::MetronomeSupport::Off,
+                    check.original_subdivision,
+                )
+            })
+            .unwrap_or((metronome, subdivision));
+        let focused_eighth_click = check.map(|check| check.eighth_click_assisted);
+        let target_signed_error_ms = check.and_then(|check| {
+            crate::coach_observation::target_signed_error_ms(
+                exercise,
+                performed_bars,
+                summary,
+                check.target,
+            )
+        });
         let snapshot = &timing.snapshot;
         Self {
             schema_version: 1,
@@ -217,6 +249,7 @@ impl CoachLesson {
                 } else {
                     "not-shown"
                 }),
+                focused_eighth_click,
             },
             input: Input {
                 input_class: Some(input_class),
@@ -266,7 +299,8 @@ impl CoachLesson {
                 .and_then(|check| check.baseline)
                 .map(OutcomeCounts::baseline),
             focus: check.map(|check| target_note(check.target)),
-            retest: check.map(|check| OutcomeCounts::retest(summary, check.verdict)),
+            retest: check
+                .map(|check| OutcomeCounts::retest(summary, check.verdict, target_signed_error_ms)),
         }
     }
 }

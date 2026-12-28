@@ -14,10 +14,16 @@ pub(super) struct FollowupLesson {
     pub(super) completed_at_ms: f64,
     pub(super) bpm: f64,
     pub(super) bar: Option<usize>,
-    pub(super) signed_movement_ms: Option<f64>,
+    /// The target note's own signed timing error in the settled retest, never
+    /// the whole-run signed mean.
+    pub(super) target_signed_error_ms: Option<f64>,
     pub(super) retest_status: Option<String>,
+    /// The player's own click setup (restored for the unassisted check).
     pub(super) metronome: bool,
     pub(super) subdivision: u8,
+    /// Whether focus temporarily added a straight-eighth click that the
+    /// player's original setup did not already provide.
+    pub(super) focused_eighth_click: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -55,10 +61,10 @@ pub(super) fn parse_lesson(json: &str) -> Option<FollowupLesson> {
         .and_then(|retest| retest.get("status"))
         .and_then(|status| status.as_str())
         .map(str::to_owned);
-    // Only the settled retest carries the check outcome. The whole-run
-    // evidence offset is not evidence of the target's direction.
-    let signed_movement_ms = retest
-        .and_then(|retest| retest.get("signed_movement_ms"))
+    // Only the target note's own error evidence describes its direction. A
+    // legacy record that carries only the whole-run signed mean stays neutral.
+    let target_signed_error_ms = retest
+        .and_then(|retest| retest.get("target_signed_error_ms"))
         .and_then(|v| v.as_f64());
     let support = value.get("support");
     let metronome = support
@@ -70,19 +76,23 @@ pub(super) fn parse_lesson(json: &str) -> Option<FollowupLesson> {
         .and_then(|v| v.as_u64())
         .unwrap_or(1)
         .clamp(1, 255) as u8;
+    let focused_eighth_click = support
+        .and_then(|support| support.get("focused_eighth_click"))
+        .and_then(|v| v.as_bool());
     Some(FollowupLesson {
         completed_at_ms,
         bpm,
         bar: target_bar,
-        signed_movement_ms,
+        target_signed_error_ms,
         retest_status,
         metronome,
         subdivision,
+        focused_eighth_click,
     })
 }
 
 /// Choose the single follow-up check taught by the latest lesson, or `None`
-/// when the check was clean, held without extra support, is stale, or is not
+/// when the check was clean, held without added support, is stale, or is not
 /// settled evidence of an unresolved target.
 pub(super) fn followup_hint(lesson: &FollowupLesson, now_ms: f64) -> Option<FollowupHint> {
     if !lesson.completed_at_ms.is_finite() || !now_ms.is_finite() || !lesson.bpm.is_finite() {
@@ -93,37 +103,47 @@ pub(super) fn followup_hint(lesson: &FollowupLesson, now_ms: f64) -> Option<Foll
         return None;
     }
     let status = lesson.retest_status.as_deref()?;
-    let click_label = |subdivision: u8| -> &'static str {
-        match subdivision {
-            2 => "eighth-note click",
-            4 => "sixteenth-note click",
-            _ => "extra click",
-        }
+    let added_assistance = lesson.focused_eighth_click == Some(true);
+    let original_click = (lesson.metronome, lesson.subdivision);
+    // Only a subdivision beyond the ordinary beat click is named as support.
+    let original_support = match original_click {
+        (true, 2) => Some("the eighth-note click"),
+        (true, 4) => Some("the sixteenth-note click"),
+        (true, subdivision) if subdivision > 1 => Some("the subdivision click"),
+        _ => None,
     };
-    let supported = lesson.metronome && lesson.subdivision >= 2;
     match status {
-        // Held only with added click support: offer the original click once.
-        "held" if supported => Some(FollowupHint {
-            text: format!(
-                "Last time you needed the {} at {} BPM. Let\u{2019}s try the original click once.",
-                click_label(lesson.subdivision),
-                format_bpm(lesson.bpm)
-            ),
-            bpm: lesson.bpm,
-            metronome: true,
-            subdivision: 1,
-        }),
+        // Held only with a temporarily added eighth click: offer the player's
+        // own original click setup once, never a guessed subdivision.
+        "held" if added_assistance => {
+            let retry = match original_click {
+                (true, 1) => "Let\u{2019}s try the original click once.",
+                (false, _) => "Let\u{2019}s try it without the extra click once.",
+                _ => "Let\u{2019}s try your original setup once.",
+            };
+            Some(FollowupHint {
+                text: format!(
+                    "Last time you needed the eighth-note click at {} BPM. {retry}",
+                    format_bpm(lesson.bpm)
+                ),
+                bpm: lesson.bpm,
+                metronome: original_click.0,
+                subdivision: original_click.1,
+            })
+        }
         // Only an unresolved target earns a reminder about the target. A held
         // result or other-notes error is not a target failure claim.
         "target_unresolved" => {
             let bar = lesson.bar? + 1;
-            let direction = match lesson.signed_movement_ms {
+            let direction = match lesson.target_signed_error_ms {
                 Some(signed) if signed <= -DIRECTION_MIN_MS => "early",
                 Some(signed) if signed >= DIRECTION_MIN_MS => "late",
                 _ => "unresolved",
             };
-            let support = if supported {
-                format!(" with the {}", click_label(lesson.subdivision))
+            let support = if added_assistance {
+                " even after the added eighth-note click".to_string()
+            } else if let Some(label) = original_support {
+                format!(" with {label}")
             } else {
                 String::new()
             };
@@ -133,8 +153,8 @@ pub(super) fn followup_hint(lesson: &FollowupLesson, now_ms: f64) -> Option<Foll
                         "Last time bar {bar} needed work{support}. Let\u{2019}s check it in the full run."
                     ),
                     bpm: lesson.bpm,
-                    metronome: lesson.metronome,
-                    subdivision: lesson.subdivision,
+                    metronome: original_click.0,
+                    subdivision: original_click.1,
                 })
             } else {
                 Some(FollowupHint {
@@ -142,8 +162,8 @@ pub(super) fn followup_hint(lesson: &FollowupLesson, now_ms: f64) -> Option<Foll
                         "Last time bar {bar} was {direction}{support}. Let\u{2019}s check it in the full run."
                     ),
                     bpm: lesson.bpm,
-                    metronome: lesson.metronome,
-                    subdivision: lesson.subdivision,
+                    metronome: original_click.0,
+                    subdivision: original_click.1,
                 })
             }
         }
@@ -160,10 +180,11 @@ mod tests {
             completed_at_ms: 1_000_000.0,
             bpm: 70.0,
             bar: Some(4),
-            signed_movement_ms: Some(-14.0),
+            target_signed_error_ms: Some(-14.0),
             retest_status: Some("target_unresolved".into()),
             metronome: true,
             subdivision: 1,
+            focused_eighth_click: Some(false),
         }
     }
 
@@ -179,7 +200,7 @@ mod tests {
         assert_eq!(hint.subdivision, 1);
 
         let mut late = lesson();
-        late.signed_movement_ms = Some(12.0);
+        late.target_signed_error_ms = Some(12.0);
         assert_eq!(
             followup_hint(&late, 2_000_000.0).unwrap().text,
             "Last time bar 5 was late. Let\u{2019}s check it in the full run."
@@ -187,34 +208,67 @@ mod tests {
     }
 
     #[test]
-    fn eighth_click_support_is_named() {
-        let mut assisted = lesson();
-        assisted.subdivision = 2;
-        let hint = followup_hint(&assisted, 2_000_000.0).unwrap();
+    fn original_eighth_click_is_named_as_support_not_as_needed_assistance() {
+        let mut original_eighth = lesson();
+        original_eighth.subdivision = 2;
+        let hint = followup_hint(&original_eighth, 2_000_000.0).unwrap();
         assert_eq!(
             hint.text,
             "Last time bar 5 was early with the eighth-note click. Let\u{2019}s check it in the full run."
         );
+        assert!(!hint.text.contains("needed"));
         assert_eq!(hint.subdivision, 2);
+
+        original_eighth.retest_status = Some("held".into());
+        assert!(
+            followup_hint(&original_eighth, 2_000_000.0).is_none(),
+            "a clean held check on the player's own click retires the reminder"
+        );
     }
 
     #[test]
-    fn held_only_with_eighth_click_offers_original_click() {
+    fn held_only_with_added_eighth_click_offers_original_setup() {
         let mut held = lesson();
         held.retest_status = Some("held".into());
-        held.subdivision = 2;
+        held.focused_eighth_click = Some(true);
         let hint = followup_hint(&held, 2_000_000.0).unwrap();
         assert_eq!(
             hint.text,
             "Last time you needed the eighth-note click at 70 BPM. Let\u{2019}s try the original click once."
         );
+        assert!(hint.metronome);
         assert_eq!(hint.subdivision, 1);
 
-        held.subdivision = 1;
-        assert!(
-            followup_hint(&held, 2_000_000.0).is_none(),
-            "a clean held check without extra support retires the reminder"
+        // A click-off player keeps the click off for the original setup.
+        held.metronome = false;
+        let hint = followup_hint(&held, 2_000_000.0).unwrap();
+        assert_eq!(
+            hint.text,
+            "Last time you needed the eighth-note click at 70 BPM. Let\u{2019}s try it without the extra click once."
         );
+        assert!(!hint.metronome);
+        assert_eq!(hint.subdivision, 1);
+
+        // Focus without added assistance or a legacy record makes no claim.
+        held.metronome = true;
+        held.focused_eighth_click = Some(false);
+        assert!(followup_hint(&held, 2_000_000.0).is_none());
+        held.focused_eighth_click = None;
+        assert!(followup_hint(&held, 2_000_000.0).is_none());
+    }
+
+    #[test]
+    fn added_assistance_is_named_for_an_unresolved_target_and_original_setup_restored() {
+        let mut assisted = lesson();
+        assisted.metronome = false;
+        assisted.focused_eighth_click = Some(true);
+        let hint = followup_hint(&assisted, 2_000_000.0).unwrap();
+        assert_eq!(
+            hint.text,
+            "Last time bar 5 was early even after the added eighth-note click. Let\u{2019}s check it in the full run."
+        );
+        assert!(!hint.metronome);
+        assert_eq!(hint.subdivision, 1);
     }
 
     #[test]
@@ -249,7 +303,7 @@ mod tests {
         );
 
         let mut no_direction = lesson();
-        no_direction.signed_movement_ms = None;
+        no_direction.target_signed_error_ms = None;
         let hint = followup_hint(&no_direction, 2_000_000.0).unwrap();
         assert_eq!(
             hint.text,
@@ -261,11 +315,13 @@ mod tests {
         let mut sixteenth = lesson();
         sixteenth.retest_status = Some("held".into());
         sixteenth.subdivision = 4;
+        sixteenth.focused_eighth_click = Some(true);
         let hint = followup_hint(&sixteenth, 2_000_000.0).unwrap();
         assert_eq!(
             hint.text,
-            "Last time you needed the sixteenth-note click at 70 BPM. Let\u{2019}s try the original click once."
+            "Last time you needed the eighth-note click at 70 BPM. Let\u{2019}s try your original setup once."
         );
+        assert_eq!(hint.subdivision, 4);
     }
 
     #[test]
@@ -275,29 +331,44 @@ mod tests {
             "tempo": { "target_bpm": 70.0, "actual_bpm": 70.0 },
             "target": { "bar": 4, "beat": 3.0, "voice": "snare" },
             "focus": null,
-            "support": { "metronome": true, "subdivision": 2 },
-            "evidence": { "signed_movement_ms": 20.0 },
-            "retest": { "status": "target_unresolved", "signed_movement_ms": -18.0 }
+            "support": {
+                "metronome": true,
+                "subdivision": 1,
+                "support_state": "audible",
+                "cue_state": "shown",
+                "focused_eighth_click": true
+            },
+            "evidence": { "signed_movement_ms": -20.0 },
+            "retest": {
+                "status": "target_unresolved",
+                "signed_movement_ms": -20.0,
+                "target_signed_error_ms": 12.0
+            }
         });
         let parsed = parse_lesson(&json.to_string()).unwrap();
         assert_eq!(parsed.bar, Some(4));
-        assert_eq!(parsed.signed_movement_ms, Some(-18.0));
+        assert_eq!(parsed.target_signed_error_ms, Some(12.0));
+        assert_eq!(parsed.focused_eighth_click, Some(true));
         let hint = followup_hint(&parsed, 2_000_000.0).unwrap();
-        assert!(
-            hint.text
-                .contains("bar 5 was early with the eighth-note click")
+        assert_eq!(
+            hint.text,
+            "Last time bar 5 was late even after the added eighth-note click. Let\u{2019}s check it in the full run."
         );
-        let mut without_retest_direction = json.clone();
-        without_retest_direction["retest"]["signed_movement_ms"] = serde_json::Value::Null;
-        let parsed = parse_lesson(&without_retest_direction.to_string()).unwrap();
-        assert_eq!(parsed.signed_movement_ms, None);
-        assert!(
-            !followup_hint(&parsed, 2_000_000.0)
-                .unwrap()
-                .text
-                .contains("early"),
-            "whole-run evidence offset is not target direction evidence"
+        assert!(hint.metronome);
+        assert_eq!(hint.subdivision, 1);
+
+        // Whole-run movement alone is not target direction evidence.
+        let mut without_target_direction = json.clone();
+        without_target_direction["retest"]["target_signed_error_ms"] = serde_json::Value::Null;
+        let parsed = parse_lesson(&without_target_direction.to_string()).unwrap();
+        assert_eq!(parsed.target_signed_error_ms, None);
+        let hint = followup_hint(&parsed, 2_000_000.0).unwrap();
+        assert_eq!(
+            hint.text,
+            "Last time bar 5 needed work even after the added eighth-note click. Let\u{2019}s check it in the full run."
         );
+        assert!(!hint.text.contains("early"));
+        assert!(!hint.text.contains("late"));
         assert!(parse_lesson("not json").is_none());
         assert!(parse_lesson("{}").is_none());
     }

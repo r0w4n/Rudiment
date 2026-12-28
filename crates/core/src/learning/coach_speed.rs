@@ -90,10 +90,35 @@ impl CoachSpeedControls {
         difficulty_pct: f64,
         lesson_ended: bool,
     ) -> Option<CoachSpeedOffer> {
+        self.slower_offering(state, observation, difficulty_pct, lesson_ended, true)
+    }
+
+    /// Configured earlier slowdown that ends a C09 speed check. The speed check
+    /// counts comparable passes only, so a click-off player still gets the
+    /// configured slower offer and its own click setup is left unchanged.
+    pub(super) fn earlier_slowdown(
+        self,
+        state: &LearningState,
+        observation: &AttemptObservation,
+        difficulty_pct: f64,
+        lesson_ended: bool,
+    ) -> Option<CoachSpeedOffer> {
+        self.slower_offering(state, observation, difficulty_pct, lesson_ended, false)
+    }
+
+    fn slower_offering(
+        self,
+        state: &LearningState,
+        observation: &AttemptObservation,
+        difficulty_pct: f64,
+        lesson_ended: bool,
+        require_click: bool,
+    ) -> Option<CoachSpeedOffer> {
         let conditions = observation.conditions;
-        // Click support comes first. The bounded chosen-tempo check does not
-        // silently change a player's setup to make a speed offer possible.
-        if conditions.metronome == MetronomeSupport::Off
+        // Click support comes first for an ordinary slowdown. The bounded
+        // chosen-tempo check does not silently change a player's setup to make
+        // a speed offer possible.
+        if (require_click && conditions.metronome == MetronomeSupport::Off)
             || !(self.min_bpm..=self.max_bpm).contains(&conditions.bpm)
         {
             return None;

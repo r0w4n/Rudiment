@@ -16,7 +16,13 @@ type CoachLesson = {
     source_bars: number[];
   };
   tempo: { target_bpm: number; actual_bpm: number; tempo_map_hash: string };
-  support: { metronome: boolean; subdivision: number; support_state: string; cue_state: string };
+  support: {
+    metronome: boolean;
+    subdivision: number;
+    support_state: string;
+    cue_state: string;
+    focused_eighth_click: boolean | null;
+  };
   input: { input_class: string; setup_revision: string };
   scoring: {
     version: string;
@@ -43,6 +49,7 @@ type CoachLesson = {
     matched_count: number;
     missed_count: number;
     signed_movement_ms: number;
+    target_signed_error_ms: number | null;
     spread_ms: number;
   } | null;
   focus: { bar: number; beat: number; voice: string } | null;
@@ -52,6 +59,7 @@ type CoachLesson = {
     matched_count: number | null;
     missed_count: number | null;
     signed_movement_ms: number | null;
+    target_signed_error_ms: number | null;
     spread_ms: number | null;
   } | null;
 };
@@ -72,7 +80,13 @@ function lesson(
     day_id: new Date(completedAt).toISOString().slice(0, 10),
     material: { exercise_id: 'groove-1', content_hash: 'sha256:abc', track: 2, source_bars: [0, 4, 1] },
     tempo: { target_bpm: 80, actual_bpm: 76, tempo_map_hash: 'tempo-a' },
-    support: { metronome: true, subdivision: 2, support_state: 'audible', cue_state: 'shown' },
+    support: {
+      metronome: true,
+      subdivision: 2,
+      support_state: 'audible',
+      cue_state: 'shown',
+      focused_eighth_click: null,
+    },
     input: { input_class: 'midi', setup_revision: 'kit-a' },
     scoring: {
       version: 'v4',
@@ -99,6 +113,7 @@ function lesson(
       matched_count: 14,
       missed_count: 2,
       signed_movement_ms: -8.5,
+      target_signed_error_ms: null,
       spread_ms: 5.25,
     },
     focus: { bar: 4, beat: 2.5, voice: 'snare' },
@@ -108,6 +123,7 @@ function lesson(
       matched_count: null,
       missed_count: null,
       signed_movement_ms: null,
+      target_signed_error_ms: null,
       spread_ms: null,
     },
   };

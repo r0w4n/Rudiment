@@ -49,6 +49,7 @@ function validateOutcome(value, name) {
     'matched_count',
     'missed_count',
     'signed_movement_ms',
+    'target_signed_error_ms',
     'spread_ms',
   ]);
   if (
@@ -57,6 +58,7 @@ function validateOutcome(value, name) {
     || !isOptionalCount(value.matched_count)
     || !isOptionalCount(value.missed_count)
     || !isOptionalNumber(value.signed_movement_ms)
+    || !isOptionalNumber(value.target_signed_error_ms)
     || !isOptionalNumber(value.spread_ms)
   ) fail(`${name} has invalid aggregate values.`);
   return { ...value };
@@ -109,12 +111,19 @@ export function normalizeCoachLesson(value) {
     || !isOptionalString(value.tempo.tempo_map_hash)
   ) fail('tempo context is invalid.');
 
-  requireRecord(value.support, 'support', ['metronome', 'subdivision', 'support_state', 'cue_state']);
+  requireRecord(value.support, 'support', [
+    'metronome',
+    'subdivision',
+    'support_state',
+    'cue_state',
+    'focused_eighth_click',
+  ]);
   if (
     !isOptionalBoolean(value.support.metronome)
     || !isOptionalCount(value.support.subdivision)
     || !isOptionalString(value.support.support_state)
     || !isOptionalString(value.support.cue_state)
+    || !isOptionalBoolean(value.support.focused_eighth_click)
   ) fail('support or cue context is invalid.');
 
   requireRecord(value.input, 'input', ['input_class', 'setup_revision']);

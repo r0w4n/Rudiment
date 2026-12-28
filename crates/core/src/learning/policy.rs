@@ -1082,9 +1082,12 @@ impl LearningPolicy for SteadyCoachPolicy {
                     pass.outcome.is_settled() && pass.canonical.matched() > 0 && clean(pass)
                 })
                 .count();
+            // C09 ends a speed check on a configured earlier slowdown even
+            // with the click off; the check itself stays comparable and never
+            // changes the player's click setup to make the offer possible.
             let early_slowdown = self
                 .speed
-                .slower(state, observation, config.difficulty_accuracy_pct, false)
+                .earlier_slowdown(state, observation, config.difficulty_accuracy_pct, false)
                 .filter(|_| attempts < super::coach_speed::SPEED_CHECK_MAX_ATTEMPTS);
             if usable && clean_streak >= super::coach_speed::SPEED_CHECK_CLEAN_PASSES {
                 next.explanation.code = ExplanationCode::Complete;
@@ -1180,6 +1183,9 @@ impl LearningPolicy for SteadyCoachPolicy {
                 target: baseline.target,
                 baseline: original.map(|original| original.canonical),
                 verdict,
+                eighth_click_assisted: baseline.eighth_click_assisted,
+                original_metronome: baseline.original_metronome,
+                original_subdivision: baseline.original_subdivision,
             });
             let takeaway = match verdict {
                 CoachRetest::Held => "Held. You can finish or play the full selection again.",
@@ -1809,26 +1815,29 @@ mod tests {
 
     #[test]
     fn steady_coach_speed_check_ends_early_for_a_configured_slowdown() {
-        let policy = SteadyCoachPolicy {
-            speed: CoachSpeedControls {
-                failures_before_slowing: 1,
-                slowdown_bpm: 10.0,
-                ..Default::default()
-            },
-            speed_check: Some(CoachSpeedCheck {
-                target_bpm: 75.0,
-                prior_bpm: 70.0,
-            }),
-        };
-        let mut session = crate::learning::LearningSession::new(policy, config()).unwrap();
-        let ended = session
-            .observe(&observation(1, 75.0, MetronomeSupport::Click, 14, 16))
-            .unwrap();
-        assert_eq!(ended.intent, PracticeIntent::Complete);
-        assert!(ended.explanation.summary.contains("Try slower at 65 BPM"));
-        let slower = ended.guidance.speed_offer.expect("a separate slower offer");
-        assert_eq!(slower.kind, CoachSpeedOfferKind::SlowDown);
-        assert_eq!(slower.bpm, 65.0);
+        for support in [MetronomeSupport::Click, MetronomeSupport::Off] {
+            let policy = SteadyCoachPolicy {
+                speed: CoachSpeedControls {
+                    failures_before_slowing: 1,
+                    slowdown_bpm: 10.0,
+                    ..Default::default()
+                },
+                speed_check: Some(CoachSpeedCheck {
+                    target_bpm: 75.0,
+                    prior_bpm: 70.0,
+                }),
+            };
+            let mut session = crate::learning::LearningSession::new(policy, config()).unwrap();
+            let ended = session
+                .observe(&observation(1, 75.0, support, 14, 16))
+                .unwrap();
+            assert_eq!(ended.intent, PracticeIntent::Complete);
+            assert!(ended.explanation.summary.contains("Try slower at 65 BPM"));
+            let slower = ended.guidance.speed_offer.expect("a separate slower offer");
+            assert_eq!(slower.kind, CoachSpeedOfferKind::SlowDown);
+            assert_eq!(slower.bpm, 65.0);
+            assert_eq!(ended.guidance.next.metronome, support);
+        }
     }
 
     #[test]
