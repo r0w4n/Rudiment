@@ -55,7 +55,7 @@ test('fail-fast stops after the first failed check and writes reports', () => {
 test('tree cache hits for a clean unchanged HEAD and misses for a dirty worktree', async () => {
   const { root, bin } = fixture(0);
   const tree = headTree(root);
-  await recordGateCache('pre-push', tree, root);
+  await recordGateCache('pre-push:eslint', tree, root);
   const cached = run(root, bin, ['pre-push', '--checks=eslint', '--fail-fast']);
   assert.equal(cached.status, 0);
   assert.match(cached.stdout, /QA PASS: cached for unchanged HEAD\^\{tree\}/);
@@ -72,7 +72,18 @@ test('gate success records the HEAD tree and profile', () => {
   const result = run(root, bin, ['pre-push', '--checks=eslint', '--fail-fast']);
   assert.equal(result.status, 0);
   const cache = JSON.parse(readFileSync(path.join(root, 'quality-results/qa-cache.json'), 'utf8'));
-  assert.equal(cache['pre-push'].tree, headTree(root));
+  assert.equal(cache['pre-push:eslint'].tree, headTree(root));
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('untracked source files prevent a stale gate cache hit', async () => {
+  const { root, bin } = fixture(0);
+  await recordGateCache('pre-push:eslint', headTree(root), root);
+  writeFileSync(path.join(root, 'untracked.js'), 'export const extra = true;\n');
+  const result = run(root, bin, ['pre-push', '--checks=eslint', '--fail-fast']);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /PASS JavaScript\/TypeScript lint/);
+  assert.doesNotMatch(result.stdout, /QA PASS: cached/);
   rmSync(root, { recursive: true, force: true });
 });
 

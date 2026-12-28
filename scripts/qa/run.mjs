@@ -7,6 +7,7 @@ import { evidenceFileName, recordEvidence } from './browser-evidence.mjs';
 import { accessibilitySuites, browserSuites, jsUnitTests } from './suites.mjs';
 import {
   acquireQaLock,
+  gateCacheKey,
   headTree,
   readGateCache,
   recordGateCache,
@@ -193,11 +194,12 @@ let cacheHit = false;
 let cacheTree = null;
 const startedAt = new Date();
 const results = [];
+const cacheKey = gateCacheKey(profile, selected);
 
 if (gateMode && worktreeIsClean()) {
   cacheTree = headTree();
   const cache = await readGateCache();
-  if (cache[profile]?.tree === cacheTree) {
+  if (cache[cacheKey]?.tree === cacheTree) {
     cacheHit = true;
     results.push({
       name: '__cache__',
@@ -396,7 +398,7 @@ if (cacheHit) {
 }
 console.log(`Reports: quality-results/latest.{json,md}`);
 if (report.gate === 'passed' && gateMode && worktreeIsClean()) {
-  await recordGateCache(profile, headTree());
+  await recordGateCache(cacheKey, headTree());
 }
 await releaseQaLock(lock.lockPath);
 if (report.gate !== 'passed') process.exitCode = 1;

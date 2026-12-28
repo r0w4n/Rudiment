@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 export function absoluteGitDir(root = process.cwd()) {
@@ -20,12 +21,15 @@ export async function acquireQaLock(root = process.cwd()) {
     command: process.argv.slice(1).join(' '),
     startedAt: new Date().toISOString(),
   };
+  await mkdir(path.dirname(lockPath), { recursive: true });
+  const tempPath = `${lockPath}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    const handle = await open(lockPath, 'wx');
-    await handle.writeFile(`${JSON.stringify(record, null, 2)}\n`);
-    await handle.close();
+    await writeFile(tempPath, `${JSON.stringify(record, null, 2)}\n`, { flag: 'wx' });
+    await link(tempPath, lockPath);
+    await rm(tempPath, { force: true });
     return { lockPath, record, acquired: true };
   } catch (error) {
+    await rm(tempPath, { force: true });
     if (error.code !== 'EEXIST') throw error;
     let active;
     try {
@@ -71,7 +75,15 @@ export function worktreeIsClean(root = process.cwd()) {
     cwd: root,
     stdio: ['ignore', 'ignore', 'ignore'],
   });
-  return unstaged.status === 0 && staged.status === 0;
+  const untracked = spawnSync('git', ['ls-files', '--others', '--exclude-standard', '--exclude=quality-results/**'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  return unstaged.status === 0 && staged.status === 0 && untracked.status === 0 && untracked.stdout.trim().length === 0;
+}
+
+export function gateCacheKey(profile, selected) {
+  return `${profile}:${[...selected].join(',')}`;
 }
 
 export async function readGateCache(root = process.cwd()) {
