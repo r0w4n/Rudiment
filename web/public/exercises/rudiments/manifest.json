@@ -738,7 +738,7 @@
     {
       "id": "f08_singles_kick_eighths",
       "title": "Singles with kick - eighths",
-      "description": "Singles with kick - eighths",
+      "description": "Alternating single strokes in eighth notes with the kick on quarter-note attacks (beats 1-4).",
       "difficulty": "Beginner",
       "exercise_type": "Technical Exercise",
       "technique_tags": [
@@ -854,7 +854,7 @@
     {
       "id": "f09_singles_kick_triplets",
       "title": "Singles with kick - triplets",
-      "description": "Singles with kick - triplets",
+      "description": "Alternating single strokes in triplets with the kick on quarter-note attacks (beats 1-4).",
       "difficulty": "Intermediate",
       "exercise_type": "Technical Exercise",
       "technique_tags": [
@@ -971,7 +971,7 @@
     {
       "id": "f10_singles_kick_sixteenths",
       "title": "Singles with kick - sixteenths",
-      "description": "Singles with kick - sixteenths",
+      "description": "Alternating single strokes in sixteenth notes with the kick on quarter-note attacks (beats 1-4).",
       "difficulty": "Intermediate",
       "exercise_type": "Technical Exercise",
       "technique_tags": [
@@ -8929,6 +8929,7 @@
       "id": "w02_hand_count_pyramid",
       "title": "Hand-count pyramid",
       "description": "Hand-count pyramid",
+      "practice_cue": "At bar 9 the left hand plays 16 consecutive strokes, carrying across the barline into bar 10 and ending on the second sixteenth of beat 2 in bar 10; the right hand takes over on the 'and' of beat 2. In bar 18 the right hand plays nine consecutive strokes from beat 2 through beat 4, then the written L-R-L release tail finishes the bar. Keep the repeated strokes even and do not add an early hand change.",
       "difficulty": "Intermediate",
       "exercise_type": "Pyramid",
       "technique_tags": [
@@ -9551,6 +9552,7 @@
       "id": "w08_advanced_coordination_pyramid",
       "title": "Advanced coordination pyramid",
       "description": "Advanced coordination pyramid",
+      "practice_cue": "Use a conventional setup: right foot on the bass drum pedal and left foot on the hi-hat pedal. GM 36 is the bass drum and GM 44 is the hi-hat pedal, kept as separate targets through bars 1-18. Mirrored setups are welcome (for example left-foot bass drum and right-foot hi-hat pedal, or mirrored hands); the F label marks an explicit foot stroke and never identifies which foot. The app does not measure which foot you used.",
       "difficulty": "Advanced",
       "exercise_type": "Pyramid",
       "technique_tags": [
@@ -10015,6 +10017,7 @@
       "id": "w12_advanced_warmup",
       "title": "Advanced warm-up",
       "description": "Advanced warm-up",
+      "practice_cue": "The conventional setup is right foot on the bass drum pedal and left foot on the hi-hat pedal. In bars 17-20, beats 2 and 4 keep GM 36 (bass drum) and GM 44 (hi-hat pedal) as separate simultaneous targets. Mirrored setups are welcome (for example left-foot bass drum and right-foot hi-hat pedal, or mirrored hands); the F label marks an explicit foot stroke and never identifies which foot. The app does not measure which foot you used.",
       "difficulty": "Advanced",
       "exercise_type": "Warm-up",
       "technique_tags": [
@@ -12061,7 +12064,8 @@
     {
       "id": "g04_fill_transition_1bar",
       "title": "One-bar fill transition",
-      "description": "The ghost-note backbeat with a one-bar descending snare-and-tom fill closing each four-bar phrase while the kick keeps the pulse.",
+      "description": "Eight-bar study: the ghost-note backbeat fills bars 1-3 and 5-7, and a one-bar descending snare-and-tom fill closes bars 4 and 8 while the kick keeps the pulse.",
+      "practice_cue": "Bars 4 and 8 are the one-bar fills. On a single pass the bar-8 fill resolves to the final downbeat; when looping, the bar-4 fill resolves back into the bar-5 groove and the bar-8 fill resolves back into bar 1.",
       "difficulty": "Beginner",
       "exercise_type": "Groove",
       "technique_tags": [
@@ -12198,7 +12202,8 @@
     {
       "id": "g04_transition_two_bar_phrase",
       "title": "Two-bar phrase transition",
-      "description": "An eight-bar through-composed phrase in which a snare pickup in bar 7 leads into a descending tom fill in bar 8 before resolving to the groove.",
+      "description": "Eight-bar through-composed phrase: the ghost-note backbeat fills bars 1-3, 5 and 6; bar 4 has the one-bar snare-and-tom fill; bar 7 adds a snare pickup before the bar-8 descending tom fill while the kick keeps the pulse.",
+      "practice_cue": "Bars 4 and 8 are the one-bar fills, and bars 7-8 form the two-bar transition: the bar-7 pickup anticipates the bar-8 fill. On a single pass the bar-8 fill resolves to the final downbeat; when looping, the bar-4 fill resolves back into bar 5, and the bar-7 pickup and bar-8 fill resolve into the bar-1 groove.",
       "difficulty": "Beginner",
       "exercise_type": "Groove",
       "technique_tags": [
@@ -12458,7 +12463,7 @@
     {
       "id": "g05_shuffle_groove_jazz",
       "title": "Triplet shuffle groove",
-      "description": "The steady backbeat with swung dotted-eighth closed hats on the triplet grid, a simple shuffle feel tagged styles:jazz.",
+      "description": "The steady backbeat with closed hats in a long-short triplet shuffle: each beat has a hat on the beat and a swung offbeat at two-thirds of the beat, not a dotted-eighth spacing. The styles:jazz tag scopes this to an introductory shuffle subdivision, not a full jazz vocabulary.",
       "difficulty": "Beginner",
       "exercise_type": "Groove",
       "technique_tags": [

@@ -325,13 +325,16 @@ the entry it extends:
 - G04 (fills and phrases): `g04_fill_transition_1bar` replaces the groove bar
   at the end of each four-bar phrase with a descending snare-and-tom eighth
   fill while keeping the kick on 1 and 3; `g04_transition_two_bar_phrase`
-  extends the structure into an eight-bar phrase with a bar-7 snare pickup
-  leading through the bar-8 fill. `f17_groove_and_fill` is reused from
+  extends the structure into an eight-bar phrase, keeping the bar-4 fill and
+  adding a bar-7 snare pickup leading through the bar-8 fill.
+  `f17_groove_and_fill` is reused from
   Foundations/Syncopation rather than duplicated.
 - G05 (contrasting feels): `g05_sixteenth_funk_groove` carries `f16`'s moving
   kick and backbeat on continuous sixteenth hats (`styles:funk`);
-  `g05_shuffle_groove_jazz` carries `f15`'s kick and backbeat on swung
-  dotted-eighth triplet hats (`styles:jazz`); `w12_advanced_warmup` remains
+  `g05_shuffle_groove_jazz` carries `f15`'s kick and backbeat on long-short
+  triplet hats, with the offbeat at two-thirds of each beat rather than a
+  dotted-eighth spacing (`styles:jazz` marks the introductory shuffle
+  subdivision only); `w12_advanced_warmup` remains
   the four-limb advanced capstone (`styles:concert`). The straight-eighth
   foundation keeps `styles:rock`, so the stage contrasts straight eighths,
   straight sixteenths, triplet shuffle and advanced concert feels.
