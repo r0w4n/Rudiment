@@ -1,0 +1,1563 @@
+{
+  "schema_version": 1,
+  "stages": [
+    {
+      "stage": 0,
+      "key": "pulse",
+      "title": "Pulse",
+      "observable_outcomes": [
+        {
+          "key": "pulse-even-quarters",
+          "statement": "Read and play an even quarter-note pulse with alternating hands."
+        }
+      ],
+      "focus_skill_tags": [
+        "rudiments",
+        "reading"
+      ],
+      "first_teaching_ids": [
+        "f01_singles_quarters"
+      ],
+      "consolidation_application_ids": [],
+      "evidence": [
+        "Play and hold an even pulse with a relaxed alternating stroke at the authored tempo."
+      ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
+      "minimum_budget": {
+        "first_teaching": 1,
+        "consolidation_application": 0,
+        "primary_ids": 1,
+        "families": 1
+      }
+    },
+    {
+      "stage": 1,
+      "key": "subdivisions",
+      "title": "Subdivisions",
+      "observable_outcomes": [
+        {
+          "key": "subdivision-straight-eighths",
+          "statement": "Subdivide each beat into even eighth notes while keeping the pulse."
+        },
+        {
+          "key": "subdivision-triplets",
+          "statement": "Subdivide each beat into three even triplet notes."
+        },
+        {
+          "key": "subdivision-straight-sixteenths",
+          "statement": "Subdivide each beat into four even sixteenth notes."
+        },
+        {
+          "key": "subdivision-doubles",
+          "statement": "Play same-hand double strokes on the subdivision grid without losing the pulse."
+        },
+        {
+          "key": "subdivision-transition",
+          "statement": "Change hand pattern or subdivision while keeping the underlying beat."
+        }
+      ],
+      "focus_skill_tags": [
+        "rudiments",
+        "reading"
+      ],
+      "first_teaching_ids": [
+        "f02_singles_eighths",
+        "f03_singles_triplets",
+        "f04_singles_sixteenths",
+        "f05_doubles_eighths"
+      ],
+      "consolidation_application_ids": [
+        "f06_doubles_sixteenths",
+        "pas01_single_stroke_roll",
+        "pas04_multiple_bounce_roll",
+        "pas06_double_stroke_open_roll",
+        "w02_hand_count_pyramid",
+        "w03_beginner_subdivision_pyramid",
+        "w04_full_subdivision_pyramid",
+        "w05_advanced_subdivision_pyramid",
+        "w09_singles_to_doubles"
+      ],
+      "evidence": [
+        "Hold the pulse while the hands move from quarters to eighths, triplets and sixteenths."
+      ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
+      "minimum_budget": {
+        "first_teaching": 4,
+        "consolidation_application": 4,
+        "primary_ids": 8,
+        "families": 3
+      }
+    },
+    {
+      "stage": 2,
+      "key": "rests-and-feet",
+      "title": "Rests and feet",
+      "observable_outcomes": [
+        {
+          "key": "rest-omission-reading",
+          "statement": "Count through a written rest and re-enter on the correct subdivision."
+        },
+        {
+          "key": "rest-offbeat-place",
+          "statement": "Place an offbeat or displaced stroke against the counted pulse."
+        },
+        {
+          "key": "feet-kick-quarter",
+          "statement": "Play alternating hands over a steady quarter-note kick."
+        },
+        {
+          "key": "feet-kick-subdivision",
+          "statement": "Keep the quarter-note kick while the hands subdivide into eighths, triplets or sixteenths."
+        },
+        {
+          "key": "limb-reading-system",
+          "statement": "Read one changing limb line over a fixed counting or foot system."
+        }
+      ],
+      "focus_skill_tags": [
+        "reading",
+        "syncopation",
+        "foot-technique",
+        "limb-independence"
+      ],
+      "first_teaching_ids": [
+        "f07_singles_kick_quarters",
+        "s01_on_beat_omission",
+        "s01_on_beat_omission_placement",
+        "s03_isolated_offbeat",
+        "l01_two_limb_reading"
+      ],
+      "consolidation_application_ids": [
+        "f08_singles_kick_eighths",
+        "f09_singles_kick_triplets",
+        "f10_singles_kick_sixteenths",
+        "s02_strong_beat_omission",
+        "s02_downbeat_omission",
+        "s03_isolated_offbeat_placement",
+        "l01_two_limb_reading_offbeat",
+        "l02_two_limb_foot_reading",
+        "l02_two_limb_foot_reading_offbeat"
+      ],
+      "evidence": [
+        "Count through silences, add the foot anchor and keep a fixed limb under a moving reader."
+      ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
+      "minimum_budget": {
+        "first_teaching": 3,
+        "consolidation_application": 8,
+        "primary_ids": 11,
+        "families": 4
+      }
+    },
+    {
+      "stage": 3,
+      "key": "backbeat",
+      "title": "Backbeat",
+      "observable_outcomes": [
+        {
+          "key": "backbeat-quarter",
+          "statement": "State kick on 1 and 3 with snare on 2 and 4 over quarter hats."
+        },
+        {
+          "key": "backbeat-eighth",
+          "statement": "Keep the backbeat while the closed hat moves to continuous eighths."
+        },
+        {
+          "key": "backbeat-kick-variation",
+          "statement": "Move the kick off the downbeat while the backbeat and hat stay steady."
+        },
+        {
+          "key": "backbeat-ghost-dynamics",
+          "statement": "Add ghost notes to the snare line without disturbing the backbeat."
+        }
+      ],
+      "focus_skill_tags": [
+        "groove",
+        "limb-independence",
+        "foot-technique",
+        "reading",
+        "syncopation"
+      ],
+      "first_teaching_ids": [
+        "f14_basic_groove_quarters",
+        "f15_basic_groove_eighths",
+        "g03_ghost_groove_1and"
+      ],
+      "consolidation_application_ids": [
+        "g01_kick_variation_bridge",
+        "g01_kick_variation_bridge_displaced",
+        "g02_kick_phrase_alternating",
+        "g02_kick_phrase_pairing",
+        "f16_basic_groove_moving_kick",
+        "g03_ghost_groove_1and_3and"
+      ],
+      "evidence": [
+        "Keep a steady backbeat while kick placement, hat movement and ghost notes change."
+      ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
+      "minimum_budget": {
+        "first_teaching": 2,
+        "consolidation_application": 6,
+        "primary_ids": 8,
+        "families": 2
+      }
+    },
+    {
+      "stage": 4,
+      "key": "displacement-and-dynamics",
+      "title": "Displacement and dynamics",
+      "observable_outcomes": [
+        {
+          "key": "accent-displacement",
+          "statement": "Accent a displaced stroke on the subdivision grid."
+        },
+        {
+          "key": "accent-ghost",
+          "statement": "Contrast authored accents and ghost notes while keeping the tap layer."
+        },
+        {
+          "key": "eighth-displacement",
+          "statement": "Move a sounded quarter to its adjacent offbeat and read the result."
+        },
+        {
+          "key": "rudiment-ornament-dynamics",
+          "statement": "Shape accents, flams, drags and rolls in the rudiment vocabulary."
+        }
+      ],
+      "focus_skill_tags": [
+        "syncopation",
+        "rudiments",
+        "reading",
+        "groove"
+      ],
+      "first_teaching_ids": [
+        "f11_accent_displacement_eighths",
+        "f13_accent_ghost_control",
+        "s04_eighth_displacement"
+      ],
+      "consolidation_application_ids": [
+        "f12_accent_displacement_sixteenths",
+        "pas02_single_stroke_four",
+        "pas03_single_stroke_seven",
+        "pas05_triple_stroke_roll",
+        "pas07_five_stroke_roll",
+        "pas08_six_stroke_roll",
+        "pas09_seven_stroke_roll",
+        "pas10_nine_stroke_roll",
+        "pas11_ten_stroke_roll",
+        "pas12_eleven_stroke_roll",
+        "pas13_thirteen_stroke_roll",
+        "pas14_fifteen_stroke_roll",
+        "pas15_seventeen_stroke_roll",
+        "pas16_single_paradiddle",
+        "pas17_double_paradiddle",
+        "pas18_triple_paradiddle",
+        "pas19_single_paradiddle_diddle",
+        "pas20_flam",
+        "pas21_flam_accent",
+        "pas22_flam_tap",
+        "pas23_flamacue",
+        "pas24_flam_paradiddle",
+        "pas25_single_flammed_mill",
+        "pas26_flam_paradiddle_diddle",
+        "pas27_pataflafla",
+        "pas28_swiss_army_triplet",
+        "pas29_inverted_flam_tap",
+        "pas30_flam_drag",
+        "pas31_drag",
+        "pas32_single_drag_tap",
+        "pas33_double_drag_tap",
+        "pas34_lesson_25",
+        "pas35_single_dragadiddle",
+        "pas36_drag_paradiddle_1",
+        "pas37_drag_paradiddle_2",
+        "pas38_single_ratamacue",
+        "pas39_double_ratamacue",
+        "pas40_triple_ratamacue",
+        "single-paradiddle",
+        "s04_eighth_displacement_placement"
+      ],
+      "evidence": [
+        "Displace accents or quarter strokes and shape authored dynamic layers in rudiments."
+      ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
+      "minimum_budget": {
+        "first_teaching": 3,
+        "consolidation_application": 4,
+        "primary_ids": 8,
+        "families": 4
+      }
+    },
+    {
+      "stage": 5,
+      "key": "phrases-and-fills",
+      "title": "Phrases and fills",
+      "observable_outcomes": [
+        {
+          "key": "phrase-groove-fill",
+          "statement": "Play a groove phrase and recover to the groove after a fill bar."
+        },
+        {
+          "key": "phrase-two-bar-resolution",
+          "statement": "Resolve a pickup and fill across a two-bar phrase boundary."
+        },
+        {
+          "key": "phrase-rudiment-application",
+          "statement": "Apply rudiment vocabulary inside a longer exercise without losing the pulse."
+        }
+      ],
+      "focus_skill_tags": [
+        "fills",
+        "groove",
+        "limb-independence",
+        "reading",
+        "syncopation",
+        "foot-technique"
+      ],
+      "first_teaching_ids": [
+        "f17_groove_and_fill"
+      ],
+      "consolidation_application_ids": [
+        "g04_fill_transition_1bar",
+        "g04_transition_two_bar_phrase"
+      ],
+      "evidence": [
+        "Hear and recover a multi-bar phrase, including a fill resolving into the next downbeat."
+      ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
+      "minimum_budget": {
+        "first_teaching": 1,
+        "consolidation_application": 2,
+        "primary_ids": 3,
+        "families": 2
+      }
+    },
+    {
+      "stage": 6,
+      "key": "independent-systems",
+      "title": "Independent systems",
+      "observable_outcomes": [
+        {
+          "key": "system-three-limb-nested-cycles",
+          "statement": "Read nested cycles while a three-limb system stays fixed."
+        },
+        {
+          "key": "system-coordination-pyramid",
+          "statement": "Coordinate a moving hand line over the foot pattern through a structured pyramid."
+        }
+      ],
+      "focus_skill_tags": [
+        "limb-independence",
+        "reading",
+        "foot-technique"
+      ],
+      "first_teaching_ids": [
+        "w06_beginner_coordination_pyramid",
+        "l03_three_limb_system"
+      ],
+      "consolidation_application_ids": [
+        "w07_full_coordination_pyramid",
+        "w08_advanced_coordination_pyramid",
+        "l03_three_limb_system_offbeat"
+      ],
+      "evidence": [
+        "Hold an independent ostinato while a reader line cycles or changes."
+      ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
+      "minimum_budget": {
+        "first_teaching": 2,
+        "consolidation_application": 3,
+        "primary_ids": 5,
+        "families": 2
+      }
+    },
+    {
+      "stage": 7,
+      "key": "contrasting-feels",
+      "title": "Contrasting feels and orchestration",
+      "observable_outcomes": [
+        {
+          "key": "feel-sixteenth-funk",
+          "statement": "Play a straight sixteenth-note funk groove with moving kick."
+        },
+        {
+          "key": "feel-triplet-shuffle",
+          "statement": "Play a long-short triplet shuffle with the offbeat at two-thirds of the beat."
+        }
+      ],
+      "focus_skill_tags": [
+        "groove",
+        "limb-independence",
+        "foot-technique",
+        "reading",
+        "syncopation"
+      ],
+      "first_teaching_ids": [
+        "g05_sixteenth_funk_groove"
+      ],
+      "consolidation_application_ids": [
+        "g05_shuffle_groove_jazz"
+      ],
+      "evidence": [
+        "Switch between straight sixteenth and triplet-shuffle feels while keeping the backbeat."
+      ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
+      "minimum_budget": {
+        "first_teaching": 1,
+        "consolidation_application": 1,
+        "primary_ids": 2,
+        "families": 1
+      }
+    },
+    {
+      "stage": 8,
+      "key": "compound-time-and-swing",
+      "title": "Compound time and swing",
+      "observable_outcomes": [
+        {
+          "key": "compound-meter",
+          "statement": "Read and play in compound meters such as 6/8 or 12/8."
+        },
+        {
+          "key": "swing-repertoire",
+          "statement": "Play swing repertoire with an established swing feel and phrasing."
+        }
+      ],
+      "focus_skill_tags": [
+        "groove",
+        "reading"
+      ],
+      "first_teaching_ids": [],
+      "consolidation_application_ids": [],
+      "evidence": [
+        "The catalogue remains 4/4 only; triplet shuffle intro in stage 7 is not a compound-meter study."
+      ],
+      "unseen_evidence": true,
+      "missing_outcomes": [
+        "No catalogue exercise in compound meter (6/8, 12/8 or other non-4/4 meter) supplies this stage."
+      ],
+      "minimum_budget": {
+        "first_teaching": 1,
+        "consolidation_application": 0,
+        "primary_ids": 1,
+        "families": 1
+      }
+    },
+    {
+      "stage": 9,
+      "key": "comping-and-coordination",
+      "title": "Comping and coordination",
+      "observable_outcomes": [
+        {
+          "key": "comping-chart",
+          "statement": "Comp a written chart with coordinated kick/snare/hat decisions."
+        },
+        {
+          "key": "coordination-song-form",
+          "statement": "Keep coordination across a full song form and dynamics."
+        }
+      ],
+      "focus_skill_tags": [
+        "groove",
+        "fills",
+        "limb-independence"
+      ],
+      "first_teaching_ids": [],
+      "consolidation_application_ids": [],
+      "evidence": [
+        "No chart-comping or song-form material; this remains an explicit gap."
+      ],
+      "unseen_evidence": true,
+      "missing_outcomes": [
+        "No comping chart or song-form accompaniment exercise exists in the catalogue."
+      ],
+      "minimum_budget": {
+        "first_teaching": 1,
+        "consolidation_application": 0,
+        "primary_ids": 1,
+        "families": 1
+      }
+    },
+    {
+      "stage": 10,
+      "key": "integrated-performances",
+      "title": "Integrated performances",
+      "observable_outcomes": [
+        {
+          "key": "integrated-ensemble-performance",
+          "statement": "Perform a full integrated piece with ensemble or accompaniment."
+        }
+      ],
+      "focus_skill_tags": [
+        "fills",
+        "groove",
+        "limb-independence",
+        "reading",
+        "syncopation",
+        "foot-technique",
+        "rudiments"
+      ],
+      "first_teaching_ids": [],
+      "consolidation_application_ids": [],
+      "evidence": [
+        "Advanced ensemble studies are absent; no single-exercise warm-up can satisfy this outcome."
+      ],
+      "unseen_evidence": true,
+      "missing_outcomes": [
+        "No advanced ensemble studies or full-piece performance arrangements exist in the catalogue."
+      ],
+      "minimum_budget": {
+        "first_teaching": 1,
+        "consolidation_application": 0,
+        "primary_ids": 1,
+        "families": 1
+      }
+    }
+  ],
+  "assignments": [
+    {
+      "id": "f01_singles_quarters",
+      "disposition": "primary",
+      "stage": 0,
+      "role": "first_teaching",
+      "outcome_key": "pulse-even-quarters",
+      "family": "foundations-singles",
+      "reason": "Primary first teaching for stage 0 outcome pulse-even-quarters."
+    },
+    {
+      "id": "f02_singles_eighths",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "first_teaching",
+      "outcome_key": "subdivision-straight-eighths",
+      "family": "foundations-singles",
+      "reason": "Primary first teaching for stage 1 outcome subdivision-straight-eighths."
+    },
+    {
+      "id": "f03_singles_triplets",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "first_teaching",
+      "outcome_key": "subdivision-triplets",
+      "family": "foundations-singles",
+      "reason": "Primary first teaching for stage 1 outcome subdivision-triplets."
+    },
+    {
+      "id": "f04_singles_sixteenths",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "first_teaching",
+      "outcome_key": "subdivision-straight-sixteenths",
+      "family": "foundations-singles",
+      "reason": "Primary first teaching for stage 1 outcome subdivision-straight-sixteenths."
+    },
+    {
+      "id": "f05_doubles_eighths",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "first_teaching",
+      "outcome_key": "subdivision-doubles",
+      "family": "foundations-doubles",
+      "reason": "Primary first teaching for stage 1 outcome subdivision-doubles."
+    },
+    {
+      "id": "f06_doubles_sixteenths",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "consolidation_application",
+      "outcome_key": "subdivision-doubles",
+      "family": "foundations-doubles",
+      "reason": "Primary consolidation application for stage 1 outcome subdivision-doubles."
+    },
+    {
+      "id": "f07_singles_kick_quarters",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "first_teaching",
+      "outcome_key": "feet-kick-quarter",
+      "family": "foundations-kick",
+      "reason": "Primary first teaching for stage 2 outcome feet-kick-quarter."
+    },
+    {
+      "id": "f08_singles_kick_eighths",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "consolidation_application",
+      "outcome_key": "feet-kick-subdivision",
+      "family": "foundations-kick",
+      "reason": "Primary consolidation application for stage 2 outcome feet-kick-subdivision."
+    },
+    {
+      "id": "f09_singles_kick_triplets",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "consolidation_application",
+      "outcome_key": "feet-kick-subdivision",
+      "family": "foundations-kick",
+      "reason": "Primary consolidation application for stage 2 outcome feet-kick-subdivision."
+    },
+    {
+      "id": "f10_singles_kick_sixteenths",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "consolidation_application",
+      "outcome_key": "feet-kick-subdivision",
+      "family": "foundations-kick",
+      "reason": "Primary consolidation application for stage 2 outcome feet-kick-subdivision."
+    },
+    {
+      "id": "f11_accent_displacement_eighths",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "first_teaching",
+      "outcome_key": "accent-displacement",
+      "family": "foundations-dynamics",
+      "reason": "Primary first teaching for stage 4 outcome accent-displacement."
+    },
+    {
+      "id": "f12_accent_displacement_sixteenths",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "accent-displacement",
+      "family": "foundations-dynamics",
+      "reason": "Primary consolidation application for stage 4 outcome accent-displacement."
+    },
+    {
+      "id": "f13_accent_ghost_control",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "first_teaching",
+      "outcome_key": "accent-ghost",
+      "family": "foundations-dynamics",
+      "reason": "Primary first teaching for stage 4 outcome accent-ghost."
+    },
+    {
+      "id": "f14_basic_groove_quarters",
+      "disposition": "primary",
+      "stage": 3,
+      "role": "first_teaching",
+      "outcome_key": "backbeat-quarter",
+      "family": "foundations-groove",
+      "reason": "Primary first teaching for stage 3 outcome backbeat-quarter."
+    },
+    {
+      "id": "f15_basic_groove_eighths",
+      "disposition": "primary",
+      "stage": 3,
+      "role": "first_teaching",
+      "outcome_key": "backbeat-eighth",
+      "family": "foundations-groove",
+      "reason": "Primary first teaching for stage 3 outcome backbeat-eighth."
+    },
+    {
+      "id": "g01_kick_variation_bridge",
+      "disposition": "primary",
+      "stage": 3,
+      "role": "consolidation_application",
+      "outcome_key": "backbeat-kick-variation",
+      "family": "kick-variation-bridge",
+      "reason": "Primary consolidation application for stage 3 outcome backbeat-kick-variation."
+    },
+    {
+      "id": "g01_kick_variation_bridge_displaced",
+      "disposition": "primary",
+      "stage": 3,
+      "role": "consolidation_application",
+      "outcome_key": "backbeat-kick-variation",
+      "family": "kick-variation-bridge",
+      "reason": "Primary consolidation application for stage 3 outcome backbeat-kick-variation."
+    },
+    {
+      "id": "g02_kick_phrase_alternating",
+      "disposition": "primary",
+      "stage": 3,
+      "role": "consolidation_application",
+      "outcome_key": "backbeat-kick-variation",
+      "family": "kick-phrase-reading",
+      "reason": "Primary consolidation application for stage 3 outcome backbeat-kick-variation."
+    },
+    {
+      "id": "g02_kick_phrase_pairing",
+      "disposition": "primary",
+      "stage": 3,
+      "role": "consolidation_application",
+      "outcome_key": "backbeat-kick-variation",
+      "family": "kick-phrase-reading",
+      "reason": "Primary consolidation application for stage 3 outcome backbeat-kick-variation."
+    },
+    {
+      "id": "f16_basic_groove_moving_kick",
+      "disposition": "primary",
+      "stage": 3,
+      "role": "consolidation_application",
+      "outcome_key": "backbeat-kick-variation",
+      "family": "foundations-groove",
+      "reason": "Primary consolidation application for stage 3 outcome backbeat-kick-variation."
+    },
+    {
+      "id": "f17_groove_and_fill",
+      "disposition": "primary",
+      "stage": 5,
+      "role": "first_teaching",
+      "outcome_key": "phrase-groove-fill",
+      "family": "foundations-groove",
+      "reason": "Primary first teaching for stage 5 outcome phrase-groove-fill."
+    },
+    {
+      "id": "pas01_single_stroke_roll",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "consolidation_application",
+      "outcome_key": "subdivision-transition",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 1 outcome subdivision-transition."
+    },
+    {
+      "id": "pas02_single_stroke_four",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas03_single_stroke_seven",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas04_multiple_bounce_roll",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "consolidation_application",
+      "outcome_key": "subdivision-transition",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 1 outcome subdivision-transition."
+    },
+    {
+      "id": "pas05_triple_stroke_roll",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas06_double_stroke_open_roll",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "consolidation_application",
+      "outcome_key": "subdivision-transition",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 1 outcome subdivision-transition."
+    },
+    {
+      "id": "pas07_five_stroke_roll",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas08_six_stroke_roll",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas09_seven_stroke_roll",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas10_nine_stroke_roll",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas11_ten_stroke_roll",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas12_eleven_stroke_roll",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas13_thirteen_stroke_roll",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas14_fifteen_stroke_roll",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas15_seventeen_stroke_roll",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-roll",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas16_single_paradiddle",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-paradiddle",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas17_double_paradiddle",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-paradiddle",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas18_triple_paradiddle",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-paradiddle",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas19_single_paradiddle_diddle",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-paradiddle",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas20_flam",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas21_flam_accent",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas22_flam_tap",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas23_flamacue",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas24_flam_paradiddle",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas25_single_flammed_mill",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas26_flam_paradiddle_diddle",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas27_pataflafla",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas28_swiss_army_triplet",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas29_inverted_flam_tap",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas30_flam_drag",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-ornament",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas31_drag",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-drag-ratamacue",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas32_single_drag_tap",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-drag-ratamacue",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas33_double_drag_tap",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-drag-ratamacue",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas34_lesson_25",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-drag-ratamacue",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas35_single_dragadiddle",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-drag-ratamacue",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas36_drag_paradiddle_1",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-drag-ratamacue",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas37_drag_paradiddle_2",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-drag-ratamacue",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas38_single_ratamacue",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-drag-ratamacue",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas39_double_ratamacue",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-drag-ratamacue",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "pas40_triple_ratamacue",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-drag-ratamacue",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "single-paradiddle",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "rudiment-ornament-dynamics",
+      "family": "pas-paradiddle",
+      "reason": "Primary consolidation application for stage 4 outcome rudiment-ornament-dynamics."
+    },
+    {
+      "id": "w01_eight_on_a_hand",
+      "disposition": "optional_extension",
+      "stage": null,
+      "role": "optional_extension",
+      "outcome_key": null,
+      "family": "routines",
+      "reason": "Warm-up consolidates eighth-note same-hand strokes; it cannot fill a new stage outcome."
+    },
+    {
+      "id": "w02_hand_count_pyramid",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "consolidation_application",
+      "outcome_key": "subdivision-transition",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 1 outcome subdivision-transition."
+    },
+    {
+      "id": "w03_beginner_subdivision_pyramid",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "consolidation_application",
+      "outcome_key": "subdivision-straight-sixteenths",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 1 outcome subdivision-straight-sixteenths."
+    },
+    {
+      "id": "w04_full_subdivision_pyramid",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "consolidation_application",
+      "outcome_key": "subdivision-transition",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 1 outcome subdivision-transition."
+    },
+    {
+      "id": "w05_advanced_subdivision_pyramid",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "consolidation_application",
+      "outcome_key": "subdivision-transition",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 1 outcome subdivision-transition."
+    },
+    {
+      "id": "w06_beginner_coordination_pyramid",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "first_teaching",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "routines",
+      "reason": "Primary first teaching for stage 6 outcome system-coordination-pyramid."
+    },
+    {
+      "id": "w07_full_coordination_pyramid",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 6 outcome system-coordination-pyramid."
+    },
+    {
+      "id": "w08_advanced_coordination_pyramid",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 6 outcome system-coordination-pyramid."
+    },
+    {
+      "id": "w09_singles_to_doubles",
+      "disposition": "primary",
+      "stage": 1,
+      "role": "consolidation_application",
+      "outcome_key": "subdivision-transition",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 1 outcome subdivision-transition."
+    },
+    {
+      "id": "w10_beginner_warmup",
+      "disposition": "optional_extension",
+      "stage": null,
+      "role": "optional_extension",
+      "outcome_key": null,
+      "family": "routines",
+      "reason": "Warm-up consolidates existing outcomes and cannot fill a new stage outcome."
+    },
+    {
+      "id": "w11_intermediate_warmup",
+      "disposition": "optional_extension",
+      "stage": null,
+      "role": "optional_extension",
+      "outcome_key": null,
+      "family": "routines",
+      "reason": "Warm-up consolidates existing outcomes and cannot fill a new stage outcome."
+    },
+    {
+      "id": "w12_advanced_warmup",
+      "disposition": "optional_extension",
+      "stage": null,
+      "role": "optional_extension",
+      "outcome_key": null,
+      "family": "routines",
+      "reason": "Advanced warm-up mixes existing vocabulary; it cannot supply advanced ensemble or orchestral outcomes."
+    },
+    {
+      "id": "s01_on_beat_omission",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "first_teaching",
+      "outcome_key": "rest-omission-reading",
+      "family": "on-beat-omission-reading",
+      "reason": "Primary first teaching for stage 2 outcome rest-omission-reading."
+    },
+    {
+      "id": "s01_on_beat_omission_placement",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "first_teaching",
+      "outcome_key": "rest-offbeat-place",
+      "family": "on-beat-omission-reading",
+      "reason": "Primary first teaching for stage 2 outcome rest-offbeat-place."
+    },
+    {
+      "id": "s02_strong_beat_omission",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "consolidation_application",
+      "outcome_key": "rest-omission-reading",
+      "family": "strong-beat-omission-reading",
+      "reason": "Primary consolidation application for stage 2 outcome rest-omission-reading."
+    },
+    {
+      "id": "s02_downbeat_omission",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "consolidation_application",
+      "outcome_key": "rest-omission-reading",
+      "family": "strong-beat-omission-reading",
+      "reason": "Primary consolidation application for stage 2 outcome rest-omission-reading."
+    },
+    {
+      "id": "s03_isolated_offbeat",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "first_teaching",
+      "outcome_key": "rest-offbeat-place",
+      "family": "isolated-offbeat-reading",
+      "reason": "Primary first teaching for stage 2 outcome rest-offbeat-place."
+    },
+    {
+      "id": "s03_isolated_offbeat_placement",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "consolidation_application",
+      "outcome_key": "rest-offbeat-place",
+      "family": "isolated-offbeat-reading",
+      "reason": "Primary consolidation application for stage 2 outcome rest-offbeat-place."
+    },
+    {
+      "id": "s04_eighth_displacement",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "first_teaching",
+      "outcome_key": "eighth-displacement",
+      "family": "eighth-displacement-reading",
+      "reason": "Primary first teaching for stage 4 outcome eighth-displacement."
+    },
+    {
+      "id": "s04_eighth_displacement_placement",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "eighth-displacement",
+      "family": "eighth-displacement-reading",
+      "reason": "Primary consolidation application for stage 4 outcome eighth-displacement."
+    },
+    {
+      "id": "s04_eighth_displacement_assessment",
+      "disposition": "held_out_probe",
+      "stage": 4,
+      "role": "assessment_probe",
+      "outcome_key": "eighth-displacement",
+      "family": "eighth-displacement-reading",
+      "reason": "Equal-demand matched assessment kept out of the teaching path; probe only, not counted as primary coverage."
+    },
+    {
+      "id": "l01_two_limb_reading",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "first_teaching",
+      "outcome_key": "limb-reading-system",
+      "family": "two-limb-reading",
+      "reason": "Primary first teaching for stage 2 outcome limb-reading-system."
+    },
+    {
+      "id": "l01_two_limb_reading_offbeat",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "consolidation_application",
+      "outcome_key": "limb-reading-system",
+      "family": "two-limb-reading",
+      "reason": "Primary consolidation application for stage 2 outcome limb-reading-system."
+    },
+    {
+      "id": "l02_two_limb_foot_reading",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "consolidation_application",
+      "outcome_key": "limb-reading-system",
+      "family": "two-limb-reading",
+      "reason": "Primary consolidation application for stage 2 outcome limb-reading-system."
+    },
+    {
+      "id": "l02_two_limb_foot_reading_offbeat",
+      "disposition": "primary",
+      "stage": 2,
+      "role": "consolidation_application",
+      "outcome_key": "limb-reading-system",
+      "family": "two-limb-reading",
+      "reason": "Primary consolidation application for stage 2 outcome limb-reading-system."
+    },
+    {
+      "id": "l03_three_limb_system",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "first_teaching",
+      "outcome_key": "system-three-limb-nested-cycles",
+      "family": "three-limb-system",
+      "reason": "Primary first teaching for stage 6 outcome system-three-limb-nested-cycles."
+    },
+    {
+      "id": "l03_three_limb_system_offbeat",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-three-limb-nested-cycles",
+      "family": "three-limb-system",
+      "reason": "Primary consolidation application for stage 6 outcome system-three-limb-nested-cycles."
+    },
+    {
+      "id": "g03_ghost_groove_1and",
+      "disposition": "primary",
+      "stage": 3,
+      "role": "first_teaching",
+      "outcome_key": "backbeat-ghost-dynamics",
+      "family": "ghost-note-groove",
+      "reason": "Primary first teaching for stage 3 outcome backbeat-ghost-dynamics."
+    },
+    {
+      "id": "g03_ghost_groove_1and_3and",
+      "disposition": "primary",
+      "stage": 3,
+      "role": "consolidation_application",
+      "outcome_key": "backbeat-ghost-dynamics",
+      "family": "ghost-note-groove",
+      "reason": "Primary consolidation application for stage 3 outcome backbeat-ghost-dynamics."
+    },
+    {
+      "id": "g04_fill_transition_1bar",
+      "disposition": "primary",
+      "stage": 5,
+      "role": "consolidation_application",
+      "outcome_key": "phrase-groove-fill",
+      "family": "fill-and-phrase-transition",
+      "reason": "Primary consolidation application for stage 5 outcome phrase-groove-fill."
+    },
+    {
+      "id": "g04_transition_two_bar_phrase",
+      "disposition": "primary",
+      "stage": 5,
+      "role": "consolidation_application",
+      "outcome_key": "phrase-two-bar-resolution",
+      "family": "fill-and-phrase-transition",
+      "reason": "Primary consolidation application for stage 5 outcome phrase-two-bar-resolution."
+    },
+    {
+      "id": "g05_sixteenth_funk_groove",
+      "disposition": "primary",
+      "stage": 7,
+      "role": "first_teaching",
+      "outcome_key": "feel-sixteenth-funk",
+      "family": "contrasting-feel-groove",
+      "reason": "Primary first teaching for stage 7 outcome feel-sixteenth-funk."
+    },
+    {
+      "id": "g05_shuffle_groove_jazz",
+      "disposition": "primary",
+      "stage": 7,
+      "role": "consolidation_application",
+      "outcome_key": "feel-triplet-shuffle",
+      "family": "contrasting-feel-groove",
+      "reason": "Primary consolidation application for stage 7 outcome feel-triplet-shuffle."
+    }
+  ],
+  "revisits": [
+    {
+      "id": "g02_kick_phrase_alternating",
+      "stage": 5,
+      "occurrence_key": "stage-5-g02-abab",
+      "primary_stage": 3,
+      "objective": "Keep the A/B kick bars as a continuous ABAB phrase and resolve it without a fill.",
+      "changed_demand": "Phrase hearing over a repeated two-bar cycle (phrase_length 2) replaces isolated one-bar recognition."
+    },
+    {
+      "id": "g02_kick_phrase_pairing",
+      "stage": 5,
+      "occurrence_key": "stage-5-g02-aabb",
+      "primary_stage": 3,
+      "objective": "Keep the AABB kick pairing audible across a four-bar phrase.",
+      "changed_demand": "The phrase period doubles to four bars (phrase_length 4) with the same kick events."
+    },
+    {
+      "id": "g04_fill_transition_1bar",
+      "stage": 3,
+      "occurrence_key": "stage-3-g04-groove-recovery",
+      "primary_stage": 5,
+      "objective": "Recover the backbeat groove immediately after each one-bar fill.",
+      "changed_demand": "Listen for groove recovery at the barline while the fill itself stays the stage 5 primary focus."
+    },
+    {
+      "id": "l03_three_limb_system",
+      "stage": 2,
+      "occurrence_key": "stage-2-l03-nested-cycles",
+      "primary_stage": 6,
+      "objective": "Read the nested two-bar cycles while the three-limb system stays fixed.",
+      "changed_demand": "Nested reading cycles transfer onto the L01/L02 limb system before the stage 6 coordination pyramids."
+    },
+    {
+      "id": "w09_singles_to_doubles",
+      "stage": 5,
+      "occurrence_key": "stage-5-w09-hand-change-phrase",
+      "primary_stage": 1,
+      "objective": "Carry the single-to-double hand change across phrase boundaries without a pattern reset.",
+      "changed_demand": "Hand changes continue inside repeated bars despite phrase_length staying 1."
+    },
+    {
+      "id": "g05_shuffle_groove_jazz",
+      "stage": 8,
+      "occurrence_key": "stage-8-g05-swing-transfer",
+      "primary_stage": 7,
+      "objective": "Transfer the long-short swing offbeat into swing repertoire.",
+      "changed_demand": "Swing feel transfer; this revisit does not supply compound-meter evidence for the missing stage 8 outcome."
+    }
+  ],
+  "special_cases": [
+    {
+      "key": "g01-to-g02-phrase-expansion",
+      "ids": [
+        "g01_kick_variation_bridge",
+        "g01_kick_variation_bridge_displaced",
+        "g02_kick_phrase_alternating",
+        "g02_kick_phrase_pairing"
+      ],
+      "description": "G01 A/B kick bars expand to G02 ABAB (phrase_length 2) then AABB (phrase_length 4) while the bar events stay identical; repeats are listed as stage 5 revisits, not new outcomes."
+    },
+    {
+      "key": "l03-nested-cycles",
+      "ids": [
+        "l03_three_limb_system",
+        "l03_three_limb_system_offbeat"
+      ],
+      "description": "L03 uses nested cycles over a three-limb system and is mapped to stage 6 with a stage 2 cycle-reading revisit."
+    },
+    {
+      "key": "s04-matched-reference",
+      "ids": [
+        "s04_eighth_displacement",
+        "s04_eighth_displacement_placement",
+        "s04_eighth_displacement_assessment"
+      ],
+      "description": "The S04 assessment is a matched equal-demand reference held out from teaching coverage as a probe."
+    },
+    {
+      "key": "w09-hand-changes-despite-phrase-length-1",
+      "ids": [
+        "w09_singles_to_doubles"
+      ],
+      "description": "W09 changes hand pattern inside repeated bars even though phrase_length stays 1, so feature tags alone cannot classify its outcome."
+    },
+    {
+      "key": "g04-recovery",
+      "ids": [
+        "g04_fill_transition_1bar",
+        "g04_transition_two_bar_phrase"
+      ],
+      "description": "G04 fills resolve back into the groove on loop or to the final downbeat on a single pass; recovery is the phrase outcome."
+    },
+    {
+      "key": "advanced-ensemble-gap",
+      "ids": [],
+      "description": "No advanced ensemble studies exist in the catalogue; repeats, speed changes, tags alone and warm-ups cannot fill this outcome."
+    }
+  ],
+  "dependencies": [
+    "Stage 1 assumes the stage 0 quarter pulse; stage 2 adds rests and feet after pulse and subdivision readiness.",
+    "Stage 3 backbeat assumes the stage 1 eighth subdivision and stage 2 foot anchor (F07 or equivalent).",
+    "Stage 4 displacement and dynamics assumes stage 1 subdivisions and stage 2 counting through rests.",
+    "Stage 5 phrases and fills assumes stage 3 backbeat and G03 ghost dynamics before G04 fill recovery.",
+    "Stage 6 independent systems uses L01/L02 reading systems and L03 nested cycles before the W06-W08 pyramids.",
+    "Stages 8-10 depend on compound-meter, comping and ensemble material that is not present in the catalogue."
+  ],
+  "scope_limits": [
+    "Z01 is an editorial mapping and audit only: it adds no playable path, no catalogue MIDI, no scoring change and no Coach file change.",
+    "Learner prerequisites come from manifest metadata; authoring parents come from authoring profiles and are shown separately.",
+    "Implementation blockers are recorded per profile when present; none of the current profiles declares one.",
+    "Warm-ups (W10-W12), speed changes, repeated IDs and tag-only claims cannot fill a new stage outcome."
+  ],
+  "downstream_minimum_budgets": {
+    "0": {
+      "first_teaching": 1,
+      "consolidation_application": 0,
+      "primary_ids": 1,
+      "families": 1
+    },
+    "1": {
+      "first_teaching": 4,
+      "consolidation_application": 4,
+      "primary_ids": 8,
+      "families": 3
+    },
+    "2": {
+      "first_teaching": 3,
+      "consolidation_application": 8,
+      "primary_ids": 11,
+      "families": 4
+    },
+    "3": {
+      "first_teaching": 2,
+      "consolidation_application": 6,
+      "primary_ids": 8,
+      "families": 2
+    },
+    "4": {
+      "first_teaching": 3,
+      "consolidation_application": 4,
+      "primary_ids": 8,
+      "families": 4
+    },
+    "5": {
+      "first_teaching": 1,
+      "consolidation_application": 2,
+      "primary_ids": 3,
+      "families": 2
+    },
+    "6": {
+      "first_teaching": 2,
+      "consolidation_application": 3,
+      "primary_ids": 5,
+      "families": 2
+    },
+    "7": {
+      "first_teaching": 1,
+      "consolidation_application": 1,
+      "primary_ids": 2,
+      "families": 2
+    },
+    "8": {
+      "first_teaching": 1,
+      "consolidation_application": 0,
+      "primary_ids": 1,
+      "families": 1
+    },
+    "9": {
+      "first_teaching": 1,
+      "consolidation_application": 0,
+      "primary_ids": 1,
+      "families": 1
+    },
+    "10": {
+      "first_teaching": 1,
+      "consolidation_application": 0,
+      "primary_ids": 1,
+      "families": 1
+    }
+  }
+}

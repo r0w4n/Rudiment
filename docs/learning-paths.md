@@ -59,9 +59,11 @@ been mastered.
 
 ### `foundations` — "Foundations → Advanced"
 
-Three stages, a deliberately curated sequence over **all 30 non-PAS catalogue
-exercises** (17 fundamentals + the canonical startup paradiddle + 12 routines),
-each appearing exactly once:
+Three stages, a deliberately curated **30-exercise Foundations subset** (17
+fundamentals + the canonical startup paradiddle + 12 routines), each appearing
+exactly once. The 30-item subset is not the whole non-PAS catalogue: reading,
+limb-system and generated groove studies live in their own focused paths and in
+the cross-path stage map (`web/public/exercises/rudiments/stage-map.json`):
 
 | Stage ID                  | Title        | Contents (practice order) |
 | ------------------------- | ------------ | ------------------------- |
