@@ -56,6 +56,7 @@ mod calibration;
 mod catalogue;
 mod coach_advance;
 mod coach_clue;
+mod coach_followup;
 mod coach_lesson;
 mod coach_observation;
 mod coach_plan;
@@ -1193,6 +1194,11 @@ fn App() -> impl IntoView {
     // newer context request; compact history remains the startup path.
     let coach_clue = RwSignal::new(None::<String>);
     let coach_lesson_recap = RwSignal::new(None::<String>);
+    // C11b: one actionable follow-up check from the latest lesson, occupying
+    // the single entry slot ahead of the C10 Performance clue.
+    let coach_followup = RwSignal::new(None::<String>);
+    let coach_followup_dismissed = RwSignal::new(false);
+    let coach_followup_request: Rc<Cell<u64>> = Rc::new(Cell::new(0));
     let coach_lesson_save = RwSignal::new(None::<coach_lesson::CoachLessonSave>);
     let coach_recap_request = RwSignal::new(0u64);
     let coach_history_forgetting = RwSignal::new(false);
@@ -3939,6 +3945,9 @@ fn App() -> impl IntoView {
     let speed_prior_for_toggle = speed_prior_context.clone();
     let stop_for_toggle = stop_for_navigation.clone();
     let coach_clue_for_toggle = coach_clue;
+    let coach_followup_for_toggle = coach_followup;
+    let coach_followup_dismissed_for_toggle = coach_followup_dismissed;
+    let coach_followup_request_for_toggle = coach_followup_request.clone();
     let coach_clue_entry_for_toggle = coach_clue_entry_active;
     let coach_clue_request_for_toggle = coach_clue_request.clone();
     let toggle_adaptive: Rc<dyn Fn()> = Rc::new(move || {
@@ -3948,6 +3957,10 @@ fn App() -> impl IntoView {
         // startup history replay.
         coach_clue_request_for_toggle.set(coach_clue_request_for_toggle.get().wrapping_add(1));
         coach_clue_entry_for_toggle.set(enable);
+        coach_followup_request_for_toggle
+            .set(coach_followup_request_for_toggle.get().wrapping_add(1));
+        coach_followup_for_toggle.set(None);
+        coach_followup_dismissed_for_toggle.set(false);
         if !enable {
             coach_recap_request.update(|request| *request = request.wrapping_add(1));
             coach_clue_for_toggle.set(None);
@@ -4156,6 +4169,77 @@ fn App() -> impl IntoView {
         });
     });
 
+    // C11b: the latest lesson that taught a specific target is a fresh check
+    // of that target. It takes the single ranked entry slot ahead of the C10
+    // Performance clue and applies the stored check context to the next Start.
+    // "Start fresh" ignores the hint for this entry without deleting history.
+    let coach_followup_effect = coach_followup;
+    let coach_followup_request_for_effect = coach_followup_request.clone();
+    Effect::new(move |_| {
+        let dismissed = coach_followup_dismissed.get();
+        let profile = profile_registry.get();
+        let coach_on = adaptive_mode.get();
+        let current_exercise = exercise.get();
+        let current_sequence = bar_sequence.get();
+        let current_phase = phase.get();
+        let user_selection = selected_bars.get();
+        let loop_count = loops.get();
+        let session_active = adaptive_session_active.get();
+        let current_status = adaptive_status.get();
+        let diagnosis = diagnosis_prompt.get();
+        let trial = trial_prompt.get();
+        let warm_up = warm_up_active.get();
+        // Refresh after a settled lesson finishes saving so a fresh clean
+        // check replaces its reminder instead of racing the old read.
+        let _saved = coach_lesson_save.get();
+        if !coach_clue_entry_active.get()
+            || dismissed
+            || !coach_on
+            || profile_picker_open.get()
+            || profile.needs_selection
+            || session_active
+            || current_status.is_some()
+            || diagnosis.is_some()
+            || trial.is_some()
+            || warm_up
+            || coach_history_forgetting.get()
+            || !matches!(current_phase.as_str(), "idle" | "complete")
+            || !user_selection.is_empty()
+            || loop_count != 1
+            || current_sequence.total_bars() == 0
+            || current_sequence.bars().len() != current_sequence.total_bars()
+        {
+            coach_followup_effect.set(None);
+            return;
+        }
+        let token = coach_followup_request_for_effect.get().wrapping_add(1);
+        coach_followup_request_for_effect.set(token);
+        let bars = current_sequence.bars().to_vec();
+        let exercise_for_effect = current_exercise.clone();
+        let request_for_read = coach_followup_request_for_effect.clone();
+        spawn_local(async move {
+            let hint = coach_lesson::latest_lesson_followup(&exercise_for_effect, &bars).await;
+            if request_for_read.get() != token {
+                return;
+            }
+            if let Some(hint) = hint {
+                coach_followup_effect.set(Some(hint.text));
+                bpm.set(hint.bpm);
+                if adaptive_mode.get_untracked() {
+                    adaptive_original_bpm.set(hint.bpm);
+                }
+                metronome.set(hint.metronome);
+                subdivision.set(hint.subdivision.max(1));
+            } else {
+                coach_followup_effect.set(None);
+            }
+        });
+    });
+    let start_fresh_from_followup = move |_| {
+        coach_followup.set(None);
+        coach_followup_dismissed.set(true);
+    };
+
     // C11a: show the latest compact lesson recap for this material on Coach
     // entry. The storage contract owns selection and retention; this only
     // renders the stored summary and never reads raw hit detail.
@@ -4298,6 +4382,7 @@ fn App() -> impl IntoView {
             // A new run starts with a fresh dismissal scope; the previous run's
             // suppressed section must not silence this one.
             diagnosis_run_dismissed.set(None);
+            coach_followup.set(None);
             // A fresh start begins the gap cycle at its first bar; retry and
             // chunk history belongs to the previous activity (D5).
             carried_gap_bars_for_start.set(0);
@@ -6938,10 +7023,12 @@ fn App() -> impl IntoView {
                  coach_preview_active,
                  adaptive_status,
                  coach_clue,
+                 coach_followup,
+                 on_start_fresh: Callback::new(start_fresh_from_followup),
                  coach_preview_codes,
                  coach_plan,
                })}
-                {move || coach_lesson_recap.get().map(|text| view!{<p class="coach-lesson-recap" role="status">{text}</p>})}
+                {move || if coach_followup.get().is_some() || coach_followup_dismissed.get() { None } else { coach_lesson_recap.get() }.map(|text| view!{<p class="coach-lesson-recap" role="status">{text}</p>})}
                 {move || coach_lesson_save.get().map(|status| view!{<p class="coach-lesson-save" role="status">{status.message.clone()}</p>})}
                 <Show when=move || phase.get()=="coach_finished">
                   <button class="coach-finish" type="button" on:click=move |_|finish_coach.with_value(|finish|finish())>"Finish"</button>

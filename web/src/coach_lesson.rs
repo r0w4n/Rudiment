@@ -487,6 +487,33 @@ pub(super) async fn latest_lesson_recap(
     Some(format!("Last lesson ({day}): {counts}; {outcome}."))
 }
 
+/// The latest compact lesson outcome as a follow-up check, if the stored
+/// record earns one. The material lookup matches exercise identity, content
+/// hash, track and the exact full source bars; the pure decision owns age,
+/// support naming and whether a clean check retired the reminder.
+pub(super) async fn latest_lesson_followup(
+    exercise: &Exercise,
+    source_bars: &[usize],
+) -> Option<crate::coach_followup::FollowupHint> {
+    let material = serde_json::json!({
+        "exercise_id": exercise.id,
+        "content_hash": exercise.content_hash,
+        "track": exercise.selected_track,
+        "source_bars": source_bars,
+    });
+    let material_json = serde_json::to_string(&material).ok()?;
+    let material = js_sys::JSON::parse(&material_json).ok()?;
+    let lesson = JsFuture::from(load_latest_coach_lesson(material))
+        .await
+        .ok()?;
+    if lesson.is_null() || lesson.is_undefined() {
+        return None;
+    }
+    let json = js_sys::JSON::stringify(&lesson).ok()?.as_string()?;
+    let parsed = crate::coach_followup::parse_lesson(&json)?;
+    crate::coach_followup::followup_hint(&parsed, js_sys::Date::now())
+}
+
 /// Forget every compact lesson outcome for the active player.
 pub(super) fn forget_coach_history(on_done: impl Fn() + 'static) {
     spawn_local(async move {

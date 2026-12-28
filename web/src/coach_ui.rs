@@ -76,6 +76,10 @@ pub(super) struct CoachStatusInputs {
     pub(super) coach_preview_active: bool,
     pub(super) adaptive_status: RwSignal<Option<AdaptiveStatus>>,
     pub(super) coach_clue: RwSignal<Option<String>>,
+    /// C11b follow-up hint. When present it owns the single entry slot ahead
+    /// of the C10 Performance clue.
+    pub(super) coach_followup: RwSignal<Option<String>>,
+    pub(super) on_start_fresh: Callback<()>,
     pub(super) coach_preview_codes: String,
     /// The inline pre-start plan while Coach is on and no session owns the
     /// run. It reflects the selection and tempo the next Start would use.
@@ -92,6 +96,8 @@ pub(super) fn coach_status_view(inputs: CoachStatusInputs) -> impl IntoView {
         coach_preview_active,
         adaptive_status,
         coach_clue,
+        coach_followup,
+        on_start_fresh,
         coach_preview_codes,
         coach_plan,
     } = inputs;
@@ -103,6 +109,14 @@ pub(super) fn coach_status_view(inputs: CoachStatusInputs) -> impl IntoView {
       {move || {
         if adaptive_session_active.get() || coach_preview_active {
           return ().into_any();
+        }
+        if let Some(hint) = coach_followup.get() {
+          return view!{
+            <p class="coach-plan coach-followup coach-lesson-recap" role="status" aria-atomic="true">
+              <span class="coach-plan-detail">{hint}</span>
+              <button class="coach-start-fresh" type="button" on:click=move |_| on_start_fresh.run(())>"Start fresh"</button>
+            </p>
+          }.into_any();
         }
         if let Some(clue) = coach_clue.get() {
           return view!{

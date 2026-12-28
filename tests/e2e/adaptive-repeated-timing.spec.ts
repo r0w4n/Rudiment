@@ -1407,7 +1407,7 @@ for (const scenario of [
       const coach = page.getByRole('button', { name: 'Coach', exact: true });
       if (await coach.getAttribute('aria-pressed') === 'true') await coach.click();
       await coach.click();
-      await expect(page.locator('.coach-lesson-recap')).toContainText('14 of 16 on time; it was still difficult.');
+      await expect(page.locator('.coach-followup')).toContainText('Last time bar 3 was');
     }
   });
 }
@@ -2031,6 +2031,143 @@ test('a delayed handoff keeps kick advice and launches one successor after drain
     await page.evaluate(() => document.querySelectorAll('.score-bar-highlight.selected').length),
   ).toBe(barsBefore);
   await pauseRun(page);
+});
+
+test('the stored lesson becomes a fresh follow-up check, outranks the clue, and retires after a clean run', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await importExercise(page);
+  await setMetronome(page, true);
+  await enableWrittenNoteReference(page);
+  await page.evaluate(() => {
+    const w = window as any;
+    const api = w.rudiment;
+    const save = api.saveCoachLesson.bind(api);
+    api.saveCoachLesson = async (value: unknown) => {
+      w.__lastCoachLesson = value;
+      return save(value);
+    };
+  });
+  // Start from the real Coach toggle.
+  await startCoachedRun(page);
+
+  // Repeated 14/16 pattern: two full passes miss the same late snare, Coach
+  // selects that target, its focused passes are clean, then it misses again in
+  // the original full run.
+  const playback = drivePasses(page, {
+    passes: 5,
+    plans: [
+      { lateBeats: [10, 13] },
+      { lateBeats: [10, 13] },
+      { lateBeats: [], noteCount: 4 },
+      { lateBeats: [], noteCount: 4 },
+      { lateBeats: [10, 13] },
+    ],
+  });
+  const status = page.locator('.adaptive-status');
+  await expect(status).toContainText('Focused pass 1 of 2', { timeout: 22_000 });
+  expect(await playback).toEqual({ consumed: 56, delivered: 56 });
+  await expect(status).toContainText('Still difficult.');
+  await expectCoachFinished(page);
+  await expect(page.locator('.repeated-target-ring')).toHaveCount(1);
+  await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.');
+  const savedLesson = await page.evaluate(() => (window as any).__lastCoachLesson);
+  expect(savedLesson.retest.status).toBe('target_unresolved');
+  expect(savedLesson.target.bar).toBe(2);
+
+  // Finish and re-enter Coach: the follow-up hint replaces the generic recap.
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
+  await expectCoachFinished(page);
+  const coach = page.getByRole('button', { name: 'Coach', exact: true });
+  if ((await coach.getAttribute('aria-pressed')) === 'true') await coach.click();
+  await coach.click();
+  const followup = page.locator('.coach-followup');
+  await expect(followup).toContainText('Last time bar 3 was late. Let’s check it in the full run.', {
+    timeout: 15_000,
+  });
+
+  // Seed a matching Performance clue: the lesson hint still owns the slot.
+  await page.evaluate(async (lesson) => {
+    const bpm = lesson.tempo.actual_bpm ?? lesson.tempo.target_bpm;
+    const observed = Array.from({ length: 14 }, () => ({
+      timestamp_ms: 1000,
+      instrument: 'snare',
+      velocity: 100,
+      source: 'midi',
+      raw_note: 38,
+      raw_channel: 9,
+    }));
+    await (window as any).rudiment.saveSession({
+      id: 'c11b-clue',
+      endedAt: new Date(Date.now() - 60_000).toISOString(),
+      exerciseId: lesson.material.exercise_id,
+      exerciseTitle: 'Imported exercise',
+      exerciseHash: lesson.material.content_hash,
+      bpm,
+      inputMode: 'midi',
+      scoringVersion: 'v4',
+      toleranceMs: 60,
+      latencyMs: 0,
+      summary: {
+        score: 90,
+        matched: 14,
+        expected: 16,
+        missed: 2,
+        extras: 0,
+        wrong_instrument: 0,
+        mean_abs_error_ms: 20,
+        signed_mean_error_ms: 8,
+        timing_consistency_ms: 10,
+        scoring_version: 'v4',
+        results: [],
+      },
+      observed,
+      schemaVersion: 1,
+      mode: 'performance',
+    });
+  }, savedLesson);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment?.selectedMidiInputId?.())).toBe('adaptive-kit');
+  const reloadedCoach = page.getByRole('button', { name: 'Coach', exact: true });
+  if ((await reloadedCoach.getAttribute('aria-pressed')) !== 'true') await reloadedCoach.click();
+  await expect(page.locator('.coach-followup')).toContainText(
+    'Last time bar 3 was late. Let’s check it in the full run.',
+    { timeout: 15_000 },
+  );
+  // One ranked entry slot: the seeded Performance clue does not stack beside it.
+  await expect(page.locator('.coach-clue')).toHaveCount(0);
+
+  // Start fresh ignores the hint for this entry without deleting history; the
+  // ordinary Performance clue remains available in the same slot.
+  await page.getByRole('button', { name: 'Start fresh' }).click();
+  await expect(page.locator('.coach-followup')).toHaveCount(0);
+  await expect(page.locator('.coach-clue')).toContainText('2 misses', { timeout: 15_000 });
+  const historyStillStored = await page.evaluate(async (material) => {
+    return Boolean(await (window as any).rudiment.loadLatestCoachLesson(material));
+  }, savedLesson.material);
+  expect(historyStillStored).toBe(true);
+
+  // Re-enter Coach, run a fresh clean full check, and the reminder retires.
+  await reloadedCoach.click();
+  await reloadedCoach.click();
+  await expect(page.locator('.coach-followup')).toContainText('Last time bar 3 was late.', { timeout: 15_000 });
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  expect(
+    await drivePasses(page, {
+      passes: 2,
+      plans: [{ lateBeats: [] }, { lateBeats: [] }],
+    }),
+  ).toEqual({ consumed: 32, delivered: 32 });
+  await expectCoachFinished(page);
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
+  await expectCoachFinished(page);
+  if ((await reloadedCoach.getAttribute('aria-pressed')) === 'true') await reloadedCoach.click();
+  await reloadedCoach.click();
+  await expect(page.locator('.coach-followup')).toHaveCount(0);
 });
 
 test('a finished Coach lesson is saved, recapped on re-entry, can be forgotten, and reports a failed save', async ({ page }) => {
