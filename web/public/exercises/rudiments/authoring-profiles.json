@@ -37706,7 +37706,7 @@
       ],
       "expected_silences": [],
       "reading_event_selector": {
-        "description": "Swung dotted-eighth closed hat against the steady 1 and 3 kick; the snare keeps the 2 and 4 backbeat.",
+        "description": "Swung two-thirds-of-a-beat triplet closed hat (long-short placement, not dotted eighths) against the steady 1 and 3 kick; the snare keeps the 2 and 4 backbeat.",
         "events": [
           {
             "bar": 1,
@@ -37841,7 +37841,7 @@
       "system_cycle": {
         "length_bars": 1,
         "repeats": 8,
-        "description": "Four dotted-eighth closed-hat pairs (beats 0 and 2/3 of each beat) plus the kick on 1 and 3, repeated eight times while the snare states 2 and 4."
+        "description": "Four long-short triplet closed-hat pairs (beat start and 2/3 of each beat) plus the kick on 1 and 3, repeated eight times while the snare states 2 and 4."
       },
       "limb_assignments": [
         {
@@ -38930,13 +38930,13 @@
         }
       ],
       "notation_intent": {
-        "rest_or_tie": "Notate the swung offbeat on the triplet grid (two-thirds of each beat) with explicit shuffle feel; no tied strokes or ghosts are introduced.",
+        "rest_or_tie": "Notate the swung offbeat on the triplet grid (two-thirds of each beat, a long-short pair rather than a dotted-eighth spacing) with explicit shuffle feel; no tied strokes or ghosts are introduced.",
         "sticking": "Every stroke carries its R/L/F marker: R for the closed hat, L for the snare, F for the kick resolved to RF.",
         "articulation": "Uniform tap and kick velocities (80 and 90); no accents or ghosts are invented.",
         "rendering_verification": "Engrave and compare all 96 noteheads: 64 swung hats at 0 and 2/3 of each beat, 16 kicks and 16 backbeats on the integer beats."
       },
       "expected_parent_edit": {
-        "summary": "From f15_basic_groove_eighths, move every hat offbeat from 1/2 to 2/3 of its beat (a dotted-eighth shuffle pair) and leave every kick and snare onset unchanged.",
+        "summary": "From f15_basic_groove_eighths, move every hat offbeat from 1/2 to 2/3 of its beat (a long-short triplet pair, not a dotted-eighth pair) and leave every kick and snare onset unchanged.",
         "invariants": [
           "All 16 kicks keep beats 1 and 3 and velocity 90.",
           "All 16 snare backbeats keep beats 2 and 4 and velocity 80.",

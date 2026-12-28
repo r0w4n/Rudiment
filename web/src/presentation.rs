@@ -60,3 +60,76 @@ pub(super) fn metronome_indicator_groups(bar_beats: f64, subdivision: u8) -> Vec
     }
     groups
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rudiment_core::parse_midi;
+    use std::path::Path;
+
+    fn assert_rendering_targets(id: &str, source_bars: std::ops::RangeInclusive<usize>) {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("public/exercises/rudiments")
+            .join(format!("{id}.mid"));
+        let bytes = std::fs::read(path).expect("MIDI asset");
+        let exercise = parse_midi(&bytes, id, None).expect("MIDI parses");
+        let json = serde_json::to_value(presentation_exercise(&exercise)).expect("serialises");
+        let hits = json["hits"].as_array().expect("presentation hits");
+        for source_bar in source_bars {
+            let bar_hits: Vec<_> = hits
+                .iter()
+                .filter(|hit| hit["source_bar"].as_u64() == Some(source_bar as u64))
+                .collect();
+            let bar_start = source_bar as u64 * 4 * 480;
+            let kicks: Vec<u64> = bar_hits
+                .iter()
+                .filter(|hit| hit["note"].as_u64() == Some(36))
+                .map(|hit| hit["tick"].as_u64().expect("tick"))
+                .collect();
+            assert_eq!(
+                kicks,
+                vec![
+                    bar_start,
+                    bar_start + 480,
+                    bar_start + 960,
+                    bar_start + 1440
+                ],
+                "{id} bar {} keeps four GM 36 rendering targets",
+                source_bar + 1
+            );
+            for hit in bar_hits
+                .iter()
+                .filter(|hit| hit["note"].as_u64() == Some(36))
+            {
+                assert_eq!(hit["instrument"].as_str(), Some("kick"));
+                assert_eq!(hit["articulation"].as_str(), Some("center"));
+                assert_eq!(hit["hand"].as_str(), Some("Unknown"));
+            }
+            let pedals: Vec<u64> = bar_hits
+                .iter()
+                .filter(|hit| hit["note"].as_u64() == Some(44))
+                .map(|hit| hit["tick"].as_u64().expect("tick"))
+                .collect();
+            assert_eq!(
+                pedals,
+                vec![bar_start + 480, bar_start + 1440],
+                "{id} bar {} keeps two GM 44 rendering targets",
+                source_bar + 1
+            );
+            for hit in bar_hits
+                .iter()
+                .filter(|hit| hit["note"].as_u64() == Some(44))
+            {
+                assert_eq!(hit["instrument"].as_str(), Some("closed_hat"));
+                assert_eq!(hit["articulation"].as_str(), Some("pedal"));
+                assert_eq!(hit["hand"].as_str(), Some("Unknown"));
+            }
+        }
+    }
+
+    #[test]
+    fn w08_and_w12_kick_and_pedal_targets_survive_presentation_rendering_data() {
+        assert_rendering_targets("w08_advanced_coordination_pyramid", 0..=17);
+        assert_rendering_targets("w12_advanced_warmup", 16..=19);
+    }
+}

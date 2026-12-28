@@ -16,6 +16,7 @@ pub mod metadata;
 pub mod practice;
 pub mod precision;
 pub mod scoring;
+pub mod tempo_load;
 pub mod timing_cue;
 pub mod timing_trend;
 pub mod warm_up;
@@ -339,6 +340,66 @@ fn infer_notation(hits: &mut [ExpectedHit], meter: (u8, u8)) {
     }
 }
 
+struct StickingPairing {
+    hands: Vec<Hand>,
+    missing: usize,
+    ambiguous: usize,
+}
+
+/// Pair per-note sticking labels from the selected track before any hit
+/// normalisation or display ordering. Notes retain their track-local file
+/// order; the rank within each tick is the file rank of the note attack.
+/// G03 emits the hat first at 1& while G04 emits the snare first, so pairing
+/// must never assume a conventional instrument order. "F" is an explicit foot
+/// marker and always maps to `Hand::Unknown`, never to a hand.
+fn pair_sticking(
+    raw_notes: &[RawMidiNote],
+    lyrics: &BTreeMap<u64, Vec<String>>,
+) -> StickingPairing {
+    let mut tick_counts: HashMap<u64, usize> = HashMap::new();
+    for note in raw_notes {
+        *tick_counts.entry(note.tick).or_default() += 1;
+    }
+    let mut tick_ranks: HashMap<u64, usize> = HashMap::new();
+    let mut hands = Vec::with_capacity(raw_notes.len());
+    let mut missing = 0usize;
+    let mut ambiguous = 0usize;
+    for note in raw_notes {
+        let count = tick_counts.get(&note.tick).copied().unwrap_or(1);
+        let rank = {
+            let slot = tick_ranks.entry(note.tick).or_default();
+            let value = *slot;
+            *slot += 1;
+            value
+        };
+        let hand = match (lyrics.get(&note.tick), count) {
+            (Some(values), n) if n > 0 && values.len() == n => match values[rank].as_str() {
+                "R" => Hand::R,
+                "L" => Hand::L,
+                "F" => Hand::Unknown,
+                _ => {
+                    ambiguous += 1;
+                    Hand::Unknown
+                }
+            },
+            (Some(_), _) => {
+                ambiguous += 1;
+                Hand::Unknown
+            }
+            _ => {
+                missing += 1;
+                Hand::Unknown
+            }
+        };
+        hands.push(hand);
+    }
+    StickingPairing {
+        hands,
+        missing,
+        ambiguous,
+    }
+}
+
 fn mark_grace_notes(hits: &mut [ExpectedHit], ticks_per_beat: u16) {
     let maximum_gate = (u64::from(ticks_per_beat) / 12).max(1);
     for index in 0..hits.len() {
@@ -617,17 +678,14 @@ pub fn parse_midi(
         }
     }
     let lyrics = &merged_lyrics;
-    let mut tick_counts: HashMap<u64, usize> = HashMap::new();
-    for note in &raw_notes {
-        *tick_counts.entry(note.tick).or_default() += 1;
-    }
-    // Positional rank of each note within its onset tick, used to pair
-    // per-note sticking labels on simultaneous strokes (issue 113).
-    let mut tick_ranks: HashMap<u64, usize> = HashMap::new();
+    // Pair sticking labels by selected track, tick and file rank before any
+    // normalisation, engraving or display sorting can reorder simultaneous
+    // strokes.
+    let pairing = pair_sticking(&raw_notes, lyrics);
+    let missing = pairing.missing;
+    let ambiguous = pairing.ambiguous;
     let mut hits = vec![];
-    let mut missing = 0usize;
-    let mut ambiguous = 0usize;
-    for (i, raw) in raw_notes.into_iter().enumerate() {
+    for (i, (raw, hand)) in raw_notes.into_iter().zip(pairing.hands).enumerate() {
         let RawMidiNote {
             tick,
             channel,
@@ -635,35 +693,6 @@ pub fn parse_midi(
             velocity,
             duration_ticks,
         } = raw;
-        let count = tick_counts.get(&tick).copied().unwrap_or(1);
-        let rank = {
-            let slot = tick_ranks.entry(tick).or_default();
-            let value = *slot;
-            *slot += 1;
-            value
-        };
-        let hand = match (lyrics.get(&tick), count) {
-            // Fully labelled onset: one lyric per simultaneous note, in file
-            // order. "R"/"L" stick hands; "F" marks an explicit foot stroke,
-            // which must never receive a hand label.
-            (Some(v), n) if n > 0 && v.len() == n => match v[rank].as_str() {
-                "R" => Hand::R,
-                "L" => Hand::L,
-                "F" => Hand::Unknown,
-                _ => {
-                    ambiguous += 1;
-                    Hand::Unknown
-                }
-            },
-            (Some(_), _) => {
-                ambiguous += 1;
-                Hand::Unknown
-            }
-            _ => {
-                missing += 1;
-                Hand::Unknown
-            }
-        };
         let (instrument, articulation) = Instrument::classify_gm(note);
         if instrument == Instrument::Unknown {
             warnings.push(format!(

@@ -51,9 +51,9 @@ application.
 | `f05_doubles_eighths` | same-hand pairs | ○ | ○ | ○ | reuse: same-hand control |
 | `f06_doubles_sixteenths` | same-hand pairs at density | ○ | ○ | ○ | reuse: same-hand control |
 | `f07_singles_kick_quarters` | kick on quarters under alternating hands | ◐ | ○ | ○ | reuse: first foot-under-hand anchor |
-| `f08_singles_kick_eighths` | kick on eighths under alternating hands | ◐ | ○ | ○ | reuse: foot-under-hand anchor |
-| `f09_singles_kick_triplets` | kick on triplets under alternating hands | ◐ | ○ | ○ | reuse: foot-under-hand anchor |
-| `f10_singles_kick_sixteenths` | kick on sixteenths under alternating hands | ◐ | ○ | ○ | reuse: foot-under-hand anchor |
+| `f08_singles_kick_eighths` | kick on quarter-note attacks under alternately subdividing eighth-note hands | ◐ | ○ | ○ | reuse: foot-under-hand anchor |
+| `f09_singles_kick_triplets` | kick on quarter-note attacks under alternately subdividing triplet hands | ◐ | ○ | ○ | reuse: foot-under-hand anchor |
+| `f10_singles_kick_sixteenths` | kick on quarter-note attacks under alternately subdividing sixteenth-note hands | ◐ | ○ | ○ | reuse: foot-under-hand anchor |
 | `f11_accent_displacement_eighths` | accents displaced on an eighth line | ○ | ◐ | ○ | reuse: accent preparation |
 | `f12_accent_displacement_sixteenths` | accents displaced at sixteenth density | ○ | ◐ | ○ | reuse: accent preparation |
 | `f13_accent_ghost_control` | accent/ghost contrast | ○ | ◐ | ○ | reuse: dynamic control |

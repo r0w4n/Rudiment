@@ -313,3 +313,161 @@
         }
     }
 
+    fn pas19_cell_is_paradiddle_diddle(hands: &[char]) -> bool {
+        hands.len() == 6
+            && hands[0] != hands[1]
+            && hands[2] == hands[0]
+            && hands[3] == hands[0]
+            && hands[4] == hands[1]
+            && hands[5] == hands[1]
+    }
+
+    #[test]
+    fn pas19_parses_every_cell_with_alternating_singles_and_opposite_doubles() {
+        // Issue 713: the second six-stroke cell must be a pair of alternating
+        // singles followed by two opposite-hand doubles, with a coherent lead
+        // and accent. The old second cell RRLLRL is the regression fixture.
+        assert!(
+            !pas19_cell_is_paradiddle_diddle(&['R', 'R', 'L', 'L', 'R', 'L']),
+            "the old doubled-second-cell defect must fail the musical predicate"
+        );
+        let entry = builtin_catalogue()
+            .iter()
+            .find(|item| item.id == "pas19_single_paradiddle_diddle")
+            .expect("PAS19 is catalogued");
+        let path = format!(
+            "{}/public/exercises/rudiments/pas19_single_paradiddle_diddle.mid",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let data = std::fs::read(path).expect("PAS19 MIDI is tracked");
+        let exercise = parse_midi(&data, &entry.title, None).expect("PAS19 MIDI parses");
+        assert_eq!(exercise.content_hash, entry.sha256);
+        assert_eq!(exercise.hits.len(), 48);
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../public/exercises/rudiments/manifest.json"
+        ))
+        .expect("manifest parses");
+        let manifest_entry = manifest["exercises"]
+            .as_array()
+            .expect("manifest exercises")
+            .iter()
+            .find(|item| item["id"] == "pas19_single_paradiddle_diddle")
+            .expect("PAS19 manifest entry");
+        let principal = manifest_entry["principal_pattern"]
+            .as_array()
+            .expect("principal pattern");
+        assert_eq!(principal.len(), 12);
+        for (hits, pattern) in exercise.hits.iter().take(12).zip(principal.iter()) {
+            assert_eq!(format!("{:?}", hits.hand).chars().next().unwrap(), pattern["hand"].as_str().unwrap().chars().next().unwrap());
+            assert_eq!(hits.velocity, pattern["velocity"].as_u64().unwrap() as u8);
+        }
+
+        let expected_bars = ["RLRRLLLRLLRR", "LRLLRRRLRRLL", "RLRRLLLRLLRR", "LRLLRRRLRRLL"];
+        for (bar, expected) in expected_bars.iter().enumerate() {
+            let hits: Vec<_> = exercise
+                .hits
+                .iter()
+                .filter(|hit| (hit.beat / 4.0).floor() as usize == bar)
+                .collect();
+            assert_eq!(hits.len(), 12, "bar {} has two six-stroke cells", bar + 1);
+            let chars: Vec<char> = expected.chars().collect();
+            let hands: Vec<char> = hits
+                .iter()
+                .map(|hit| match hit.hand {
+                    rudiment_core::Hand::R => 'R',
+                    rudiment_core::Hand::L => 'L',
+                    rudiment_core::Hand::Unknown => '?',
+                })
+                .collect();
+            assert_eq!(hands, chars, "bar {} sticking", bar + 1);
+            for cell in 0..2 {
+                let cell_hands = &hands[cell * 6..(cell + 1) * 6];
+                assert!(
+                    pas19_cell_is_paradiddle_diddle(cell_hands),
+                    "bar {} cell {} must be alternating singles then opposite doubles",
+                    bar + 1,
+                    cell + 1
+                );
+                let cell_hits = &hits[cell * 6..(cell + 1) * 6];
+                assert!(cell_hits[0].accent, "each cell starts on the accent");
+                assert!((cell_hits[0].beat.rem_euclid(4.0) - cell as f64 * 1.5).abs() < 0.001);
+                assert!(cell_hits[1..].iter().all(|hit| !hit.accent));
+            }
+        }
+    }
+
+    #[test]
+    fn pas04_guidance_is_visible_and_rebound_inputs_are_unscored_only_in_the_drill() {
+        // Issue 713: PAS04 is a scored hand-pulse timing exercise, clearly
+        // distinguished from F02, with an explicit multiple-bounce cue and a
+        // stated timing proxy. Extra rebound strikes are genuinely penalised
+        // by the canonical scorer, so an unscored technique drill must exist.
+        let entry = builtin_catalogue()
+            .iter()
+            .find(|item| item.id == "pas04_multiple_bounce_roll")
+            .expect("PAS04 is catalogued");
+        let cue = entry.practice_cue.as_deref().expect("PAS04 practice cue");
+        assert!(cue.contains("On each hand pulse"));
+        assert!(cue.contains("multiple-bounce"));
+        assert!(cue.contains("Timing proxy"));
+        assert!(cue.contains("Rebound count and quality are not measured"));
+        assert!(entry.description.contains("F02 Singles - eighths"));
+        assert!(entry.description.contains("only the landing of each hand pulse"));
+        let drill = entry.unscored_drill.as_deref().expect("unscored drill cue");
+        assert!(drill.contains("Technique drill (unscored)"));
+        assert!(drill.contains("not scored"));
+
+        let path = format!(
+            "{}/public/exercises/rudiments/pas04_multiple_bounce_roll.mid",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let data = std::fs::read(path).expect("PAS04 MIDI is tracked");
+        let exercise = parse_midi(&data, &entry.title, None).expect("PAS04 MIDI parses");
+        let clean: Vec<_> = exercise
+            .hits
+            .iter()
+            .map(|hit| rudiment_core::ObservedHit {
+                timestamp_ms: hit.beat * 1_000.0,
+                instrument: hit.instrument,
+                articulation: hit.articulation,
+                velocity: 100,
+                source: rudiment_core::InputSource::Demo,
+                raw_note: Some(hit.note),
+                raw_channel: Some(9),
+            })
+            .collect();
+        let clean_summary = rudiment_core::score_session(
+            &exercise.hits,
+            &clean,
+            60.0,
+            0.0,
+            0.0,
+        );
+        assert_eq!(clean_summary.extras, 0);
+        assert_eq!(clean_summary.score, Some(100.0));
+
+        // Extra rebound inputs (within the region between hand pulses) are
+        // classified as extras and lower the canonical score.
+        let mut rebound = clean.clone();
+        for hit in &exercise.hits {
+            rebound.push(rudiment_core::ObservedHit {
+                timestamp_ms: hit.beat * 1_000.0 + 120.0,
+                instrument: hit.instrument,
+                articulation: hit.articulation,
+                velocity: 60,
+                source: rudiment_core::InputSource::Demo,
+                raw_note: Some(hit.note),
+                raw_channel: Some(9),
+            });
+        }
+        rebound.sort_by(|left, right| left.timestamp_ms.total_cmp(&right.timestamp_ms));
+        let rebound_summary =
+            rudiment_core::score_session(&exercise.hits, &rebound, 60.0, 0.0, 0.0);
+        assert!(rebound_summary.extras > 0, "extra rebounds are extras");
+        assert!(
+            rebound_summary.score.unwrap() < clean_summary.score.unwrap(),
+            "extra rebounds penalise the scored hand-pulse run"
+        );
+        assert_eq!(entry.pas_number, Some(4));
+        assert_eq!(entry.pas_learning_order, Some(2));
+    }

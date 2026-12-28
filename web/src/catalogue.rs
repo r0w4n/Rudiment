@@ -68,6 +68,8 @@ pub(super) struct BuiltinRudiment {
     pub(super) pas_tier: Option<u32>,
     pub(super) pas_tier_order: Option<u32>,
     pub(super) pas_learning_order: Option<u32>,
+    pub(super) practice_cue: Option<String>,
+    pub(super) unscored_drill: Option<String>,
 }
 
 /// Intermediate deserialisation shape; `difficulty` is validated separately so
@@ -114,6 +116,10 @@ struct CatalogueEntryFile {
     pas_tier_order: Option<u32>,
     #[serde(default)]
     pas_learning_order: Option<u32>,
+    #[serde(default)]
+    practice_cue: Option<String>,
+    #[serde(default)]
+    unscored_drill: Option<String>,
 }
 
 /// The single authoritative built-in catalogue: parsed once from the embedded
@@ -174,6 +180,8 @@ pub(super) fn builtin_catalogue() -> &'static [BuiltinRudiment] {
                     pas_tier: entry.pas_tier,
                     pas_tier_order: entry.pas_tier_order,
                     pas_learning_order: entry.pas_learning_order,
+                    practice_cue: entry.practice_cue,
+                    unscored_drill: entry.unscored_drill,
                 }
             })
             .collect();
