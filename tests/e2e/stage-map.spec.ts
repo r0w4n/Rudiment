@@ -312,3 +312,149 @@ test('a journey result returns to the intended stage map stage', async ({ page }
   await expect(page.locator('#stage-map-stage-list')).toBeVisible();
   await expect(page.locator('#learning-paths-dialog .stage-map-stage.focused')).toHaveCount(0);
 });
+
+// Seeds a three-gold-star performance of stage 0's only step, so the journey
+// recommendation (and the open-time scroll) targets stage 1 — a section far
+// taller than the modal itself.
+async function seedStageZeroComplete(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('stage-map-stage-zero-complete-seeded')) return;
+    localStorage.setItem('stage-map-stage-zero-complete-seeded', 'true');
+    const request = indexedDB.open('rudiment', 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
+      if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction(['sessions'], 'readwrite');
+      transaction.objectStore('sessions').put({
+        id: 'stage-zero-complete',
+        endedAt: '2026-01-01T00:00:01Z',
+        exerciseId: 'f01_singles_quarters',
+        exerciseTitle: 'f01_singles_quarters',
+        exerciseHash: '',
+        bpm: 60,
+        inputMode: 'demo',
+        scoringVersion: 'v4',
+        toleranceMs: 35,
+        latencyMs: 0,
+        summary: {
+          score: 99,
+          matched: 1,
+          expected: 1,
+          missed: 0,
+          extras: 0,
+          wrong_instrument: 0,
+          mean_abs_error_ms: null,
+          signed_mean_error_ms: null,
+          timing_consistency_ms: null,
+          scoring_version: 'v4',
+          results: [],
+        },
+        observed: [],
+        schemaVersion: 1,
+        mode: 'performance',
+      });
+      transaction.oncomplete = () => db.close();
+    };
+  });
+}
+
+// Issue 761: the modal is the one scroll region, so "in view" means the
+// element's box overlaps the modal's own visible client area — a window
+// check alone could pass for content clipped by the modal.
+async function modalViewportOverlap(page: import('@playwright/test').Page, selector: string) {
+  return page.evaluate((target: string) => {
+    const modal = document.getElementById('learning-paths-dialog');
+    const element = document.querySelector<HTMLElement>(target);
+    if (!modal || !element) return null;
+    const modalRect = modal.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    const overlapX = Math.max(0, Math.min(rect.right, modalRect.right) - Math.max(rect.left, modalRect.left));
+    const overlapY = Math.max(0, Math.min(rect.bottom, modalRect.bottom) - Math.max(rect.top, modalRect.top));
+    return (overlapX * overlapY) / Math.max(1, rect.width * rect.height);
+  }, selector);
+}
+
+test('opening Zero to Hero past stage 0 lands on the tall Stage 1 header, not its tail', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await seedStageZeroComplete(page);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  const modal = await openStageMap(page);
+
+  // Stage 0's single step is complete, so the recommendation and the
+  // open-time scroll target stage 1 — a section taller than the modal.
+  await expect(page.locator('#stage-map-stage-0')).toContainText('Complete');
+  await expect(modal.locator('.stage-map-recommendation')).toContainText('Singles - eighths');
+  await expect(modal).toContainText('1 of 38 completed');
+
+  // Issue 761 regression: the modal used to bottom-align the tall stage
+  // section, landing on its last steps with the header, status and
+  // progress off-screen above. It must land where the learner sees both
+  // which stage they are on and what to play next: the Stage 1 header,
+  // status, progress and first steps in view together with the
+  // recommendation block.
+  await expect
+    .poll(async () => (await modalViewportOverlap(page, '#stage-map-stage-title-1')) ?? -1)
+    .toBeGreaterThan(0.9);
+  await expect(
+    await modalViewportOverlap(page, '#stage-map-stage-1 .stage-map-stage-progress'),
+  ).toBeGreaterThan(0.9);
+  await expect(await modalViewportOverlap(page, '#stage-map-stage-1 .stage-map-step')).toBeGreaterThan(
+    0.9,
+  );
+  await expect(
+    await modalViewportOverlap(page, '#learning-paths-dialog .stage-map-next'),
+  ).toBeGreaterThan(0.9);
+
+  // Returning from a stage 1 result focuses the same tall stage and must
+  // land on its header too.
+  await modal.getByRole('button', { name: 'Start Singles - eighths', exact: true }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.locator('.exercise-heading')).toContainText('Singles - eighths');
+
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('#metronome-popover .metronome-count-in select').evaluate((select) => {
+    const element = select as HTMLSelectElement;
+    element.value = '0';
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.getByRole('button', { name: /Start performance/ }).click();
+  await page.evaluate(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 165));
+    for (let i = 0; i < 32; i += 1) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 125));
+    }
+  });
+  const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
+  await expect(resultDialog).toBeVisible({ timeout: 30_000 });
+  const context = resultDialog.locator('.learning-path-result');
+  await expect(context).toContainText('Zero to Hero');
+  const back = context.getByRole('button', { name: 'Back to stage map · Stage 1' });
+  await expect(back).toBeVisible();
+  await back.click();
+  await expect(resultDialog).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeVisible();
+  await expect(page.locator('#stage-map-stage-list')).toBeVisible();
+  const stageOne = page.locator('#stage-map-stage-1');
+  await expect(stageOne).toHaveClass(/focused/);
+  await expect(stageOne).toHaveAttribute('aria-current', 'true');
+  await expect
+    .poll(async () => (await modalViewportOverlap(page, '#stage-map-stage-title-1')) ?? -1)
+    .toBeGreaterThan(0.9);
+  await expect(
+    await modalViewportOverlap(page, '#learning-paths-dialog .stage-map-next'),
+  ).toBeGreaterThan(0.9);
+});
