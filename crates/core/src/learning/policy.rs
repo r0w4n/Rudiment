@@ -1235,11 +1235,19 @@ impl LearningPolicy for SteadyCoachPolicy {
             finished = true;
             0
         } else {
+            // Recovery C: the first boundary already names what was observed
+            // (counts and the bar where timing slipped) instead of a generic
+            // acknowledgement. Recurring-issue focus still needs comparable
+            // evidence before it is claimed as repeated.
+            let observed = next.guidance.observation_text();
             next.explanation.summary = if latest.is_some_and(clean) {
-                "First pass clean. Play again to confirm when you want, or finish here.".into()
+                format!(
+                    "First pass clean: {observed} Play again to confirm when you want, or finish here."
+                )
             } else {
-                "First pass heard. Coach is listening from the first hit; play again to confirm."
-                    .into()
+                format!(
+                    "First pass heard; Coach is listening: {observed} Play again to confirm when you want, or finish here."
+                )
             };
             INITIAL_PASSES - passes_done
         };
@@ -1415,6 +1423,14 @@ mod tests {
         assert!(!first.explanation.summary.contains("Pass 1 of 2"));
         assert!(!first.explanation.summary.contains("two-pass"));
         assert!(first.explanation.summary.contains("listening"));
+        // Recovery C: the very first boundary names the observed result, not a
+        // generic hold, while still not claiming a repeated issue from one pass.
+        assert!(
+            first.explanation.summary.contains("14 of 16 on time."),
+            "first boundary carries the observed counts: {}",
+            first.explanation.summary
+        );
+        assert!(first.guidance.repeated_timing.is_none());
         assert!(
             first
                 .guidance
