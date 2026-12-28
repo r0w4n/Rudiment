@@ -475,10 +475,7 @@ fn stage_by_key<'a>(
     definition.stages.iter().find(|stage| stage.key == key)
 }
 
-fn stage_by_number<'a>(
-    definition: &'a StageProgrammeDefinition,
-    number: u8,
-) -> Option<&'a StageDefinition> {
+fn stage_by_number(definition: &StageProgrammeDefinition, number: u8) -> Option<&StageDefinition> {
     definition.stages.iter().find(|stage| stage.stage == number)
 }
 
@@ -520,10 +517,10 @@ fn stage_primary_occurrences<'a>(
 
 /// All occurrences in deterministic preferred order for stages up to and
 /// including `max_stage`: primary occurrences per stage first, then revisits.
-fn preferred_occurrences<'a>(
-    definition: &'a StageProgrammeDefinition,
+fn preferred_occurrences(
+    definition: &StageProgrammeDefinition,
     max_stage: u8,
-) -> Vec<&'a OccurrenceDefinition> {
+) -> Vec<&OccurrenceDefinition> {
     let mut stages: Vec<&StageDefinition> = definition
         .stages
         .iter()
@@ -1590,7 +1587,7 @@ mod tests {
     fn published_primary_ids() -> Vec<String> {
         let definition = stage_programme();
         (0..=definition.published_prefix)
-            .flat_map(|stage| all_primary_ids_for_stage(stage))
+            .flat_map(all_primary_ids_for_stage)
             .collect()
     }
 
@@ -1691,8 +1688,9 @@ mod tests {
             .collect();
         assert!(revisit_keys.len() >= 4);
         for key in [
-            "stage-2-l03-nested-cycles",
-            "stage-3-g04-groove-recovery",
+            "stage-3-f07-foot-anchor-return",
+            "stage-5-g04-groove-recovery",
+            "stage-6-l03-nested-cycles",
             "stage-5-g02-abab",
             "stage-5-g02-aabb",
             "stage-5-w09-hand-change-phrase",
@@ -1757,13 +1755,18 @@ mod tests {
         assert_eq!(first[0].role, Some(StageOccurrenceRole::FirstTeaching));
         assert_eq!(first[0].intended_skill, Some(SkillTag::Rudiments));
         assert!(first.iter().any(|step| step.occurrence_key.as_deref()
-            == Some("stage-2-l03-nested-cycles")
+            == Some("stage-3-f07-foot-anchor-return")
             && step.role == Some(StageOccurrenceRole::Revisit)
             && step.revisit_objective.is_some()));
         assert!(
-            first
+            !first
                 .iter()
-                .any(|step| step.occurrence_key.as_deref() == Some("stage-3-g04-groove-recovery"))
+                .any(|step| step.occurrence_key.as_deref() == Some("stage-5-g04-groove-recovery"))
+        );
+        assert!(
+            !first
+                .iter()
+                .any(|step| step.occurrence_key.as_deref() == Some("stage-6-l03-nested-cycles"))
         );
         assert!(
             !first
@@ -2429,5 +2432,548 @@ mod tests {
             let entry = catalogue_entry(&occurrence.exercise_id).unwrap();
             assert_eq!(occurrence.intended_skill, intended_skill_for(entry));
         }
+    }
+    #[test]
+    fn published_journey_has_golden_order_objectives_evidence_and_no_forced_pas_sweep() {
+        use crate::learning_paths::STAGE_JOURNEY_ID;
+        let journey = learning_paths::path(STAGE_JOURNEY_ID).expect("journey path handle");
+        assert_eq!(journey.title, "Zero to Hero");
+        assert_eq!(
+            journey
+                .stages
+                .iter()
+                .map(|stage| stage.id)
+                .collect::<Vec<_>>(),
+            vec!["pulse", "subdivisions", "rests-and-feet", "backbeat"]
+        );
+        let steps = path_steps(STAGE_JOURNEY_ID).expect("journey resolves");
+        let expected_keys = [
+            "stage-0-f01_singles_quarters",
+            "stage-1-f02_singles_eighths",
+            "stage-1-f03_singles_triplets",
+            "stage-1-f04_singles_sixteenths",
+            "stage-1-f05_doubles_eighths",
+            "stage-1-f06_doubles_sixteenths",
+            "stage-1-pas01_single_stroke_roll",
+            "stage-1-pas04_multiple_bounce_roll",
+            "stage-1-pas06_double_stroke_open_roll",
+            "stage-1-w02_hand_count_pyramid",
+            "stage-1-w03_beginner_subdivision_pyramid",
+            "stage-1-w04_full_subdivision_pyramid",
+            "stage-1-w05_advanced_subdivision_pyramid",
+            "stage-1-w09_singles_to_doubles",
+            "stage-2-s01_on_beat_omission",
+            "stage-2-s01_on_beat_omission_placement",
+            "stage-2-s03_isolated_offbeat",
+            "stage-2-l01_two_limb_reading",
+            "stage-2-f07_singles_kick_quarters",
+            "stage-2-f08_singles_kick_eighths",
+            "stage-2-f09_singles_kick_triplets",
+            "stage-2-f10_singles_kick_sixteenths",
+            "stage-2-s02_strong_beat_omission",
+            "stage-2-s02_downbeat_omission",
+            "stage-2-s03_isolated_offbeat_placement",
+            "stage-2-l01_two_limb_reading_offbeat",
+            "stage-2-l02_two_limb_foot_reading",
+            "stage-2-l02_two_limb_foot_reading_offbeat",
+            "stage-3-f14_basic_groove_quarters",
+            "stage-3-f15_basic_groove_eighths",
+            "stage-3-g03_ghost_groove_1and",
+            "stage-3-g01_kick_variation_bridge",
+            "stage-3-g01_kick_variation_bridge_displaced",
+            "stage-3-g02_kick_phrase_alternating",
+            "stage-3-g02_kick_phrase_pairing",
+            "stage-3-f16_basic_groove_moving_kick",
+            "stage-3-g03_ghost_groove_1and_3and",
+            "stage-3-f07-foot-anchor-return",
+        ];
+        assert_eq!(
+            steps
+                .iter()
+                .map(|step| step.occurrence_key.as_deref().unwrap())
+                .collect::<Vec<_>>(),
+            expected_keys.to_vec()
+        );
+        assert_eq!(steps.len(), 38);
+        assert!(steps.iter().all(|step| step.stage_index <= 3));
+        assert!(steps.iter().all(|step| {
+            step.stage_key.is_some()
+                && step.occurrence_key.is_some()
+                && step.role.is_some()
+                && step.intended_skill.is_some()
+        }));
+        // Every form is canonical and comes from the Z01 mapping; no unseen
+        // form, held-out probe or optional warm-up enters the route.
+        let manifest = manifest();
+        let manifest_ids: BTreeSet<&str> = manifest["exercises"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry["id"].as_str())
+            .collect();
+        for step in &steps {
+            assert!(manifest_ids.contains(step.exercise_id));
+            assert_ne!(step.exercise_id, "s04_eighth_displacement_assessment");
+            assert!(!step.exercise_id.starts_with("w10_"));
+            assert!(!step.exercise_id.starts_with("w11_"));
+            assert!(!step.exercise_id.starts_with("w12_"));
+        }
+        let definition = stage_programme();
+        let published_primary: Vec<&OccurrenceDefinition> = definition
+            .occurrences
+            .iter()
+            .filter(|occurrence| {
+                occurrence.stage <= definition.published_prefix
+                    && occurrence.role != StageOccurrenceRole::Revisit
+            })
+            .collect();
+        let published_primary_ids: BTreeSet<&str> = published_primary
+            .iter()
+            .map(|occurrence| occurrence.exercise_id.as_str())
+            .collect();
+        // Objectives and evidence are committed for every published stage and
+        // every primary occurrence names an outcome with a statement.
+        for number in 0..=3 {
+            let stage = stage_by_number(definition, number).unwrap();
+            assert!(!stage.evidence.is_empty());
+            assert!(!stage.observable_outcomes.is_empty());
+            assert!(
+                stage
+                    .observable_outcomes
+                    .iter()
+                    .all(|outcome| !outcome.statement.trim().is_empty())
+            );
+            let primary = stage_primary_occurrences(definition, stage);
+            assert!(!primary.is_empty());
+            for outcome in &stage.observable_outcomes {
+                assert!(primary.iter().any(|occurrence| {
+                    occurrence.outcome_key.as_deref() == Some(outcome.key.as_str())
+                }));
+            }
+        }
+        let by_id = |id: &str| {
+            published_primary
+                .iter()
+                .find(|o| o.exercise_id == id)
+                .unwrap()
+        };
+        assert_eq!(
+            by_id("f01_singles_quarters").outcome_key.as_deref(),
+            Some("pulse-even-quarters")
+        );
+        assert_eq!(
+            by_id("f02_singles_eighths").outcome_key.as_deref(),
+            Some("subdivision-straight-eighths")
+        );
+        assert_eq!(
+            by_id("s01_on_beat_omission").outcome_key.as_deref(),
+            Some("rest-omission-reading")
+        );
+        assert_eq!(
+            by_id("f07_singles_kick_quarters").outcome_key.as_deref(),
+            Some("feet-kick-quarter")
+        );
+        assert_eq!(
+            by_id("f14_basic_groove_quarters").outcome_key.as_deref(),
+            Some("backbeat-quarter")
+        );
+        assert_eq!(
+            by_id("g03_ghost_groove_1and").outcome_key.as_deref(),
+            Some("backbeat-ghost-dynamics")
+        );
+        assert!(
+            stage_by_number(definition, 3)
+                .unwrap()
+                .observable_outcomes
+                .iter()
+                .any(|outcome| outcome.key == "backbeat-quarter"
+                    && outcome.statement.contains("kick on 1 and 3"))
+        );
+        let revisit = definition
+            .occurrences
+            .iter()
+            .find(|occurrence| occurrence.key == "stage-3-f07-foot-anchor-return")
+            .unwrap();
+        assert!(
+            revisit.revisit_objective.as_deref().is_some_and(
+                |objective| objective.contains("Return to the quarter-kick foot anchor")
+            )
+        );
+        assert!(
+            revisit
+                .changed_demand
+                .as_deref()
+                .is_some_and(|demand| demand.contains("Spaced return"))
+        );
+
+        // Golden equipment cases for the route.
+        let equipment = |id: &str| {
+            let profile = &catalogue_entry(id).unwrap().metadata.equipment;
+            (profile.required.clone(), profile.fallback.clone())
+        };
+        let (required, fallback) = equipment("f01_singles_quarters");
+        assert_eq!(required, vec![Equipment::SnareDrum]);
+        assert_eq!(
+            fallback.as_ref().unwrap().equipment,
+            vec![Equipment::PracticePad]
+        );
+        let (required, fallback) = equipment("s01_on_beat_omission");
+        assert_eq!(required, vec![Equipment::SnareDrum]);
+        assert_eq!(
+            fallback.as_ref().unwrap().equipment,
+            vec![Equipment::PracticePad]
+        );
+        let (required, fallback) = equipment("f07_singles_kick_quarters");
+        assert_eq!(
+            required,
+            vec![
+                Equipment::BassDrum,
+                Equipment::BassDrumPedal,
+                Equipment::SnareDrum
+            ]
+        );
+        assert_eq!(
+            fallback.as_ref().unwrap().equipment,
+            vec![Equipment::PracticePad]
+        );
+        for id in [
+            "f14_basic_groove_quarters",
+            "f15_basic_groove_eighths",
+            "g03_ghost_groove_1and",
+        ] {
+            let (required, fallback) = equipment(id);
+            assert_eq!(
+                required,
+                vec![
+                    Equipment::BassDrum,
+                    Equipment::BassDrumPedal,
+                    Equipment::HiHat,
+                    Equipment::SnareDrum
+                ]
+            );
+            assert_eq!(
+                fallback.as_ref().unwrap().equipment,
+                vec![Equipment::PracticePad]
+            );
+        }
+
+        // No orphan prerequisites: every prerequisite of a published
+        // occurrence is itself an earlier published primary ID.
+        let primary_position: BTreeMap<&str, usize> = published_primary
+            .iter()
+            .enumerate()
+            .map(|(index, occurrence)| (occurrence.exercise_id.as_str(), index))
+            .collect();
+        for occurrence in &published_primary {
+            for prerequisite in &occurrence.prerequisites {
+                assert!(
+                    published_primary_ids.contains(prerequisite.as_str()),
+                    "orphan prerequisite {prerequisite} for {}",
+                    occurrence.exercise_id
+                );
+                assert!(
+                    primary_position[prerequisite.as_str()]
+                        < primary_position[occurrence.exercise_id.as_str()],
+                    "forward prerequisite {prerequisite} for {}",
+                    occurrence.exercise_id
+                );
+            }
+        }
+
+        // No skipped gaps in the published prefix and no duplicate mastery:
+        // primary IDs are unique and revisits never add new eligible IDs.
+        let primary_set: BTreeSet<&str> = published_primary
+            .iter()
+            .map(|occurrence| occurrence.exercise_id.as_str())
+            .collect();
+        assert_eq!(primary_set.len(), published_primary.len());
+        let recommendation = recommend_stage(&[], &ALL_EQUIPMENT);
+        assert_eq!(recommendation.stages.len(), 4);
+        for stage in &recommendation.stages {
+            assert!(!stage.outcomes.is_empty());
+            assert!(
+                stage
+                    .outcomes
+                    .iter()
+                    .all(|outcome| !outcome.eligible_ids.is_empty())
+            );
+            for outcome in &stage.outcomes {
+                let unique: BTreeSet<&str> =
+                    outcome.eligible_ids.iter().map(String::as_str).collect();
+                assert_eq!(unique.len(), outcome.eligible_ids.len());
+                assert!(
+                    outcome
+                        .eligible_ids
+                        .iter()
+                        .all(|id| published_primary_ids.contains(id.as_str()))
+                );
+            }
+        }
+        // Revisits are explicit and objective-bearing; they do not add primary
+        // coverage or double-count mastery.
+        let published_revisits: Vec<&OccurrenceDefinition> = definition
+            .occurrences
+            .iter()
+            .filter(|occurrence| {
+                occurrence.stage <= definition.published_prefix
+                    && occurrence.role == StageOccurrenceRole::Revisit
+            })
+            .collect();
+        assert_eq!(published_revisits.len(), 1);
+        for revisit in &published_revisits {
+            assert!(revisit.outcome_key.is_none());
+            assert!(
+                revisit
+                    .revisit_objective
+                    .as_deref()
+                    .is_some_and(|s| !s.is_empty())
+            );
+            assert!(published_primary_ids.contains(revisit.exercise_id.as_str()));
+            assert!(
+                revisit
+                    .primary_stage
+                    .is_some_and(|primary_stage| primary_stage < revisit.stage)
+            );
+        }
+
+        // No forced PAS sweep: only the three prepared stage-1 roll entries,
+        // never all 40 PAS rudiments.
+        let pas_ids: Vec<&str> = steps
+            .iter()
+            .filter(|step| step.pas_number.is_some())
+            .map(|step| step.exercise_id)
+            .collect();
+        assert_eq!(
+            pas_ids,
+            vec![
+                "pas01_single_stroke_roll",
+                "pas04_multiple_bounce_roll",
+                "pas06_double_stroke_open_roll"
+            ]
+        );
+        assert!(pas_ids.len() < 40);
+        // Future stages stay out of navigation.
+        assert!(!steps.iter().any(|step| step.stage_index >= 4));
+        assert!(!steps.iter().any(|step| {
+            step.occurrence_key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("stage-4-"))
+        }));
+    }
+
+    #[test]
+    fn journey_flow_covers_fresh_foundations_shared_skip_pad_full_kit_reload_and_end_prefix() {
+        use crate::learning_paths::{
+            STAGE_JOURNEY_ID, next_recommended_step, next_recommended_step_with_equipment,
+            path_complete, path_steps_with_equipment,
+        };
+        // Fresh: one clearly suggested start is F01 in stage 0.
+        let fresh_steps = path_steps(STAGE_JOURNEY_ID).expect("journey resolves");
+        assert_eq!(fresh_steps[0].exercise_id, "f01_singles_quarters");
+        assert_eq!(
+            path_steps_with_equipment(STAGE_JOURNEY_ID, &[Equipment::PracticePad])
+                .unwrap()
+                .first()
+                .unwrap()
+                .exercise_id,
+            "f01_singles_quarters"
+        );
+        let fresh = recommend_stage(&[], &ALL_EQUIPMENT);
+        assert_eq!(fresh.status, RecommendationStatus::NoHistory);
+        assert_eq!(
+            fresh.recommendation.as_ref().unwrap().step.exercise_id,
+            "f01_singles_quarters"
+        );
+        assert_eq!(
+            next_recommended_step(STAGE_JOURNEY_ID, &[])
+                .unwrap()
+                .exercise_id,
+            "f01_singles_quarters"
+        );
+        assert_eq!(
+            path_progress(STAGE_JOURNEY_ID, &[])
+                .unwrap()
+                .completed_steps,
+            0
+        );
+
+        // Partly mastered from Foundations: the first four curated Foundations
+        // steps complete; journey and focused path share the same completion
+        // and the journey suggests the next incomplete stage-1 step F03.
+        let foundations_prefix = complete_ids(&[
+            "f01_singles_quarters",
+            "f02_singles_eighths",
+            "f04_singles_sixteenths",
+            "f05_doubles_eighths",
+        ]);
+        let foundation_progress = path_progress("foundations", &foundations_prefix).unwrap();
+        let journey_progress = path_progress(STAGE_JOURNEY_ID, &foundations_prefix).unwrap();
+        assert_eq!(foundation_progress.completed_steps, 4);
+        assert_eq!(journey_progress.completed_steps, 4);
+        assert_eq!(
+            next_recommended_step(STAGE_JOURNEY_ID, &foundations_prefix)
+                .unwrap()
+                .exercise_id,
+            "f03_singles_triplets"
+        );
+        let partial = recommend_stage(&foundations_prefix, &ALL_EQUIPMENT);
+        assert_eq!(partial.status, RecommendationStatus::PartialEvidence);
+        assert_eq!(partial.earliest_incomplete_stage, Some(1));
+        assert_eq!(
+            partial.recommendation.as_ref().unwrap().step.exercise_id,
+            "f03_singles_triplets"
+        );
+        assert!(partial.stages[0].complete);
+        assert_eq!(partial.stages[1].completed_primary_ids, 3);
+
+        // First launch plus a skip via direct launch: launching stage-3 F14 early
+        // is an advisory override; it records no attempt and does not advance
+        // the recommendation away from F02.
+        let first_only = complete_ids(&["f01_singles_quarters"]);
+        let before_skip = recommend_stage(&first_only, &ALL_EQUIPMENT);
+        let skip = direct_launch_stage_occurrence(
+            stage_programme(),
+            "stage-3-f14_basic_groove_quarters",
+            &first_only,
+            &ALL_EQUIPMENT,
+        )
+        .expect("published stage 3 occurrence launches with override");
+        assert!(skip.override_required);
+        assert!(!skip.records_attempt);
+        assert!(
+            skip.advisory_reasons
+                .iter()
+                .any(|reason| reason.contains("prerequisite") || reason.contains("Advisory"))
+        );
+        assert_eq!(
+            next_recommended_step(STAGE_JOURNEY_ID, &first_only)
+                .unwrap()
+                .exercise_id,
+            "f02_singles_eighths"
+        );
+        let after_skip = recommend_stage(&first_only, &ALL_EQUIPMENT);
+        assert_eq!(before_skip, after_skip);
+        assert_eq!(
+            path_progress(STAGE_JOURNEY_ID, &first_only)
+                .unwrap()
+                .completed_steps,
+            1
+        );
+
+        // Pad-only and full-kit histories share stages 0-2 completion. Pad-only
+        // uses the documented kit fallback and full-kit needs no fallback; both
+        // suggest F14 as the first stage-3 occurrence.
+        let stages_zero_to_two: Vec<String> = (0..=2).flat_map(all_primary_ids_for_stage).collect();
+        let pre_kit = complete_ids(
+            &stages_zero_to_two
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+        );
+        let pad_only = [Equipment::PracticePad];
+        let pad_recommendation = recommend_stage(&pre_kit, &pad_only);
+        assert_eq!(
+            pad_recommendation.status,
+            RecommendationStatus::PartialEvidence
+        );
+        assert_eq!(
+            pad_recommendation
+                .recommendation
+                .as_ref()
+                .unwrap()
+                .step
+                .exercise_id,
+            "f14_basic_groove_quarters"
+        );
+        assert!(
+            pad_recommendation
+                .equipment_advice
+                .iter()
+                .any(|advice| advice.contains("fallback"))
+        );
+        assert_eq!(
+            next_recommended_step_with_equipment(STAGE_JOURNEY_ID, &pre_kit, &pad_only)
+                .unwrap()
+                .exercise_id,
+            "f14_basic_groove_quarters"
+        );
+        let full_kit_recommendation = recommend_stage(&pre_kit, &ALL_EQUIPMENT);
+        assert_eq!(
+            full_kit_recommendation.status,
+            RecommendationStatus::PartialEvidence
+        );
+        assert_eq!(
+            full_kit_recommendation
+                .recommendation
+                .as_ref()
+                .unwrap()
+                .step
+                .exercise_id,
+            "f14_basic_groove_quarters"
+        );
+        assert!(full_kit_recommendation.equipment_advice.is_empty());
+        assert_eq!(
+            next_recommended_step_with_equipment(STAGE_JOURNEY_ID, &pre_kit, &ALL_EQUIPMENT)
+                .unwrap()
+                .exercise_id,
+            "f14_basic_groove_quarters"
+        );
+        // Pad-only completion of the whole published prefix also reaches the
+        // end, because kit material is playable through the documented pad
+        // fallback.
+        let all_published = published_primary_ids();
+        let all_history =
+            complete_ids(&all_published.iter().map(String::as_str).collect::<Vec<_>>());
+        let pad_end = recommend_stage(&all_history, &pad_only);
+        assert_eq!(pad_end.status, RecommendationStatus::Complete);
+
+        // Reload: the active journey context round-trips through the existing
+        // settings store and the path handle resolves after restore.
+        let saved = crate::settings::Settings {
+            active_pathway: Some(STAGE_JOURNEY_ID.into()),
+            learning_path: Some(STAGE_JOURNEY_ID.into()),
+            ..crate::settings::Settings::default()
+        };
+        let stored = serde_json::to_value(&saved).unwrap();
+        assert_eq!(stored["activePathway"], STAGE_JOURNEY_ID);
+        let restored: crate::settings::Settings = serde_json::from_value(stored).unwrap();
+        let restored_id = restored.active_pathway.unwrap();
+        assert!(learning_paths::path(&restored_id).is_some());
+        assert_eq!(
+            learning_paths::path(&restored_id).unwrap().title,
+            "Zero to Hero"
+        );
+        assert_eq!(
+            path_progress(&restored_id, &foundations_prefix)
+                .unwrap()
+                .completed_steps,
+            journey_progress.completed_steps
+        );
+        assert_eq!(
+            next_recommended_step(&restored_id, &foundations_prefix)
+                .unwrap()
+                .exercise_id,
+            "f03_singles_triplets"
+        );
+
+        // End of the available prefix: all stages 0-3 complete, no next step,
+        // and future stage 4 stays out of navigation.
+        let end = recommend_stage(&all_history, &ALL_EQUIPMENT);
+        assert_eq!(end.status, RecommendationStatus::Complete);
+        assert!(end.recommendation.is_none());
+        assert!(end.stages.iter().all(|stage| stage.complete));
+        let end_progress = path_progress(STAGE_JOURNEY_ID, &all_history).unwrap();
+        assert_eq!(end_progress.completed_steps, end_progress.total_steps);
+        assert_eq!(end_progress.total_steps, 38);
+        assert!(path_complete(STAGE_JOURNEY_ID, &all_history));
+        assert!(next_recommended_step(STAGE_JOURNEY_ID, &all_history).is_none());
+        assert_eq!(
+            path_steps(STAGE_JOURNEY_ID)
+                .unwrap()
+                .iter()
+                .filter(|step| step.stage_index > 3)
+                .count(),
+            0
+        );
     }
 }

@@ -108,6 +108,7 @@ fn rates(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn peak_rates(
     rh: &BTreeSet<u64>,
     lh: &BTreeSet<u64>,

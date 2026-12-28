@@ -289,8 +289,8 @@ fn assert_matching_targets_survive(id: &str, bar: u32) {
     let pedal_obs = observed(beat2, Instrument::PedalHat, Articulation::Pedal, PEDAL_HAT);
 
     let matched_kick = score_session(
-        &[kick_expected.clone()],
-        &[kick_obs.clone()],
+        std::slice::from_ref(&kick_expected),
+        std::slice::from_ref(&kick_obs),
         60.0,
         0.0,
         0.0,
@@ -301,8 +301,8 @@ fn assert_matching_targets_survive(id: &str, bar: u32) {
     );
     assert_eq!(matched_kick.wrong_instrument, 0);
     let matched_pedal = score_session(
-        &[pedal_expected.clone()],
-        &[pedal_obs.clone()],
+        std::slice::from_ref(&pedal_expected),
+        std::slice::from_ref(&pedal_obs),
         60.0,
         0.0,
         0.0,
@@ -313,7 +313,13 @@ fn assert_matching_targets_survive(id: &str, bar: u32) {
     );
     assert_eq!(matched_pedal.wrong_instrument, 0);
 
-    let kick_as_pedal = score_session(&[pedal_expected.clone()], &[kick_obs], 60.0, 0.0, 0.0);
+    let kick_as_pedal = score_session(
+        std::slice::from_ref(&pedal_expected),
+        &[kick_obs],
+        60.0,
+        0.0,
+        0.0,
+    );
     assert_eq!(kick_as_pedal.matched, 0);
     assert_eq!(kick_as_pedal.wrong_instrument, 1);
     let pedal_as_kick = score_session(&[kick_expected], &[pedal_obs], 60.0, 0.0, 0.0);

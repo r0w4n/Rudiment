@@ -571,7 +571,7 @@ fn stage_map_markdown(map: &Value, manifest: &Value, profiles: &Value) -> String
     for dep in map["dependencies"].as_array().unwrap() {
         out.push_str(&format!("- {}\n", dep.as_str().unwrap_or("")));
     }
-    out.push_str("\n");
+    out.push('\n');
     for limit in map["scope_limits"].as_array().unwrap() {
         out.push_str(&format!("- {}\n", limit.as_str().unwrap_or("")));
     }

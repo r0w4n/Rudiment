@@ -685,11 +685,7 @@ pub fn parse_midi(
     let missing = pairing.missing;
     let ambiguous = pairing.ambiguous;
     let mut hits = vec![];
-    for (i, (raw, hand)) in raw_notes
-        .into_iter()
-        .zip(pairing.hands.into_iter())
-        .enumerate()
-    {
+    for (i, (raw, hand)) in raw_notes.into_iter().zip(pairing.hands).enumerate() {
         let RawMidiNote {
             tick,
             channel,

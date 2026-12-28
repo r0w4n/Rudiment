@@ -46,10 +46,11 @@ Revisits are listed separately from primary coverage:
 | --- | ---: | --- | ---: | --- | --- |
 | `g02_kick_phrase_alternating` | 5 | `stage-5-g02-abab` | 3 | Keep the A/B kick bars as a continuous ABAB phrase and resolve it without a fill. | Phrase hearing over a repeated two-bar cycle (phrase_length 2) replaces isolated one-bar recognition. |
 | `g02_kick_phrase_pairing` | 5 | `stage-5-g02-aabb` | 3 | Keep the AABB kick pairing audible across a four-bar phrase. | The phrase period doubles to four bars (phrase_length 4) with the same kick events. |
-| `g04_fill_transition_1bar` | 3 | `stage-3-g04-groove-recovery` | 5 | Recover the backbeat groove immediately after each one-bar fill. | Listen for groove recovery at the barline while the fill itself stays the stage 5 primary focus. |
-| `l03_three_limb_system` | 2 | `stage-2-l03-nested-cycles` | 6 | Read the nested two-bar cycles while the three-limb system stays fixed. | Nested reading cycles transfer onto the L01/L02 limb system before the stage 6 coordination pyramids. |
+| `g04_fill_transition_1bar` | 5 | `stage-5-g04-groove-recovery` | 5 | Recover the backbeat groove immediately after each one-bar fill. | Listen for groove recovery at the barline while the fill itself stays the stage 5 primary focus. |
+| `l03_three_limb_system` | 6 | `stage-6-l03-nested-cycles` | 6 | Read the nested two-bar cycles while the three-limb system stays fixed. | Nested reading cycles transfer onto the L01/L02 limb system before the stage 6 coordination pyramids. |
 | `w09_singles_to_doubles` | 5 | `stage-5-w09-hand-change-phrase` | 1 | Carry the single-to-double hand change across phrase boundaries without a pattern reset. | Hand changes continue inside repeated bars despite phrase_length staying 1. |
 | `g05_shuffle_groove_jazz` | 8 | `stage-8-g05-swing-transfer` | 7 | Transfer the long-short swing offbeat into swing repertoire. | Swing feel transfer; this revisit does not supply compound-meter evidence for the missing stage 8 outcome. |
+| `f07_singles_kick_quarters` | 3 | `stage-3-f07-foot-anchor-return` | 2 | Return to the quarter-kick foot anchor after the backbeat studies, keeping the kick steady while counting the snare backbeat in your head. | Spaced return across stages 2 to 3: the same F07 notes now serve as a foot anchor under backbeat counting rather than as a standalone subdivision study. |
 
 ## Dependencies and scope limits
 

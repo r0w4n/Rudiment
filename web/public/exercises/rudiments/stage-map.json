@@ -1398,16 +1398,16 @@
     },
     {
       "id": "g04_fill_transition_1bar",
-      "stage": 3,
-      "occurrence_key": "stage-3-g04-groove-recovery",
+      "stage": 5,
+      "occurrence_key": "stage-5-g04-groove-recovery",
       "primary_stage": 5,
       "objective": "Recover the backbeat groove immediately after each one-bar fill.",
       "changed_demand": "Listen for groove recovery at the barline while the fill itself stays the stage 5 primary focus."
     },
     {
       "id": "l03_three_limb_system",
-      "stage": 2,
-      "occurrence_key": "stage-2-l03-nested-cycles",
+      "stage": 6,
+      "occurrence_key": "stage-6-l03-nested-cycles",
       "primary_stage": 6,
       "objective": "Read the nested two-bar cycles while the three-limb system stays fixed.",
       "changed_demand": "Nested reading cycles transfer onto the L01/L02 limb system before the stage 6 coordination pyramids."
@@ -1427,6 +1427,14 @@
       "primary_stage": 7,
       "objective": "Transfer the long-short swing offbeat into swing repertoire.",
       "changed_demand": "Swing feel transfer; this revisit does not supply compound-meter evidence for the missing stage 8 outcome."
+    },
+    {
+      "id": "f07_singles_kick_quarters",
+      "stage": 3,
+      "occurrence_key": "stage-3-f07-foot-anchor-return",
+      "primary_stage": 2,
+      "objective": "Return to the quarter-kick foot anchor after the backbeat studies, keeping the kick steady while counting the snare backbeat in your head.",
+      "changed_demand": "Spaced return across stages 2 to 3: the same F07 notes now serve as a foot anchor under backbeat counting rather than as a standalone subdivision study."
     }
   ],
   "special_cases": [

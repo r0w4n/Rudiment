@@ -499,6 +499,9 @@ pub enum PathwayError {
 }
 
 const FOUNDATIONS_ID: &str = "foundations";
+/// Stable path-like handle for the published Zero to Hero stage journey.
+/// The five focused paths stay unchanged in [`learning_paths`].
+pub const STAGE_JOURNEY_ID: &str = "zero-to-hero-stages";
 const PAS_ID: &str = "pas-40";
 const SYNCOPATION_ID: &str = "syncopation";
 const LIMB_INDEPENDENCE_ID: &str = "limb-independence";
@@ -535,8 +538,66 @@ pub fn learning_paths() -> &'static [LearningPathDefinition] {
     })
 }
 
-/// A committed path by its stable ID.
+/// The published Zero to Hero stage journey view (stages 0–3). This is a
+/// path-like handle over the canonical catalogue for the existing library,
+/// launch, results and Continue flow; it is not one of the five focused paths.
+pub fn stage_journey_definition() -> &'static LearningPathDefinition {
+    static JOURNEY: std::sync::OnceLock<LearningPathDefinition> = std::sync::OnceLock::new();
+    JOURNEY.get_or_init(|| LearningPathDefinition {
+        id: STAGE_JOURNEY_ID,
+        title: "Zero to Hero",
+        description: "Start from a quarter-note pulse and play through stages 0–3: subdivisions, rests and feet, then a steady backbeat.",
+        view: PoolView {
+            selection: SelectionRule::all(),
+            ordering: OrderingRule::Curated,
+            pins: Vec::new(),
+            excludes: Vec::new(),
+            family_order: Vec::new(),
+            curated_order: Vec::new(),
+            stage_programme: Some(StageProgrammeBinding {
+                key: "zero-to-hero-stages",
+                version: 1,
+            }),
+        },
+        stages: vec![
+            LearningStageDefinition {
+                id: "pulse",
+                title: "Pulse",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Rudiments),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "subdivisions",
+                title: "Subdivisions",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Rudiments),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "rests-and-feet",
+                title: "Rests and feet",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Reading),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "backbeat",
+                title: "Backbeat",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Groove),
+                focus_exception: None,
+            },
+        ],
+    })
+}
+
+/// A committed focused path or the published Zero to Hero journey by its
+/// stable ID.
 pub fn path(path_id: &str) -> Option<&'static LearningPathDefinition> {
+    if path_id == STAGE_JOURNEY_ID {
+        return Some(stage_journey_definition());
+    }
     learning_paths()
         .iter()
         .find(|candidate| candidate.id == path_id)
@@ -722,6 +783,13 @@ fn steps_of_in(
     definition: &LearningPathDefinition,
     catalogue: &'static [BuiltinRudiment],
 ) -> Vec<PathStep> {
+    if definition.id == STAGE_JOURNEY_ID {
+        return crate::stage_programme::resolve_stage_programme(
+            crate::stage_programme::stage_programme(),
+            catalogue,
+        )
+        .expect("committed stage journey resolves");
+    }
     let entries = view_entries_in(&definition.view, catalogue);
     let (stage_indices, _) = assign_stage_indices(&entries, &definition.stages);
     let mut ordered: Vec<(usize, usize, &'static BuiltinRudiment)> = entries

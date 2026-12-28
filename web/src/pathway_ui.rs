@@ -464,10 +464,10 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                   }else{
                     view!{
                       <div class="learning-path-overview">
-                        {learning_paths::learning_paths().iter().map(|definition|{
+                        {learning_paths::learning_paths().iter().chain(std::iter::once(learning_paths::stage_journey_definition())).map(|definition|{
                           let path_id=definition.id;
                           view!{
-                            <article class="learning-path-card">
+                            <article class=if path_id==learning_paths::STAGE_JOURNEY_ID{"learning-path-card stage-journey-card"}else{"learning-path-card"}>
                               <h3>{definition.title}</h3>
                               <p>{definition.description}</p>
                               <div class="learning-path-card-meta">
