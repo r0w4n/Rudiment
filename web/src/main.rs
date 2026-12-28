@@ -10,19 +10,19 @@ use rudiment_core::learning::{
     TrialRestoration, baseline_accuracy_pct,
 };
 use rudiment_core::learning::{
-    CanonicalWindows, ClickAudibility, DecisionGuidance, DiagnosisChoice, DiagnosisOutcome,
-    DiagnosisPolicy, DiagnosisPolicyConfig, DiagnosisPreference, DiagnosisRecommendation,
-    ExplanationCode, LearningState, MetronomeSupport, NoteTimingOutcome, PracticeConditions,
-    PracticeMode, RepeatedTimingTarget, TrialSession, TrialStage, bar_patterns, instrument_label,
-    placement_word, times_word,
+    CanonicalWindows, ClickAudibility, CoachSpeedCheck, CoachSpeedOffer, CoachSpeedOfferKind,
+    DecisionGuidance, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig,
+    DiagnosisPreference, DiagnosisRecommendation, ExplanationCode, LearningState, MetronomeSupport,
+    NoteTimingOutcome, PracticeConditions, PracticeMode, RepeatedTimingTarget, TrialSession,
+    TrialStage, bar_patterns, instrument_label, placement_word, times_word,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
     ExecutionStart, GapCycle, Repetition, ScoringHit, Subdivision, Tempo, beats_per_bar,
     carry_after_retry, chunk_completed_bars, exercise_beats, expanded_sequence_hits,
-    expanded_sequence_scoring_hits, expanded_sequence_tempo_map, expected_notes_per_bar,
-    legacy_selected_bars, repeat_bar_segment, retime_tempo_map, scaled_sequence_tempo_map,
-    scaled_tempo_map, scoring_hits_in_bar, total_bars,
+    expanded_sequence_scoring_hits, expanded_sequence_tempo_map, legacy_selected_bars,
+    repeat_bar_segment, retime_tempo_map, scaled_sequence_tempo_map, scaled_tempo_map,
+    scoring_hits_in_bar, total_bars,
 };
 #[cfg(test)]
 use rudiment_core::practice::{
@@ -950,7 +950,8 @@ fn App() -> impl IntoView {
     let adaptive_mode = RwSignal::new(false);
     let adaptive_settings = RwSignal::new(AdaptiveSettings::default());
     let adaptive_session_active = RwSignal::new(false);
-    let coach_speed_work_pending = RwSignal::new(false);
+    let pending_speed_check = RwSignal::new(None::<CoachSpeedCheck>);
+    let speed_prior_tolerance = RwSignal::new(None::<f64>);
     let adaptive_bars = RwSignal::new(None::<Vec<usize>>);
     let adaptive_status = RwSignal::new(None::<AdaptiveStatus>);
     let coach_retry_with_eighth_click = RwSignal::new(false);
@@ -3890,6 +3891,10 @@ fn App() -> impl IntoView {
 
             bpm.set(adaptive_original_bpm.get_untracked());
             loops.set(adaptive_original_loops.get_untracked());
+            if let Some(tolerance) = speed_prior_tolerance.get_untracked() {
+                speed_prior_tolerance.set(None);
+                precision_tolerance.set(tolerance);
+            }
         }
     });
 
@@ -3964,12 +3969,15 @@ fn App() -> impl IntoView {
         // adaptive session's original tempo; keep the effective tempo across
         // it so a toggle never silently undoes an adaptation.
         let tempo_before_toggle = bpm.get_untracked();
+        let ending_speed_check = speed_prior_tolerance.get_untracked().is_some();
         // Reuse the established stop/reset lifecycle for the transport,
         // scoring ledger, playhead, scheduled callbacks and metronome. It also
         // ends an adaptive session and restores its original tempo and loop
         // scope, so the interrupted attempt cannot be recorded or awarded.
         stop_for_toggle();
-        bpm.set(tempo_before_toggle);
+        if !ending_speed_check {
+            bpm.set(tempo_before_toggle);
+        }
         adaptive_mode.set(enable);
         // Coach cues are mode-scoped: switching either way starts clean, and
         // the overlay is absent entirely while Coach is off.
@@ -4330,19 +4338,26 @@ fn App() -> impl IntoView {
                     let current_exercise = exercise.get_untracked();
                     let sequence = bar_sequence.get_untracked();
                     let target_bpm = bpm.get_untracked();
-                    let speed_work = coach_speed_work_pending.get_untracked();
-                    coach_speed_work_pending.set(false);
+                    let speed_check = pending_speed_check.get_untracked();
+                    pending_speed_check.set(None);
+                    if speed_check.is_none()
+                        && let Some(tolerance) = speed_prior_tolerance.get_untracked()
+                    {
+                        speed_prior_tolerance.set(None);
+                        precision_tolerance.set(tolerance);
+                    }
                     let bars = sequence.bars().to_vec();
                     let total_bars = sequence.total_bars();
-                    let counts = expected_notes_per_bar(&current_exercise);
+                    let assisted_retry =
+                        speed_check.is_none() && coach_retry_with_eighth_click.get_untracked();
                     let mut controller = AdaptiveSession::new(
                         adaptive_settings.get_untracked(),
                         target_bpm,
                         bars.clone(),
                         total_bars,
-                        counts,
+                        speed_check,
                         sequence.bar_beats(),
-                        speed_work,
+                        assisted_retry,
                     );
                     controller.identify(
                         &current_exercise.id,
@@ -4351,13 +4366,10 @@ fn App() -> impl IntoView {
                     );
                     controller.set_source_note_order(&current_exercise.hits);
                     controller.set_patterns(&current_exercise);
-                    controller
-                        .set_retry_with_eighth_click(coach_retry_with_eighth_click.get_untracked());
                     coach_retry_with_eighth_click.set(false);
                     let decision = controller.start();
-                    if !speed_work {
-                        adaptive_original_bpm.set(target_bpm);
-                    }
+                    adaptive_original_bpm
+                        .set(speed_check.map_or(target_bpm, |check| check.prior_bpm));
                     if !adaptive_session_active.get_untracked() {
                         adaptive_original_loops.set(loops.get_untracked());
                     }
@@ -4435,15 +4447,20 @@ fn App() -> impl IntoView {
     let start_coach_speed_block = {
         let start = start_new_run.clone();
         let set_tempo = change_tempo.clone();
-        let speed_work_pending = coach_speed_work_pending;
-        StoredValue::new_local(move |bpm| {
+        StoredValue::new_local(move |offer: CoachSpeedOffer| {
             if phase.get_untracked() != "coach_finished" {
                 return;
             }
-            let original_bpm = adaptive_original_bpm.get_untracked();
-            speed_work_pending.set(true);
-            set_tempo(bpm);
-            adaptive_original_bpm.set(original_bpm);
+            if let CoachSpeedOfferKind::BuildSpeed { prior_bpm } = offer.kind {
+                pending_speed_check.set(Some(CoachSpeedCheck {
+                    target_bpm: offer.bpm,
+                    prior_bpm,
+                }));
+                speed_prior_tolerance.set(Some(precision_tolerance.get_untracked()));
+                bpm.set(offer.bpm);
+            } else {
+                set_tempo(offer.bpm);
+            }
             input_mode.set(if selected_midi.get_untracked().is_some() {
                 InputSource::Midi
             } else {
@@ -4591,6 +4608,7 @@ fn App() -> impl IntoView {
             adaptive_status.set(None);
             adaptive_splash.set(None);
             coach_retry_with_eighth_click.set(false);
+            speed_prior_tolerance.set(None);
             controller.borrow_mut().take();
             filler.borrow_mut().take();
             placeholder.set(false);
@@ -5196,6 +5214,12 @@ fn App() -> impl IntoView {
                 clear_score_feedback();
                 phase.set("idle".into());
                 if adaptive_session_active.get_untracked() {
+                    if let Some(tolerance) = speed_prior_tolerance.get_untracked() {
+                        speed_prior_tolerance.set(None);
+                        precision_tolerance.set(tolerance);
+                        bpm.set(adaptive_original_bpm.get_untracked());
+                        loops.set(adaptive_original_loops.get_untracked());
+                    }
                     adaptive_session_active.set(false);
                     adaptive_bars.set(None);
                     adaptive_status.set(None);
@@ -5294,6 +5318,7 @@ fn App() -> impl IntoView {
                         // opening or browsing the picker never resets anything.
                         adaptive_mode.set(false);
                         adaptive_session_active.set(false);
+                        speed_prior_tolerance.set(None);
                         adaptive_bars.set(None);
                         adaptive_status.set(None);
                         coach_retry_with_eighth_click.set(false);
@@ -7035,8 +7060,12 @@ fn App() -> impl IntoView {
                   .filter(|_| phase.get()=="coach_finished")
                   .and_then(|status| status.guidance.and_then(|guidance| guidance.speed_offer))
                   .map(|offer| view! {
-                     <button class="coach-finish" type="button" on:click=move |_| start_coach_speed_block.with_value(|start|start(offer.bpm))>
-                       {format!("Build speed · {} BPM · 2 clean full passes", coach_status::splash_bpm(offer.bpm))}
+                    <button class="coach-finish" type="button" on:click=move |_| start_coach_speed_block.with_value(|start|start(offer))>
+                      {match offer.kind {
+                        CoachSpeedOfferKind::BuildSpeed { .. } => format!("Build speed to {} BPM", coach_status::splash_bpm(offer.bpm)),
+                        CoachSpeedOfferKind::SlowDown => format!("Try slower at {} BPM", coach_status::splash_bpm(offer.bpm)),
+                        CoachSpeedOfferKind::Revisit => format!("Back to {} BPM", coach_status::splash_bpm(offer.bpm)),
+                      }}
                     </button>
                   })}
               </div>

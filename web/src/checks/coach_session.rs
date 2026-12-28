@@ -19,7 +19,7 @@
             &[],
         );
         let mut session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0, false);
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, None, 4.0, false);
         session.identify("exercise", "hash", 0);
         let start = session.start();
         assert_eq!(start.phase, AdaptivePhase::Assessment);
@@ -91,7 +91,7 @@
             &[],
         );
         let mut session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0, false);
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, None, 4.0, false);
         session.identify("exercise", "hash", 0);
         session.start();
         let step = session.observe(
@@ -132,7 +132,7 @@
             &[],
         );
         let mut session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0, false);
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, None, 4.0, false);
         session.identify("exercise", "hash", 0);
         session.start();
         assert_eq!(session.requested_click(), None);
@@ -168,7 +168,7 @@
             &[],
         );
         let mut session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0, false);
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, None, 4.0, false);
         session.identify("exercise", "hash", 0);
         session.start();
         let step = session.observe_with_timing(
@@ -190,7 +190,7 @@
         );
 
         let mut voice_session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0, false);
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, None, 4.0, false);
         voice_session.identify("exercise", "hash", 0);
         voice_session.start();
         let mut snapshot = rudiment_core::timing_trend::TimingTrendSnapshot::default();
@@ -242,7 +242,7 @@
             &[],
         );
         let mut session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0, false);
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, None, 4.0, false);
         session.identify("exercise", "hash", 0);
         session.start();
 
@@ -287,7 +287,7 @@
         let tracker = PrecisionTracker::new();
         let tracker_tolerance = tracker.tolerance_ms();
         let mut session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0, false);
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, None, 4.0, false);
         session.identify("exercise", "hash", 0);
         session.start();
         assert_eq!(
@@ -344,7 +344,7 @@
             60.0,
             vec![2, 0],
             4,
-            vec![2, 0, 2, 0],
+            None,
             4.0,
             false,
         );
@@ -377,7 +377,7 @@
             &[],
         );
         let mut session =
-            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, vec![2], 4.0, false);
+            AdaptiveSession::new(AdaptiveSettings::default(), 60.0, vec![0], 1, None, 4.0, false);
         session.identify("exercise", "hash", 0);
         let start = session.start();
         assert_eq!(
