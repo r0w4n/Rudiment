@@ -2305,7 +2305,6 @@ function downloadText(value, name, type) {
 function downloadJson(value, name) {
   downloadText(value, name, 'application/json');
 }
-}
 
 window.rudiment = {
   bindPresentationSnapshot: (provider) => presentation.bind(provider),

@@ -3380,7 +3380,7 @@ mod tests {
         assert!(end.stages.iter().all(|stage| stage.complete));
         let end_progress = path_progress(STAGE_JOURNEY_ID, &all_history).unwrap();
         assert_eq!(end_progress.completed_steps, end_progress.total_steps);
-        assert_eq!(end_progress.total_steps, 99);
+        assert_eq!(end_progress.total_steps, 119);
         assert!(path_complete(STAGE_JOURNEY_ID, &all_history));
         assert!(next_recommended_step(STAGE_JOURNEY_ID, &all_history).is_none());
         assert_eq!(
@@ -3401,7 +3401,7 @@ mod tests {
         let history = complete_ids(&["f07_singles_kick_quarters"]);
         let progress = path_progress(STAGE_JOURNEY_ID, &history).unwrap();
         assert_eq!(progress.completed_steps, 1);
-        assert_eq!(progress.total_steps, 99);
+        assert_eq!(progress.total_steps, 119);
 
         let view = stage_map_view(stage_programme(), &history, &ALL_EQUIPMENT);
         let rows: Vec<&StageMapStep> = view
@@ -3972,8 +3972,9 @@ mod tests {
         assert_eq!(next.step.exercise_id, "s09_snare_displaced_responses");
 
         // Returns to reading and control tasks are explicit revisits; shared
-        // stage 6 history marks them completed without adding stage 9 primary
-        // credit.
+        // stage 6 history provides prior mastery (stars) but, per issue 779,
+        // does not claim the changed demand is complete, and adds no stage 9
+        // primary credit.
         let view = stage_map_view(definition, &history, &ALL_EQUIPMENT);
         let s9 = &view.stages[9];
         assert_eq!(s9.total_primary_ids, 4);
@@ -4000,7 +4001,15 @@ mod tests {
                 .iter()
                 .find(|step| step.step.occurrence_key.as_deref() == Some(key))
                 .unwrap_or_else(|| panic!("missing stage 9 revisit {key}"));
-            assert!(revisit.completed, "shared stage 6 history completes {key}");
+            assert!(
+                !revisit.completed,
+                "prior mastery does not complete the changed demand for {key}"
+            );
+            assert!(
+                revisit.attempted,
+                "the revisit references prior mastery for {key}"
+            );
+            assert_eq!(revisit.stars, 3);
             assert_eq!(revisit.role_label, "Revisit");
             assert!(revisit.revisit_objective.is_some());
             assert!(revisit.changed_demand.is_some());
@@ -4126,13 +4135,13 @@ mod tests {
             path_progress(crate::learning_paths::STAGE_JOURNEY_ID, &base_history)
                 .unwrap()
                 .completed_steps,
-            128
+            119
         );
         assert_eq!(
             path_progress(crate::learning_paths::STAGE_JOURNEY_ID, &probe_history)
                 .unwrap()
                 .completed_steps,
-            128
+            119
         );
         let base = recommend_stage(&base_history, &ALL_EQUIPMENT);
         let with = recommend_stage(&probe_history, &ALL_EQUIPMENT);
@@ -4295,7 +4304,7 @@ mod tests {
             )
             .unwrap()
             .completed_steps,
-            126
+            117
         );
 
         // Incomplete gear: pad-only fallback is available, required kit is
