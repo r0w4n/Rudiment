@@ -5525,6 +5525,31 @@ fn App() -> impl IntoView {
               error: String,
               save_to_library: JsValue,
               builtin_id: String| {
+            // Issues 783 and 784 share this entry point only in name: this is
+            // issue 783. Reject a supplied read error and validate the bytes
+            // BEFORE any workspace or attempt state changes, so a rejected
+            // replacement (broken file, read error, oversized file) leaves
+            // the active take's transport, observations, scorer and feedback
+            // untouched and resumable.
+            // The library dialog is a picker surface, not attempt state: a
+            // rejected file still dismisses it and reports the error.
+            if library_open.get_untracked() {
+                pending_import_delete.set(None);
+                library_open.set(false);
+                library_ui::restore_library_focus();
+            }
+            if !error.is_empty() {
+                import_error.set(Some(error));
+                return;
+            }
+            let data = bytes.to_vec();
+            let parsed = match parse_midi(&data, &name, None) {
+                Ok(parsed) => parsed,
+                Err(err) => {
+                    import_error.set(Some(err.to_string()));
+                    return;
+                }
+            };
             let restoring = restoring_import.get_untracked();
             let automatic_startup_path_load = startup_session_loading.get_untracked()
                 && !builtin_id.is_empty()
@@ -5567,11 +5592,6 @@ fn App() -> impl IntoView {
             // below; every other load clears it like the cancellation it is.
             let advancing_load = path_advance_load_flag_for_file.take();
             cancel_for_file();
-            if library_open.get_untracked() {
-                pending_import_delete.set(None);
-                library_open.set(false);
-                library_ui::restore_library_focus();
-            }
             if matches!(
                 phase.get_untracked().as_str(),
                 "running" | "count_in" | "starting" | "paused"
@@ -5599,14 +5619,9 @@ fn App() -> impl IntoView {
                     coach_retry_with_eighth_click.set(false);
                 }
             }
-            if !error.is_empty() {
-                import_error.set(Some(error));
-                return;
-            }
             let save_to_library = save_to_library.as_bool().unwrap_or(true);
-            let data = bytes.to_vec();
-            match parse_midi(&data, &name, None) {
-                Ok(parsed) => {
+            {
+                {
                     let parsed = canonical_library_exercise(parsed, &builtin_id);
                     warm_up_active.set(is_warm_up);
                     if is_warm_up {
@@ -5726,7 +5741,6 @@ fn App() -> impl IntoView {
                         save_for_file();
                     }
                 }
-                Err(err) => import_error.set(Some(err.to_string())),
             }
         },
     )
