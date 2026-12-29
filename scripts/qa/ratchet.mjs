@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { eslintLimitRules as eslintLimitRuleNames } from './ratchet-rules.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const configPath = path.join(root, 'scripts', 'qa', 'ratchets.json');
@@ -21,16 +22,46 @@ function execute(command, args) {
   return result;
 }
 
-function report(gateName, gate, violations) {
+// Pure validators (throw on invalid input; CLI wraps via fail).
+export function assertValidGate(gateName, gate) {
+  if (!gate || typeof gate !== 'object' || Array.isArray(gate)) {
+    throw new Error(`Quality ratchet ${gateName} is not a valid gate object.`);
+  }
   if (!['ratchet', 'blocking'].includes(gate.mode)) {
-    fail(`Quality ratchet ${gateName} has invalid mode ${JSON.stringify(gate.mode)}; expected ratchet or blocking.`);
+    throw new Error(
+      `Quality ratchet ${gateName} has invalid mode ${JSON.stringify(gate.mode)}; expected ratchet or blocking.`,
+    );
   }
   if (!Number.isInteger(gate.baseline) || gate.baseline < 0) {
-    fail(`Quality ratchet ${gateName} has invalid baseline ${JSON.stringify(gate.baseline)}.`);
+    throw new Error(`Quality ratchet ${gateName} has invalid baseline ${JSON.stringify(gate.baseline)}.`);
   }
+  if (gateName === 'file-size') {
+    const ceilings = gate.ceilings;
+    if (!ceilings || typeof ceilings !== 'object' || Array.isArray(ceilings)) {
+      throw new Error('Quality ratchet file-size is missing its ceilings map.');
+    }
+    for (const [file, ceiling] of Object.entries(ceilings)) {
+      if (!Number.isInteger(ceiling) || ceiling < 0) {
+        throw new Error(`Quality ratchet file-size has invalid ceiling ${JSON.stringify(ceiling)} for ${file}.`);
+      }
+    }
+  }
+}
+
+export function evaluateGate(gate, violations) {
+  assertValidGate('gate', gate);
   const allowed = gate.mode === 'blocking' ? 0 : gate.baseline;
   const count = violations.length;
-  const over = count > allowed;
+  return { allowed, count, over: count > allowed };
+}
+
+function report(gateName, gate, violations) {
+  try {
+    assertValidGate(gateName, gate);
+  } catch (error) {
+    fail(error.message);
+  }
+  const { allowed, count, over } = evaluateGate(gate, violations);
   const detail = `${count} violation(s); baseline ${gate.baseline}; mode ${gate.mode}`;
   if (over) {
     console.log(`::error title=Quality ratchet (${gateName})::${detail}; allowed ${allowed}.`);
@@ -39,6 +70,15 @@ function report(gateName, gate, violations) {
   }
   console.log(`Quality ratchet [${gateName}]: ${detail} — ${over ? 'FAIL' : 'PASS'}`);
   if (count > 0) {
+    try {
+      mkdirSync(path.join(root, 'quality-results', 'logs'), { recursive: true });
+      writeFileSync(
+        path.join(root, 'quality-results', 'logs', `ratchet-${gateName}.log`),
+        violations.map((violation) => violation.text).join('\n') + '\n',
+      );
+    } catch {
+      // Best effort; the summary below is still printed.
+    }
     const byRule = new Map();
     for (const violation of violations) {
       byRule.set(violation.rule, (byRule.get(violation.rule) ?? 0) + 1);
@@ -51,9 +91,46 @@ function report(gateName, gate, violations) {
         .join(', ')}`,
     );
     for (const violation of violations.slice(0, 20)) console.log(`  ${violation.text}`);
-    if (count > 20) console.log(`  ... ${count - 20} more violation(s); see the full command output.`);
+    if (count > 20) {
+      console.log(`  ... ${count - 20} more violation(s); full list: quality-results/logs/ratchet-${gateName}.log`);
+    }
   }
   if (over) process.exitCode = 1;
+}
+
+// --- Clippy ---
+
+export function parseClippyJson(text) {
+  const diagnostics = new Map();
+  const errors = [];
+  const nonPedantic = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (record.reason !== 'compiler-message' || !record.message) continue;
+    const diagnostic = record.message;
+    const spans = diagnostic.spans || [];
+    const span = spans.find((entry) => entry && entry.is_primary) || spans[0];
+    const location = span ? `${span.file_name}:${span.line_start}` : '<unknown>';
+    const code = diagnostic.code?.code ?? 'warning';
+    const rendered = `${location}: ${code}: ${diagnostic.message}`;
+    if (diagnostic.level === 'error') {
+      errors.push(rendered);
+      continue;
+    }
+    if (diagnostic.level !== 'warning') continue;
+    if (!code.startsWith('clippy::')) nonPedantic.push(rendered);
+    const key = `${code}|${diagnostic.message}|${
+      span ? `${span.file_name}:${span.line_start}:${span.column_start}` : ''
+    }`;
+    if (!diagnostics.has(key)) diagnostics.set(key, { rule: code, text: rendered });
+  }
+  return { warnings: [...diagnostics.values()], errors, nonPedantic };
 }
 
 function measureClippy() {
@@ -65,53 +142,24 @@ function measureClippy() {
     '--locked',
     '--message-format=json',
   ]);
-  const diagnostics = new Map();
-  const errors = [];
-  for (const line of result.stdout.split('\n')) {
-    if (!line.trim()) continue;
-    let record;
-    try {
-      record = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (record.reason !== 'compiler-message' || !record.message) continue;
-    const diagnostic = record.message;
-    const span = diagnostic.spans?.[0];
-    const location = span ? `${span.file_name}:${span.line_start}` : '<unknown>';
-    const code = diagnostic.code?.code ?? 'warning';
-    const text = `${location}: ${code}: ${diagnostic.message}`;
-    if (diagnostic.level === 'error') {
-      errors.push(text);
-      continue;
-    }
-    if (diagnostic.level !== 'warning') continue;
-    const key = `${code}|${diagnostic.message}|${span ? `${span.file_name}:${span.line_start}:${span.column_start}` : ''}`;
-    if (!diagnostics.has(key)) diagnostics.set(key, { rule: code, text });
-  }
+  const { warnings, errors, nonPedantic } = parseClippyJson(result.stdout);
   if (errors.length > 0 || result.status !== 0) {
     for (const error of errors.slice(0, 20)) console.error(`  ${error}`);
     if (result.stderr.trim()) console.error(result.stderr.trim().split('\n').slice(-20).join('\n'));
     fail('cargo clippy did not complete cleanly; compiler errors are always blocking.');
   }
-  return [...diagnostics.values()];
+  if (nonPedantic.length > 0) {
+    for (const finding of nonPedantic.slice(0, 20)) console.error(`  ${finding}`);
+    fail('cargo clippy reported non-pedantic warnings; those are always blocking.');
+  }
+  return warnings;
 }
 
-const eslintLimitRules = new Set(['complexity', 'max-lines', 'max-params']);
+// --- ESLint ---
+const eslintLimitRules = new Set(eslintLimitRuleNames);
 
-function measureEslint() {
-  const result = execute('npx', ['eslint', '.', '--format', 'json']);
-  if (result.status !== 0 && result.status !== 1) {
-    if (result.stderr.trim()) console.error(result.stderr.trim().split('\n').slice(-20).join('\n'));
-    fail('ESLint did not complete cleanly.');
-  }
-  let results;
-  try {
-    results = JSON.parse(result.stdout);
-  } catch {
-    if (result.stderr.trim()) console.error(result.stderr.trim().split('\n').slice(-20).join('\n'));
-    fail('ESLint did not return JSON diagnostics.');
-  }
+export function parseEslintJson(text) {
+  const results = JSON.parse(text);
   const violations = [];
   const otherFindings = [];
   for (const fileResult of results) {
@@ -126,6 +174,23 @@ function measureEslint() {
       else otherFindings.push(finding);
     }
   }
+  return { violations, otherFindings };
+}
+
+function measureEslint() {
+  const result = execute('npx', ['--no-install', 'eslint', '.', '--format', 'json']);
+  if (result.status !== 0 && result.status !== 1) {
+    if (result.stderr.trim()) console.error(result.stderr.trim().split('\n').slice(-20).join('\n'));
+    fail('ESLint did not complete cleanly.');
+  }
+  let parsed;
+  try {
+    parsed = parseEslintJson(result.stdout);
+  } catch {
+    if (result.stderr.trim()) console.error(result.stderr.trim().split('\n').slice(-20).join('\n'));
+    fail('ESLint did not return JSON diagnostics.');
+  }
+  const { violations, otherFindings } = parsed;
   if (otherFindings.length > 0) {
     for (const finding of otherFindings.slice(0, 20)) console.error(`  ${finding.text}`);
     if (otherFindings.length > 20) console.error(`  ... ${otherFindings.length - 20} more finding(s).`);
@@ -135,14 +200,49 @@ function measureEslint() {
   return violations;
 }
 
-function measureTypecheck() {
-  const result = execute('npx', ['tsc', '--noEmit', '--pretty', 'false']);
-  const output = `${result.stdout}\n${result.stderr}`;
+// --- Typecheck ---
+
+export function parseTypecheckOutput(text, options = {}) {
+  const strictFiles = new Set(options.strictFiles || []);
   const violations = [];
-  for (const line of output.split('\n')) {
-    const match = line.match(/error (TS\d+):/);
-    if (!match) continue;
-    violations.push({ rule: match[1], text: line.trim() });
+  const configErrors = [];
+  const strictViolations = [];
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const anchored = line.match(/^(.+?)\((\d+),(\d+)\): error (TS\d+):/);
+    if (anchored) {
+      const file = anchored[1];
+      const code = anchored[4];
+      const finding = { rule: code, text: line, file };
+      if (/^TS[56]\d{3}$/.test(code)) {
+        configErrors.push(finding);
+      } else if (strictFiles.has(file)) {
+        strictViolations.push(finding);
+      } else {
+        violations.push(finding);
+      }
+      continue;
+    }
+    const loose = line.match(/error (TS\d+):/);
+    if (loose) {
+      const code = loose[1];
+      const finding = { rule: code, text: line, file: null };
+      configErrors.push(finding);
+    }
+  }
+  return { violations, configErrors, strictViolations };
+}
+
+function measureTypecheck(gate) {
+  const result = execute('npx', ['--no-install', 'tsc', '--noEmit', '--pretty', 'false']);
+  const output = `${result.stdout}\n${result.stderr}`;
+  const { violations, configErrors, strictViolations } = parseTypecheckOutput(output, {
+    strictFiles: gate.strictFiles || [],
+  });
+  if (configErrors.length > 0 || strictViolations.length > 0) {
+    for (const finding of [...configErrors, ...strictViolations].slice(0, 20)) console.error(`  ${finding.text}`);
+    fail('TypeScript reported blocking diagnostics (config/global or strict-file errors).');
   }
   if (result.status !== 0 && violations.length === 0) {
     if (output.trim()) console.error(output.trim().split('\n').slice(-20).join('\n'));
@@ -150,6 +250,8 @@ function measureTypecheck() {
   }
   return violations;
 }
+
+// --- File size ---
 
 const sourceRoots = ['crates/core/src', 'web/src', 'web/js'];
 const sourcePattern = /\.(rs|js|mjs|mts|ts)$/;
@@ -165,9 +267,49 @@ function discoverSourceFiles() {
     .sort();
 }
 
-function countLines(content) {
+export function countLines(content) {
   if (content === '') return 0;
   return content.split('\n').length - (content.endsWith('\n') ? 1 : 0);
+}
+
+export function analyzeFileSizes({ ceilings, tracked, fileExists, readLines }) {
+  const trackedSet = new Set(tracked);
+  const violations = [];
+  for (const file of tracked) {
+    if (!fileExists(file)) {
+      violations.push({
+        rule: 'missing',
+        text: `${file}: tracked source file not found in the working tree`,
+      });
+    } else if (!Object.hasOwn(ceilings, file)) {
+      violations.push({
+        rule: 'unlisted',
+        text: `${file}: missing from file-size ceilings; add its current line count`,
+      });
+    }
+  }
+  for (const file of Object.keys(ceilings).sort()) {
+    if (!fileExists(file)) {
+      if (!trackedSet.has(file)) {
+        violations.push({
+          rule: 'missing',
+          text: `${file}: listed in file-size ceilings but not tracked; remove the stale entry`,
+        });
+      }
+      continue;
+    }
+    if (!trackedSet.has(file)) continue;
+    const lines = readLines(file);
+    if (lines > ceilings[file]) {
+      violations.push({ rule: 'file-size', text: `${file}: ${lines} lines exceeds ceiling ${ceilings[file]}` });
+    } else if (lines < ceilings[file]) {
+      violations.push({
+        rule: 'stale-ceiling',
+        text: `${file}: ${lines} lines is below ceiling ${ceilings[file]}; lower the ceiling`,
+      });
+    }
+  }
+  return violations;
 }
 
 function measureFileSize(gate) {
@@ -181,40 +323,16 @@ function measureFileSize(gate) {
     }
   }
   const tracked = discoverSourceFiles();
-  const trackedSet = new Set(tracked);
-  const existing = new Set(tracked.filter((file) => existsSync(path.join(root, file))));
-  const violations = [];
-  for (const file of tracked) {
-    if (!existing.has(file)) {
-      violations.push({
-        rule: 'missing',
-        text: `${file}: tracked source file not found in the working tree`,
-      });
-    } else if (!Object.hasOwn(ceilings, file)) {
-      violations.push({
-        rule: 'unlisted',
-        text: `${file}: missing from file-size ceilings; add its current line count`,
-      });
-    }
-  }
-  for (const file of Object.keys(ceilings).sort()) {
-    if (!existing.has(file)) {
-      if (!trackedSet.has(file)) {
-        violations.push({
-          rule: 'missing',
-          text: `${file}: listed in file-size ceilings but not tracked; remove the stale entry`,
-        });
-      }
-      continue;
-    }
-    const content = readFileSync(path.join(root, file), 'utf8');
-    const lines = countLines(content);
-    if (lines > ceilings[file]) {
-      violations.push({ rule: 'file-size', text: `${file}: ${lines} lines exceeds ceiling ${ceilings[file]}` });
-    }
-  }
+  const violations = analyzeFileSizes({
+    ceilings,
+    tracked,
+    fileExists: (file) => existsSync(path.join(root, file)),
+    readLines: (file) => countLines(readFileSync(path.join(root, file), 'utf8')),
+  });
   return violations;
 }
+
+// --- Config loading ---
 
 function loadGate(name) {
   let config;
@@ -229,23 +347,27 @@ function loadGate(name) {
   return config.gates[name];
 }
 
-const gateName = process.argv[2];
-if (!gateName) fail('Usage: node scripts/qa/ratchet.mjs <gate-name>');
-const gate = loadGate(gateName);
-
-switch (gateName) {
-  case 'clippy-pedantic':
-    report(gateName, gate, measureClippy());
-    break;
-  case 'eslint-limits':
-    report(gateName, gate, measureEslint());
-    break;
-  case 'typecheck':
-    report(gateName, gate, measureTypecheck());
-    break;
-  case 'file-size':
-    report(gateName, gate, measureFileSize(gate));
-    break;
-  default:
-    fail(`Unsupported quality ratchet gate: ${gateName}`);
+function main() {
+  const gateName = process.argv[2];
+  if (!gateName) fail('Usage: node scripts/qa/ratchet.mjs <gate-name>');
+  const gate = loadGate(gateName);
+  switch (gateName) {
+    case 'clippy-pedantic':
+      report(gateName, gate, measureClippy());
+      break;
+    case 'eslint-limits':
+      report(gateName, gate, measureEslint());
+      break;
+    case 'typecheck':
+      report(gateName, gate, measureTypecheck(gate));
+      break;
+    case 'file-size':
+      report(gateName, gate, measureFileSize(gate));
+      break;
+    default:
+      fail(`Unsupported quality ratchet gate: ${gateName}`);
+  }
 }
+
+const isMain = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) main();

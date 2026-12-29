@@ -12,10 +12,12 @@ The ratchet gate runs `cargo clippy --workspace --all-targets --all-features
 --locked --message-format=json`, deduplicates diagnostic locations and compares
 the warning count with the `clippy-pedantic` baseline.
 
-Existing `#[allow(clippy::too_many_arguments)]` suppressions and the one
-`#[allow(clippy::type_complexity)]` suppression are documented exceptions for this
-stage; do not add a new `allow` without a comment that justifies it. Removing the
-suppressions or lowering the baseline is follow-up work.
+Existing `#[allow(clippy::too_many_arguments)]` and `#[allow(clippy::type_complexity)]`
+suppressions are accepted for this stage, but they are not yet individually
+justified in code. Do not add a new `allow` without a comment that justifies it.
+Removing the suppressions or lowering the baseline is follow-up work. Non-pedantic
+clippy and rustc warnings are always blocking, so only pedantic findings count
+against the baseline.
 
 ## ESLint complexity and size limits
 
@@ -36,8 +38,10 @@ findings in dependency code rather than project code.
 `tsconfig.json` includes every module under `web/js/` with `allowJs` and `checkJs`
 plus strict mode. `npm run typecheck` runs the `typecheck` ratchet over the full
 project, so existing `error TS` diagnostics are reported and counted but only a
-count above the baseline fails. Use `npx tsc --noEmit --pretty false` to inspect the
-complete diagnostic list.
+count above the baseline fails. Config-level diagnostics (`TS5xxx`/`TS6xxx`) and any
+diagnostic in the strict files (`highway-controller.mjs`, `presentation-host.mjs`,
+`highway-svg.mjs`, `presentation-types.d.mts`) are always blocking. Use
+`npx tsc --noEmit --pretty false` to inspect the complete diagnostic list.
 
 ## File-size ceilings
 
@@ -52,6 +56,8 @@ Process for changing a ceiling:
 - When splitting or refactoring a module, lower its ceiling in the same change to
   the new line count.
 - Do not raise a ceiling for your own new lines.
+- A ceiling that is higher than the current line count is stale and fails the gate;
+  lower it in the same change.
 - When a change integrated from main grows a file or adds a source file, update
   the ceiling or add the entry in the same integration change, so the baseline
   matches main.
