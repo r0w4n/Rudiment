@@ -1,3 +1,10 @@
 # GitHub Agentic Workflows compiler-owned lock; preserve byte-identical reviewed output.
 /.github/workflows/gh-aw-codex-go-smoke.lock.yml
 /.github/workflows/gh-aw-ai-native-issue.lock.yml
+# Existing condensed application stylesheets keep their single-line style (see QA.md).
+/web/coach.css
+/web/library.css
+/web/overrides.css
+/web/pathways.css
+/web/styles.css
+/web/workspace.css

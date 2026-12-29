@@ -330,7 +330,7 @@ test('keyboard focus remains visible at narrow and zoomed layouts', async ({ pag
   await expectNoWcagViolations(page, 'Desktop 200% zoom layout', ['target-size']);
 });
 
-test('coach timing cue meets contrast and clears the notes in both themes and widths', async ({ page }) => {
+test('coach timing cue meets contrast without moving the notation in both themes and widths', async ({ page }) => {
   await openApp(page);
   // The app defaults to the dark notation theme, so force the supported light
   // theme through its real control before measuring it. Measuring the default
@@ -338,60 +338,76 @@ test('coach timing cue meets contrast and clears the notes in both themes and wi
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByLabel('Dark notation').uncheck();
   await page.getByRole('button', { name: 'Close settings' }).first().click();
-  // Mount the exact cue markup inside the real score surface so both supported
-  // themes are measured with their rendered colours.
-  await page.evaluate(() => {
-    const cue = document.createElement('div');
-    cue.className = 'coach-cue';
-    cue.dataset.cue = 'rushing';
-    cue.setAttribute('aria-hidden', 'true');
-    const label = document.createElement('span');
-    label.className = 'coach-cue-label';
-    label.textContent = 'Ease back · Rushing';
-    cue.append(label);
-    document.querySelector('#score-card')!.append(cue);
-  });
+  // Issue 760: the cue is a true overlay. Mount the exact cue markup inside the
+  // real score surface and prove it never moves the engraved notation, so both
+  // themes are measured with their rendered colours and the playhead's
+  // coordinate space stays fixed.
+  const mountCue = () =>
+    page.evaluate(() => {
+      const cue = document.createElement('div');
+      cue.className = 'coach-cue';
+      cue.dataset.cue = 'rushing';
+      cue.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.className = 'coach-cue-label';
+      label.textContent = 'Ease back · Rushing';
+      cue.append(label);
+      document.querySelector('#score-card')!.append(cue);
+    });
+  const unmountCue = () => page.evaluate(() => document.querySelector('.coach-cue')?.remove());
+  const geometry = () =>
+    page.evaluate(() => {
+      const notation = document.querySelector('#notation')!.getBoundingClientRect();
+      const notes = [...document.querySelectorAll('#notation .score-note')]
+        .map((note) => note.getBoundingClientRect())
+        .filter((note) => note.width > 0 && note.height > 0)
+        .map((note) => ({ top: note.top, left: note.left }));
+      return { notationTop: notation.top, notationHeight: notation.height, notes };
+    });
   const measure = () =>
     page.evaluate(() => {
       const cue = document.querySelector('.coach-cue') as HTMLElement;
       const label = cue.querySelector('.coach-cue-label') as HTMLElement;
       const card = document.querySelector('#score-card') as HTMLElement;
-      const cueRect = cue.getBoundingClientRect();
-      const notes = [...document.querySelectorAll('#notation .score-note')].map((note) => note.getBoundingClientRect());
-      const overlaps = notes.filter(
-        (note) =>
-          note.width > 0 &&
-          note.height > 0 &&
-          note.right > cueRect.left &&
-          note.left < cueRect.right &&
-          note.bottom > cueRect.top &&
-          note.top < cueRect.bottom,
-      ).length;
       return {
         foreground: getComputedStyle(label).color,
         background: getComputedStyle(card).backgroundColor,
         pointerEvents: getComputedStyle(cue).pointerEvents,
         ariaHidden: cue.getAttribute('aria-hidden'),
         glyphs: cue.querySelectorAll('svg').length,
-        notes: notes.filter((note) => note.width > 0 && note.height > 0).length,
-        overlaps,
       };
     });
 
   const assertTheme = async (theme: string) => {
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 812 });
+      await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      );
+      await unmountCue();
+      const before = await geometry();
+      await mountCue();
       const measured = await measure();
+      const after = await geometry();
       expect(measured.pointerEvents, `${theme} ${width}px pointer events`).toBe('none');
       expect(measured.ariaHidden, `${theme} ${width}px aria hidden`).toBe('true');
       expect(measured.glyphs, `${theme} ${width}px transport glyphs`).toBe(0);
-      expect(measured.notes, `${theme} ${width}px rendered notes`).toBeGreaterThan(0);
-      expect(measured.overlaps, `${theme} ${width}px cue covers notes`).toBe(0);
+      expect(after.notes.length, `${theme} ${width}px rendered notes`).toBeGreaterThan(0);
+      expect(after.notationTop, `${theme} ${width}px notation moved`).toBeCloseTo(before.notationTop, 1);
+      expect(after.notationHeight, `${theme} ${width}px notation resized`).toBeCloseTo(before.notationHeight, 1);
+      after.notes.forEach((note, index) => {
+        expect(note.top, `${theme} ${width}px note ${index} moved vertically`).toBeCloseTo(before.notes[index].top, 1);
+        expect(note.left, `${theme} ${width}px note ${index} moved horizontally`).toBeCloseTo(
+          before.notes[index].left,
+          1,
+        );
+      });
       expect(
         contrastRatio(measured.foreground, measured.background),
         `${theme} ${width}px cue ${measured.foreground} on ${measured.background}`,
       ).toBeGreaterThanOrEqual(4.5);
     }
+    await unmountCue();
   };
 
   await assertTheme('light');
