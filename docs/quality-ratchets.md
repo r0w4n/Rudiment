@@ -37,3 +37,19 @@ plus strict mode. `npm run typecheck` runs the `typecheck` ratchet over the full
 project, so existing `error TS` diagnostics are reported and counted but only a
 count above the baseline fails. Use `npx tsc --noEmit --pretty false` to inspect the
 complete diagnostic list.
+
+## File-size ceilings
+
+`scripts/qa/ratchets.json` records an exact line ceiling for every tracked source
+file under `crates/core/src`, `web/src` and `web/js`. The `file-size` ratchet runs
+in `qa:quick`, `qa:pre-push` and `qa:full`, so CI blocks any line added above a
+ceiling. Existing files start at their current size, so the baseline is zero
+violations.
+
+Process for changing a ceiling:
+
+- When splitting or refactoring a module, lower its ceiling in the same change to
+  the new line count. Never raise a ceiling.
+- When deleting a file, remove its ceiling entry.
+- When adding a source file, add its current line count to the ceilings map; the
+  ratchet reports unlisted source files.

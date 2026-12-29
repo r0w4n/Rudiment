@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -141,6 +141,64 @@ function measureTypecheck() {
   return violations;
 }
 
+const sourceRoots = ['crates/core/src', 'web/src', 'web/js'];
+const sourcePattern = /\.(rs|js|mjs|mts|ts)$/;
+
+function discoverSourceFiles() {
+  const found = [];
+  const visit = (relative) => {
+    for (const entry of readdirSync(path.join(root, relative), { withFileTypes: true })) {
+      const next = `${relative}/${entry.name}`;
+      if (entry.isDirectory()) visit(next);
+      else if (entry.isFile() && sourcePattern.test(entry.name)) found.push(next);
+    }
+  };
+  for (const sourceRoot of sourceRoots) visit(sourceRoot);
+  return found.sort();
+}
+
+function countLines(content) {
+  if (content === '') return 0;
+  return content.split('\n').length - (content.endsWith('\n') ? 1 : 0);
+}
+
+function measureFileSize(gate) {
+  const ceilings = gate.ceilings;
+  if (!ceilings || typeof ceilings !== 'object' || Array.isArray(ceilings)) {
+    fail('Quality ratchet file-size is missing its ceilings map.');
+  }
+  for (const [file, ceiling] of Object.entries(ceilings)) {
+    if (!Number.isInteger(ceiling) || ceiling < 0) {
+      fail(`Quality ratchet file-size has invalid ceiling ${JSON.stringify(ceiling)} for ${file}.`);
+    }
+  }
+  const discovered = new Set(discoverSourceFiles());
+  const violations = [];
+  for (const file of [...discovered].sort()) {
+    if (!Object.hasOwn(ceilings, file)) {
+      violations.push({
+        rule: 'unlisted',
+        text: `${file}: missing from file-size ceilings; add its current line count`,
+      });
+    }
+  }
+  for (const file of Object.keys(ceilings).sort()) {
+    if (!discovered.has(file)) {
+      violations.push({
+        rule: 'missing',
+        text: `${file}: listed in file-size ceilings but not found; remove the stale entry`,
+      });
+      continue;
+    }
+    const content = readFileSync(path.join(root, file), 'utf8');
+    const lines = countLines(content);
+    if (lines > ceilings[file]) {
+      violations.push({ rule: 'file-size', text: `${file}: ${lines} lines exceeds ceiling ${ceilings[file]}` });
+    }
+  }
+  return violations;
+}
+
 function loadGate(name) {
   let config;
   try {
@@ -167,6 +225,9 @@ switch (gateName) {
     break;
   case 'typecheck':
     report(gateName, gate, measureTypecheck());
+    break;
+  case 'file-size':
+    report(gateName, gate, measureFileSize(gate));
     break;
   default:
     fail(`Unsupported quality ratchet gate: ${gateName}`);
